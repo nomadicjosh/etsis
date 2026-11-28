@@ -328,6 +328,10 @@ The **receivable control account** is the financial account through which the in
 
 A **payment connection** identifies a verified provider merchant, currency, live/test mode and encrypted credentials. A **clearing asset** records gross funds received through that provider before bank settlement. A **payment route** chooses a connection for a purpose and currency. Each checkout retains its own connection revision and clearing assignment; editing today's setup does not move an earlier receipt. See [Payment connections](payment-gateways.md).
 
+### Processor reconciliation / bank payout
+
+**Processor reconciliation** compares a provider item with genuine payment evidence and records separately reviewed costs, credits or bank movement. A **bank payout** moves money from processor clearing to the institution's bank asset; it is not another student payment. For example, a USD 100 receipt stays USD 100 while its USD 3 fee and USD 97 bank transfer receive separate journal entries. An offset corrects the accounting decision without asking a provider to refund money. See [Processor reconciliation](processor-reconciliation.md) for supported individual items and the separate remaining statement/matching boundaries.
+
 ### Card authorization / capture / reservation
 
 A **card authorization** asks the provider to hold funds without recording an SIS payment. **Capture** collects an authorized amount. A protected SIS **capture reservation** allocates the balance still owed while the server completes or verifies that collection. For example, a USD 100 checkout can capture USD 75 if the balance falls before reservation. **Funds received** means collection is verified but the financial receipt still awaits posting; it is separate from **Payment recorded**. See [Balance-limited online payments](payment-capture.md).

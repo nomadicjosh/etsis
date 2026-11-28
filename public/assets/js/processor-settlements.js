@@ -1,0 +1,188 @@
+window.createProcessorSettlements = function (ui) {
+    "use strict";
+    const { node, request, task, labels: L } = ui;
+    let serial = 0;
+    const button = (label, run, icon = "arrow-right", primary = false) => node("button", {
+        type: "button", class: `btn ${primary ? "btn-primary" : "btn-outline-primary"}`,
+        onclick: e => task(run, e.currentTarget),
+    }, node("i", { class: `bi bi-${icon} me-2`, "aria-hidden": "true" }), label);
+    const text = value => node("p", { class: "form-text text-break" }, value);
+    const card = (title, ...children) => node("section", { class: "card bg-white border mb-3" },
+        node("div", { class: "card-body text-break" }, node("h3", { class: "h6" }, title), ...children));
+    const controls = (...children) => node("div", { class: "d-flex flex-wrap gap-2 mb-3" }, ...children);
+    const surface = title => ui.openDrawer(title, L.title, { record: null });
+    const money = (n, currency) => {
+        const f = new Intl.NumberFormat(undefined, { style: "currency", currency });
+        return f.format(n / 10 ** f.resolvedOptions().maximumFractionDigits);
+    };
+    async function call(body, path, method = "GET", data) {
+        try { return await request(path, method, data); }
+        catch (error) {
+            if ([401, 403, 404].includes(error.status) && body.isConnected) {
+                body.replaceChildren(node("p", { class: "alert alert-warning", role: "status" }, L.denied));
+            }
+            throw error;
+        }
+    }
+    function field(form, name, label, value = "", type = "text") {
+        const id = `settlement-field-${++serial}`;
+        const input = node(type === "textarea" ? "textarea" : "input", { id, name, class: "form-control", required: true,
+            ...(type === "textarea" ? { rows: 4, maxLength: 2000 } : { type, maxLength: 191 }), value });
+        form.append(node("div", { class: "mb-3" }, node("label", { for: id, class: "form-label" }, label), input));
+        return input;
+    }
+    async function select(form, name, label, body, load, initial = "") {
+        const id = `settlement-select-${++serial}`, input = node("select", { id, name, class: "form-select", required: true },
+            node("option", { value: "" }, L.choose));
+        const wrap = node("div", { class: "mb-3" }, node("label", { for: id, class: "form-label" }, label), input);
+        form.append(wrap);
+        let after = null;
+        const more = button(L.more, async () => append(), "chevron-down"); more.classList.add("mt-2");
+        async function append() {
+            const r = await load(after);
+            if (!body.isConnected) return;
+            for (const item of r.items) input.append(node("option", { value: item.id },
+                item.name ? `${item.name} · ${item.currency} · ${item.live ? L.live : L.test}` : `${item.code} · ${item.title}`));
+            after = r.next_after; more.hidden = !after;
+        }
+        wrap.append(more); await append();
+        if (initial && [...input.options].some(o => o.value === initial)) input.value = initial;
+        return input;
+    }
+    function sourceDetails(s) {
+        const list = node("dl", { class: "detail-list text-break" });
+        for (const [label, value] of [[L.reference, s.transaction_id], [L.kind, L[s.kind]], [L.created_on, s.created_on], [L.available_on, s.available_on],
+            [L.currency, s.currency], [L.gross, money(s.gross_minor, s.currency)],
+            [L.fee, money(s.fee_minor, s.currency)], [L.net, money(s.net_minor, s.currency)]]) {
+            list.append(node("dt", {}, label), node("dd", {}, value));
+        }
+        return card(L.source, list);
+    }
+    function definitionDetails(d, lines = []) {
+        const list = node("dl", { class: "detail-list text-break" });
+        for (const [key, label] of [["asset", L.asset], ["expense", L.expense], ["bank", L.bank]]) {
+            if (d[key]) list.append(node("dt", {}, label), node("dd", {}, `${d[key].code} · ${d[key].title}`));
+        }
+        list.append(node("dt", {}, L.date), node("dd", {}, d.posted_on));
+        if (d.bank_reference) list.append(node("dt", {}, L.bank_reference), node("dd", {}, d.bank_reference));
+        const table = node("table", { class: "table table-sm align-middle mb-0" }, node("caption", { class: "visually-hidden" }, L.effects),
+            node("thead", {}, node("tr", {}, ...[L.account, L.debit, L.credit].map(label => node("th", { scope: "col" }, label)))));
+        const rows = node("tbody");
+        for (const line of lines) {
+            const a = [d.asset, d.expense, d.bank].find(a => a?.id === line.account_id);
+            rows.append(node("tr", {}, node("th", { scope: "row" }, a?.code || line.account_id),
+                node("td", { class: "text-end" }, line.minor > 0 ? money(line.minor, d.source.currency) : ""),
+                node("td", { class: "text-end" }, line.minor < 0 ? money(-line.minor, d.source.currency) : "")));
+        }
+        table.append(rows);
+        return card(L.review_title, list, ...(d.journal_id === null ? [text(L.zero)] : [node("div", { class: "table-scroll table-responsive", tabIndex: 0, role: "region", "aria-label": L.effects }, table)]));
+    }
+    async function open(after = null, back = null) {
+        const body = surface(L.title);
+        if (back) body.append(button(L.back_record, back, "arrow-left"));
+        body.append(text(L.intro), controls(button(L.inspect, () => inspect(() => open(after, back)), "search", true)));
+        const r = await call(body, `/sis/settlements/${after ? `?after=${encodeURIComponent(after)}` : ""}`);
+        if (!body.isConnected) return;
+        for (const row of r.items) body.append(card(row.definition.source.transaction_id,
+            text(row.definition.action === "correct" ? L.corrected : L.reconcile),
+            text(L[row.definition.source.kind]), button(L.view, () => record(row.id, () => open(after, back)), "journal-check")));
+        if (!r.items.length) body.append(text(L.empty));
+        if (r.next_after) body.append(button(L.more, () => open(r.next_after, back), "chevron-down"));
+    }
+    async function inspect(back) {
+        const body = surface(L.inspect), form = node("form", { class: "card card-body bg-white border" });
+        body.append(button(L.back, back, "arrow-left"), text(L.inspect_help), form);
+        await select(form, "connection_id", L.connection, body, after => call(body,
+            `/sis/settlements/connections/${after ? `?after=${encodeURIComponent(after)}` : ""}`));
+        if (!body.isConnected) return;
+        const key = `settlement-kind-${++serial}`, kind = node("select", { id: key, name: "kind", class: "form-select" },
+            ...["transaction", "payout"].map(v => node("option", { value: v }, L[v])));
+        form.append(node("div", { class: "mb-3" }, node("label", { for: key, class: "form-label" }, L.kind), kind));
+        field(form, "reference", L.reference);
+        const submit = node("button", { type: "submit", class: "btn btn-primary" }, L.fetch); form.append(submit);
+        let revision = 0; form.addEventListener("input", () => revision++); form.addEventListener("change", () => revision++);
+        form.addEventListener("submit", e => { e.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const at = revision, r = await call(body, "/sis/settlements/inspect/", "POST", Object.fromEntries(new FormData(form)));
+                if (body.isConnected && at === revision) {
+                    if (r.existing && r.existing.definition.action !== "correct") await record(r.id, back);
+                    else await reconcile(r, back);
+                }
+            }, submit);
+        });
+    }
+    function reviewable(body, form, send, after) {
+        const panel = node("div", { "aria-live": "polite" }), submit = node("button", { type: "submit", class: "btn btn-primary" }, L.review);
+        let revision = 0, proof = null;
+        const clear = () => { revision++; proof = null; panel.replaceChildren(); };
+        form.addEventListener("input", clear); form.addEventListener("change", clear);
+        form.append(submit); body.append(panel);
+        form.addEventListener("submit", e => { e.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const at = revision; proof = null; panel.replaceChildren();
+                const r = await send(Object.fromEntries(new FormData(form)));
+                if (!body.isConnected || at !== revision) return;
+                proof = r.review_token;
+                const confirm = button(L.confirm, async () => {
+                    if (!proof) return;
+                    try {
+                        const saved = await call(body, "/sis/settlements/confirm/", "POST", { review_token: proof });
+                        if (body.isConnected) { ui.notify(L.saved); await after(saved); }
+                    } catch (error) { proof = null; panel.replaceChildren(); throw error; }
+                }, "check2-circle", true);
+                panel.replaceChildren(definitionDetails(r.definition, r.lines), card(L.reason, text(r.reason), confirm)); confirm.focus();
+            }, submit);
+        });
+    }
+    async function reconcile(source, back) {
+        const body = surface(L.review), s = source.source, form = node("form", { class: "card card-body bg-white border" });
+        body.append(button(L.back, back, "arrow-left"), sourceDetails(s), form);
+        const accountChoices = kind => after => call(body,
+            `/sis/settlements/accounts/?currency=${encodeURIComponent(s.currency)}&kind=${kind}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
+        if (s.kind === "payment_fee") {
+            form.append(text(`${L.asset}: ${source.asset.code} · ${source.asset.title}`), text(L.original_asset));
+            form.append(node("input", { type: "hidden", name: "asset_id", value: source.asset.id }));
+        } else await select(form, "asset_id", L.asset, body, accountChoices("asset"), source.asset.id);
+        if (s.kind === "provider_fee" || s.fee_minor !== 0) await select(form, "expense_id", L.expense, body, accountChoices("expense"));
+        if (s.kind === "payout") {
+            await select(form, "bank_id", L.bank, body, accountChoices("asset"));
+            field(form, "bank_reference", L.bank_reference); form.append(text(L.bank_help));
+        }
+        if (!body.isConnected) return;
+        field(form, "posted_on", L.date, new Date().toISOString().slice(0, 10), "date");
+        field(form, "reason", L.reason, "", "textarea");
+        const id = `settlement-unrecorded-${++serial}`, check = node("input", { type: "checkbox", id, name: "unrecorded", class: "form-check-input", required: true });
+        form.append(node("div", { class: "form-check mb-3" }, check, node("label", { class: "form-check-label", for: id }, L.unrecorded)));
+        reviewable(body, form, values => call(body, "/sis/settlements/review/", "POST",
+            { ...values, unrecorded: check.checked, source_token: source.source_token }), saved => record(saved.id, back));
+    }
+    async function record(id, back = () => open()) {
+        const body = surface(L.record); body.append(button(L.back, back, "arrow-left"));
+        const r = await call(body, `/sis/settlements/${encodeURIComponent(id)}/`);
+        if (!body.isConnected) return;
+        const d = r.definition;
+        body.append(text(d.action === "correct" ? L.corrected : L.reconcile), sourceDetails(d.source), definitionDetails(d, r.lines), card(L.reason, text(r.reason)));
+        if (d.journal_id) body.append(button(L.journal, () => ui.openRecord("journals", { id: d.journal_id, currency: d.source.currency },
+            { backLabel: L.back_record, back: () => record(id, back) }), "journal-text"));
+        if (r.history?.length > 1) {
+            const history = card(L.history);
+            for (const old of r.history.slice(0, -1).reverse()) history.firstElementChild.append(node("section", { class: "bg-white border rounded p-3 mb-2" },
+                node("h4", { class: "h6" }, `${old.posted_on} · ${old.action === "correct" ? L.corrected : L.reconcile}`),
+                text(old.reason), ...(old.journal_id ? [button(L.earlier_journal, () => ui.openRecord("journals", { id: old.journal_id, currency: d.source.currency },
+                    { backLabel: L.back_record, back: () => record(id, back) }), "journal-text")] : [])));
+            body.append(history);
+        }
+        if (r.version < 64 && d.action === "reconcile") {
+            body.append(ui.actionMenu(L.more_actions, [{ label: L.correct, icon: "arrow-counterclockwise", run: () => correction(r, back) }]));
+        } else if (r.version < 64) body.append(button(L.again, () => inspect(() => record(id, back)), "arrow-repeat"));
+    }
+    async function correction(r, back) {
+        const body = surface(L.correct), form = node("form", { class: "card card-body bg-white border" });
+        body.append(button(L.back_record, () => record(r.id, back), "arrow-left"), text(L.correct_help), sourceDetails(r.definition.source), form);
+        field(form, "posted_on", L.date, new Date().toISOString().slice(0, 10), "date");
+        field(form, "reason", L.reason, "", "textarea");
+        reviewable(body, form, values => call(body, `/sis/settlements/${encodeURIComponent(r.id)}/correct/`, "POST",
+            { ...values, version: r.version }), saved => record(saved.id, back));
+    }
+    return { open, record };
+};

@@ -1452,6 +1452,17 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/sis/payment-setup/review/{kind}/', [$gateways, 'review'])
         ->name('sis.payment_setup.review');
     $router->map(['POST'], '/sis/payment-setup/confirm/', [$gateways, 'confirm'])->name('sis.payment_setup.confirm');
+    $settlements = \Application\Http\Controller\ProcessorSettlementController::class;
+    $router->map(['GET'], '/sis/settlements/', [$settlements, 'directory'])->name('sis.settlements.directory');
+    $router->map(['GET'], '/sis/settlements/connections/', [$settlements, 'connections'])
+        ->name('sis.settlements.connections');
+    $router->map(['GET'], '/sis/settlements/accounts/', [$settlements, 'accounts'])->name('sis.settlements.accounts');
+    $router->map(['POST'], '/sis/settlements/inspect/', [$settlements, 'inspect'])->name('sis.settlements.inspect');
+    $router->map(['POST'], '/sis/settlements/review/', [$settlements, 'review'])->name('sis.settlements.review');
+    $router->map(['POST'], '/sis/settlements/confirm/', [$settlements, 'confirm'])->name('sis.settlements.confirm');
+    $router->map(['GET'], '/sis/settlements/{id}/', [$settlements, 'show'])->name('sis.settlements.show');
+    $router->map(['POST'], '/sis/settlements/{id}/correct/', [$settlements, 'correction'])
+        ->name('sis.settlements.correct');
     $receipts = \Application\Http\Controller\PayerPaymentController::class;
     $router->map(['POST'], '/sis/payment-receipts/{id}/review/', [$receipts, 'reviewResend'])
         ->name('sis.payment_receipts.review');

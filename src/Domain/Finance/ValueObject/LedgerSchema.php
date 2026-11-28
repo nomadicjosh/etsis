@@ -225,6 +225,12 @@ final class LedgerSchema
         if ($data["source"] === null) {
             return;
         }
+        if (($data['source']['kind'] ?? null) === 'processor_settlement') {
+            self::keys($data['source'], ['kind', 'settlement_id', 'event_id']);
+            new EntityId($data['source']['settlement_id']);
+            new EntityId($data['source']['event_id']);
+            return;
+        }
         if (($data['source']['kind'] ?? null) === 'service_fee') {
             self::keys($data['source'], ['kind', 'fee_id', 'event_id']);
             new EntityId($data['source']['fee_id']);

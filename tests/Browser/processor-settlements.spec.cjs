@@ -1,0 +1,113 @@
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const { workspaceTool, chooseAction } = require('./support/workspace-actions.cjs');
+const id = n => String(n).padStart(26, '0');
+async function fixture(page, kind = 'payment_fee') {
+    const asset = { id: id(1), code: 'CLEAR', title: 'Fictional clearing', kind: 'asset', currency: 'USD' };
+    const expense = { id: id(2), code: 'COST', title: 'Fictional cost', kind: 'expense', currency: 'USD' };
+    const bank = { id: id(3), code: 'BANK', title: 'Fictional bank', kind: 'asset', currency: 'USD' };
+    const source = { transaction_id: 'txn_fictional', kind, currency: 'USD', gross_minor: 10000,
+        fee_minor: 300, net_minor: 9700, payout_minor: 0, created_on: '2026-08-10', available_on: '2026-08-12' };
+    if (kind === 'payout') Object.assign(source, { gross_minor: -9700, fee_minor: 0, net_minor: -9700, payout_minor: 9700 });
+    const state = { calls: [], errors: [], source, asset, expense, bank, stale: false, denied: false, saved: false, late: false, version: 1 };
+    page.on('pageerror', e => state.errors.push(e.message));
+    const lines = d => d.source.kind === 'payout' ? [{ account_id: bank.id, minor: 9700 }, { account_id: asset.id, minor: -9700 }]
+        : [{ account_id: expense.id, minor: d.action === 'correct' ? -300 : 300 }, { account_id: asset.id, minor: d.action === 'correct' ? 300 : -300 }];
+    await page.route('**/sis/**', async route => {
+        const req = route.request(), u = new URL(req.url()), path = u.pathname;
+        const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : {};
+        state.calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
+        if (path.startsWith('/sis/settlements/') && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
+        let result = { items: [], next_after: null };
+        if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
+        else if (path === '/sis/settlements/connections/') result = { items: [{ id: id(10), name: 'Fictional tuition', currency: 'USD', live: false, asset }], next_after: null };
+        else if (path === '/sis/settlements/accounts/') result = { items: u.searchParams.get('kind') === 'expense' ? [expense] : [asset, bank], next_after: null };
+        else if (path === '/sis/settlements/inspect/') result = { id: id(20), source, asset, existing: null, source_token: 'fictional-source' };
+        else if (path === '/sis/settlements/review/' || path.endsWith('/correct/')) {
+            state.preview = { source, asset, expense: kind === 'payout' ? null : expense, bank: kind === 'payout' ? bank : null,
+                posted_on: data.posted_on, bank_reference: data.bank_reference || null, journal_id: id(21), action: path.endsWith('/correct/') ? 'correct' : 'reconcile' };
+            result = { definition: state.preview, lines: lines(state.preview), reason: data.reason, review_token: 'fictional-review' };
+            if (state.late) { state.late = false; await new Promise(resolve => setTimeout(resolve, 180)); }
+        } else if (path === '/sis/settlements/confirm/') {
+            if (state.stale) { state.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional source changed.' } }); }
+            state.saved = true; result = { id: id(20), journal_id: id(21), action: state.preview.action };
+        } else if (path === `/sis/settlements/${id(20)}/`) result = { id: id(20), version: state.version, definition: state.preview,
+            reason: 'Fictional actual processor cost.', history: [], lines: lines(state.preview) };
+        else if (path === `/sis/journals/${id(21)}/`) result = { id: id(21), currency: 'USD', reference: 'SETTLE.FICTIONAL', position: 1, posted_on: '2026-08-10', reversed: false,
+            accounting: { source: { kind: 'processor_settlement', settlement_id: id(20) } }, lines: [{ account_id: expense.id, amount_minor: 300, account_code: expense.code, account_title: expense.title }, { account_id: asset.id, amount_minor: -300 }] };
+        await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
+    });
+    await page.goto('/admin/workspace/accounts/'); await workspaceTool(page, 'Processor reconciliation');
+    return state;
+}
+async function inspect(page, kind = 'transaction') {
+    await page.locator('#drawer-body').getByRole('button', { name: 'Inspect a provider item', exact: true }).click();
+    await page.getByLabel('Payment connection', { exact: true }).selectOption(id(10));
+    await page.getByLabel('Provider reference type', { exact: true }).selectOption(kind);
+    await page.getByLabel('Provider reference', { exact: true }).fill(kind === 'payout' ? 'po_fictional' : 'txn_fictional');
+    await page.getByRole('button', { name: 'Inspect provider item', exact: true }).click();
+}
+async function draft(page, payout = false) {
+    if (payout) {
+        await page.getByLabel('Matched bank asset', { exact: true }).selectOption(id(3));
+        await page.getByLabel('Matched bank entry reference', { exact: true }).fill('FICTIONAL.BANK.001');
+    } else await page.getByLabel('Processing expense account', { exact: true }).selectOption(id(2));
+    await page.getByLabel('Accounting date', { exact: true }).fill('2026-08-10');
+    await page.getByLabel('Reason for this reconciliation', { exact: true }).fill('Fictional reviewed accounting decision.');
+    await page.getByLabel('I verified that this provider item has no other active accounting entry.', { exact: true }).check();
+}
+test('reviewed fees show exact journal effects and return from the original journal', async ({ page }) => {
+    const state = await fixture(page); await inspect(page); await draft(page);
+    await page.getByRole('button', { name: 'Review reconciliation', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Reviewed journal lines' })).toContainText('COST');
+    await expect(page.getByRole('table', { name: 'Reviewed journal lines' })).toContainText('$3.00');
+    await page.getByRole('button', { name: 'Confirm reconciliation', exact: true }).click();
+    await page.getByRole('button', { name: 'Open reconciliation journal', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Journal lines');
+    await page.getByRole('button', { name: 'Back to reconciliation', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('txn_fictional');
+    expect(state.calls.find(c => c.path === '/sis/settlements/confirm/').data).toEqual({ review_token: 'fictional-review' });
+    expect(state.calls.find(c => c.path === '/sis/settlements/confirm/').csrf).toBe('fictional-test-token');
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0); expect(state.errors).toEqual([]);
+});
+test('payouts require a matched bank reference and show separate bank and clearing entries', async ({ page }) => {
+    const state = await fixture(page, 'payout'); await inspect(page, 'payout');
+    await expect(page.locator('#drawer-body')).toContainText('Provider paid status alone does not establish bank reconciliation.');
+    await draft(page, true); await page.getByRole('button', { name: 'Review reconciliation', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Reviewed journal lines' })).toContainText('BANK');
+    await expect(page.getByRole('table', { name: 'Reviewed journal lines' })).toContainText('$97.00'); expect(state.errors).toEqual([]);
+});
+test('stale confirmation clears its proof and keeps the ordinary accounting draft', async ({ page }) => {
+    const state = await fixture(page); await inspect(page); await draft(page);
+    await page.getByRole('button', { name: 'Review reconciliation', exact: true }).click(); state.stale = true;
+    await page.getByRole('button', { name: 'Confirm reconciliation', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm reconciliation', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Reason for this reconciliation', { exact: true })).toHaveValue('Fictional reviewed accounting decision.'); expect(state.saved).toBe(false);
+});
+test('a late review cannot authorize a changed reason', async ({ page }) => {
+    const state = await fixture(page); await inspect(page); await draft(page); state.late = true;
+    const response = page.waitForResponse(r => r.url().endsWith('/sis/settlements/review/'));
+    await page.getByRole('button', { name: 'Review reconciliation', exact: true }).click();
+    await page.getByLabel('Reason for this reconciliation', { exact: true }).fill('Fictional amended reason during review.');
+    await response; await expect(page.getByRole('button', { name: 'Confirm reconciliation', exact: true })).toHaveCount(0); expect(state.saved).toBe(false);
+});
+test('the narrow payout form reflows and passes focused accessibility checks', async ({ page }) => {
+    const state = await fixture(page, 'payout'); await inspect(page, 'payout'); await draft(page, true);
+    await page.getByRole('button', { name: 'Review reconciliation', exact: true }).click(); await page.setViewportSize({ width: 320, height: 850 });
+    expect(await page.locator('#drawer-body').evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    if (process.env.ETSIS_SETTLEMENT_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_SETTLEMENT_SCREENSHOT, fullPage: true }); expect(state.errors).toEqual([]);
+});
+test('offset review and access-loss handling use the same protected record flow', async ({ page }) => {
+    const state = await fixture(page); await inspect(page); await draft(page);
+    await page.getByRole('button', { name: 'Review reconciliation', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm reconciliation', exact: true }).click();
+    await chooseAction(page.locator('#drawer-body'), 'Offset this reconciliation');
+    await expect(page.locator('#drawer-body')).toContainText('The original decision and journal remain unchanged.');
+    await page.getByLabel('Reason for this reconciliation', { exact: true }).fill('Fictional deliberate offset.');
+    await page.getByRole('button', { name: 'Review reconciliation', exact: true }).click();
+    state.denied = true;
+    await page.getByRole('button', { name: 'Confirm reconciliation', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Reconciliation access is unavailable.');
+    await expect(page.getByRole('button', { name: 'Confirm reconciliation', exact: true })).toHaveCount(0); expect(state.errors).toEqual([]);
+});

@@ -53,6 +53,10 @@ final readonly class HistoricalSchemaRegistry
     private function definition(string $class): array
     {
         return match ($class) {
+            \Domain\Payments\Event\ProcessorSettlementWasRecorded::class => [
+                'type' => 'processor_settlement', 'root' => \Domain\Payments\ProcessorSettlement::class,
+                'fields' => \Domain\Payments\ProcessorSettlement::FIELDS,
+            ],
             \Domain\Payments\Event\PayerLinkWasRecorded::class => [
                 'type' => 'payer_link', 'root' => \Domain\Payments\PayerLink::class,
                 'fields' => \Domain\Payments\PayerLink::FIELDS,
@@ -742,7 +746,16 @@ final readonly class HistoricalSchemaRegistry
         int $version,
     ): void {
         try {
+            if (
+                $class === \Domain\Payments\Event\ProcessorSettlementWasRecorded::class
+                && \Domain\Payments\ValueObject\SettlementSchema::id($payload['definition']['source'])->value
+                    !== (string) $stream->aggregateId
+            ) {
+                throw new CorruptHistoryException();
+            }
             match ($class) {
+                \Domain\Payments\Event\ProcessorSettlementWasRecorded::class =>
+                \Domain\Payments\ProcessorSettlement::validate($payload),
                 \Domain\Payments\Event\PayerLinkWasRecorded::class => \Domain\Payments\PayerLink::validate($payload),
                 \Domain\Payments\Event\PaymentCheckoutWasStarted::class =>
                 \Domain\Payments\PaymentCheckout::validate($payload),
@@ -1325,6 +1338,7 @@ final readonly class HistoricalSchemaRegistry
                 // This complete payload is validated by its bounded typed schema above.
                 if (
                     in_array($class, [
+                    \Domain\Payments\Event\ProcessorSettlementWasRecorded::class,
                     \Domain\Payments\Event\PayerLinkWasRecorded::class,
                     \Domain\Payments\Event\PaymentCheckoutWasStarted::class,
                     \Domain\Tuition\Event\PaymentPlanRequestWasRecorded::class,
@@ -2183,6 +2197,7 @@ final readonly class HistoricalSchemaRegistry
         $type = match ($id->aggregateClassName()) {
             \Domain\ServiceFee\ServiceFee::class => 'service_fee',
             \Domain\Graduation\GraduationCase::class => 'graduation',
+            \Domain\Payments\ProcessorSettlement::class => 'processor_settlement',
             \Domain\Payments\PayerLink::class => 'payer_link',
             \Domain\Payments\PaymentCheckout::class => 'payment_checkout',
             \Domain\Tuition\PaymentPlanRequest::class => 'payment_plan_request',
@@ -2258,6 +2273,7 @@ final readonly class HistoricalSchemaRegistry
     public function stream(string $type, string $id): StreamReference
     {
         $aggregateId = match ($type) {
+            'processor_settlement' => new \Domain\Payments\ValueObject\ProcessorSettlementId($id),
             'payer_link' => new \Domain\Payments\ValueObject\PayerLinkId($id),
             'payment_checkout' => new \Domain\Payments\ValueObject\PaymentCheckoutId($id),
             'payment_plan_request' => new \Domain\Tuition\ValueObject\PaymentPlanRequestId($id),

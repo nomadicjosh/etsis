@@ -1238,7 +1238,11 @@ window.createWorkspaceOperations = function (ui) {
     async function journal(body, row, origin = {}) {
         const data = await request(`/sis/journals/${row.id}/`);
         if (!body.isConnected) return;
-        if (data.accounting?.source?.kind === "service_fee") {
+        if (data.accounting?.source?.kind === "processor_settlement") {
+            if (can("sis:payments:reconcile")) body.append(button(ui.settlementLabels.view,
+                () => ui.settlements().record(data.accounting.source.settlement_id,
+                    () => openRecord("journals", row, origin))));
+        } else if (data.accounting?.source?.kind === "service_fee") {
             const source = section(ui.ledgerLabels.source, node("p", { class: "form-text" }, ui.ledgerLabels.fee_source_help));
             if (can("sis:fees:manage") && can("sis:person:manage")) source.append(button(ui.ledgerLabels.fee_source,
                 () => ui.serviceFees().detail(data.accounting.source.fee_id,
@@ -2494,6 +2498,10 @@ window.createWorkspaceOperations = function (ui) {
         }
         if (["accounts", "journals", "ledger"].includes(sectionName) && can("sis:finance:ledger") && can("sis:payments:configure")) {
             body.append(button(ui.gatewayLabels.title, () => ui.paymentGateways().open("connections", row.currency || "USD", null,
+                () => openRecord(sectionName, row, origin || {}))));
+        }
+        if (["accounts", "journals", "ledger"].includes(sectionName) && can("sis:finance:ledger") && can("sis:finance:read") && can("sis:payments:reconcile")) {
+            body.append(button(ui.settlementLabels.title, () => ui.settlements().open(null,
                 () => openRecord(sectionName, row, origin || {}))));
         }
         if (sectionName === "journals") await journal(body, row, origin || {});

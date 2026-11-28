@@ -25,6 +25,7 @@ final class EventClassMap
     {
         return [
             \Domain\Tuition\Event\TuitionScheduleWasPublished::class,
+            \Domain\Payments\Event\ProcessorSettlementWasRecorded::class,
             \Domain\Payments\Event\PayerLinkWasRecorded::class,
             \Domain\Payments\Event\PaymentCheckoutWasStarted::class,
             \Domain\Tuition\Event\PaymentPlanRequestWasRecorded::class,

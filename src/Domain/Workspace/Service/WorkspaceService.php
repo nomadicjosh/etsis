@@ -111,6 +111,7 @@ final readonly class WorkspaceService
         "sis:finance:post",
         "sis:finance:ledger",
         "sis:payments:configure",
+        "sis:payments:reconcile",
         "sis:reporting:manage",
         "sis:reporting:run",
         "sis:communications:manage",

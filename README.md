@@ -200,6 +200,8 @@ Download the [connector 0.7.0-alpha ZIP](dist/moodle/local_etsis-0.7.0-alpha.zip
 
 [Shared term-account payment links and email receipts](docs/third-party-payments.md) covers owner-authorized recurring use of one past/current/future term link, partial payments, minimal payer access, server-delivered receipts and reasoned resend review. Links remain usable after term end while money is owed.
 
+[Processor reconciliation](docs/processor-reconciliation.md) connects reviewed individual Stripe costs/credits and bank-matched payouts to original payment evidence and balanced journals, with source deduplication, offsets and retained journal returns. Bulk statements and live provider/bank acceptance remain separate.
+
 [Service-fee income and processing expenses](docs/service-fee-accounting.md) covers prospective retained accounting, recognition choices, gross receipt/refund journals, period controls and reviewed actual processor costs without reducing student payments.
 
 [Student-account accounting](docs/student-ledger-accounting.md) covers reviewed ledger mappings, automatic balanced journals, bounded reconciliation, accounting-period closing/reopening and the separate activation requirements for existing financial records.

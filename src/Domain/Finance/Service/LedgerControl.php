@@ -607,6 +607,53 @@ final readonly class LedgerControl
         $sourceEvent = $this->evidence->recordedEvent(
             new EntityId($source["event_id"]),
         );
+        if (($source['kind'] ?? null) === 'processor_settlement') {
+            $d = $sourceEvent->event->payload()['definition'] ?? null;
+            if (
+                !$configuration->event instanceof LedgerBookWasPublished
+                || !$sourceEvent->event instanceof \Domain\Payments\Event\ProcessorSettlementWasRecorded
+                || (string) $configuration->event->aggregateId() !== $accounting['book_id']
+                || (string) $sourceEvent->event->aggregateId() !== $source['settlement_id']
+                || $d['journal_id'] !== (string) $journal->aggregateId()
+                || $d['posted_on'] !== $journal->postedOn() || $d['source']['currency'] !== $journal->currency()
+                || $stored->context->describe() !== $sourceEvent->context->describe() || $net !== 0
+                || array_any($journal->lines(), static fn(LedgerLine $l): bool => $l->accountId->value === $receivable)
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->validateDecision($configuration);
+            $ref = array_find(
+                $configuration->event->payload()['definition']['periods'],
+                static fn(array $r): bool => $r['id'] === $accounting['period_id']
+            );
+            if ($ref === null || $journal->postedOn() < $ref['starts_on'] || $journal->postedOn() > $ref['ends_on']) {
+                throw new CorruptHistoryException();
+            }
+            if ($d['action'] === 'correct') {
+                $original = $this->evidence->recordedEvent(new EntityId($d['reverses']));
+                $prior = $original->event->payload()['definition'];
+                if (
+                    !$original->event instanceof \Domain\Payments\Event\ProcessorSettlementWasRecorded
+                    || (string) $original->event->aggregateId() !== $source['settlement_id']
+                    || $prior['action'] !== 'reconcile'
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $copy = $d;
+                foreach (['posted_on', 'journal_id', 'action', 'reverses'] as $key) {
+                    unset($prior[$key], $copy[$key]);
+                }
+                if (LedgerSchema::hash($prior) !== LedgerSchema::hash($copy)) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            $facts = static fn(array $lines): array => array_map(static fn(LedgerLine $l): array =>
+                [$l->accountId->value, $l->amount->minor, $l->amount->currency], $lines);
+            if ($facts(\Domain\Payments\ValueObject\SettlementSchema::lines($d)) !== $facts($journal->lines())) {
+                throw new CorruptHistoryException();
+            }
+            return 0;
+        }
         $fee = ($source['kind'] ?? null) === 'service_fee';
         $definition = $configuration->event->payload()["definition"] ?? null;
         if (

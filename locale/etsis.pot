@@ -15084,3 +15084,203 @@ msgstr ""
 #: resources/views/shared/payment-sharing-labels.php
 msgid "Continue the original payment with its retained amount and receipt choices."
 msgstr ""
+
+#: resources/views/shared/settlement-labels.php:8
+msgid "Provider transaction date (UTC)"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:9
+msgid "Provider availability date (UTC)"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:11
+msgid "Debit"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:12
+msgid "Credit"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:13
+msgid "Reviewed journal lines"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:14
+msgid "Earlier reconciliation decisions"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:15
+msgid "Open earlier reconciliation journal"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:16
+msgid "Processor reconciliation"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:18
+msgid "Review actual processor costs, fee credits and bank-matched payouts. Original student payments stay at their gross amounts."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:21
+msgid "Inspect a provider item"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:23
+msgid "Use one exact balance transaction or payout reference from the provider. This reads the item without initiating a payment or bank transfer."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:27
+msgid "Provider reference type"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:28
+msgid "Balance transaction"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:29
+msgid "Bank payout"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:30
+msgid "Posted payment processing fee"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:31
+msgid "Processor fee or credit"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:32
+msgid "Provider reference"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:33
+msgid "Inspect provider item"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:34
+msgid "Load more choices"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:35
+msgid "No reconciled provider items yet."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:36
+msgid "Back to reconciliations"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:38
+msgid "View reconciliation"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:39
+msgid "Reconciliation details"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:40
+msgid "Verified provider item"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:41
+msgid "Provider gross amount"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:42
+msgid "Provider fee"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:43
+msgid "Provider net balance movement"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:45
+msgid "Reason for this reconciliation"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:46
+msgid "Processor clearing asset"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:48
+msgid "Matched bank asset"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:49
+msgid "Matched bank entry reference"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:51
+msgid "Match the actual bank entry before confirming. Provider paid status alone does not establish bank reconciliation."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:55
+msgid "This payment uses the clearing asset retained by its original captured receipt."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:58
+msgid "I verified that this provider item has no other active accounting entry."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:60
+msgid "Review reconciliation"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:61
+msgid "Confirm reconciliation"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:62
+msgid "Review the accounting effects"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:63
+msgid "Open reconciliation journal"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:64
+msgid "Offset this reconciliation"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:66
+msgid "This records an opposite journal on the chosen open accounting date. The original decision and journal remain unchanged."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:69
+msgid "Reconciled"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:70
+msgid "Offset recorded"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:71
+msgid "Review a replacement reconciliation"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:73
+msgid "No processing fee was charged. Confirming retains the checked source without posting a journal."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:75
+msgid "Reconciliation recorded."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:77
+msgid "Reconciliation access is unavailable. Refresh or contact an administrator."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:79
+msgid "Choose an account"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:80
+msgid "Test mode"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:81
+msgid "Live mode"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:83
+msgid "Reconciliation actions"
+msgstr ""

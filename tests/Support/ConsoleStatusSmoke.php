@@ -83,6 +83,7 @@ try {
                 'check-tuition',
                 'check-tuition-refunds',
                 'check-payment-plans',
+                'check-processor-settlements',
                 'check-payer-payments',
                 'check-payment-gateways',
                 'check-person-photos',
@@ -483,6 +484,20 @@ try {
                 static fn() => $gatewayFixture->campus->cipher
             );
             require __DIR__ . '/PaymentGatewayBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-processor-settlements') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/SettlementFixture.php';
+            $settlementFixture = new \Tests\Support\SettlementFixture();
+            $httpSis = $settlementFixture->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(\Domain\Payments\Service\SettlementGateway::class,
+                static fn() => $settlementFixture->provider);
+            $app->delegate(\Domain\Payments\Service\GatewayPolicy::class,
+                static fn() => $settlementFixture->g->policy);
+            $app->delegate(\Domain\Communications\Service\MessageCipher::class,
+                static fn() => $settlementFixture->g->campus->cipher);
+            require __DIR__ . '/SettlementBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-payer-payments') {
             $kernel->bootstrap();

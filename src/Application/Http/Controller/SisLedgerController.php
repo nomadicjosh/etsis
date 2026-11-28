@@ -107,14 +107,15 @@ final readonly class SisLedgerController
             $accounting = [
                 "book_id" => $accounting["book_id"],
                 "period_id" => $accounting["period_id"],
-                "source" =>
-                    $accounting["source"] === null
-                        ? null
-                        : [
-                            "account_id" => $accounting["source"]["account_id"],
-                            "entry_operation" =>
-                                $accounting["source"]["entry_operation"],
-                        ],
+                "source" => match ($accounting['source']['kind'] ?? null) {
+                    'processor_settlement' => ['kind' => 'processor_settlement',
+                        'settlement_id' => $accounting['source']['settlement_id']],
+                    'service_fee' => ['kind' => 'service_fee', 'fee_id' => $accounting['source']['fee_id']],
+                    default => $accounting['source'] === null ? null : [
+                        'account_id' => $accounting['source']['account_id'],
+                        'entry_operation' => $accounting['source']['entry_operation'],
+                    ],
+                },
             ];
         }
 

@@ -1535,3 +1535,8 @@ Use [Payment plans and student requests](payment-plans.md) to publish templates,
 ## Share a term-account payment link and email receipts
 
 Use [Shared term-account payment links and email receipts](third-party-payments.md) for owner consent, copy/regenerate/revoke, minimal anonymous payer access, partial amounts, server delivery and reasoned receipt resending. One link covers one term account, past/current/future, and does not expire when the term ends. Existing balance-limited capture and private payment activity remain authoritative.
+
+
+## Reconcile processor items and bank payouts
+
+Use [Processor reconciliation](processor-reconciliation.md) from Student accounts, General ledger or Chart of accounts. Inspect an exact supported Stripe item, select classified accounts, match a payout's bank entry, review the actual debit/credit lines and confirm. Original student/service-fee receipts retain their gross amounts and clearing sources. Canonical source identities prevent duplicate active recognition; reasoned offsets, replacement and original-journal navigation preserve earlier decisions. Bulk statement ingestion/matching and actual provider/institutional acceptance remain open.
