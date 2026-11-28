@@ -14408,3 +14408,363 @@ msgid ""
 "Invoiced tuition exceeds the current quote. Check withdrawal credits and "
 "existing account adjustments before making another change."
 msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Accepted"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Accepted scheduled amount"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Account activity covers other charges first, then the earliest installments. Coverage includes payments and charge reductions; it is not a receipt or a separate allocation of cash."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Account activity has increased the balance beyond this schedule. Review a recalculation."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Active"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Add installment"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Additional eligible charges need a reviewed recalculation."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Adjust or recalculate installments"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Arrange installments"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Awaiting staff review"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Back to payment plan"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Cancel payment plan"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Canceling this arrangement leaves invoices and the account balance unchanged."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Choose a current or future preferred installment date within ten years."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Choose a payment-plan template."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Choose another template"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Choose current or future installment dates for this new arrangement."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Choose the retained plan, schedule default or an explicit template."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Confirm payment plan decision"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Covered by account activity"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Covered in full"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Create payment plan template"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Current outstanding eligible balance"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Decline payment plan request"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Declined"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Due day from term start"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Due today"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Edit payment plan template"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Explanation for the student"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Installment"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Installment amount"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Installment amounts must equal the reviewed outstanding eligible balance."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Installment percentage"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Installment percentages must total exactly 100 percent."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Installment schedule"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Invoiced term fees"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Issue a nonzero invoice before arranging a payment plan."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Issue a nonzero invoice before arranging installments."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Load current eligible charges"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Loading the current arrangement…"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "No default payment plan"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "No payment plan has been activated."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "No payment plan templates on this page."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "No pending payment plan requests on this page."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Note for the finance team"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Outstanding"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Overdue"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Payment plan"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Payment plan decision recorded."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Payment plan information is unavailable with your current access."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Payment plan requests"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Payment plan template"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Payment plan templates"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Plan name"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Plans arrange payment of existing invoices. They do not change charges, collect money, or alter the original invoice due date."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Preferred first payment date"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Preferred number of installments"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Preserve accepted payment-plan publications and decisions."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Reason for this payment plan decision"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Remove installment"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Request a payment plan"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Request one to twelve installments with a preferred first date and a short note."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Retain the exact account and invoice sources for the plan."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Retain the exact payment-plan decision."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Review an arrangement for this request"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Review at most one hundred invoice charges."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Review no more than one hundred eligible invoice charges."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Review payment plan decision"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Review the pending student request when accepting this arrangement."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Review the student’s preferences below. Accepting this arrangement will also accept the pending request."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Select a template or set a schedule default first."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Select eligible invoice charges and one to twelve installments."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Send payment plan request"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Set one to twelve ascending due days from term start. Percentages must total exactly 100 percent. The last installment receives any rounding remainder."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Set schedule payment plan default"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Submit your preferred number of installments and first payment date. Staff must review and accept an arrangement before it becomes active."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Template source"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "There is no outstanding eligible invoiced balance."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "This payment-plan request has already been reviewed."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "To pay an installment, return to Student accounts and enter its outstanding amount through Pay bill."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Upcoming"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Use ascending dates and positive installment amounts."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Use ascending installment days and positive percentages."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Use one to twelve dated installment amounts."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Use the account currency."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Use the retained plan template"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Use the tuition schedule currency for its payment plan."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "View payment plan"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Your payment plan request"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php
+msgid "Your request has been sent for staff review."
+msgstr ""

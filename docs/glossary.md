@@ -491,3 +491,5 @@ An **LMS**, or *learning management system*, manages teaching activities and lea
 ### Graduation eligibility / conferral / revocation
 
 An eligibility decision retains reviewed academic evidence and institutional clearance; it does not award a degree. Conferral is the separately authorized credential decision and closes only its program pursuit. Revocation preserves the original award while removing its current conferred status; it does not reopen a pursuit or delete academic credit. See [Graduation and credentials](graduation-and-credentials.md).
+
+**Payment plan:** a separately accepted arrangement of installment amounts and dates for outstanding eligible invoice charges. A student request needs staff acceptance; a plan does not itself collect money or change an invoice. See [Payment plans](payment-plans.md).

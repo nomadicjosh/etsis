@@ -35,14 +35,17 @@ window.createTuitionInvoices = function (ui) {
         for (const line of data.lines) body.append(card(line.name, node("p", {}, money(line.minor, data.currency))));
         body.append(button(ui.refundLabels.view_bill, () => window.createTuitionRefunds({ node, request, task,
             staff: false, labels: ui.refundLabels, open: ui.open }).list(() => term(id, back, after), id), "cash-stack"));
+        body.append(button(ui.planLabels.title, () => window.createPaymentPlans({ node, request, task,
+            staff: false, labels: ui.planLabels, open: ui.open,
+            openInvoice: (invoiceId, goBack) => invoice(invoiceId, goBack, ui.planLabels.back_plan) }).show(id, () => term(id, back, after)), "calendar-range"));
         body.append(node("h3", { class: "h5" }, L.invoices));
         for (const row of data.invoices) body.append(card(row.reference,
             node("p", {}, `${row.issued_at.slice(0, 10)} · ${money(row.total_minor, data.currency)}`),
             button(L.invoice, () => invoice(row.id, () => term(id, back, after)), "file-earmark-text")));
         if (data.next_invoice_after) body.append(button(L.more, () => term(id, back, data.next_invoice_after), "chevron-right"));
     }
-    async function invoice(id, back) {
-        const body = ui.open(L.invoice); body.append(button(L.back_bill, back, "arrow-left"));
+    async function invoice(id, back, backLabel = L.back_bill) {
+        const body = ui.open(L.invoice); body.append(button(backLabel, back, "arrow-left"));
         const data = await load(body, `invoices/${encodeURIComponent(id)}/`);
         if (!body.isConnected || !data) return;
         const facts = node("dl", { class: "detail-list text-break" });

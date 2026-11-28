@@ -299,10 +299,13 @@
     };
     datasets.transcripts = { title: 'Transcript requests', description: 'Review a request, prepare the official record, and record delivery after it is complete.', icon: 'file-earmark-text', permission: 'sis:transcript:manage', columns: [['Request', 'short_id'], ['Delivery', 'delivery'], ['Status', 'status'], ['Requested', 'requested_at']] };
     const historyChecks = window.createWorkspaceHistoryChecks({ node, request, task, openDrawer, labels: config.history_check_labels });
+    const paymentPlans = window.createPaymentPlans({ node, request, task, can, buildForm, formData, notify,
+        staff: true, labels: config.payment_plan_labels, open: title => openDrawer(title),
+        openInvoice: (id, back) => tuition.invoice(id, back, config.payment_plan_labels.back_plan) });
     const tuitionRefunds = window.createTuitionRefunds({ node, request, task, can, buildForm, formData, notify,
         staff: true, labels: config.tuition_refund_labels, openBill: (id, back) => tuition.bill(id, back),
         openInvoice: (id, back) => tuition.invoice(id, back, config.tuition_refund_labels.back_credit), open: title => openDrawer(title) });
-    const tuition = window.createWorkspaceTuition({ refunds: () => tuitionRefunds, refundLabels: config.tuition_refund_labels, labels: config.tuition_labels,
+    const tuition = window.createWorkspaceTuition({ plans: () => paymentPlans, planLabels: config.payment_plan_labels, refunds: () => tuitionRefunds, refundLabels: config.tuition_refund_labels, labels: config.tuition_labels,
         node, request, task, can, buildForm, formData, openDrawer, openRecord, notify });
     const studentLedger = window.createWorkspaceStudentLedger({ labels: config.accounting_labels,
         node, request, task, can, table, buildForm, formData, openDrawer, openRecord, actionMenu, notify });

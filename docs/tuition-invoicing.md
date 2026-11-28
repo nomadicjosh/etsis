@@ -73,3 +73,7 @@ Staff reads require both `sis:finance:read` and `sis:student:read`. Invoice revi
 Portal invoice reads always verify the actual person/account owner, including when the reader also has a staff role. Student responses omit private staff reasons, source publications, account assignments and profile-history references. Browser mutations retain framework CSRF; responses and printable invoices are private/no-store with debug collectors suppressed. Private bills, review tokens and invoices are not stored in browser storage.
 
 Schedule publications, assignments, pending-registration changes and invoices use the existing protected event table. Four support tables provide verified current headers and invoice routing. They do not form a second authoritative event store. Per-term replay is bounded to 500 decisions, fifty retained courses, one hundred pending lines and a two-MiB retained state. Directory pages contain twenty records with a shared replay budget. These are interactive safeguards; larger historical conversion and bulk/background invoice runs require their own workflow.
+
+## Payment plans
+
+[Payment plans and student requests](payment-plans.md) now connect issued invoice charges to reviewed installment arrangements. Schedule defaults supply a starting template; staff accepts account arrangements and owner requests. Original invoices remain unchanged, and later invoices require deliberate plan recalculation.

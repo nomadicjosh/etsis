@@ -1458,6 +1458,29 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/sis/payment-activity/{id}/retry/', [$activity, 'staffRetry'])
         ->name('sis.payment_activity.retry');
     $accounting = \Application\Http\Controller\SisAccountingController::class;
+    $plans = \Application\Http\Controller\PaymentPlanController::class;
+    $router->map(['GET'], '/sis/tuition/plans/requests/', [$plans, 'requests'])->name('sis.tuition.plans.requests');
+    $router->map(['POST'], '/sis/tuition/plans/bills/{id}/decline/', [$plans, 'reviewDecline'])->name('sis.tuition.plans.decline');
+    $router->map(['GET'], '/sis/tuition/plans/bills/{id}/', [$plans, 'show'])
+        ->name('sis.tuition.plans.show');
+    $router->map(['GET'], '/sis/tuition/plans/templates/', [$plans, 'templates'])
+        ->name('sis.tuition.plans.templates');
+    $router->map(['GET'], '/sis/tuition/plans/templates/{id}/', [$plans, 'template'])
+        ->name('sis.tuition.plans.template');
+    $router->map(['GET'], '/sis/tuition/plans/assignment/{id}/', [$plans, 'assignment'])
+        ->name('sis.tuition.plans.assignment');
+    $router->map(['GET'], '/sis/tuition/plans/bills/{id}/quote/', [$plans, 'quote'])
+        ->name('sis.tuition.plans.quote');
+    $router->map(['POST'], '/sis/tuition/plans/template/review/', [$plans, 'reviewTemplate'])
+        ->name('sis.tuition.plans.reviewTemplate');
+    $router->map(['POST'], '/sis/tuition/plans/assignment/review/', [$plans, 'reviewAssignment'])
+        ->name('sis.tuition.plans.reviewAssignment');
+    $router->map(['POST'], '/sis/tuition/plans/bills/{id}/review/', [$plans, 'reviewPlan'])
+        ->name('sis.tuition.plans.reviewPlan');
+    $router->map(['POST'], '/sis/tuition/plans/bills/{id}/cancel/', [$plans, 'reviewCancel'])
+        ->name('sis.tuition.plans.reviewCancel');
+    $router->map(['POST'], '/sis/tuition/plans/confirm/', [$plans, 'confirm'])
+        ->name('sis.tuition.plans.confirm');
     $refunds = \Application\Http\Controller\TuitionRefundController::class;
     $router->map(['GET'], '/sis/tuition/refunds/policies/', [$refunds, 'policies'])
         ->name('sis.tuition.refunds.policies');

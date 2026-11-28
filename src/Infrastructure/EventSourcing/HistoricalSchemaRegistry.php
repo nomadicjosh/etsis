@@ -53,6 +53,22 @@ final readonly class HistoricalSchemaRegistry
     private function definition(string $class): array
     {
         return match ($class) {
+            \Domain\Tuition\Event\PaymentPlanRequestWasRecorded::class => [
+                'type' => 'payment_plan_request', 'root' => \Domain\Tuition\PaymentPlanRequest::class,
+                'fields' => \Domain\Tuition\PaymentPlanRequest::FIELDS,
+            ],
+            \Domain\Tuition\Event\PaymentPlanTemplateWasRecorded::class => [
+                'type' => 'payment_plan_template', 'root' => \Domain\Tuition\PaymentPlanTemplate::class,
+                'fields' => \Domain\Tuition\PaymentPlanTemplate::FIELDS,
+            ],
+            \Domain\Tuition\Event\PaymentPlanAssignmentWasRecorded::class => [
+                'type' => 'payment_plan_assignment', 'root' => \Domain\Tuition\PaymentPlanAssignment::class,
+                'fields' => \Domain\Tuition\PaymentPlanAssignment::FIELDS,
+            ],
+            \Domain\Tuition\Event\AccountPaymentPlanWasRecorded::class => [
+                'type' => 'account_payment_plan', 'root' => \Domain\Tuition\AccountPaymentPlan::class,
+                'fields' => \Domain\Tuition\AccountPaymentPlan::FIELDS,
+            ],
             \Domain\Tuition\Event\RefundPolicyWasRecorded::class => [
                 'type' => 'tuition_refund_policy', 'root' => \Domain\Tuition\RefundPolicy::class,
                 'fields' => \Domain\Tuition\RefundPolicy::FIELDS,
@@ -719,6 +735,14 @@ final readonly class HistoricalSchemaRegistry
     ): void {
         try {
             match ($class) {
+                \Domain\Tuition\Event\PaymentPlanRequestWasRecorded::class =>
+                \Domain\Tuition\PaymentPlanRequest::validate($payload),
+                \Domain\Tuition\Event\PaymentPlanTemplateWasRecorded::class =>
+                \Domain\Tuition\PaymentPlanTemplate::validate($payload),
+                \Domain\Tuition\Event\PaymentPlanAssignmentWasRecorded::class =>
+                \Domain\Tuition\PaymentPlanAssignment::validate($payload),
+                \Domain\Tuition\Event\AccountPaymentPlanWasRecorded::class =>
+                \Domain\Tuition\AccountPaymentPlan::validate($payload),
                 \Domain\Tuition\Event\RefundPolicyWasRecorded::class =>
                 \Domain\Tuition\RefundPolicy::validate($payload),
                 \Domain\Tuition\Event\RefundAssignmentWasRecorded::class =>
@@ -1290,6 +1314,10 @@ final readonly class HistoricalSchemaRegistry
                 // This complete payload is validated by its bounded typed schema above.
                 if (
                     in_array($class, [
+                    \Domain\Tuition\Event\PaymentPlanRequestWasRecorded::class,
+                    \Domain\Tuition\Event\PaymentPlanTemplateWasRecorded::class,
+                    \Domain\Tuition\Event\PaymentPlanAssignmentWasRecorded::class,
+                    \Domain\Tuition\Event\AccountPaymentPlanWasRecorded::class,
                     \Domain\Tuition\Event\RefundPolicyWasRecorded::class,
                     \Domain\Tuition\Event\RefundAssignmentWasRecorded::class,
                     \Domain\Tuition\Event\TuitionScheduleWasPublished::class,
@@ -2129,6 +2157,10 @@ final readonly class HistoricalSchemaRegistry
         $type = match ($id->aggregateClassName()) {
             \Domain\ServiceFee\ServiceFee::class => 'service_fee',
             \Domain\Graduation\GraduationCase::class => 'graduation',
+            \Domain\Tuition\PaymentPlanRequest::class => 'payment_plan_request',
+            \Domain\Tuition\PaymentPlanTemplate::class => 'payment_plan_template',
+            \Domain\Tuition\PaymentPlanAssignment::class => 'payment_plan_assignment',
+            \Domain\Tuition\AccountPaymentPlan::class => 'account_payment_plan',
             \Domain\Tuition\RefundPolicy::class => 'tuition_refund_policy',
             \Domain\Tuition\RefundAssignment::class => 'tuition_refund_assignment',
             \Domain\Tuition\TuitionSchedule::class => 'tuition_schedule',
@@ -2198,6 +2230,10 @@ final readonly class HistoricalSchemaRegistry
     public function stream(string $type, string $id): StreamReference
     {
         $aggregateId = match ($type) {
+            'payment_plan_request' => new \Domain\Tuition\ValueObject\PaymentPlanRequestId($id),
+            'payment_plan_template' => new \Domain\Tuition\ValueObject\PaymentPlanTemplateId($id),
+            'payment_plan_assignment' => new \Domain\Tuition\ValueObject\PaymentPlanAssignmentId($id),
+            'account_payment_plan' => new \Domain\Tuition\ValueObject\AccountPaymentPlanId($id),
             'tuition_refund_policy' => new \Domain\Tuition\ValueObject\RefundPolicyId($id),
             'tuition_refund_assignment' => new \Domain\Tuition\ValueObject\RefundAssignmentId($id),
             'tuition_schedule' => new \Domain\Tuition\ValueObject\TuitionScheduleId($id),

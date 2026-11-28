@@ -1526,3 +1526,7 @@ Both operations require **nonmonetary numeric fields**, including the original c
 Encrypted saved definitions, dynamic results, fixed static captures, shares, private preview/CSV, complete background export capture and population derivation use the same checked expression. A later source correction changes a fresh dynamic result, while the earlier static capture retains its saved result. Sharing continues to require the recipient’s current source grants. This adds no report source, template, grant, schema or historical business event; mixed text/date expressions and broader independent financial pre-aggregation remain open.
 
 Qualification includes fictional SQLite reporting and real PostgreSQL execution of nine compiled plans over three session-local temporary rows, rolled back after checking. Five-dialect SQL compilation covers bound literal order and portable COALESCE/NULLIF syntax; it does not certify native execution on every PDO engine. Focused browser checks cover exact saved groups, duplication, local validation, keyboard returns, monetary controls and narrow/enlarged-text accessibility.
+
+## Arrange installment payments
+
+Use [Payment plans and student requests](payment-plans.md) to publish templates, suggest schedule defaults, accept or decline student requests, and review account-specific installments or recalculation. Students view and pay through Student accounts; they cannot activate a plan themselves.

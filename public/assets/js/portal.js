@@ -2520,7 +2520,7 @@
         container.append(invoices);
         // Mount after the service container has joined the document; never retain private data between pages.
         requestAnimationFrame(() => { if (!pageLeaving && invoices.isConnected) void window.createTuitionInvoices({
-            node: el, request, task, labels: config.tuition_labels, refundLabels: config.tuition_refund_labels,
+            node: el, request, task, labels: config.tuition_labels, refundLabels: config.tuition_refund_labels, planLabels: config.payment_plan_labels,
             close: () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
             open: title => { const body = el('div'); dialog(title, body); return body; }
         }).mount(invoices); });

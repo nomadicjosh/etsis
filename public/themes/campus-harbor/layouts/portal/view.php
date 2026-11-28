@@ -83,6 +83,7 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
         ) ?></script>
         <script defer src="/assets/js/degree-progress-guide.js"></script>
         <script defer src="/assets/js/tuition-refunds.js"></script>
+        <script defer src="/assets/js/payment-plans.js"></script>
         <script defer src="/assets/js/tuition-invoices.js"></script>
         <script defer src="/assets/js/payment-activity.js"></script>
         <script defer src="/assets/js/service-fees.js"></script>

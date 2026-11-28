@@ -1648,6 +1648,15 @@ final class SisFixture
             $this->applicationRevisions(),
         );
     }
+    public function paymentPlans(?\Domain\Audit\Repository\AuditTrail $audit = null): \Domain\Tuition\Service\PaymentPlanService
+    {
+        return new \Domain\Tuition\Service\PaymentPlanService(
+            new \Domain\Tuition\Service\PaymentPlanLedger(new \Infrastructure\Persistence\Repository\SqlPaymentPlanRepository($this->sql),
+                EventStoreFixture::history($this->connection->queryBuilder())),
+            $this->tuitionLedger(), $this->accounts, $this->admissions, $this->registration, $this->ledgerControl(), $this->access,
+            $this->financialCommands(), $this->transactions, $audit ?? $this->audit, $this->clock, $this->dropCipher,
+            EventStoreFixture::history($this->connection->queryBuilder()));
+    }
     public function refundLedger(): \Domain\Tuition\Service\RefundLedger
     {
         return new \Domain\Tuition\Service\RefundLedger(new \Infrastructure\Persistence\Repository\SqlRefundRepository($this->sql),

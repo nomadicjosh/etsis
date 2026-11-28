@@ -1,0 +1,205 @@
+<?php
+
+declare(strict_types=1);
+
+use Domain\Shared\ValueObject\EntityId;
+use Domain\Tuition\Service\TuitionLedger;
+
+$decode = static function (\Psr\Http\Message\ResponseInterface $r): array {
+    if (
+        $r->getStatusCode() !== 200 ||
+        !str_contains($r->getHeaderLine("Cache-Control"), "no-store") ||
+        $r->hasHeader("phpdebugbar-id")
+    ) {
+        throw new RuntimeException(
+            "Payment-plan HTTP boundary failed: " . $r->getStatusCode(),
+        );
+    }
+    return json_decode(
+        (string) $r->getBody(),
+        true,
+        flags: JSON_THROW_ON_ERROR,
+    );
+};
+$read = static fn(
+    string $path,
+): \Psr\Http\Message\ResponseInterface => $app->router->match(
+    $get->withUri(
+        new \Laminas\Diactoros\Uri("https://campus.example.invalid" . $path),
+    ),
+);
+$student = $sis->student();
+$r = $sis->tuition()->reviewSchedule(
+    null,
+    0,
+    "Fictional HTTP tuition",
+    "USD",
+    $tuitionFixture->income,
+    [
+        [
+            "from_milli" => 0,
+            "through_milli" => 999999,
+            "flat_minor" => 0,
+            "rate_minor" => 10000,
+            "rate_from_milli" => 0,
+        ],
+    ],
+    "Fictional HTTP tuition schedule.",
+);
+$schedule = new EntityId($sis->tuition()->confirm($r["review_token"])["id"]);
+$r = $sis
+    ->tuition()
+    ->reviewAssignment(
+        "term",
+        $sis->term,
+        $schedule,
+        0,
+        "Fictional term tuition.",
+    );
+$sis->tuition()->confirm($r["review_token"]);
+$r = $decode(
+    $teachingPost("/sis/tuition/plans/template/review/", [
+        "id" => null,
+        "version" => 0,
+        "name" => "Fictional HTTP installments",
+        "currency" => "USD",
+        "term_tuition" => true,
+        "term_fee" => false,
+        "section_fee" => true,
+        "credit_fee" => false,
+        "periods" => [
+            ["due_day" => 30, "basis_points" => 5000],
+            ["due_day" => 60, "basis_points" => 5000],
+        ],
+        "reason" => "Fictional HTTP plan template.",
+    ]),
+);
+$template = $decode(
+    $teachingPost("/sis/tuition/plans/confirm/", [
+        "review_token" => $r["review_token"],
+    ]),
+);
+$r = $decode(
+    $teachingPost("/sis/tuition/plans/assignment/review/", [
+        "schedule_id" => $schedule->value,
+        "template_id" => $template["id"],
+        "version" => 0,
+        "reason" => "Fictional HTTP default plan.",
+    ]),
+);
+$decode(
+    $teachingPost("/sis/tuition/plans/confirm/", [
+        "review_token" => $r["review_token"],
+    ]),
+);
+$section = $sis->section(fee: 1000);
+$sis->service->register($student->id, $section->id, true);
+$bill = TuitionLedger::billId($student->id, $sis->term);
+$detail = $sis->tuition()->bill($bill);
+$r = $sis
+    ->tuition()
+    ->reviewInvoice(
+        $bill,
+        $detail["version"],
+        array_map(
+            static fn(array $l): array => [
+                "key" => $l["key"],
+                "minor" => $l["minor"],
+            ],
+            $detail["lines"],
+        ),
+        "2026-08-31",
+        "Fictional HTTP invoice.",
+    );
+$sis->tuition()->confirm($r["review_token"]);
+$path = "/portal/api/tuition/plans/bills/" . $bill->value . "/";
+$owner = $decode($read($path));
+if ($owner["plan"] !== null || !$owner["can_request"]) {
+    throw new RuntimeException("The plan activated without staff acceptance.");
+}
+$decode(
+    $teachingPost($path . "request/", [
+        "operation_id" => $owner["request_operation_id"],
+        "version" => 0,
+        "installment_count" => 3,
+        "first_due_on" => "2026-08-31",
+        "note" => "",
+    ]),
+);
+$request = $decode($read($path))["request"];
+$decode($read("/sis/tuition/plans/requests/"));
+$quote = $get
+    ->withUri(
+        new \Laminas\Diactoros\Uri(
+            "https://campus.example.invalid/sis/tuition/plans/bills/" .
+                $bill->value .
+                "/quote/",
+        ),
+    )
+    ->withQueryParams(["selection" => "default"]);
+$q = $decode($app->router->match($quote));
+$r = $decode(
+    $teachingPost("/sis/tuition/plans/bills/" . $bill->value . "/review/", [
+        "version" => 0,
+        "selection" => "default",
+        "template_id" => null,
+        "request_id" => $request["request_id"],
+        "installments" => $q["definition"]["installments"],
+        "reason" => "Fictional HTTP accepted arrangement.",
+    ]),
+);
+$decode(
+    $teachingPost("/sis/tuition/plans/confirm/", [
+        "review_token" => $r["review_token"],
+    ]),
+);
+$owner = $decode($read($path));
+if (
+    $owner["request"]["status"] !== "accepted" ||
+    $owner["plan"]["status"] !== "active" ||
+    isset($owner["account_id"]) ||
+    isset($owner["plan"]["sources"][0]["source_id"])
+) {
+    throw new RuntimeException("Owner plan privacy or approval was lost.");
+}
+$decode($read("/sis/tuition/plans/templates/"));
+$decode($read("/sis/tuition/plans/templates/" . $template["id"] . "/"));
+$decode($read("/sis/tuition/plans/assignment/" . $schedule->value . "/"));
+$sis->access->actor = $sis->user();
+if (
+    $read($path)->getStatusCode() !== 403 ||
+    $teachingPost($path . "request/", [
+        "operation_id" => EntityId::generate()->value,
+        "version" => 2,
+        "installment_count" => 2,
+        "first_due_on" => "2026-08-31",
+        "note" => "Fictional wrong owner.",
+    ])->getStatusCode() !== 403
+) {
+    throw new RuntimeException("Staff privileges bypassed owner plan scope.");
+}
+$sis->access->actor = $originalSubmissionActor;
+$sis->access->staff = false;
+$sis->access->grants = ["sis:finance:read"];
+if (
+    $read("/sis/tuition/plans/requests/")->getStatusCode() !== 403 ||
+    $teachingPost("/sis/tuition/plans/confirm/", [
+        "review_token" => $r["review_token"],
+    ])->getStatusCode() !== 403
+) {
+    throw new RuntimeException("Missing student/post duties were accepted.");
+}
+$sis->access->staff = true;
+if (
+    $app->router
+        ->match(
+            $post->withUri(
+                new \Laminas\Diactoros\Uri(
+                    "https://campus.example.invalid" . $path . "request/",
+                ),
+            ),
+        )
+        ->getStatusCode() !== 403
+) {
+    throw new RuntimeException("Owner requests lost framework CSRF.");
+}

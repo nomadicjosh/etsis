@@ -60,6 +60,8 @@ window.createWorkspaceTuition = function (ui) {
             button(L.assignment, () => assignment(() => open(pending, after)), "diagram-3"));
         nav.append(button(ui.refundLabels.title, () => ui.refunds().list(() => open(pending, after)), "cash-stack"));
         if (setup()) nav.append(button(ui.refundLabels.policies, () => ui.refunds().policies(() => open(pending, after)), "sliders"));
+        nav.append(button(ui.planLabels.requests, () => ui.plans().requests(() => open(pending, after)), "calendar-check"));
+        if (setup()) nav.append(button(ui.planLabels.templates, () => ui.plans().templates(() => open(pending, after)), "calendar-range"));
         body.append(nav);
         const result = await call(body, `/sis/tuition/bills/?pending=${pending ? "true" : "false"}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
         if (!body.isConnected) return;
@@ -77,7 +79,8 @@ window.createWorkspaceTuition = function (ui) {
         if (!body.isConnected) return;
         for (const r of result.items) body.append(card(r.definition.name, text(r.definition.currency),
             button(L.edit, () => schedule(r, () => schedules(back, after)), "pencil"),
-            button(ui.refundLabels.schedule_default, () => ui.refunds().assignment("schedule", r.id, () => schedules(back, after)), "cash-stack")));
+            button(ui.refundLabels.schedule_default, () => ui.refunds().assignment("schedule", r.id, () => schedules(back, after)), "cash-stack"),
+            button(ui.planLabels.assign, () => ui.plans().assignment(r.id, () => schedules(back, after)), "calendar-range")));
         if (!result.items.length) body.append(text(L.empty));
         if (result.next_after) body.append(button(L.more, () => schedules(back, result.next_after), "chevron-right"));
     }
@@ -192,6 +195,7 @@ window.createWorkspaceTuition = function (ui) {
         if (data.adjustment_minor > 0) body.append(node("p", { class: "alert alert-warning", role: "status" }, L.adjustment));
         const again = () => bill(id, back, after);
         body.append(button(ui.refundLabels.view_bill, () => ui.refunds().list(again, id), "cash-stack"));
+        body.append(button(ui.planLabels.title, () => ui.plans().show(id, again), "calendar-range"));
         if (data.account_id && setup()) body.append(button(ui.refundLabels.account_override,
             () => ui.refunds().assignment("account", data.account_id, again), "sliders"));
         if (data.lines.length && can("sis:finance:post")) {

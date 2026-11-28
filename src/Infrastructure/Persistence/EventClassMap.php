@@ -25,6 +25,10 @@ final class EventClassMap
     {
         return [
             \Domain\Tuition\Event\TuitionScheduleWasPublished::class,
+            \Domain\Tuition\Event\PaymentPlanRequestWasRecorded::class,
+            \Domain\Tuition\Event\PaymentPlanTemplateWasRecorded::class,
+            \Domain\Tuition\Event\PaymentPlanAssignmentWasRecorded::class,
+            \Domain\Tuition\Event\AccountPaymentPlanWasRecorded::class,
             \Domain\Tuition\Event\RefundPolicyWasRecorded::class,
             \Domain\Tuition\Event\RefundAssignmentWasRecorded::class,
             \Domain\Tuition\Event\TuitionAssignmentWasRecorded::class,

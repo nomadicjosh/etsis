@@ -602,7 +602,7 @@ Reporting work is limited to reports **already defined in this roadmap** and per
 - [x] Add [dated registration-charge withdrawal credit schedules](withdrawal-credit-schedules.md#configure-a-schedule) to immutable term/section policies: exact optional percentages, inclusive periods, inherited-source checks, reviewed publication and independent catalog/finance duties. Preserve earlier absent rates and completed decisions.
 - [x] Apply [reviewed withdrawal credits](withdrawal-credit-schedules.md#review-and-confirm-a-withdrawal) atomically in individual/selected staff/owner drops and guided hiatus plans: original enrollment-linked charges, per-charge half-up rounding, earlier active-credit deductions, unchanged flat term fees, minimized previews, original receipts and rollback on final source/audit/authority failures. Reuse existing account events/projections without a migration or cash payout.
 - [x] Require [financial resolution before reinstating a policy-credited withdrawal](withdrawal-credit-schedules.md#resolve-a-withdrawal-credit-before-reinstatement), with no automatic reversal/repricing and unchanged earlier manual-credit semantics.
-- [ ] Complete flat-term/service-fee refund rules, retrospective reassessments and installment arrangements. Invoice tuition/course-fee policies and pending finance review are completed in section 11; account credit and a cash refund remain separate decisions.
+- [ ] Complete flat-term/service-fee refund rules and retrospective reassessments. Reviewed installment arrangements are completed in section 11. Invoice tuition/course-fee policies and pending finance review are completed in section 11; account credit and a cash refund remain separate decisions.
 - [x] Add [reviewed staff-recorded amount corrections](workflow-review.md#correct-a-recorded-amount) in the existing statement: before/after amounts and balances, protected expiring confirmations, exact source/replacement links, immutable original facts, original-result retries and atomic event/projection/audit. Retain explicit provenance only on future manual postings; do not adopt automated or earlier unknown sources. Share the existing account stream and current reporting projection without another table or migration.
 - [x] Add [optional payment methods and receipt references](workflow-review.md#receipt-details), including loan, grant and scholarship. Share the reviewed account-entry editor/service, retain earlier values and amount-replacement lineage, allow attributed corrections/clears, keep money unchanged and restrict references to independently authorized finance reads. Preserve original-result retries and atomic audit/projection position; no new table or migration.
 - [x] Consolidate [reviewed account entries](workflow-review.md#review-a-transaction), including [payment-linked refunds](workflow-review.md#refund-a-payment), [charge credits](workflow-review.md#credit-a-charge), [reversals](workflow-review.md#reverse-an-entry), amount corrections and receipt changes: exact type/amount/reason, current/resulting balances, refund credit before/after, current read/post grants, stale-review refresh preserving inputs and original-result retries after later changes or expiry. Keep action purposes separate through one typed service/editor path; reversal amounts are derived from the selected entry and earlier raw reversals stay unchanged. Retain proof hashes on future reviewed posting/reversal events and reconstruct receipts in the same account stream; preserve earlier events and correction proofs. Keep external money movement and institutional refund policy separate; add no schema, journal or recovery queue.
@@ -834,6 +834,8 @@ You should be able to use etSIS to accept online payments for tuition, fees, app
 ### Payment Plans and Schedule
 Payment plans allow students to pay their invoices in installments. A payment plan can be added to a student's account or by making it a default for a particular tuition schedule. A payment plan will have plan info, eligible charges, and payment schedule. There should also be an option to adjust an individual student's payment plan and recalculations.
 
+- [x] [Reviewed payment plans and student requests](payment-plans.md): versioned currency/eligible-charge templates and schedule defaults; staff-only activation; owner requests with staff acceptance or reasoned decline; exact installment amounts/dates; original invoice/account sources; current coverage, adjustments, reviewed recalculation and cancellation; atomic protected decisions and private staff/owner screens. No student self-enrollment or automatic collection. Automatic debit mandates, late fees and external settlement remain separate.
+
 ### Supported Payment Gateways
 - [ ] Stripe (credit card, debit card, ACH)
 - [ ] Authorize.net (credit card, debit card, ACH)
@@ -851,7 +853,7 @@ Payment plans allow students to pay their invoices in installments. A payment pl
 ## Next implementation stages
 
 **Delivery cadence:** complete a substantial untouched workflow before selecting another narrow extension.
-[Tuition schedules and invoice review](tuition-invoicing.md) now complete the next section 11 milestone. Tuition-specific refund policies and reviewed pending credits are now complete. Continue with installment/payment-plan setup and recalculation; retain aid/ISIR and the other substantial finance items below as open.
+[Tuition schedules and invoice review](tuition-invoicing.md) now complete the next section 11 milestone. Tuition-specific refund policies and reviewed pending credits are now complete. [Payment plans and student requests](payment-plans.md) now complete reviewed installment arrangements. Continue with third-party payer links and receipt delivery; retain aid/ISIR and the other substantial finance items below as open.
 **Course Auditing** (section 2) completes the first major workflow in this cadence: policy,
 reviewed registration, seats, charges, academic exclusions and connected staff/student views.
 **Graduation & credentials** (section 3) now completes reviewed eligibility, individual/bounded group
@@ -881,8 +883,8 @@ protected reservations, final partial capture/cancellation, server reconciliatio
 all enabled card purposes. [Service-fee accounting and processing expenses](service-fee-accounting.md)
 now complete the connected prospective income/liability/expense mappings, source journals and reviewed
 actual expense entries. Continue remaining section 11 settlement/reconciliation, payer/receipt,
-provider/ACH and payment-plan
-workflows. Do not substitute another narrow reporting or notification extension for those milestones.
+provider/ACH and aid/ISIR
+workflows. Reviewed payment plans and owner requests are completed above. Do not substitute another narrow reporting or notification extension for those milestones.
 Establish each milestone's acceptance boundary before implementation.
 Completed extension leaves do not complete their broad parent feature.
 

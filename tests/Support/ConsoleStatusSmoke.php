@@ -82,6 +82,7 @@ try {
                 'check-student-ledger',
                 'check-tuition',
                 'check-tuition-refunds',
+                'check-payment-plans',
                 'check-payment-gateways',
                 'check-person-photos',
                 'check-course-auditing',
@@ -481,6 +482,14 @@ try {
                 static fn() => $gatewayFixture->campus->cipher
             );
             require __DIR__ . '/PaymentGatewayBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-payment-plans') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PaymentGatewayFixture.php';
+            $tuitionFixture = new \Tests\Support\PaymentGatewayFixture();
+            $httpSis = $tuitionFixture->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/PaymentPlanBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-tuition-refunds') {
             $kernel->bootstrap();

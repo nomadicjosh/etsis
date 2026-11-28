@@ -80,3 +80,5 @@ Initial activation refuses existing financial records, including a retained fina
 External GL exports, bank settlement, automated gateway reconciliation, financial-aid awards and revenue-recognition schedules remain separate roadmap work. [Service-fee accounting](service-fee-accounting.md) now supports prospective receipt/recognition/refund journals and reviewed actual processor costs; earlier unmapped fees need explicit opening-position handling. It adds no operational/workforce reports or student notification category.
 
 Selected qualification covers fictional SQLite workflows, actual framework/HTTP providers, CSRF/private/no-debug responses, five-dialect schema compilation, browser reflow/accessibility and the additive installed PostgreSQL migration. It is not a claim of full native business-write, production load, recovery or independent accessibility certification.
+
+[Payment plans](payment-plans.md) retain separate installment decisions and owner-request outcomes in the same protected journal. They do not post account entries or General Ledger journals; existing charge/payment/credit accounting remains authoritative.

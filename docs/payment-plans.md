@@ -1,0 +1,65 @@
+# Payment plans and installments
+
+Payment plans arrange when an institution expects payment of existing invoice charges. Open **Student accounts → Tuition and invoices**. **Payment plan templates** holds reusable arrangements; **Payment plan requests** is the staff review queue. Open a term bill and choose **Payment plan** to arrange or review that account's installments.
+
+Students cannot enroll themselves. They can request an arrangement, view staff's decision and accepted installments, and pay through the existing student account payment workflow. Institutions may also arrange a plan directly without a student request.
+
+## Publish a reusable template
+
+1. Open **Payment plan templates → Create payment plan template**. Enter a name and currency, and select eligible invoiced term tuition, term fees, section fees and/or per-credit fees. Unissued estimates, independent manual charges and application/transcript service fees are outside these plans.
+2. Add one to twelve installments. **Due day from term start** is a calendar-day offset: day 0 is the term start and negative days precede it. Due days must increase. Positive percentages, with up to two decimal places, must total exactly 100 percent.
+3. Give a reason, review the definition and confirm. Editing the draft requires another review. Later publications retain earlier template definitions and do not alter accepted account arrangements.
+4. To suggest this template for a tuition schedule, open **Tuition schedules → Set schedule payment plan default**, choose the template, give a reason, review and confirm. Its currency must match the schedule. **No default payment plan** clears the suggestion.
+
+A schedule default supplies the starting template for staff review. It does not automatically enroll students or change invoices. An individually accepted account arrangement takes precedence for that account until staff explicitly adjusts or cancels it. Changing a schedule default does not replace those arrangements.
+
+Template percentages operate on integer minor currency units. Each installment except the last is rounded down; the last receives the exact remaining amount. Zero amounts are omitted for very small balances. No money is lost to rounding. For example, 100.01 split as 33.33%, 33.33% and 33.34% yields 33.33, 33.33 and 33.35.
+
+## Student request
+
+In **My campus → Student accounts**, open **Review term bill → Payment plan → Request a payment plan**. Enter a preferred installment count, preferred first payment date and an optional note for finance. The account needs an issued invoice and a positive balance. A student can have one pending request per account; after a decision they may submit another request, including a request to revise an active arrangement.
+
+Sending a request creates no payment plan, charge, account credit or automatic payment. Its status is **Awaiting staff review**. The student can return to this screen to see acceptance or decline. A decline includes the explanation staff deliberately shared with the student. Requests and notes remain private to the actual account owner and authorized finance staff. Staff roles do not bypass ownership on a portal route.
+
+There is no student self-enrollment or student confirmation endpoint for activating a plan.
+
+## Staff acceptance or decline
+
+1. Open **Payment plan requests → View payment plan**. Review the student's preferred dates, installment count, note and current account context.
+2. Choose **Review an arrangement for this request**. Select the retained account template, the schedule default or another explicit template, then choose **Load current eligible charges**. A student's preferences are requests; staff determines the arrangement to approve.
+3. Inspect the current eligible outstanding amount. Adjust individual dates and amounts, add or remove installments as needed, and give a reason. One to twelve positive installments must total that exact amount and have ascending current/future dates within ten years. Template dates that are already past must be adjusted deliberately.
+4. Review the complete arrangement and confirm. Plan acceptance and acceptance of the pending request commit together. If a request is pending, it must be included in this review; staff cannot silently leave it pending while activating another arrangement.
+
+To decline instead, choose **Decline payment plan request**. Enter **Explanation for the student**, review and confirm. This explanation is shared with the student. Decline preserves the request and changes neither an existing plan nor the account balance.
+
+Without a pending request, staff can use **Arrange installments** directly on the term bill's payment-plan screen. No institution policy or plan is enabled by the migration.
+
+## Balances, coverage and payments
+
+Eligible amounts come from genuine issued invoice charges, including actual invoice discounts. Accepted source-linked credits reduce those charges; pending refund proposals have no balance effect. Reviewed charge corrections follow their actual recorded correction chain without replacing the original invoice. Reversed charges no longer contribute to the eligible balance.
+
+Payments are recorded on the student account. The plan does not claim that a receipt paid a particular invoice or installment. Its conservative coverage calculation lets other account charges take precedence, then estimates the remaining plan amount as the lesser of its eligible source charges and the positive account balance. Coverage reduces the earliest installments first. It includes payments and charge reductions, so **Covered by account activity** is distinct from an individual payment receipt.
+
+Students return to **Student accounts → Pay bill** and enter the desired outstanding installment amount. Existing checkout authorization, currency checks, account-balance limits, protected reservations and provider qualification continue to apply. A plan does not initiate automatic collection, store payment credentials, add finance charges or waive overdue balances. Existing invoices retain their original issued due dates; accepted installment dates are a separate arrangement.
+
+Subsequent payment reversals or additional account activity can reopen estimated installment coverage. A zero remaining amount displays **Covered in full** without manufacturing another financial decision. This is current account information, not a historical cash-allocation reconstruction or an external settlement statement.
+
+## Adjust, recalculate or cancel
+
+Choose **Adjust or recalculate installments** on the account's payment-plan screen. **Use the retained plan template** preserves the original template publication. **Use schedule default** or **Choose another template** deliberately selects the current published alternative. Load current eligible charges, review the new dates/amounts and confirm with a reason.
+
+Recalculation schedules the currently outstanding eligible amount as a new arrangement. Prior schedules remain protected historical facts. New invoices are not silently added to an existing arrangement; **Additional eligible charges need a reviewed recalculation** identifies that boundary. If account activity increases the covered source balance beyond the accepted schedule, the screen requests recalculation for that excess as well. Original accepted retries cannot replace a newer arrangement.
+
+**Cancel payment plan** records a reviewed, reasoned cancellation. It leaves the original invoice, charges, payments and account balance unchanged. Staff can later review a new arrangement. Cancellation does not resolve a separate pending student request; staff must accept or decline that request explicitly.
+
+Use **Open original invoice** to inspect a retained charge source; **Back to payment plan** returns to the arrangement. Normal **Back** navigation returns to the term bill or request queue.
+
+## Authorization and historical protection
+
+Staff reads require `sis:finance:read` and `sis:student:read`. Plan acceptance, adjustments, cancellation and request decisions additionally require `sis:finance:post`. Publishing templates and schedule defaults also requires `sis:finance:ledger`. Current duties apply at confirmation and original accepted retries. No roles are granted automatically.
+
+New reviews are actor-bound, encrypted and expire after twenty minutes. Changed account/bill positions, template/default publications, plan versions, request decisions or lost duties require another review. Confirmation uses person/student/finance locks, expected versions, original operation receipts and mandatory audit. Failed or stale acceptance rolls back both the arrangement and request decision. An accepted original request or confirmation remains safely retryable after later decisions or expiry, with current ownership/authority checks.
+
+Template/default publications, account arrangements and request decisions use the existing protected event journal. Four ULID header/index tables contain verified routing, status, version and source hashes; request notes and arrangement details are protected journal payloads. No separate authoritative event store or historical opening data is created. Reads do not write financial facts. Lists use twenty-record keyset pages; the request queue shares a bounded replay allowance. Customer routes are private/no-store, suppress debug collectors and retain framework CSRF on browser mutations. Drafts and review proofs stay out of browser storage.
+
+Automatic debit mandates, late-fee rules, external settlement, aid/ISIR, third-party payer links and receipt emailing remain separate roadmap workflows. No notification or report is added by payment plans.
