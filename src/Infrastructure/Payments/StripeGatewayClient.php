@@ -63,6 +63,9 @@ final readonly class StripeGatewayClient implements GatewayClient
             'transcript' => [trans('Official transcript fee'), '/portal/student/transcripts/'],
             default => throw new InvalidArgumentException('Invalid payment purpose.'),
         };
+        if (($p['payer_link_id'] ?? null) !== null) {
+            $return = '/payer/';
+        }
         $client = $this->client($c['secret']);
         try {
             $session = $client->checkout->sessions->create([

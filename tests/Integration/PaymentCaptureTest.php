@@ -272,7 +272,8 @@ final class PaymentCaptureTest extends TestCase
             $s->transactions,
             $s->audit,
             $s->clock,
-            $f->gateway
+            $f->gateway,
+            $s->paymentReceipts()
         );
     }
 

@@ -24,6 +24,8 @@ The activity drawer has a return control, twenty-item pages, **Refresh payment a
 
 Ordinary receipt corrections, charge credits, reversals, other payments and fee waivers cannot reduce the outstanding balance below an active capture reservation. A conflicting change receives an explanation to wait for verification or ask student accounts to review the activity. Once the payment is posted or zero-receipt cancellation is verified, normal finance workflows can proceed. There is no timer or staff shortcut that silently releases a reservation with an uncertain provider outcome.
 
+Student **Pay bill** and [shared term-account links](third-party-payments.md) now accept partial amounts and optional student/payer email receipts. A shared link remains tied to its one term after that term ends. Owner and payer sessions share the protected capture ceiling while keeping their checkout URLs separate. Requested emails queue only after actual posting, with uncertain delivery requiring deliberate staff review.
+
 ## Enable server processing
 
 Complete [named payment-connection setup](payment-gateways.md), purpose routing and the installation's existing scheduler setup before enabling new checkouts. The scheduler runs a single-instance `sis:payments:process --apply --limit=1` each minute. Operators can run that command through the normal application console; omitting `--apply` only displays usage. An explicit batch can contain one to three attempts. The worker starts no further attempt after its forty-second processing budget; individual provider calls have twelve-second request and four-second connection timeouts. Use the default batch for a small installation.

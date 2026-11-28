@@ -1648,6 +1648,24 @@ final class SisFixture
             $this->applicationRevisions(),
         );
     }
+    public function paymentSharing(): \Domain\Payments\Service\PaymentSharingLedger
+    {
+        $history = EventStoreFixture::history($this->connection->queryBuilder());
+        return new \Domain\Payments\Service\PaymentSharingLedger(new \Infrastructure\Persistence\Repository\SqlPaymentSharingRepository($this->sql), $history, $history);
+    }
+    public function payerLinks(?\Domain\Audit\Repository\AuditTrail $audit = null): \Domain\Payments\Service\PayerLinkService
+    {
+        require_once __DIR__ . '/FictionalGatewayPolicy.php';
+        return new \Domain\Payments\Service\PayerLinkService($this->paymentSharing(), $this->accounts, $this->admissions, $this->registration,
+            $this->ledgerControl()->records, $this->access, $this->transactions, $audit ?? $this->audit, $this->clock, $this->dropCipher,
+            EventStoreFixture::history($this->connection->queryBuilder()), new \Tests\Support\FictionalGatewayPolicy());
+    }
+    public function paymentReceipts(?\Domain\Audit\Repository\AuditTrail $audit = null): \Domain\Payments\Service\PaymentReceiptService
+    {
+        return new \Domain\Payments\Service\PaymentReceiptService($this->paymentSharing(), $this->accounts,
+            new \Infrastructure\Persistence\Repository\SqlPaymentRepository($this->sql), $this->access, $this->financialCommands(),
+            $this->transactions, $audit ?? $this->audit, $this->clock, $this->dropCipher);
+    }
     public function paymentPlans(?\Domain\Audit\Repository\AuditTrail $audit = null): \Domain\Tuition\Service\PaymentPlanService
     {
         return new \Domain\Tuition\Service\PaymentPlanService(

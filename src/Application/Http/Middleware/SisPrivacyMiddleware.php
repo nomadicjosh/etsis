@@ -39,7 +39,7 @@ final class SisPrivacyMiddleware implements MiddlewareInterface
         $path = rawurldecode($request->getUri()->getPath());
 
         return $path === '/'
-        || preg_match('~(?:^|/)(?:sis|admin|portal|login|register|auth|create|logout)(?:/|$)~i', $path) === 1;
+        || preg_match('~(?:^|/)(?:sis|admin|portal|payer|login|register|auth|create|logout)(?:/|$)~i', $path) === 1;
     }
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface

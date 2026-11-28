@@ -26,6 +26,7 @@ final class AppServiceProvider extends CodefyServiceProvider
             'registration.throttle',
             \Application\Http\Middleware\PublicRegistrationThrottleMiddleware::class,
         );
+        $this->codefy->alias('payer.throttle', \Application\Http\Middleware\PayerThrottleMiddleware::class);
         $this->codefy->share(new FileLocker($this->codefy->storagePath() . '/scheduler-locks'));
         $this->codefy->alias(Locker::class, FileLocker::class);
     }

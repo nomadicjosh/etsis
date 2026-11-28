@@ -27,7 +27,9 @@
     }) : null;
     void notifications?.loadPreferences();
     const feedbackText = (key, fallback) => notificationLabels[key] || fallback;
-    const paymentActivity = window.createPaymentActivity({ node: el, request, task, labels: config.payment_activity_labels,
+    const accountPayments = window.createAccountPayments({ node: el, request, task, labels: config.payment_sharing_labels,
+        open: title => { const body = el('div'); dialog(title, body); return body; } });
+    const paymentActivity = window.createPaymentActivity({ node: el, request, task, labels: config.payment_activity_labels, receiptLabels: config.payment_sharing_labels,
         prefix: "/portal/api", open: title => { const body = el("div"); dialog(title, body); return body; } });
     const serviceFees = window.createServiceFees({ activity: (kind, id, back = null) => {
         const previous = [...one('#campus-dialog-body').childNodes], heading = one('#campus-dialog-title').textContent;
@@ -2556,6 +2558,7 @@
                         'div',
                         { class: 'campus-actions mt-3' },
                         button(config.payment_activity_labels.title, () => paymentActivity.open('account', account.id, async () => { bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(); await renderService(); })),
+                        button(config.payment_sharing_labels.share, () => accountPayments.link(account, () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide())),
                         button('View statement', async () => {
                             const statement = await request(
                                 `/portal/api/accounts/${account.id}/`,
@@ -2599,7 +2602,7 @@
                                   'Pay bill',
                                   async () => {
                                       const status = await request(
-                                          '/portal/api/payments/status/',
+                                          `/portal/api/payments/status/?account_id=${encodeURIComponent(account.id)}`,
                                       );
                                       if (!status.enabled) {
                                           dialog(
@@ -2617,49 +2620,8 @@
                                           );
                                           return;
                                       }
-                                      dialog(
-                                          'Review your payment',
-                                          el(
-                                              'p',
-                                              {},
-                                              `${termName(account.term_id)} · ${amount(balance, account.currency)}`,
-                                          ),
-                                          el(
-                                              'p',
-                                              {},
-                                              config.payment_activity_labels.intro,
-                                          ),
-                                          button(
-                                              'Continue to secure checkout',
-                                              async () => {
-                                                  const checkout =
-                                                      await request(
-                                                          '/portal/api/payments/checkout/',
-                                                          'POST',
-                                                          {
-                                                              account_id:
-                                                                  account.id,
-                                                              payment_id:
-                                                                  me.payment_id,
-                                                          },
-                                                      );
-                                                  const url = new URL(
-                                                      checkout.url,
-                                                  );
-                                                  if (
-                                                      url.protocol !==
-                                                          'https:' ||
-                                                      url.hostname !==
-                                                          'checkout.stripe.com'
-                                                  )
-                                                      throw new Error(
-                                                          'The payment provider returned an unexpected checkout destination.',
-                                                      );
-                                                  location.assign(url.href);
-                                              },
-                                              true,
-                                          ),
-                                      );
+                                      await accountPayments.ownerPay(account, me.payment_id, termName(account.term_id),
+                                          () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(), status.pending);
                                   },
                                   true,
                               )

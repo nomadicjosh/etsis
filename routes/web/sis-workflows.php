@@ -1452,6 +1452,11 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/sis/payment-setup/review/{kind}/', [$gateways, 'review'])
         ->name('sis.payment_setup.review');
     $router->map(['POST'], '/sis/payment-setup/confirm/', [$gateways, 'confirm'])->name('sis.payment_setup.confirm');
+    $receipts = \Application\Http\Controller\PayerPaymentController::class;
+    $router->map(['POST'], '/sis/payment-receipts/{id}/review/', [$receipts, 'reviewResend'])
+        ->name('sis.payment_receipts.review');
+    $router->map(['POST'], '/sis/payment-receipts/confirm/', [$receipts, 'confirmResend'])
+        ->name('sis.payment_receipts.confirm');
     $activity = \Application\Http\Controller\PaymentActivityController::class;
     $router->map(['GET'], '/sis/payment-activity/{kind}/{id}/', [$activity, 'staffShow'])
         ->name('sis.payment_activity.show');
@@ -1460,7 +1465,8 @@ return static function (Psr7Router $router): void {
     $accounting = \Application\Http\Controller\SisAccountingController::class;
     $plans = \Application\Http\Controller\PaymentPlanController::class;
     $router->map(['GET'], '/sis/tuition/plans/requests/', [$plans, 'requests'])->name('sis.tuition.plans.requests');
-    $router->map(['POST'], '/sis/tuition/plans/bills/{id}/decline/', [$plans, 'reviewDecline'])->name('sis.tuition.plans.decline');
+    $router->map(['POST'], '/sis/tuition/plans/bills/{id}/decline/', [$plans, 'reviewDecline'])
+        ->name('sis.tuition.plans.decline');
     $router->map(['GET'], '/sis/tuition/plans/bills/{id}/', [$plans, 'show'])
         ->name('sis.tuition.plans.show');
     $router->map(['GET'], '/sis/tuition/plans/templates/', [$plans, 'templates'])

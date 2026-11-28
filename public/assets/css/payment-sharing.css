@@ -1,0 +1,16 @@
+.payment-sharing-shell { max-width: 44rem; min-width: 0; }
+.payment-sharing-shell .card, .payment-sharing-shell .card-body { min-width: 0; overflow-wrap: anywhere; }
+.payment-sharing-shell .form-control, .payment-sharing-shell .btn { max-width: 100%; }
+.payment-sharing-shell .btn { white-space: normal; text-align: left; }
+.payment-sharing-shell :focus-visible { outline: 3px solid #1b6bb5; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .payment-sharing-shell * { scroll-behavior: auto; transition: none; } }
+
+.payment-sharing-shell .text-secondary, .payment-sharing-shell .form-text { color: #495a6b !important; }
+.payment-sharing-shell .btn-outline-primary {
+    --bs-btn-color: #1554a0;
+    --bs-btn-border-color: #1554a0;
+    --bs-btn-hover-bg: #1554a0;
+    --bs-btn-hover-border-color: #1554a0;
+    --bs-btn-active-bg: #1554a0;
+    --bs-btn-active-border-color: #1554a0;
+}

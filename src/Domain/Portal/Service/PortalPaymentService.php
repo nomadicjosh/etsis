@@ -6,9 +6,13 @@ namespace Domain\Portal\Service;
 
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\Repository\AccountRepository;
-use Domain\Finance\ValueObject\AccountId;
+use Domain\Payments\Service\PayerLinkService;
+use Domain\Payments\Service\PaymentSharingLedger;
+use Domain\Payments\ValueObject\CaptureState;
+use Domain\Payments\ValueObject\ReceiptChoice;
 use Domain\Portal\Repository\CampusRepository;
 use Domain\Portal\Repository\PaymentRepository;
+use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -28,69 +32,316 @@ final readonly class PortalPaymentService
         private AuditTrail $audit,
         private Clock $clock,
         private HostedCheckout $hosted,
+        private PayerLinkService $links,
+        private PaymentSharingLedger $sharing,
     ) {
     }
-
     public function enabled(): bool
     {
         $this->access->authenticatedUserId();
         return $this->gateway->enabled();
     }
-
-    public function checkout(EntityId $id, EntityId $account): string
+    public function pending(EntityId $account): ?array
     {
+        $owner = $this->access->authenticatedUserId();
+        $this->campus->requireOwnedAccount($owner, $account);
+        $r = $this->payments->active(
+            $account,
+            $this->clock->now()->getTimestamp() + 60,
+        );
+        if ($r !== null) {
+            if (
+                $r["owner_user_id"] !== $owner->value ||
+                $r["purpose"] !== "account"
+            ) {
+                throw new AccessDeniedException();
+            }
+            $this->sharing->checkout($r);
+        }
+        $this->campus->requireOwnedAccount($owner, $account);
+        if ($this->access->authenticatedUserId()->value !== $owner->value) {
+            throw new AccessDeniedException();
+        }
+        return $r === null
+        ? null
+        : ["amount_minor" => (int) $r["amount_minor"]];
+    }
+    public function resume(EntityId $account): string
+    {
+        $this->pending($account) ??
+        throw new DomainException(
+            "No original owner checkout is available.",
+        );
+        $r =
+        $this->payments->active(
+            $account,
+            $this->clock->now()->getTimestamp() + 60,
+        ) ??
+        throw new DomainException(
+            "No original owner checkout is available.",
+        );
+        $c = $this->sharing->checkout($r);
+        $d = $c["definition"] ?? null;
+        return $this->checkout(
+            new EntityId($r["id"]),
+            $account,
+            (int) $r["amount_minor"],
+            new ReceiptChoice(
+                $d["email_student"] ?? false,
+                $d["email_payer"] ?? false,
+                $d["payer_email"] ?? null,
+            ),
+        );
+    }
+    public function checkout(
+        EntityId $id,
+        EntityId $account,
+        ?int $minor = null,
+        ?ReceiptChoice $receipts = null,
+    ): string {
         $user = $this->access->authenticatedUserId();
         $this->campus->requireOwnedAccount($user, $account);
-        if (!$this->gateway->enabled()) {
-            throw new DomainException('Online payments are not configured. Contact student accounts.');
-        }
-        $record = $this->transactions->run(function () use ($id, $account, $user): array {
-            // Serialize checkout creation for an owner, including separate browser tabs.
-            $this->campus->lockPerson($this->campus->personForUser($user));
-            $existing = $this->payments->find($id);
-            if (
-                $existing !== null && ($existing['account_id'] !== $account->value
-                || $existing['owner_user_id'] !== $user->value
-                || $existing['purpose'] !== 'account' || $existing['fee_id'] !== null)
-            ) {
-                throw new AccessDeniedException('Access denied.');
-            }
-            $now = $this->clock->now()->getTimestamp();
-            if ($existing !== null) {
-                if ($existing['status'] !== 'pending' || (int) $existing['expires_at'] <= $now + 60) {
-                    throw new DomainException('This checkout has completed or expired. Reload your account.');
-                }
-                return $existing;
-            }
-            $active = $this->payments->active($account, $now + 60);
-            if ($active !== null) {
-                if (
-                    $active['owner_user_id'] !== $user->value || $active['purpose'] !== 'account'
-                    || $active['fee_id'] !== null
-                ) {
-                    throw new AccessDeniedException('Access denied.');
-                }
-                return $active;
-            }
-            $balance = $this->accounts->get(new AccountId($account->value))->balance();
-            if ($balance->minor <= 0) {
-                throw new DomainException('There is no outstanding balance to pay.');
-            }
-            $record = ['purpose' => 'account', 'fee_id' => null,
-                'account_id' => $account->value, 'owner_user_id' => $user->value,
-                'amount_minor' => $balance->minor, 'currency' => $balance->currency,
-                // A unique non-null placeholder also works with SQL Server's nullable unique semantics.
-                'session_id' => 'pending:' . $id->value, 'status' => 'pending', 'expires_at' => $now + 3600];
-            $record = $this->gateway->prepare($id, $record);
-            $this->payments->add($id, $record);
-            $this->audit->record($user, 'payment.checkout_requested', $id);
-            return ['id' => $id->value] + $record;
-        });
+        $record = $this->stage(
+            $id,
+            $account,
+            $user,
+            $minor,
+            $receipts ?? new ReceiptChoice(),
+        );
         $url = $this->hosted->open($record);
         $this->campus->requireOwnedAccount($user, $account);
         if ($this->access->authenticatedUserId()->value !== $user->value) {
             throw new AccessDeniedException();
         }
         return $url;
+    }
+    /** The session coordinator authenticates its encrypted browser claim before invoking this action. */
+    public function payerCheckout(
+        EntityId $id,
+        array $grant,
+        #[\SensitiveParameter] string $session,
+        int $minor,
+        ReceiptChoice $receipts,
+    ): string {
+        $s = $this->links->authorized($grant);
+        $account = new EntityId((string) $s["account"]->aggregateId());
+        $record = $this->stage(
+            $id,
+            $account,
+            $s["owner"],
+            $minor,
+            $receipts,
+            $grant,
+            hash("sha256", $session),
+        );
+        $url = $this->hosted->open($record);
+        $this->links->authorized($grant);
+        return $url;
+    }
+    private function sameIntent(
+        array $record,
+        ?int $minor,
+        ReceiptChoice $choices,
+        ?array $grant,
+        ?string $session,
+    ): void {
+        $ctx = $this->sharing->checkout($record);
+        $d = $ctx["definition"] ?? null;
+        if ($minor !== null && (int) $record["amount_minor"] !== $minor) {
+            throw new DomainException(
+                "Finish the earlier checkout before changing the payment amount.",
+            );
+        }
+        if (
+            ($grant === null) !==
+                (($record["payer_link_id"] ?? null) === null) ||
+            ($d === null && ($choices->student || $choices->payer)) ||
+            ($d !== null &&
+                ($d["email_student"] !== $choices->student ||
+                    $d["email_payer"] !== $choices->payer ||
+                    $d["payer_email"] !== $choices->payerEmail ||
+                    $d["session_hash"] !== $session ||
+                    $d["link_event_id"] !== ($grant["event_id"] ?? null)))
+        ) {
+            throw new DomainException(
+                "Finish the earlier checkout before changing its payer or receipt choices.",
+            );
+        }
+    }
+    private function stage(
+        EntityId $id,
+        EntityId $account,
+        EntityId $owner,
+        ?int $minor,
+        ReceiptChoice $receipts,
+        ?array $grant = null,
+        ?string $session = null,
+    ): array {
+        if (!$this->gateway->enabled()) {
+            throw new DomainException(
+                "Online payments are not configured. Contact student accounts.",
+            );
+        }
+        return $this->transactions->run(function () use (
+            $id,
+            $account,
+            $owner,
+            $minor,
+            $receipts,
+            $grant,
+            $session,
+        ): array {
+            $s = $this->links->scope($account);
+            $this->links->lock($s);
+            $s = $this->links->scope($account);
+            if ($s["owner"]->value !== $owner->value) {
+                throw new AccessDeniedException();
+            }
+            if ($grant !== null) {
+                $this->links->authorized($grant);
+            } else {
+                $this->campus->requireOwnedAccount($owner, $account);
+                if (
+                    $this->access->authenticatedUserId()->value !==
+                    $owner->value
+                ) {
+                    throw new AccessDeniedException();
+                }
+            }
+            $existing = $this->payments->find($id);
+            $now = $this->clock->now()->getTimestamp();
+            if ($existing !== null) {
+                if (
+                    $existing["account_id"] !== $account->value ||
+                    $existing["owner_user_id"] !== $owner->value ||
+                    $existing["purpose"] !== "account" ||
+                    $existing["fee_id"] !== null
+                ) {
+                    throw new AccessDeniedException();
+                }
+                $this->sameIntent(
+                    $existing,
+                    $minor,
+                    $receipts,
+                    $grant,
+                    $session,
+                );
+                if (
+                    $existing["status"] !== "pending" ||
+                    (int) $existing["expires_at"] <= $now + 60
+                ) {
+                    throw new DomainException(
+                        "This checkout has completed or expired. Reload your account.",
+                    );
+                }
+                return $existing;
+            }
+            $active =
+                $grant === null
+                    ? $this->payments->active($account, $now + 60)
+                    : null;
+            if ($active !== null) {
+                if (
+                    $active["owner_user_id"] !== $owner->value ||
+                    $active["purpose"] !== "account" ||
+                    $active["fee_id"] !== null
+                ) {
+                    throw new AccessDeniedException();
+                }
+                $this->sameIntent($active, $minor, $receipts, null, null);
+                return $active;
+            }
+            if (
+                $grant !== null &&
+                $this->payments->openPayers($account, $now) >= 5
+            ) {
+                throw new DomainException(
+                    "Several payer checkouts are already open. Wait for verification before starting another.",
+                );
+            }
+            $balance = $s["account"]->balance();
+            $available = max(
+                0,
+                $balance->minor - CaptureState::held($s["account"]->captures()),
+            );
+            $minor ??= $available;
+            if ($minor < 1 || $minor > $available) {
+                throw new DomainException(
+                    "Choose a positive payment within the current unreserved account balance.",
+                );
+            }
+            $d = [
+                "payment_id" => $id->value,
+                "account_id" => $account->value,
+                "student_id" => $s["student"]->id->value,
+                "person_id" => $s["person"]->id->value,
+                "owner_id" => $owner->value,
+                "term_id" => $s["account"]->termId()->value,
+                "origin" => $grant === null ? "owner" : "payer",
+                "link_id" => $grant["id"] ?? null,
+                "link_event_id" => $grant["event_id"] ?? null,
+                "session_hash" => $session,
+                "minor" => $minor,
+                "currency" => $balance->currency,
+                "student_email" => $receipts->student
+                    ? $this->sharing->records->ownerEmail($owner)
+                    : null,
+                "payer_email" => $receipts->payerEmail,
+                "email_student" => $receipts->student,
+                "email_payer" => $receipts->payer,
+            ];
+            $reason =
+                $grant === null
+                    ? "Student requested a term-account checkout and selected receipt delivery."
+                    : "An external payer used the student-authorized term-account link and selected receipt delivery.";
+            $ctx = $this->sharing->record(
+                "checkout",
+                $id,
+                $d,
+                0,
+                new EventContext(
+                    $owner,
+                    $this->clock->now(),
+                    $id,
+                    $grant === null ? null : new EntityId($grant["event_id"]),
+                    reason: $reason,
+                ),
+            );
+            $record = [
+                "purpose" => "account",
+                "fee_id" => null,
+                "account_id" => $account->value,
+                "owner_user_id" => $owner->value,
+                "amount_minor" => $minor,
+                "currency" => $balance->currency,
+                "session_id" => "pending:" . $id->value,
+                "status" => "pending",
+                "expires_at" => $now + 3600,
+                "context_event_id" => $ctx["event_id"],
+                "payer_link_id" => $grant["id"] ?? null,
+            ];
+            $record = $this->gateway->prepare($id, $record);
+            $this->payments->add($id, $record);
+            $this->audit->record(
+                $owner,
+                $grant === null
+                    ? "payment.checkout_requested"
+                    : "payment.payer_checkout_requested",
+                $id,
+            );
+            $final = $this->links->scope($account);
+            if (
+                $final["owner"]->value !== $owner->value ||
+                $final["account"]->playhead() !== $s["account"]->playhead()
+            ) {
+                throw new AccessDeniedException();
+            }
+            if ($grant !== null) {
+                $this->links->authorized($grant);
+            } else {
+                $this->campus->requireOwnedAccount($owner, $account);
+            }
+            return ["id" => $id->value] + $record;
+        });
     }
 }

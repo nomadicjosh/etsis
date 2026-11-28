@@ -1,0 +1,59 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans_html;
+
+$language = \Codefy\Framework\Helpers\config('app.language', 'en');
+$labels = require dirname(__DIR__) . '/shared/payment-sharing-labels.php';
+?>
+<!doctype html>
+<html lang="<?= htmlspecialchars((string) $language, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="referrer" content="no-referrer">
+        <title><?= trans_html('Pay a term account') ?></title>
+        <link rel="stylesheet" href="/assets/vendor/bootstrap.min.css">
+        <link rel="stylesheet" href="/assets/vendor/icons/bootstrap-icons.min.css">
+        <link rel="stylesheet" href="/assets/css/payment-sharing.css">
+        <script src="/assets/js/payer.js"></script>
+        <script defer src="/assets/js/account-payments.js"></script>
+    </head>
+    <body class="bg-light">
+        <main id="payer-main" class="container py-4 py-md-5">
+            <div class="payment-sharing-shell mx-auto">
+                <header class="mb-4">
+                    <i class="bi bi-shield-lock text-primary fs-2" aria-hidden="true"></i>
+                    <h1 class="h3 mt-2"><?= trans_html('Pay a term account') ?></h1>
+                    <p class="text-secondary">
+                        <?= trans_html('Use the payment link shared with you to contribute toward one term account.') ?>
+                    </p>
+                </header>
+                <div id="payer-feedback" role="status" aria-live="polite"></div>
+                <section id="payer-content" aria-busy="true">
+                    <p><?= trans_html('Loading payment information…') ?></p>
+                </section>
+                <noscript>
+                    <p>
+                        <?= trans_html('JavaScript is required to open a shared payment link and use secure checkout.') ?>
+                    </p>
+                </noscript>
+                <p class="small text-secondary mt-4">
+                    <?= trans_html(
+                        'This page provides limited payment access. It does not create a student sign-in account.'
+                    ) ?>
+                </p>
+            </div>
+        </main>
+        <form id="payer-csrf" hidden>
+            <?= $csrfMarkup ?? csrf_field() ?>
+        </form>
+        <script id="payer-config" type="application/json"><?=
+            json_encode(
+                $labels,
+                JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR
+            )
+        ?></script>
+    </body>
+</html>

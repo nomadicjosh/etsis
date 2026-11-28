@@ -22,11 +22,22 @@ final readonly class SqlPaymentRepository implements PaymentRepository
     public function active(EntityId $account, int $now): ?array
     {
         $q = $this->sql->quote(...);
-        return $this->sql->fetch('SELECT * FROM ' . $q('sis_portal_payments') . ' WHERE '
+        return $this->sql->fetch(
+            'SELECT * FROM ' . $q('sis_portal_payments') . ' WHERE '
             . $q('account_id') . ' = ? AND ' . $q('status') . " = 'pending' AND " . $q('expires_at')
-            . ' > ? ORDER BY ' . $q('id') . ' DESC', [$account->value, $now], 1)[0] ?? null;
+            . ' > ? AND ' . $q('payer_link_id') . ' IS NULL ORDER BY ' . $q('id') . ' DESC',
+            [$account->value, $now],
+            1
+        )[0] ?? null;
     }
 
+    public function openPayers(EntityId $account, int $now): int
+    {
+        $q = $this->sql->quote(...);
+        return count($this->sql->fetch('SELECT ' . $q('id') . ' FROM ' . $q('sis_portal_payments') . ' WHERE '
+            . $q('account_id') . ' = ? AND ' . $q('payer_link_id') . ' IS NOT NULL AND ' . $q('status') . ' = ? AND '
+            . $q('expires_at') . ' > ?', [$account->value, 'pending', $now], 5));
+    }
     public function activeFee(EntityId $fee, int $now): ?array
     {
         $q = $this->sql->quote(...);

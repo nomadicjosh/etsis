@@ -131,6 +131,7 @@ final class StudentAccount extends EventSourcedAggregate
     }
 
     private array $captureStates = [];
+    private array $checkoutOrigins = [];
     private array $invoiceCharges = [];
 
     public function captures(): array
@@ -138,7 +139,7 @@ final class StudentAccount extends EventSourcedAggregate
         return $this->captureStates;
     }
 
-    public function reserveCapture(array $plan): void
+    public function reserveCapture(array $plan, ?array $checkout = null): void
     {
         $old = $this->captureStates[$plan['payment_id']] ?? null;
         if ($old !== null) {
@@ -157,6 +158,7 @@ final class StudentAccount extends EventSourcedAggregate
             $this->aggregateId(),
             $plan,
             [Metadata::AGGREGATE_TYPE => 'student_account']
+                + ($checkout === null ? [] : ['payment_checkout' => $checkout])
         ));
     }
 
@@ -204,6 +206,19 @@ final class StudentAccount extends EventSourcedAggregate
     protected function whenAccountPaymentCaptureWasReserved(
         \Domain\Finance\Event\AccountPaymentCaptureWasReserved $event,
     ): void {
+        $ref = $event->metadata()['payment_checkout'] ?? null;
+        if ($ref !== null) {
+            \Domain\Payments\ValueObject\PayerSchema::reference($ref);
+            if (
+                $ref['payment_id'] !== $event->payload()['payment_id']
+                || $ref['account_id'] !== (string) $this->aggregateId()
+                || $ref['owner_id'] !== $event->payload()['owner_id']
+            ) {
+                throw new DomainException('The checkout reference does not match its captured account.');
+            }
+            $this->checkoutOrigins[$ref['payment_id']] = $ref['origin'];
+        }
+
         $this->captureStates = \Domain\Payments\ValueObject\CaptureState::reserve(
             $this->captureStates,
             $event->payload(),
@@ -271,7 +286,8 @@ final class StudentAccount extends EventSourcedAggregate
             ["reversed" => isset($this->reversedOperations[$id])] +
             $this->correctionLinks($id) +
             $this->chargeLinks($id) +
-            $this->refundLinks($id) + $this->registrationLinks($id) + $this->chargeSource($id);
+            $this->refundLinks($id) + $this->registrationLinks($id) + $this->chargeSource($id)
+            + (isset($this->checkoutOrigins[$id]) ? ['payment_origin' => $this->checkoutOrigins[$id]] : []);
             $entries[] = ["operation_id" => $id] + $entry + $flags;
         }
 

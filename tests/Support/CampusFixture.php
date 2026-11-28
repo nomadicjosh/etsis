@@ -148,7 +148,9 @@ final class CampusFixture
             $gateway,
             $s->transactions,
             $audit ?? $s->audit,
-            $s->clock
+            $s->clock,
+            $s->paymentSharing(),
+            $s->paymentReceipts()
         );
         return new \Domain\Payments\Service\CaptureWorker($this->payments, $gateway, $ledger, $s->transactions, $s->clock);
     }
@@ -289,6 +291,7 @@ final class CampusFixture
             $f->audit,
             $f->clock,
             new \Domain\Portal\Service\HostedCheckout($this->payments, $this->gateway, $this->cipher, $f->transactions, $f->clock),
+            $f->payerLinks(), $f->paymentSharing(),
         );
         $this->confirmation = new PaymentConfirmationService(
             $this->gateway,

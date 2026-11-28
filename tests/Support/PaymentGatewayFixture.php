@@ -143,7 +143,9 @@ final class PaymentGatewayFixture
             $s->transactions,
             $s->audit,
             $s->clock,
-            $hosted
+            $hosted,
+            $s->payerLinks(),
+            $s->paymentSharing()
         );
         $confirmation = new \Domain\Portal\Service\PaymentConfirmationService(
             $this->gateway,
@@ -154,6 +156,23 @@ final class PaymentGatewayFixture
         return [$id, $checkout, $confirmation];
     }
 
+    public function payers(
+        \Domain\Portal\Service\PortalPaymentService $checkout,
+    ): \Domain\Payments\Service\PayerSessionService {
+        $s = $this->sis;
+        return new \Domain\Payments\Service\PayerSessionService(
+            $s->payerLinks(),
+            $s->paymentSharing(),
+            $this->campus->payments,
+            $checkout,
+            $this->gateway,
+            $s->paymentReceipts(),
+            $s->dropCipher,
+            $s->clock,
+            $s->transactions,
+            $s->audit
+        );
+    }
     public function notification(EntityId $payment, string $secret = 'whsec_fictional', ?array $changes = null): array
     {
         $row = $this->campus->payments->find($payment);

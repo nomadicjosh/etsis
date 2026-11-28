@@ -2,7 +2,7 @@
 
 Open **Student accounts → Payment gateways**. The tool is also available from **Journals**, **Chart of accounts**, and their record drawers. A staff member needs both `sis:payments:configure` and `sis:finance:ledger`; creating the permission definition does not grant it to a role or account.
 
-This workflow supports named Stripe connections for hosted credit/debit card payments. Assign a connection independently to **Student account · Tuition and fees**, **Application fee**, or **Official transcript fee**, for each currency. Multiple connections can use different merchants or clearing accounts. ACH, Authorize.net, PayPal, donations, payment plans and third-party payer access remain separate roadmap work.
+This workflow supports named Stripe connections for hosted credit/debit card payments. Assign a connection independently to **Student account · Tuition and fees**, **Application fee**, or **Official transcript fee**, for each currency. Multiple connections can use different merchants or clearing accounts. Students can now use [reviewed payment plans](payment-plans.md) and [shared term-account payer links with optional email receipts](third-party-payments.md). ACH, Authorize.net, PayPal and recurring donations remain separate roadmap work.
 
 ## Prepare the chart of accounts
 

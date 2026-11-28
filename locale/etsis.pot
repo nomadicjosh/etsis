@@ -14768,3 +14768,319 @@ msgstr ""
 #: resources/views/shared/payment-plan-labels.php
 msgid "Your request has been sent for staff review."
 msgstr ""
+
+#: resources/views/frontend/payer.phtml:16
+#: resources/views/frontend/payer.phtml:28
+#: resources/views/shared/payment-sharing-labels.php:38
+msgid "Pay a term account"
+msgstr ""
+
+#: resources/views/frontend/payer.phtml:29
+#: resources/views/shared/payment-sharing-labels.php:40
+msgid "Use the payment link shared with you to contribute toward one term account."
+msgstr ""
+
+#: resources/views/frontend/payer.phtml:33
+#: resources/views/shared/payment-sharing-labels.php:45
+msgid "Loading payment information…"
+msgstr ""
+
+#: resources/views/frontend/payer.phtml:35
+#: resources/views/shared/payment-sharing-labels.php:121
+msgid "JavaScript is required to open a shared payment link and use secure checkout."
+msgstr ""
+
+#: resources/views/frontend/payer.phtml:36
+#: resources/views/shared/payment-sharing-labels.php:118
+msgid "This page provides limited payment access. It does not create a student sign-in account."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:8
+msgid "Share a payment link"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:9
+msgid "Payer link for this term account"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:11
+msgid "This link covers only this term account, including after the term ends. Anyone holding it can see its term, currency and amount due and can start a payment. It does not open a student statement or academic record."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:16
+msgid "I agree to share this limited term-account billing access."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:18
+msgid "Reusable payment link"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:19
+msgid "Copy payment link"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:20
+msgid "Payment link copied."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:22
+msgid "Select and copy the link if your browser cannot use the clipboard."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:24
+msgid "Create payer link"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:25
+msgid "Regenerate payer link"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:26
+msgid "Revoke payer link"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:27
+msgid "Review link change"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:28
+msgid "Confirm link change"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:30
+msgid "Regeneration invalidates the previous link. Earlier checkouts still complete payment verification."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:33
+msgid "Revoked"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:34
+msgid "No payer link"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:35
+msgid "Back to account"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:37
+msgid "Payer link updated."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:43
+msgid "Open the original payment link shared with you to begin."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:47
+msgid "Payment information is unavailable. Open the shared link again or contact student accounts."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:49
+msgid "Current amount due"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:50
+msgid "Available to pay now"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:52
+msgid "There is no outstanding amount available to pay on this account."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:55
+msgid "Online payment setup is unavailable. Contact student accounts for payment options."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:57
+msgid "Payment amount"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:59
+msgid "Enter a positive amount within the displayed balance and currency precision."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:61
+msgid "Email a receipt to the student"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:62
+msgid "Email a receipt to the payer"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:63
+msgid "Payer receipt email"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:65
+msgid "Receipt choices apply to this payment. Email receipts are queued after the payment is verified and recorded."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:67
+msgid "Review payment"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:68
+msgid "Continue to secure checkout"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:70
+msgid "Card details are entered on the secure provider page. Authorization can create a temporary hold; the SIS records a payment only after server verification."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:74
+msgid "Request payment verification"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:76
+msgid "Payment verification is queued on the server."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:78
+msgid "Start another payment"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:80
+msgid "Returning from checkout does not confirm payment. The status below comes from server verification."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:82
+msgid "Checkout open"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:83
+msgid "Capture reserved"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:84
+msgid "Funds received; recording pending"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:86
+msgid "Authorization cancelled"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:89
+msgid "Requested amount"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:90
+#: src/Domain/Payments/Service/PaymentReceiptService.php:171
+msgid "Amount received"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:92
+msgid "This link no longer permits new access. You can still check this browser’s earlier payment attempt."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:94
+msgid "Receipt emails"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:95
+msgid "Student receipt"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:96
+msgid "Payer receipt"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:97
+msgid "Queued for email"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:98
+msgid "Email processing"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:99
+msgid "Accepted by mail transport"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:100
+msgid "Delivery outcome needs review"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:101
+msgid "Receipt needs staff review"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:102
+#: resources/views/shared/payment-sharing-labels.php:107
+msgid "Review receipt resend"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:103
+msgid "Reason for resending this receipt"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:105
+msgid "An earlier email may already have arrived. Confirming a resend can create another copy."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:108
+msgid "Confirm receipt resend"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:109
+msgid "Receipt resend queued."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:110
+msgid "Student checkout"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:111
+msgid "Shared payer link"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:112
+msgid "Requested receipt emails"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:113
+msgid "No receipt email selected"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:115
+msgid "Payer"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:116
+msgid "Review your account payment"
+msgstr ""
+
+#: src/Application/Http/Middleware/PayerThrottleMiddleware.php:63
+msgid "Too many payment requests. Wait before trying again."
+msgstr ""
+
+#: src/Application/Http/Middleware/PayerThrottleMiddleware.php:76
+msgid "Payment access is temporarily unavailable."
+msgstr ""
+
+#: src/Domain/Payments/Service/PaymentReceiptService.php:159
+msgid "Online payment receipt"
+msgstr ""
+
+#: src/Domain/Payments/Service/PaymentReceiptService.php:161
+msgid "Your online payment has been verified and recorded."
+msgstr ""
+
+#: src/Domain/Payments/Service/PaymentReceiptService.php:163
+msgid "Receipt reference"
+msgstr ""
+
+#: src/Domain/Payments/Service/PaymentReceiptService.php:167
+msgid "Recorded on"
+msgstr ""
+
+#: src/Domain/Payments/Service/PaymentReceiptService.php:178
+msgid "This receipt records the original payment. It is not a current account statement."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php
+msgid "Resume original checkout"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php
+msgid "Continue the original payment with its retained amount and receipt choices."
+msgstr ""

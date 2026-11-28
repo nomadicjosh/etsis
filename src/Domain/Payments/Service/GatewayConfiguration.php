@@ -199,9 +199,14 @@ final readonly class GatewayConfiguration
 
     private static function payment(EntityId $id, array $r): array
     {
-        return ['id' => $id->value, 'account_id' => $r['account_id'], 'fee_id' => $r['fee_id'],
+        $data = ['id' => $id->value, 'account_id' => $r['account_id'], 'fee_id' => $r['fee_id'],
             'purpose' => $r['purpose'], 'owner_user_id' => $r['owner_user_id'],
             'amount_minor' => (int) $r['amount_minor'], 'currency' => $r['currency'],
             'expires_at' => (int) $r['expires_at']];
+        if (($r['context_event_id'] ?? null) !== null) {
+            $data['context_event_id'] = $r['context_event_id'];
+            $data['payer_link_id'] = $r['payer_link_id'] ?? null;
+        }
+        return $data;
     }
 }

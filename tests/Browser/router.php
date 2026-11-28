@@ -43,6 +43,14 @@ $viewApp = \Codefy\Framework\Helpers\get_fresh_bootstrap();
 $viewApp->delegate(\Qubus\Config\ConfigContainer::class, static fn () => $viewConfig);
 $viewApp->delegate('codefy.config', static fn () => $viewConfig);
 
+if ($path === '/payer/') {
+    header('Cache-Control: private, no-store');
+    header('Referrer-Policy: no-referrer');
+    $loader = new \Qubus\View\Native\NativeLoader(['framework' => $root . '/resources/views']);
+    echo $loader->render('framework::frontend/payer', ['csrfMarkup' => '<input type="hidden" name="csrf_token" value="fictional-test-token">']);
+    return;
+}
+
 if ($path === '/sis/website/newsletters/' && ($_GET['choices'] ?? '') === '1') {
     header('Cache-Control: private, no-store');
     header('Content-Type: application/json');

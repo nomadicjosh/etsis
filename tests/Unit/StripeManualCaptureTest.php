@@ -65,6 +65,18 @@ final class StripeManualCaptureTest extends TestCase
         self::assertStringContainsString('sis-capture-' . $p, implode(' ', $requests[2]['idempotency']));
         $client->perform($binding, array_replace($plan, ['minor' => 0]));
         self::assertSame('/v1/payment_intents/pi_fictional/cancel', $requests[3]['path']);
+        $payer = $binding;
+        $payer['payment']['payer_link_id'] = EntityId::generate()->value;
+        $client->checkout($payer, 'https://campus.example.invalid');
+        self::assertSame(
+            'https://campus.example.invalid/payer/?checkout=returned',
+            $requests[4]['params']['success_url']
+        );
+        self::assertSame(
+            'https://campus.example.invalid/payer/?checkout=cancelled',
+            $requests[4]['params']['cancel_url']
+        );
+        self::assertArrayNotHasKey('payer_link_id', $requests[4]['params']['metadata']);
         $session['payment_intent']['metadata']['sis_payment_id'] = EntityId::generate()->value;
         $this->expectException(\DomainException::class);
         $client->inspect($binding, $session['id']);

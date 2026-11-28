@@ -53,6 +53,14 @@ final readonly class HistoricalSchemaRegistry
     private function definition(string $class): array
     {
         return match ($class) {
+            \Domain\Payments\Event\PayerLinkWasRecorded::class => [
+                'type' => 'payer_link', 'root' => \Domain\Payments\PayerLink::class,
+                'fields' => \Domain\Payments\PayerLink::FIELDS,
+            ],
+            \Domain\Payments\Event\PaymentCheckoutWasStarted::class => [
+                'type' => 'payment_checkout', 'root' => \Domain\Payments\PaymentCheckout::class,
+                'fields' => \Domain\Payments\PaymentCheckout::FIELDS,
+            ],
             \Domain\Tuition\Event\PaymentPlanRequestWasRecorded::class => [
                 'type' => 'payment_plan_request', 'root' => \Domain\Tuition\PaymentPlanRequest::class,
                 'fields' => \Domain\Tuition\PaymentPlanRequest::FIELDS,
@@ -735,6 +743,9 @@ final readonly class HistoricalSchemaRegistry
     ): void {
         try {
             match ($class) {
+                \Domain\Payments\Event\PayerLinkWasRecorded::class => \Domain\Payments\PayerLink::validate($payload),
+                \Domain\Payments\Event\PaymentCheckoutWasStarted::class =>
+                \Domain\Payments\PaymentCheckout::validate($payload),
                 \Domain\Tuition\Event\PaymentPlanRequestWasRecorded::class =>
                 \Domain\Tuition\PaymentPlanRequest::validate($payload),
                 \Domain\Tuition\Event\PaymentPlanTemplateWasRecorded::class =>
@@ -1314,6 +1325,8 @@ final readonly class HistoricalSchemaRegistry
                 // This complete payload is validated by its bounded typed schema above.
                 if (
                     in_array($class, [
+                    \Domain\Payments\Event\PayerLinkWasRecorded::class,
+                    \Domain\Payments\Event\PaymentCheckoutWasStarted::class,
                     \Domain\Tuition\Event\PaymentPlanRequestWasRecorded::class,
                     \Domain\Tuition\Event\PaymentPlanTemplateWasRecorded::class,
                     \Domain\Tuition\Event\PaymentPlanAssignmentWasRecorded::class,
@@ -1692,6 +1705,19 @@ final readonly class HistoricalSchemaRegistry
                         if (!in_array($conflict['own_occurrence_id'], array_column($meetings, 'occurrence_id'), true)) {
                             throw new CorruptHistoryException();
                         }
+                    }
+                    continue;
+                }
+                if ($name === 'payment_checkout') {
+                    if ($class !== \Domain\Finance\Event\AccountPaymentCaptureWasReserved::class || !is_array($value)) {
+                        throw new CorruptHistoryException();
+                    }
+                    \Domain\Payments\ValueObject\PayerSchema::reference($value);
+                    if (
+                        $value['payment_id'] !== $payload['payment_id'] || $value['owner_id'] !== $payload['owner_id']
+                        || $value['account_id'] !== (string) $stream->aggregateId
+                    ) {
+                        throw new CorruptHistoryException();
                     }
                     continue;
                 }
@@ -2157,6 +2183,8 @@ final readonly class HistoricalSchemaRegistry
         $type = match ($id->aggregateClassName()) {
             \Domain\ServiceFee\ServiceFee::class => 'service_fee',
             \Domain\Graduation\GraduationCase::class => 'graduation',
+            \Domain\Payments\PayerLink::class => 'payer_link',
+            \Domain\Payments\PaymentCheckout::class => 'payment_checkout',
             \Domain\Tuition\PaymentPlanRequest::class => 'payment_plan_request',
             \Domain\Tuition\PaymentPlanTemplate::class => 'payment_plan_template',
             \Domain\Tuition\PaymentPlanAssignment::class => 'payment_plan_assignment',
@@ -2230,6 +2258,8 @@ final readonly class HistoricalSchemaRegistry
     public function stream(string $type, string $id): StreamReference
     {
         $aggregateId = match ($type) {
+            'payer_link' => new \Domain\Payments\ValueObject\PayerLinkId($id),
+            'payment_checkout' => new \Domain\Payments\ValueObject\PaymentCheckoutId($id),
             'payment_plan_request' => new \Domain\Tuition\ValueObject\PaymentPlanRequestId($id),
             'payment_plan_template' => new \Domain\Tuition\ValueObject\PaymentPlanTemplateId($id),
             'payment_plan_assignment' => new \Domain\Tuition\ValueObject\PaymentPlanAssignmentId($id),

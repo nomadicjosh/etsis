@@ -15,6 +15,22 @@ use Application\Http\Controller\AdmissionDocumentController as Documents;
 use Qubus\Routing\Psr7Router;
 
 return static function (Psr7Router $router): void {
+    $payer = \Application\Http\Controller\PayerPaymentController::class;
+    $router->map(['GET'], '/payer/', [$payer, 'page'])->name('portal.payer.page');
+    $router->map(['GET'], '/payer/api/state/', [$payer, 'state'])->name('portal.payer.state');
+    $router->map(['POST'], '/payer/api/session/', [$payer, 'exchange'])->name('portal.payer.exchange')
+        ->middleware(['payer.throttle']);
+    $router->map(['POST'], '/payer/api/checkout/', [$payer, 'checkout'])->name('portal.payer.checkout')
+        ->middleware(['payer.throttle']);
+    $router->map(['POST'], '/payer/api/next/', [$payer, 'next'])->name('portal.payer.next')
+        ->middleware(['payer.throttle']);
+    $router->map(['POST'], '/payer/api/verify/', [$payer, 'verify'])->name('portal.payer.verify')
+        ->middleware(['payer.throttle']);
+    $router->map(['GET'], '/portal/api/accounts/{id}/payer-link/', [$payer, 'viewLink'])->name('portal.payer.viewLink');
+    $router->map(['POST'], '/portal/api/accounts/{id}/payer-link/review/', [$payer, 'reviewLink'])
+        ->name('portal.payer.reviewLink');
+    $router->map(['POST'], '/portal/api/payer-link/confirm/', [$payer, 'confirmLink'])
+        ->name('portal.payer.confirmLink');
     $photos = \Application\Http\Controller\PersonPhotoController::class;
     $router
         ->post('/portal/api/person/photo/discard/', [$photos, 'discard'])
@@ -354,7 +370,8 @@ return static function (Psr7Router $router): void {
     $router->map(["POST"], "/portal/api/contact/", [Portal::class, "contact"])->name("portal.contact");
     $activity = \Application\Http\Controller\PaymentActivityController::class;
     $plans = \Application\Http\Controller\PaymentPlanController::class;
-    $router->map(['POST'], '/portal/api/tuition/plans/bills/{id}/request/', [$plans, 'submitRequest'])->name('portal.tuition.plans.request');
+    $router->map(['POST'], '/portal/api/tuition/plans/bills/{id}/request/', [$plans, 'submitRequest'])
+        ->name('portal.tuition.plans.request');
     $router->map(['GET'], '/portal/api/tuition/plans/bills/{id}/', [$plans, 'ownerShow'])
         ->name('portal.tuition.plans.ownerShow');
     $refunds = \Application\Http\Controller\TuitionRefundController::class;

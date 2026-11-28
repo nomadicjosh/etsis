@@ -38,6 +38,8 @@ final readonly class CaptureLedger
         private UnitOfWork $transactions,
         private AuditTrail $audit,
         private Clock $clock,
+        private PaymentSharingLedger $sharing,
+        private PaymentReceiptService $receipts,
     ) {
     }
 
@@ -63,9 +65,12 @@ final readonly class CaptureLedger
             $current = $this->payments->find($id) ?? throw new DomainException('Unknown payment.');
             $this->gateway->receipt($current) ?? throw new DomainException('Missing retained gateway assignment.');
             foreach (
-                ['account_id', 'fee_id', 'purpose', 'owner_user_id', 'amount_minor', 'currency', 'session_id'] as $key
+                [
+                'account_id', 'fee_id', 'purpose', 'owner_user_id', 'amount_minor', 'currency',
+                'session_id', 'context_event_id', 'payer_link_id',
+                ] as $key
             ) {
-                if ($record[$key] !== $current[$key]) {
+                if (($record[$key] ?? null) !== ($current[$key] ?? null)) {
                     throw new DomainException('The checkout changed during reconciliation.');
                 }
             }
@@ -98,7 +103,7 @@ final readonly class CaptureLedger
                 'authorized_minor' => (int) $r['amount_minor'], 'minor' => $amount, 'currency' => $r['currency'],
                 'owner_id' => $r['owner_user_id'], 'receipt' => $this->gateway->receipt($r)->values()];
             if ($r['purpose'] === 'account') {
-                $root->reserveCapture($plan);
+                $root->reserveCapture($plan, $this->sharing->reference($r));
                 $this->accounts->save($root, $this->context($r, 'reserve'));
             } else {
                 $root = $this->fees->record(
@@ -181,6 +186,7 @@ final readonly class CaptureLedger
                 new EntityId($r['id']),
                 $this->gateway->checkpoint(array_replace($r, ['status' => 'paid']))
             );
+            $this->receipts->queue($this->payments->find(new EntityId($r['id'])) ?? throw new DomainException());
             $this->checkRouting($r);
         });
     }
@@ -204,7 +210,10 @@ final readonly class CaptureLedger
             $this->clock->now(),
             $this->operation($r, $phase, $observed),
             new EntityId($previous ?? $r['id']),
-            reason: 'Provider-authenticated payment capture ' . $phase . ' for the retained owner checkout.'
+            reason: 'Provider-authenticated payment capture ' . $phase . (($r['payer_link_id'] ?? null) === null
+                ? ' for the retained owner checkout.'
+                : ' for the student-authorized external payer checkout; '
+                    . 'the actor is its delegating account owner.')
         );
     }
 
@@ -213,9 +222,12 @@ final readonly class CaptureLedger
         $now = $this->payments->find(new EntityId($record['id'])) ?? throw new DomainException('Unknown payment.');
         $this->gateway->receipt($now);
         foreach (
-            ['account_id', 'fee_id', 'purpose', 'owner_user_id', 'amount_minor', 'currency', 'session_id'] as $key
+            [
+                'account_id', 'fee_id', 'purpose', 'owner_user_id', 'amount_minor', 'currency',
+                'session_id', 'context_event_id', 'payer_link_id',
+            ] as $key
         ) {
-            if ($record[$key] !== $now[$key]) {
+            if (($record[$key] ?? null) !== ($now[$key] ?? null)) {
                 throw new DomainException('The payment routing changed.');
             }
         }

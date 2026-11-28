@@ -27,6 +27,16 @@ window.createPaymentActivity = function (ui) {
                 if (row[key] !== null) list.append(node("dt", {}, label), node("dd", {}, money(row[key], row.currency)));
             }
             inner.append(list);
+            const R = ui.receiptLabels;
+            if (R && row.origin) inner.append(node("p", { class: "form-text" }, R[`origin_${row.origin}`]));
+            if (R && row.receipts?.length) {
+                inner.append(node("h4", { class: "h6 mt-3" }, R.receipts));
+                for (const receipt of row.receipts) inner.append(node("section", { class: "bg-white border rounded p-3 mb-2" },
+                    node("p", {}, `${R[receipt.role]} · ${R[receipt.status]}`),
+                    ...(ui.prefix === "/sis" && ui.canResend?.() && ["sent", "uncertain", "failed"].includes(receipt.status)
+                        ? [button(R.resend, () => resend(receipt, again), "envelope-arrow-up")] : [])));
+            }
+
             if (row.state === "review") inner.append(node("p", { class: "form-text" }, L.review_help));
             if (row.can_retry) inner.append(button(L.retry, async () => {
                 await request(`${ui.prefix}/payment-activity/${encodeURIComponent(row.id)}/retry/`, "POST", {});
@@ -38,6 +48,21 @@ window.createPaymentActivity = function (ui) {
         }
         if (!data.items.length) body.append(node("p", { class: "mt-3" }, L.empty));
         if (data.next_after) body.append(button(L.next, () => open(kind, id, back, data.next_after), "chevron-right"));
+    }
+    async function resend(receipt, back) {
+        const R = ui.receiptLabels, body = ui.open(R.resend); body.append(button(L.back, back, "arrow-left"), node("p", { class: "form-text" }, R.resend_warning));
+        const form = node("form"), reason = node("textarea", { id: "payment-receipt-reason", class: "form-control", required: true, maxLength: 2000, rows: 4 });
+        const submit = node("button", { type: "submit", class: "btn btn-primary mt-3" }, R.review_resend), preview = node("div", { "aria-live": "polite" });
+        form.append(node("label", { for: reason.id, class: "form-label" }, R.resend_reason), reason, submit); body.append(form, preview);
+        let revision = 0, proof = null; form.addEventListener("input", () => { revision++; proof = null; preview.replaceChildren(); });
+        form.addEventListener("submit", e => { e.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => { const seq = revision, r = await request(`/sis/payment-receipts/${receipt.id}/review/`, "POST", { version: receipt.version, reason: reason.value });
+                if (!body.isConnected || seq !== revision) return; proof = r.review_token;
+                const confirm = button(R.confirm_resend, async () => { if (!proof) return;
+                    try { await request('/sis/payment-receipts/confirm/', "POST", { review_token: proof }); if (body.isConnected) await back(); }
+                    catch (error) { proof = null; preview.replaceChildren(); throw error; } }, "envelope-arrow-up");
+                preview.replaceChildren(node("section", { class: "card bg-white border mt-3" }, node("div", { class: "card-body" },
+                    node("p", {}, R[r.role]), node("p", {}, r.reason), confirm))); confirm.focus(); }, submit); });
     }
     return { open };
 };

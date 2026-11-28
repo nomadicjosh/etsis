@@ -332,6 +332,12 @@ A **payment connection** identifies a verified provider merchant, currency, live
 
 A **card authorization** asks the provider to hold funds without recording an SIS payment. **Capture** collects an authorized amount. A protected SIS **capture reservation** allocates the balance still owed while the server completes or verifies that collection. For example, a USD 100 checkout can capture USD 75 if the balance falls before reservation. **Funds received** means collection is verified but the financial receipt still awaits posting; it is separate from **Payment recorded**. See [Balance-limited online payments](payment-capture.md).
 
+### Shared payer link / payment receipt email
+
+A **shared payer link** lets its holder contribute to one student term account without a student sign-in. The actual student owner creates, copies, regenerates or revokes it. The link keeps its selected past/current/future term and does not expire at term end. It shows limited billing information and supports partial payments; possession does not establish the payer's identity or relationship to the student.
+
+A **payment receipt email** is an optional acknowledgment queued after a verified payment is actually posted, using the original amount received and posting time. **Accepted by mail transport** does not establish inbox delivery. An uncertain send requires deliberate staff review before resending. See [Shared term-account payment links and email receipts](third-party-payments.md).
+
 ### Unearned fees / income recognition / processing expense
 
 **Unearned fees** are collected funds held as a liability before the institution's configured recognition point. **Income recognition** is the accounting decision to record eligible net collected fees as income; receiving money and recognizing income can happen at different times. A **processing expense** records an actual provider cost separately from the person's gross payment. For example, a USD 25 fee can first credit unearned fees, move to fee income when its request is accepted, and retain any processor cost as a separate expense. See [Service-fee accounting](service-fee-accounting.md).

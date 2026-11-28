@@ -31,6 +31,7 @@ final readonly class CaptureActivity
         private AuditTrail $audit,
         private Clock $clock,
         private \Domain\Portal\Service\PaymentGateway $gateway,
+        private PaymentReceiptService $receipts,
     ) {
     }
 
@@ -96,6 +97,8 @@ final readonly class CaptureActivity
                 'received_minor' => $state['received_minor'] ?? null,
                 'state' => $state['state'] ?? (in_array($r['status'], ['paid', 'cancelled', 'expired'], true)
                     ? $r['status'] : 'open'),
+                'origin' => ($r['payer_link_id'] ?? null) !== null ? 'payer' : 'owner',
+                'receipts' => $this->receipts->states($r),
                 'can_retry' => ($mode === 'staff' ? $staffCanRetry : $r['owner_user_id'] === $actor->value)
                     && !in_array($state['state'] ?? $r['status'], ['paid', 'cancelled'], true)];
         }

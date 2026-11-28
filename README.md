@@ -198,6 +198,8 @@ Download the [connector 0.7.0-alpha ZIP](dist/moodle/local_etsis-0.7.0-alpha.zip
 
 [Payment connections and clearing accounts](docs/payment-gateways.md) covers reviewed named Stripe connections, purpose/currency routing and retained checkout assignments. [Balance-limited online payments](docs/payment-capture.md) explains server-controlled partial capture, protected reservations, payment activity and reconciliation; live provider acceptance and settlement remain separate gates.
 
+[Shared term-account payment links and email receipts](docs/third-party-payments.md) covers owner-authorized recurring use of one past/current/future term link, partial payments, minimal payer access, server-delivered receipts and reasoned resend review. Links remain usable after term end while money is owed.
+
 [Service-fee income and processing expenses](docs/service-fee-accounting.md) covers prospective retained accounting, recognition choices, gross receipt/refund journals, period controls and reviewed actual processor costs without reducing student payments.
 
 [Student-account accounting](docs/student-ledger-accounting.md) covers reviewed ledger mappings, automatic balanced journals, bounded reconciliation, accounting-period closing/reopening and the separate activation requirements for existing financial records.

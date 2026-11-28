@@ -1530,3 +1530,8 @@ Qualification includes fictional SQLite reporting and real PostgreSQL execution 
 ## Arrange installment payments
 
 Use [Payment plans and student requests](payment-plans.md) to publish templates, suggest schedule defaults, accept or decline student requests, and review account-specific installments or recalculation. Students view and pay through Student accounts; they cannot activate a plan themselves.
+
+
+## Share a term-account payment link and email receipts
+
+Use [Shared term-account payment links and email receipts](third-party-payments.md) for owner consent, copy/regenerate/revoke, minimal anonymous payer access, partial amounts, server delivery and reasoned receipt resending. One link covers one term account, past/current/future, and does not expire when the term ends. Existing balance-limited capture and private payment activity remain authoritative.
