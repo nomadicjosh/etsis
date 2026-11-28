@@ -1,10 +1,11 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const id = n => String(n).padStart(26, '0');
-async function fixture(page) {
-    const source = { year: 2026, number: 1, given_name: 'Fictional', family_name: 'Applicant', birth_date: '2005-03-19',
+async function fixture(page, awardYear = 2026) {
+    const source = { year: awardYear, number: 1, given_name: 'Fictional', family_name: 'Applicant', birth_date: '2005-03-19',
         processed_on: '2026-08-09', sai: -1500, c_flag: true, verification: 'V5', rejects: ['13'],
         status: 'Processed with Action Required', source_reference: 'FICTIONAL <script>plain text</script>' };
+    if (awardYear === 2027) source.processed_at = '2026-08-09T14:34:56-05:00';
     const state = { calls: [], errors: [], denied: false, matched: false, version: 1, disposition: 'pending' };
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route(/\/sis\//, async route => {
@@ -16,7 +17,7 @@ async function fixture(page) {
         if (path.startsWith('/sis/isir/') && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access changed.' } });
         const person = { person_id: id(2), identity_version: 0, identity_verified: true,
             institutional_id: 'FICT.001', given_name: 'Fictional', family_name: 'Applicant' };
-        if (path === '/sis/isir/') result.items = [{ id: id(1), year: 2026, latest: 1, given_name: 'Fictional',
+        if (path === '/sis/isir/') result.items = [{ id: id(1), year: awardYear, latest: 1, given_name: 'Fictional',
             family_name: 'Applicant', disposition: state.disposition, matched: state.matched }];
         if (path === `/sis/isir/${id(1)}/`) result = { id: id(1), version: state.version,
             state: { latest: 1, person: state.matched ? person : null, transactions: { 1: source }, disposition: state.disposition },
@@ -90,4 +91,15 @@ test('staff can remove an incorrect person match without inventing a replacement
     await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Match an existing person', exact: true })).toBeVisible();
     expect(state.calls.filter(call => call.path.endsWith('/confirm/')).at(-1).data.action).toBe('unmatched');
+});
+test('a future award year and its supplied timestamp remain visible through reviewed matching', async ({ page }) => {
+    await fixture(page, 2027);
+    await expect(page.getByText('Award year: 2027–28', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Source processed timestamp: 2026-08-09T14:34:56-05:00', { exact: true }).first()).toBeVisible();
+    await match(page);
+    const preview = page.getByRole('heading', { name: 'Review ISIR decision', exact: true }).locator('..');
+    await expect(preview.getByText('Award year: 2027–28', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Correct person matching', exact: true })).toBeVisible();
+    await expect(page.getByText('Award year: 2027–28', { exact: true }).first()).toBeVisible();
 });

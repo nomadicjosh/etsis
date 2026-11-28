@@ -16045,3 +16045,15 @@ msgstr ""
 #: resources/views/shared/isir-labels.php:11
 msgid "Restricted 2026–27 intake and staff review. A reviewed ISIR does not establish federal eligibility or authorize an award or disbursement."
 msgstr ""
+
+#: resources/views/shared/isir-labels.php:11
+msgid "Restricted intake and staff review by award year. A reviewed ISIR does not establish federal eligibility or authorize an award or disbursement."
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:27
+msgid "Source processed timestamp"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:28
+msgid "Award year"
+msgstr ""

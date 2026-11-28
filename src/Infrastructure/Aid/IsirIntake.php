@@ -29,10 +29,19 @@ final readonly class IsirIntake
         }
         return $access;
     }
-    public function queue(EntityId $actor, #[\SensitiveParameter] string $file, string $reference): array
-    {
+    public function queue(
+        EntityId $actor,
+        #[\SensitiveParameter] string $file,
+        string $reference,
+        int $awardYear,
+    ): array {
         $access = $this->access($actor);
-        $records = $this->inbox->extract($file, $reference);
+        $records = $this->inbox->extract($file, $reference, $awardYear);
+        foreach ($records as $record) {
+            if ($record['year'] !== $awardYear) {
+                throw new \InvalidArgumentException('The ISIR batch contains a different award year.');
+            }
+        }
         $this->access($actor);
         $queue = $this->queue->forAccess($access);
         $r = $queue->stage(

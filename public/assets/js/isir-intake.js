@@ -5,6 +5,7 @@ window.createIsirIntake = function (ui) {
     const button = (label, run, icon = 'arrow-right') => node('button', { type: 'button', class: 'btn btn-outline-primary',
         onclick: event => task(run, event.currentTarget) }, node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
     const text = value => node('p', { class: 'text-break mb-2' }, String(value ?? L.unknown));
+    const yearLabel = year => `${year}–${String(year + 1).slice(-2)}`;
     const card = (title, ...children) => node('section', { class: 'card bg-white border mb-3' },
         node('div', { class: 'card-body text-break' }, node('h3', { class: 'h6' }, title), ...children));
     async function call(body, path, method = 'GET', data) {
@@ -25,7 +26,9 @@ window.createIsirIntake = function (ui) {
     }
     function sourceCard(s) {
         return card(`${L.transaction} ${s.number}`, text(`${s.given_name} ${s.family_name}`),
+            text(`${L.award_year}: ${yearLabel(s.year)}`),
             text(`${L.birth_date}: ${s.birth_date}`), text(`${L.processed_on}: ${s.processed_on}`),
+            ...(s.processed_at ? [text(`${L.processed_at}: ${s.processed_at}`)] : []),
             text(`${L.sai}: ${s.sai ?? L.unknown}`), text(`${L.verification}: ${s.verification || L.none}`),
             text(`${L.c_flag}: ${s.c_flag ? L.yes : L.no}`), text(`${L.rejects}: ${s.rejects.join(', ') || L.none}`),
             text(`${L.source_status}: ${s.status === 'Processed' ? L.processed : L.action_required}`),
@@ -38,7 +41,7 @@ window.createIsirIntake = function (ui) {
         const r = await call(body, after ? `?after=${encodeURIComponent(after)}` : '');
         if (!body.isConnected) return;
         for (const item of r.items) body.append(card(`${item.given_name} ${item.family_name}`,
-            text(`${item.year}–${String(item.year + 1).slice(-2)} · ${L.transaction} ${item.latest}`),
+            text(`${yearLabel(item.year)} · ${L.transaction} ${item.latest}`),
             text(item.matched ? L.matched : L.unmatched), text(L[item.disposition]),
             button(L.view, () => show(item.id, () => open(back, after)), 'person-vcard')));
         if (!r.items.length) body.append(text(L.empty));
@@ -120,6 +123,7 @@ window.createIsirIntake = function (ui) {
                 }, 'check2-circle');
                 preview.replaceChildren(card(L.preview, text(action === 'matched' ?
                     `${d.institutional_id} · ${d.given_name} ${d.family_name}` : action === 'unmatched' ? L.unmatched : L[d.disposition]),
+                    text(`${L.award_year}: ${yearLabel(r.state.transactions[r.state.latest].year)}`),
                     text(review.proposal.reason), text(L.confirm_help)), confirm);
                 confirm.focus();
             }, submit);

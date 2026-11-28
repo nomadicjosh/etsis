@@ -507,3 +507,7 @@ An eligibility decision retains reviewed academic evidence and institutional cle
 ### ISIR / FAFSA / SAI / FTI
 
 **FAFSA** is the Free Application for Federal Student Aid. An **ISIR** is an Institutional Student Information Record produced for a FAFSA transaction and award year. The **Student Aid Index (SAI)** is a FAFSA processing result used in aid assessment; it is not an award, bill balance or payment. **Federal tax information (FTI)** has separate federal disclosure, use and protection requirements. The SIS currently receives only an explicit non-FTI subset through its [restricted ISIR intake](isir-intake.md); an intake review does not establish federal eligibility, resolve verification or authorize funding.
+
+### Aid award year
+
+An **aid award year** identifies a financial-aid application cycle, such as 2027–28. It is distinct from the current calendar year and the institution's academic terms. ISIR intake selects the award-year start explicitly (`2027` for 2027–28), and source observations, matching and intake decisions remain separate for each year. See [award-year intake](isir-intake.md#set-up-restricted-server-intake).

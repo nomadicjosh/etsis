@@ -8,7 +8,7 @@ return [
     'title' => trans('ISIR intake and review'),
     'record' => trans('ISIR application'),
     'intro' => trans(
-        'Restricted 2026–27 intake and staff review. A reviewed ISIR does not establish federal ' .
+        'Restricted intake and staff review by award year. A reviewed ISIR does not establish federal ' .
         'eligibility or authorize an award or disbursement.',
     ),
     'server_intake' => trans('Server-side intake'),
@@ -24,6 +24,8 @@ return [
     'transactions' => trans('Retained transactions and corrections'),
     'birth_date' => trans('Date of birth'),
     'processed_on' => trans('Source processed date'),
+    'processed_at' => trans('Source processed timestamp'),
+    'award_year' => trans('Award year'),
     'sai' => trans('Student Aid Index'),
     'verification' => trans('Verification tracking group'),
     'c_flag' => trans('FPS C flag'),

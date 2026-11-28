@@ -15,6 +15,7 @@ final class IsirInboxTest extends TestCase
 
     protected function setUp(): void
     {
+        require_once dirname(__DIR__) . '/Support/FictionalIsirRecords.php';
         $this->directory = sys_get_temp_dir() . '/etsis-fictional-isir-' . bin2hex(random_bytes(8));
         mkdir($this->directory, 0700);
         $this->config = Collection::factory([]);
@@ -33,18 +34,7 @@ final class IsirInboxTest extends TestCase
     }
     public static function record(int $number = 1): string
     {
-        $r = str_repeat(' ', 7944);
-        foreach (
-            [1 => '7', 2 => '11111111-2222-3333-4444-555555555555',
-            38 => sprintf('aaaaaaaa-bbbb-cccc-dddd-%012d', $number), 74 => '99999999-8888-7777-6666-555555555555',
-            110 => sprintf('%02d', $number), 133 => '20260809', 141 => 'Processed', 176 => '-01500',
-            243 => 'Fictional', 293 => 'Applicant', 338 => '20050319', 346 => '999001234',
-            875 => '012345',
-            7086 => 'CUI//SP-TAX', 7097 => 'FICTIONAL-TAX-DO-NOT-RETAIN', 7895 => 'CUI//SP-TAX'] as $start => $value
-        ) {
-            $r = substr_replace($r, $value, $start - 1, strlen($value));
-        }
-        return $r;
+        return \Tests\Support\FictionalIsirRecords::record(2026, $number);
     }
     private function file(string $value): string
     {
@@ -56,7 +46,7 @@ final class IsirInboxTest extends TestCase
     public function testCurrentOfficialRecordOffsetsProduceOnlyAllowlistedNonTaxFields(): void
     {
         $file = $this->file(self::record() . "\r\n" . self::record(2) . "\n");
-        $rows = new FixedWidthIsirInbox($this->config)->extract($file, 'FICTIONAL.BATCH');
+        $rows = new FixedWidthIsirInbox($this->config)->extract($file, 'FICTIONAL.BATCH', 2026);
         self::assertCount(2, $rows);
         self::assertSame(-1500, $rows[0]['sai']);
         self::assertSame('2005-03-19', $rows[0]['birth_date']);
@@ -68,21 +58,21 @@ final class IsirInboxTest extends TestCase
         self::assertStringNotContainsString('CUI', $json);
         self::assertStringNotContainsString($file, $json);
         self::assertStringNotContainsString(self::record(), $json);
-        self::assertSame($rows, new FixedWidthIsirInbox($this->config)->extract($file, 'FICTIONAL.BATCH'));
+        self::assertSame($rows, new FixedWidthIsirInbox($this->config)->extract($file, 'FICTIONAL.BATCH', 2026));
         self::assertFileExists($file);
     }
     public function testExcludedTaxOnlyChangesNeverEnterTheMinimizedSourceSnapshot(): void
     {
-        $first = new FixedWidthIsirInbox($this->config)->extract($this->file(self::record()), 'FICTIONAL');
+        $first = new FixedWidthIsirInbox($this->config)->extract($this->file(self::record()), 'FICTIONAL', 2026);
         $changed = substr_replace(self::record(), 'OTHER-TAX-VALUE', 7100, 15);
-        $second = new FixedWidthIsirInbox($this->config)->extract($this->file($changed), 'FICTIONAL');
+        $second = new FixedWidthIsirInbox($this->config)->extract($this->file($changed), 'FICTIONAL', 2026);
         self::assertSame($first, $second);
     }
     public function testUnsupportedAwardYearAndTruncatedRecordsFailClosed(): void
     {
         foreach ([substr(self::record(), 1), '8' . substr(self::record(), 1)] as $record) {
             try {
-                new FixedWidthIsirInbox($this->config)->extract($this->file($record), 'FICTIONAL');
+                new FixedWidthIsirInbox($this->config)->extract($this->file($record), 'FICTIONAL', 2026);
                 self::fail('An unsupported ISIR was accepted.');
             } catch (\RuntimeException) {
                 self::assertTrue(true);
@@ -93,7 +83,7 @@ final class IsirInboxTest extends TestCase
     {
         $file = $this->file(substr_replace(self::record(), '099999', 874, 6));
         try {
-            new FixedWidthIsirInbox($this->config)->extract($file, 'FICTIONAL');
+            new FixedWidthIsirInbox($this->config)->extract($file, 'FICTIONAL', 2026);
             self::fail('A source for another school was accepted.');
         } catch (\RuntimeException) {
             self::assertTrue(true);
@@ -102,26 +92,105 @@ final class IsirInboxTest extends TestCase
         chmod($file, 0644);
         clearstatcache(true, $file);
         $this->expectException(\RuntimeException::class);
-        new FixedWidthIsirInbox($this->config)->extract($file, 'FICTIONAL');
+        new FixedWidthIsirInbox($this->config)->extract($file, 'FICTIONAL', 2026);
     }
     public function testDisabledPolicyAndSymlinksAreRejected(): void
     {
         $file = $this->file(self::record());
         symlink($file, $this->directory . '/link.dat');
         try {
-            new FixedWidthIsirInbox($this->config)->extract($this->directory . '/link.dat', 'FICTIONAL');
+            new FixedWidthIsirInbox($this->config)->extract($this->directory . '/link.dat', 'FICTIONAL', 2026);
             self::fail('A symlink was accepted.');
         } catch (\RuntimeException) {
             self::assertTrue(true);
         }
         $this->config->setConfigKey('isir', ['enabled' => false]);
         $this->expectException(\RuntimeException::class);
-        new FixedWidthIsirInbox($this->config)->extract($file, 'FICTIONAL');
+        new FixedWidthIsirInbox($this->config)->extract($file, 'FICTIONAL', 2026);
     }
     public function testRejectSlotsAreParsedWithoutLosingSingleCharacterCodes(): void
     {
         $record = substr_replace(self::record(), 'A 1 1346', 3957, 8);
-        $rows = new FixedWidthIsirInbox($this->config)->extract($this->file($record), 'FICTIONAL');
+        $rows = new FixedWidthIsirInbox($this->config)->extract($this->file($record), 'FICTIONAL', 2026);
         self::assertSame(['A', '1', '13', '46'], $rows[0]['rejects']);
+    }
+
+    public function test2027LayoutUsesItsPublishedOffsetsAndRetainsTheSuppliedTimestamp(): void
+    {
+        $record = \Tests\Support\FictionalIsirRecords::record(2027);
+        $record = substr_replace($record, 'Y', 3989, 1);
+        $record = substr_replace($record, 'A 1 1346', 3993, 8);
+        $record = substr_replace($record, 'V4', 2809, 2);
+        $s = new FixedWidthIsirInbox($this->config)->extract($this->file($record), 'FICTIONAL.2027', 2027)[0];
+        self::assertSame(2027, $s['year']);
+        self::assertSame(-1500, $s['sai']);
+        self::assertSame('Processed', $s['status']);
+        self::assertSame('2026-08-09', $s['processed_on']);
+        self::assertSame('2026-08-09T14:34:56-05:00', $s['processed_at']);
+        self::assertTrue($s['c_flag']);
+        self::assertSame(['A', '1', '13', '46'], $s['rejects']);
+        self::assertSame('V4', $s['verification']);
+        self::assertSame('Fictional', $s['given_name']);
+        self::assertSame('012345', $s['school_code']);
+        $json = json_encode($s, JSON_THROW_ON_ERROR);
+        self::assertStringNotContainsString('999001234', $json);
+        self::assertStringNotContainsString('FICTIONAL-TAX', $json);
+        self::assertStringNotContainsString('CUI', $json);
+        $old = new FixedWidthIsirInbox($this->config)->extract($this->file(self::record()), 'FICTIONAL.2026', 2026)[0];
+        self::assertArrayNotHasKey('processed_at', $old);
+    }
+
+    public function testSelectedAwardYearCannotBeGuessedFromTheCalendarOrARepeatedIndicator(): void
+    {
+        foreach ([2028, 2036] as $year) {
+            try {
+                new FixedWidthIsirInbox($this->config)->extract($this->file(self::record()), 'FICTIONAL', $year);
+                self::fail('An unreviewed future-year layout was inferred.');
+            } catch (\InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
+        foreach ([[2026, 2027], [2027, 2026]] as [$sourceYear, $selectedYear]) {
+            try {
+                $raw = \Tests\Support\FictionalIsirRecords::record($sourceYear);
+                new FixedWidthIsirInbox($this->config)->extract($this->file($raw), 'FICTIONAL', $selectedYear);
+                self::fail('A source from a different award year was accepted.');
+            } catch (\RuntimeException) {
+                self::assertTrue(true);
+            }
+        }
+    }
+
+    public function testMixedYearFilesAndInvalidCentralTimestampsFailClosed(): void
+    {
+        $reader = new FixedWidthIsirInbox($this->config);
+        try {
+            $raw = self::record() . "\n" . \Tests\Support\FictionalIsirRecords::record(2027);
+            $reader->extract($this->file($raw), 'FICTIONAL', 2026);
+            self::fail('Mixed-year source returned a partial extraction.');
+        } catch (\RuntimeException) {
+            self::assertTrue(true);
+        }
+        foreach (
+            ['2026-08-09 14:34:56 CST', '2026-03-08 02:30:00 CST', '2026-02-30 12:00:00 CST',
+            '2026-08-09 14:34:56 UTC'] as $timestamp
+        ) {
+            try {
+                $raw = \Tests\Support\FictionalIsirRecords::record(2027, timestamp: $timestamp);
+                $reader->extract($this->file($raw), 'FICTIONAL', 2027);
+                self::fail('Invalid processing timestamp accepted.');
+            } catch (\RuntimeException) {
+                self::assertTrue(true);
+            }
+        }
+    }
+
+    public function testFallOverlapPreservesTwoDistinctCentralTimeInstants(): void
+    {
+        foreach (['CDT' => '-05:00', 'CST' => '-06:00'] as $zone => $offset) {
+            $raw = \Tests\Support\FictionalIsirRecords::record(2027, timestamp: '2026-11-01 01:30:00 ' . $zone);
+            $s = new FixedWidthIsirInbox($this->config)->extract($this->file($raw), 'FICTIONAL', 2027)[0];
+            self::assertSame('2026-11-01T01:30:00' . $offset, $s['processed_at']);
+        }
     }
 }

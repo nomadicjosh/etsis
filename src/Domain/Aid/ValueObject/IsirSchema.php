@@ -35,9 +35,15 @@ final class IsirSchema
     {
         LedgerSchema::keys($s, ['year', 'application_uuid', 'transaction_uuid', 'person_uuid', 'number',
             'processed_on', 'given_name', 'family_name', 'birth_date', 'sai', 'verification', 'c_flag',
-            'rejects', 'status', 'school_code', 'source_reference']);
-        if ($s['year'] !== 2026 || !is_int($s['number']) || $s['number'] < 1 || $s['number'] > 99) {
-            throw new InvalidArgumentException('Unsupported ISIR year or transaction.');
+            'rejects', 'status', 'school_code', 'source_reference',
+            ...(array_key_exists('processed_at', $s) ? ['processed_at'] : []),
+        ]);
+        if (!is_int($s['year'])) {
+            throw new InvalidArgumentException('Invalid ISIR award year.');
+        }
+        new AwardYear($s['year']);
+        if (!is_int($s['number']) || $s['number'] < 1 || $s['number'] > 99) {
+            throw new InvalidArgumentException('Invalid ISIR transaction.');
         }
         foreach (['application_uuid', 'transaction_uuid', 'person_uuid'] as $key) {
             if (
@@ -51,6 +57,16 @@ final class IsirSchema
             $date = is_string($s[$key]) ? DateTimeImmutable::createFromFormat('!Y-m-d', $s[$key]) : false;
             if ($date === false || $date->format('Y-m-d') !== $s[$key]) {
                 throw new InvalidArgumentException('Invalid ISIR date.');
+            }
+        }
+        if (array_key_exists('processed_at', $s)) {
+            $instant = is_string($s['processed_at'])
+            ? DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:sP', $s['processed_at']) : false;
+            if (
+                $instant === false || $instant->format('Y-m-d\TH:i:sP') !== $s['processed_at'] ||
+                substr($s['processed_at'], 0, 10) !== $s['processed_on'] || abs($instant->getOffset()) > 50400
+            ) {
+                throw new InvalidArgumentException('Invalid ISIR processed timestamp.');
             }
         }
         self::text($s['given_name'], 35);

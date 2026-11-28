@@ -41,6 +41,17 @@ $isirProcessor = $app->make(\Domain\Import\Service\ImportBatchProcessor::class);
 if (!$isirProcessor instanceof \Infrastructure\Import\IsirImportProcessor) {
     throw new RuntimeException('The shared ISIR import processor was not bound.');
 }
+$future = $isirFixture::source();
+$future['year'] = 2027;
+$future['processed_at'] = '2026-08-09T14:34:56-05:00';
+$isirFixture->service->receive($future);
+$futureId = \Domain\Aid\ValueObject\IsirSchema::id($future)->value;
+$received = $isirDecode($isirRead('/sis/isir/' . $futureId . '/'))['state']['transactions'][1];
+if ($received['year'] !== 2027 || $received['processed_at'] !== $future['processed_at'] || $futureId === $id) {
+    throw new RuntimeException(
+        'ISIR routes did not preserve the independently identified award year and source timestamp.',
+    );
+}
 $sis->access->staff = false;
 if ($isirRead($base)->getStatusCode() !== 403) {
     throw new RuntimeException('A student session read restricted ISIR evidence.');

@@ -286,4 +286,81 @@ final class IsirIntakeTest extends TestCase
         $f->decide($id, 6, 'matched', $f->person->institutionalId->value);
         self::assertSame($f->person->id->value, $f->service->show($id)['state']['person']['person_id']);
     }
+
+    public function testAwardYearsKeepSeparateSourceStreamsMatchingAndReviewDecisionsAcrossCalendarChanges(): void
+    {
+        $f = new IsirFixture();
+        $old = $f::source();
+        $new = $old;
+        $new['year'] = 2027;
+        $new['processed_at'] = '2026-08-09T14:34:56-05:00';
+        $priorId = IsirSchema::id($old);
+        $newId = IsirSchema::id($new);
+        self::assertNotSame($priorId->value, $newId->value);
+        $f->service->receive($old);
+        $f->decide($priorId, 1, 'matched', $f->person->institutionalId->value);
+        $f->decide($priorId, 2, 'reviewed', 'reviewed');
+        $prior = $f->service->show($priorId);
+        $f->service->receive($new);
+        self::assertNull($f->service->show($newId)['state']['person']);
+        $f->decide($newId, 1, 'matched', $f->person->institutionalId->value);
+        $f->decide($newId, 2, 'reviewed', 'reviewed');
+        $correction = $new;
+        $correction['number'] = 2;
+        $correction['transaction_uuid'] = $f::source(2)['transaction_uuid'];
+        $f->service->receive($correction);
+        self::assertSame('pending', $f->service->show($newId)['state']['disposition']);
+        self::assertSame($prior, $f->service->show($priorId));
+        self::assertFalse($f->service->receive($old));
+        self::assertFalse($f->service->receive($new));
+        $f->sis->clock->time = $f->sis->clock->time->modify('+10 years');
+        self::assertSame($prior, $f->service->show($priorId));
+        $years = array_column($f->service->page()['items'], 'year');
+        sort($years);
+        self::assertSame([2026, 2027], $years);
+        self::assertSame(
+            '2026-08-09T14:34:56-05:00',
+            $f->service->show($newId)['state']['transactions'][1]['processed_at']
+        );
+    }
+
+    public function testAReviewedDecisionCannotBeAppliedToAnotherAwardYear(): void
+    {
+        $f = new IsirFixture();
+        $old = $f::source();
+        $new = $old;
+        $new['year'] = 2027;
+        $f->service->receive($old);
+        $f->service->receive($new);
+        $reason = 'Fictional year-bound match.';
+        $choice = $f->person->institutionalId->value;
+        $r = $f->service->review(IsirSchema::id($old), 1, 'matched', $choice, $reason, true);
+        try {
+            $f->service->confirm(
+                IsirSchema::id($new),
+                1,
+                'matched',
+                $choice,
+                $reason,
+                new EntityId($r['operation_id']),
+                $r['review_token'],
+                true
+            );
+            self::fail('A grant crossed award years.');
+        } catch (\Domain\Shared\Exception\ValidationException) {
+            self::assertNull($f->service->show(IsirSchema::id($new))['state']['person']);
+        }
+    }
+
+    public function testTimestampPrecisionIsValidatedAndChangesConflictWithTheRetainedTransaction(): void
+    {
+        $f = new IsirFixture();
+        $source = $f::source();
+        $source['year'] = 2027;
+        $source['processed_at'] = '2026-08-09T14:34:56-05:00';
+        $f->service->receive($source);
+        $source['processed_at'] = '2026-08-09T14:34:57-05:00';
+        $this->expectException(ConcurrentModificationException::class);
+        $f->service->receive($source);
+    }
 }
