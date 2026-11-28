@@ -373,7 +373,7 @@ final readonly class ImportQueueService
         $actor = $this->access->requirePermission("sis:import:manage");
         if (
             $target !== null &&
-            !in_array($target, ["people", "photos"], true) &&
+            !in_array($target, ["people", "photos", \Domain\Payments\Service\ProcessorStatementStore::TARGET], true) &&
             CatalogImportTarget::tryFrom($target) === null
         ) {
             throw new InvalidArgumentException(
@@ -392,6 +392,14 @@ final readonly class ImportQueueService
             throw new AccessDeniedException(
                 trans("The import authority changed."),
             );
+        }
+        if ($target === \Domain\Payments\Service\ProcessorStatementStore::TARGET) {
+            $duties = [\Domain\Payments\Service\SettlementService::MANAGE, 'sis:finance:ledger', 'sis:finance:read'];
+            foreach ($duties as $duty) {
+                if ($this->access->requirePermission($duty)->value !== $actor->value) {
+                    throw new AccessDeniedException();
+                }
+            }
         }
         return $actor;
     }

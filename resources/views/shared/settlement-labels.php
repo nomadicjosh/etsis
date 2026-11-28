@@ -5,6 +5,70 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    "statements" => trans("Automatic payout statements"),
+    "statement_connection" => trans("Statement payment connection"),
+    "statement_help" => trans(
+        "Fetch a paid automatic Stripe payout on the server. Two retrieval passes check its " .
+            "inventory and net total. A completion notification arrives when processing finishes. Manual payouts " .
+            "cannot supply this inventory. Up to 5,000 entries and twenty working statements per staff member.",
+    ),
+    "statement_new" => trans("Import a payout statement"),
+    "statement_open" => trans("Open working statement"),
+    "statement_empty" => trans("No working payout statements yet."),
+    "statement_back" => trans("Back to statements"),
+    "statement_reference" => trans("Automatic payout reference"),
+    "statement_queue" => trans("Queue server retrieval"),
+    "statement_collecting" => trans("Retrieving payout entries"),
+    "statement_checking" => trans(
+        "Checking the retrieved inventory against the provider",
+    ),
+    "statement_complete" => trans("Inventory and payout total checked"),
+    "statement_progress" => trans(
+        "{fetched} entries retrieved; {checked} entries checked again.",
+    ),
+    "statement_job_queued" => trans(
+        "Queued for the server worker. You can close this drawer.",
+    ),
+    "statement_job_running" => trans(
+        "The server worker is processing this statement.",
+    ),
+    "statement_job_completed" => trans("Server retrieval completed."),
+    "statement_job_cancelled" => trans(
+        "Retrieval stopped. Remove this working copy and queue a new retrieval if needed.",
+    ),
+    "statement_job_attention" => trans(
+        "Retrieval needs attention. Remove this working copy and queue a fresh retrieval.",
+    ),
+    "statement_refresh" => trans("Refresh statement and matches"),
+    "statement_totals" => trans("Checked inventory totals"),
+    "statement_payout_total" => trans("Provider payout amount"),
+    "statement_match_help" => trans(
+        "Matches show current accepted reconciliation sources for this page. " .
+            "Refresh after accounting changes. Inventory completion does not approve accounting " .
+            "or establish a bank match. " .
+            "Refunds, disputes and other unsupported entries still need separate reconciliation.",
+    ),
+    "statement_bank" => trans("Separate bank payout reconciliation"),
+    "statement_match_matched" => trans("Current reviewed source matches"),
+    "statement_match_unmatched" => trans("No accepted reconciliation found"),
+    "statement_match_offset" => trans(
+        "Earlier reconciliation was offset; review a replacement",
+    ),
+    "statement_match_different" => trans(
+        "Accepted source differs from this inventory entry",
+    ),
+    "statement_match_unsupported" => trans(
+        "This entry requires an unsupported reconciliation workflow",
+    ),
+    "statement_previous" => trans("Previous entries"),
+    "statement_stop" => trans("Stop statement retrieval"),
+    "statement_remove" => trans("Remove working statement"),
+    "statement_remove_help" => trans(
+        "Remove this private inventory copy and stop any pending retrieval? " .
+            "Accepted reconciliation decisions and journals remain available.",
+    ),
+    "statement_keep" => trans("Keep working statement"),
+    "statement_remove_confirm" => trans("Remove this working copy"),
     "created_on" => trans("Provider transaction date (UTC)"),
     "available_on" => trans("Provider availability date (UTC)"),
     "account" => trans("Account"),
@@ -15,13 +79,13 @@ return [
     "earlier_journal" => trans("Open earlier reconciliation journal"),
     "title" => trans("Processor reconciliation"),
     "intro" => trans(
-        "Review actual processor costs, fee credits and bank-matched payouts. Original student "
-        . "payments stay at their gross amounts.",
+        "Review actual processor costs, fee credits and bank-matched payouts. Original student " .
+            "payments stay at their gross amounts.",
     ),
     "inspect" => trans("Inspect a provider item"),
     "inspect_help" => trans(
-        "Use one exact balance transaction or payout reference from the provider. This reads "
-        . "the item without initiating a payment or bank transfer.",
+        "Use one exact balance transaction or payout reference from the provider. This reads " .
+            "the item without initiating a payment or bank transfer.",
     ),
     "connection" => trans("Payment connection"),
     "kind" => trans("Provider reference type"),
@@ -48,8 +112,8 @@ return [
     "bank" => trans("Matched bank asset"),
     "bank_reference" => trans("Matched bank entry reference"),
     "bank_help" => trans(
-        "Match the actual bank entry before confirming. Provider paid status alone does not "
-        . "establish bank reconciliation.",
+        "Match the actual bank entry before confirming. Provider paid status alone does not " .
+            "establish bank reconciliation.",
     ),
     "original_asset" => trans(
         "This payment uses the clearing asset retained by its original captured receipt.",
@@ -63,8 +127,8 @@ return [
     "journal" => trans("Open reconciliation journal"),
     "correct" => trans("Offset this reconciliation"),
     "correct_help" => trans(
-        "This records an opposite journal on the chosen open accounting date. The original "
-        . "decision and journal remain unchanged.",
+        "This records an opposite journal on the chosen open accounting date. The original " .
+            "decision and journal remain unchanged.",
     ),
     "reconcile" => trans("Reconciled"),
     "corrected" => trans("Offset recorded"),

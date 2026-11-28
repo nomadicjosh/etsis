@@ -29,6 +29,7 @@ final readonly class ImportWorker
         private AuditTrail $audit,
         private MessageCipher $cipher,
         private Clock $clock,
+        private PreparedImportBatchProcessor $remote,
     ) {
     }
 
@@ -80,9 +81,49 @@ final readonly class ImportWorker
                 continue;
             }
             try {
+                $packet = null;
+                $prepared = null;
+                if ($this->remote->supports($candidate["target"])) {
+                    $packet = $this->transactions->run(function () use (
+                        $id,
+                        $token,
+                    ): array {
+                        $this->roles->lock();
+                        $job = $this->queue->job($id);
+                        if (
+                            $job === null ||
+                            $job["state"] !== "running" ||
+                            $job["lease_token"] !== $token ||
+                            $job["expires_at"] <= $this->timestamp() ||
+                            $job["lease_until"] <= $this->timestamp() ||
+                            (int) $job["total"] !== 1 ||
+                            (int) $job["processed"] !== 0
+                        ) {
+                            throw new ConcurrentModificationException();
+                        }
+                        $this->remote->authorize(
+                            new EntityId($job["owner_user_id"]),
+                            $job["target"],
+                        );
+                        $artifact = $this->queue->artifact($id);
+                        return [
+                            "job" => $job,
+                            "artifact" => $artifact,
+                            "payload" => $this->payload($job, $artifact),
+                        ];
+                    });
+                    // Provider I/O must never hold permission, queue, financial or database locks.
+                    $prepared = $this->remote->prepare(
+                        $packet["job"]["target"],
+                        $packet["payload"]["request"],
+                        new EntityId($packet["job"]["owner_user_id"]),
+                    );
+                }
                 return $this->transactions->run(function () use (
                     $id,
                     $token,
+                    $packet,
+                    $prepared,
                 ): string {
                     $this->roles->lock();
                     $job = $this->queue->job($id);
@@ -92,6 +133,15 @@ final readonly class ImportWorker
                         $job["lease_token"] !== $token
                     ) {
                         return "idle";
+                    }
+                    if (
+                        $packet !== null &&
+                        ($packet["job"] !== $job ||
+                            $packet["artifact"] !==
+                                $this->queue->artifact($id) ||
+                            $job["lease_until"] <= $this->timestamp())
+                    ) {
+                        throw new ConcurrentModificationException();
                     }
                     if ($job["expires_at"] <= $this->timestamp()) {
                         return $this->finish(
@@ -113,55 +163,46 @@ final readonly class ImportWorker
                         throw new CorruptHistoryException();
                     }
                     $artifact = $this->queue->artifact($id);
-                    if (
-                        $artifact === null ||
-                        strlen($artifact["encrypted_payload"]) >
-                            12 * 1024 * 1024 ||
-                        !hash_equals(
-                            $artifact["payload_hash"],
-                            hash("sha256", $artifact["encrypted_payload"]),
-                        )
-                    ) {
-                        throw new CorruptHistoryException();
-                    }
-                    $payload = json_decode(
-                        $this->cipher->open($artifact["encrypted_payload"]),
-                        true,
-                        16,
-                        JSON_THROW_ON_ERROR,
-                    );
-                    if (
-                        !is_array($payload) ||
-                        !is_array($payload["request"] ?? null) ||
-                        !is_array($payload["expected"] ?? null) ||
-                        ($payload["job_id"] ?? null) !== $job["id"] ||
-                        $payload["target"] !== $job["target"] ||
-                        $payload["owner"] !== $job["owner_user_id"] ||
-                        !array_is_list($payload["expected"]) ||
-                        count($payload["expected"]) !== (int) $job["total"]
-                    ) {
-                        throw new CorruptHistoryException();
-                    }
+                    $payload = $this->payload($job, $artifact);
                     $remaining = (int) $job["total"] - (int) $job["processed"];
                     $limit = min(
-                        $job["target"] === "photos" ? 1 : ($job["target"] === "people" ? 10 : 100),
+                        $job["target"] === "photos"
+                            ? 1
+                            : ($job["target"] === "people"
+                                ? 10
+                                : 100),
                         $remaining,
                     );
                     if ($limit < 1) {
                         throw new CorruptHistoryException();
                     }
-                    $counts = $this->processor->execute(
-                        $job["target"],
-                        $payload["request"],
-                        array_slice(
+                    if ($packet !== null) {
+                        if ($prepared === null) {
+                            throw new CorruptHistoryException();
+                        }
+                        $result = $this->remote->applyPrepared(
+                            $job["target"],
+                            $payload["request"],
                             $payload["expected"],
+                            new EntityId($job["owner_user_id"]),
+                            $prepared,
+                        );
+                        $counts = $result["counts"];
+                        $limit = $result["complete"] ? 1 : 0;
+                    } else {
+                        $counts = $this->processor->execute(
+                            $job["target"],
+                            $payload["request"],
+                            array_slice(
+                                $payload["expected"],
+                                (int) $job["processed"],
+                                $limit,
+                            ),
                             (int) $job["processed"],
                             $limit,
-                        ),
-                        (int) $job["processed"],
-                        $limit,
-                        new EntityId($job["owner_user_id"]),
-                    );
+                            new EntityId($job["owner_user_id"]),
+                        );
+                    }
                     if (array_sum($counts) !== $limit) {
                         throw new CorruptHistoryException();
                     }
@@ -179,7 +220,12 @@ final readonly class ImportWorker
                         "lease_token" => null,
                         "lease_until" => null,
                     ];
-                    $iterationValues = ["imported", "linked", "skipped", "omitted"];
+                    $iterationValues = [
+                        "imported",
+                        "linked",
+                        "skipped",
+                        "omitted",
+                    ];
                     foreach ($iterationValues as $field) {
                         if (!is_int($counts[$field]) || $counts[$field] < 0) {
                             throw new CorruptHistoryException();
@@ -189,18 +235,38 @@ final readonly class ImportWorker
                     $next = array_replace($job, $changes);
                     if ($changes["processed"] === (int) $job["total"]) {
                         $state = $this->finish($next, "completed", null);
-                        $this->processor->authorize(
+                        ($packet === null
+                            ? $this->processor
+                            : $this->remote
+                        )->authorize(
                             new EntityId($job["owner_user_id"]),
                             $job["target"],
                         );
+                        if ($packet !== null) {
+                            $this->remote->verifyPrepared(
+                                $payload["request"],
+                                new EntityId($job["owner_user_id"]),
+                                $result,
+                            );
+                        }
                         return $state;
                     }
                     $changes["state"] = "queued";
                     $this->queue->update($id, $changes);
-                    $this->processor->authorize(
+                    ($packet === null
+                        ? $this->processor
+                        : $this->remote
+                    )->authorize(
                         new EntityId($job["owner_user_id"]),
                         $job["target"],
                     );
+                    if ($packet !== null) {
+                        $this->remote->verifyPrepared(
+                            $payload["request"],
+                            new EntityId($job["owner_user_id"]),
+                            $result,
+                        );
+                    }
                     return "processed";
                 });
             } catch (Throwable $error) {
@@ -231,6 +297,39 @@ final readonly class ImportWorker
             }
         }
         return "idle";
+    }
+
+    private function payload(array $job, ?array $artifact): array
+    {
+        if (
+            $artifact === null ||
+            strlen($artifact["encrypted_payload"]) > 12 * 1024 * 1024 ||
+            !hash_equals(
+                $artifact["payload_hash"],
+                hash("sha256", $artifact["encrypted_payload"]),
+            )
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $p = json_decode(
+            $this->cipher->open($artifact["encrypted_payload"]),
+            true,
+            16,
+            JSON_THROW_ON_ERROR,
+        );
+        if (
+            !is_array($p) ||
+            !is_array($p["request"] ?? null) ||
+            !is_array($p["expected"] ?? null) ||
+            $p["job_id"] !== $job["id"] ||
+            $p["owner"] !== $job["owner_user_id"] ||
+            $p["target"] !== $job["target"] ||
+            !array_is_list($p["expected"]) ||
+            count($p["expected"]) !== (int) $job["total"]
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return $p;
     }
 
     private function finish(array $job, string $state, ?string $code): string
@@ -284,7 +383,7 @@ final readonly class ImportWorker
             "target",
             "review_hash",
             "error_code",
-            ];
+        ];
         foreach ($iterationValues as $field) {
             if ((string) $saved[$field] !== (string) $job[$field]) {
                 throw new ConcurrentModificationException();

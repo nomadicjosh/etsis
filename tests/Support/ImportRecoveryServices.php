@@ -69,6 +69,7 @@ final readonly class ImportRecoveryServices
 
     public function worker(?AuditTrail $audit = null, ?UnitOfWork $transactions = null): ImportWorker
     {
+        require_once __DIR__ . '/NoRemoteImports.php';
         $s = $this->sis;
         $roles = new SqlAccessRepository($s->sql);
         require_once dirname(__DIR__) . '/Support/PhotoFixture.php';
@@ -86,7 +87,8 @@ final readonly class ImportRecoveryServices
             $transactions ?? $s->transactions,
             $audit ?? $s->audit,
             $s->dropCipher,
-            $s->clock
+            $s->clock,
+            new NoRemoteImports(),
         );
     }
 

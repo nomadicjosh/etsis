@@ -15284,3 +15284,189 @@ msgstr ""
 #: resources/views/shared/settlement-labels.php:83
 msgid "Reconciliation actions"
 msgstr ""
+
+#: resources/views/shared/settlement-labels.php:8
+msgid "Automatic payout statements"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:9
+msgid "Statement payment connection"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:11
+msgid ""
+"Fetch a paid automatic Stripe payout on the server. Two retrieval passes "
+"check its inventory and net total. A completion notification arrives when "
+"processing finishes. Manual payouts cannot supply this inventory. Up to "
+"5,000 entries and twenty working statements per staff member."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:15
+msgid "Import a payout statement"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:16
+msgid "Open working statement"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:17
+msgid "No working payout statements yet."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:18
+msgid "Back to statements"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:19
+msgid "Automatic payout reference"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:20
+msgid "Queue server retrieval"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:21
+msgid "Retrieving payout entries"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:23
+msgid "Checking the retrieved inventory against the provider"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:25
+msgid "Inventory and payout total checked"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:27
+msgid "{fetched} entries retrieved; {checked} entries checked again."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:30
+msgid "Queued for the server worker. You can close this drawer."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:33
+msgid "The server worker is processing this statement."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:35
+msgid "Server retrieval completed."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:37
+msgid ""
+"Retrieval stopped. Remove this working copy and queue a new retrieval if "
+"needed."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:40
+msgid ""
+"Retrieval needs attention. Remove this working copy and queue a fresh "
+"retrieval."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:42
+msgid "Refresh statement and matches"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:43
+msgid "Checked inventory totals"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:44
+msgid "Provider payout amount"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:46
+msgid ""
+"Matches show current accepted reconciliation sources for this page. Refresh "
+"after accounting changes. Inventory completion does not approve accounting "
+"or establish a bank match. Refunds, disputes and other unsupported entries "
+"still need separate reconciliation."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:51
+msgid "Separate bank payout reconciliation"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:52
+msgid "Current reviewed source matches"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:53
+msgid "No accepted reconciliation found"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:55
+msgid "Earlier reconciliation was offset; review a replacement"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:58
+msgid "Accepted source differs from this inventory entry"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:61
+msgid "This entry requires an unsupported reconciliation workflow"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:63
+msgid "Previous entries"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:64
+msgid "Stop statement retrieval"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:65
+msgid "Remove working statement"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:67
+msgid ""
+"Remove this private inventory copy and stop any pending retrieval? Accepted "
+"reconciliation decisions and journals remain available."
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:70
+msgid "Keep working statement"
+msgstr ""
+
+#: resources/views/shared/settlement-labels.php:71
+msgid "Remove this working copy"
+msgstr ""
+
+#: src/Domain/Payments/Service/ProcessorStatementService.php:110
+msgid "Remove an earlier working statement before importing another."
+msgstr ""
+
+#: src/Domain/Payments/Service/ProcessorStatementStore.php:71
+msgid "The statement exceeds the private inventory limit."
+msgstr ""
+
+#: src/Infrastructure/Import/ProcessorStatementImport.php:127
+msgid "The provider payout changed during retrieval."
+msgstr ""
+
+#: src/Infrastructure/Import/ProcessorStatementImport.php:142
+msgid "The provider returned a repeated cursor or entry."
+msgstr ""
+
+#: src/Infrastructure/Import/ProcessorStatementImport.php:153
+msgid "Use an automatic payout with at most 5,000 entries."
+msgstr ""
+
+#: src/Infrastructure/Import/ProcessorStatementImport.php:163
+msgid "The provider inventory changed between retrieval passes."
+msgstr ""
+
+#: src/Infrastructure/Import/ProcessorStatementImport.php:181
+msgid "The inventory net does not equal the payout."
+msgstr ""
+
+#: src/Infrastructure/Import/ProcessorStatementImport.php:189
+msgid "The provider inventory is incomplete."
+msgstr ""
+
+#: src/Infrastructure/Payments/StripeProcessorStatementGateway.php:157
+msgid "The automatic payout inventory could not be verified."
+msgstr ""

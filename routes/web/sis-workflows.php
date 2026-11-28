@@ -1452,6 +1452,15 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/sis/payment-setup/review/{kind}/', [$gateways, 'review'])
         ->name('sis.payment_setup.review');
     $router->map(['POST'], '/sis/payment-setup/confirm/', [$gateways, 'confirm'])->name('sis.payment_setup.confirm');
+    $statements = \Application\Http\Controller\ProcessorStatementController::class;
+    $router->map(['GET'], '/sis/processor-statements/', [$statements, 'directory'])
+        ->name('sis.processor-statements.directory');
+    $router->map(['POST'], '/sis/processor-statements/start/', [$statements, 'start'])
+        ->name('sis.processor-statements.start');
+    $router->map(['GET'], '/sis/processor-statements/{id}/', [$statements, 'show'])
+        ->name('sis.processor-statements.show');
+    $router->map(['POST'], '/sis/processor-statements/{id}/remove/', [$statements, 'remove'])
+        ->name('sis.processor-statements.remove');
     $settlements = \Application\Http\Controller\ProcessorSettlementController::class;
     $router->map(['GET'], '/sis/settlements/', [$settlements, 'directory'])->name('sis.settlements.directory');
     $router->map(['GET'], '/sis/settlements/connections/', [$settlements, 'connections'])

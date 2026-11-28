@@ -74,6 +74,7 @@ final class BackgroundImportTest extends TestCase
             new SqlLoginAccountStateReader($f->sql),
             \Tests\Support\PhotoFixture::imports($f),
         );
+        require_once dirname(__DIR__) . '/Support/NoRemoteImports.php';
         $worker = new ImportWorker(
             $repo,
             $processor,
@@ -82,6 +83,7 @@ final class BackgroundImportTest extends TestCase
             $audit ?? $f->audit,
             $f->dropCipher,
             $f->clock,
+            new \Tests\Support\NoRemoteImports(),
         );
         return [$f, $people, $queue, $worker, $repo];
     }

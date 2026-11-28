@@ -408,6 +408,12 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Persistence\EventSourcedRegistrationBilling::class,
             \Domain\Payments\Repository\SettlementRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlSettlementRepository::class,
+            \Domain\Payments\Repository\ProcessorStatementRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlProcessorStatementRepository::class,
+            \Domain\Payments\Service\ProcessorStatementGateway::class =>
+                \Infrastructure\Payments\StripeProcessorStatementGateway::class,
+            \Domain\Import\Service\PreparedImportBatchProcessor::class =>
+                \Infrastructure\Import\ProcessorStatementImport::class,
             \Domain\Payments\Service\SettlementGateway::class =>
                 \Infrastructure\Payments\StripeSettlementGateway::class,
             \Domain\Payments\Repository\PaymentSharingRepository::class =>

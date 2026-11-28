@@ -9,7 +9,8 @@ async function fixture(page, kind = 'payment_fee') {
     const source = { transaction_id: 'txn_fictional', kind, currency: 'USD', gross_minor: 10000,
         fee_minor: 300, net_minor: 9700, payout_minor: 0, created_on: '2026-08-10', available_on: '2026-08-12' };
     if (kind === 'payout') Object.assign(source, { gross_minor: -9700, fee_minor: 0, net_minor: -9700, payout_minor: 9700 });
-    const state = { calls: [], errors: [], source, asset, expense, bank, stale: false, denied: false, saved: false, late: false, version: 1 };
+    const state = { calls: [], errors: [], source, asset, expense, bank, stale: false, denied: false, saved: false, late: false, version: 1,
+        statement: false, complete: false, stopped: false };
     page.on('pageerror', e => state.errors.push(e.message));
     const lines = d => d.source.kind === 'payout' ? [{ account_id: bank.id, minor: 9700 }, { account_id: asset.id, minor: -9700 }]
         : [{ account_id: expense.id, minor: d.action === 'correct' ? -300 : 300 }, { account_id: asset.id, minor: d.action === 'correct' ? 300 : -300 }];
@@ -17,9 +18,19 @@ async function fixture(page, kind = 'payment_fee') {
         const req = route.request(), u = new URL(req.url()), path = u.pathname;
         const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : {};
         state.calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
-        if (path.startsWith('/sis/settlements/') && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
+        if ((path.startsWith('/sis/settlements/') || path.startsWith('/sis/processor-statements/')) && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
         let result = { items: [], next_after: null };
-        if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
+        if (path === '/sis/processor-statements/start/') { state.statement = true; result = { id: id(30), job: { id: id(31), state: 'queued' } }; }
+        else if (path === '/sis/processor-statements/') result = { items: state.statement ? [{ id: id(30), payout_id: 'po_fictional', phase: state.complete ? 'complete' : 'collecting' }] : [], next_after: null };
+        else if (path === `/sis/processor-statements/${id(30)}/remove/`) { state.statement = false; result = { removed: true }; }
+        else if (path === `/sis/imports/jobs/${id(31)}/cancel/`) { state.stopped = true; result = { id: id(31), state: 'cancelled' }; }
+        else if (path === `/sis/processor-statements/${id(30)}/`) result = { id: id(30), version: 3, connection_id: id(10), payout_id: 'po_fictional',
+            phase: state.complete ? 'complete' : 'collecting', row_count: state.complete ? 2 : 0, checked: state.complete ? 2 : 0,
+            net_minor: 9700, payout: { currency: 'USD', amount_minor: 9700 }, bank_match: { state: 'unmatched', id: null }, next_offset: null,
+            job: { id: id(31), state: state.stopped ? 'cancelled' : state.complete ? 'completed' : 'queued' },
+            items: state.complete ? [{ ...source, transaction_id: 'txn_fictional', type: 'charge', match: { state: 'unmatched', id: null } },
+                { ...source, transaction_id: 'txn_refund', type: 'refund', match: { state: 'unsupported', id: null } }] : [] };
+        else if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/settlements/connections/') result = { items: [{ id: id(10), name: 'Fictional tuition', currency: 'USD', live: false, asset }], next_after: null };
         else if (path === '/sis/settlements/accounts/') result = { items: u.searchParams.get('kind') === 'expense' ? [expense] : [asset, bank], next_after: null };
         else if (path === '/sis/settlements/inspect/') result = { id: id(20), source, asset, existing: null, source_token: 'fictional-source' };
@@ -56,6 +67,54 @@ async function draft(page, payout = false) {
     await page.getByLabel('Reason for this reconciliation', { exact: true }).fill('Fictional reviewed accounting decision.');
     await page.getByLabel('I verified that this provider item has no other active accounting entry.', { exact: true }).check();
 }
+async function queueStatement(page) {
+    await page.getByRole('button', { name: 'Automatic payout statements', exact: true }).click();
+    await page.getByRole('button', { name: 'Import a payout statement', exact: true }).click();
+    await page.getByLabel('Payment connection', { exact: true }).selectOption(id(10));
+    await page.getByLabel('Automatic payout reference', { exact: true }).fill('po_fictional');
+    await page.getByRole('button', { name: 'Queue server retrieval', exact: true }).click();
+}
+test('statement retrieval queues once and reconnects fresh entry review with a return path', async ({ page }) => {
+    const state = await fixture(page); await queueStatement(page);
+    await expect(page.getByText('Queued for the server worker. You can close this drawer.', { exact: true })).toBeVisible();
+    expect(state.calls.filter(c => c.path === '/sis/processor-statements/start/')).toHaveLength(1);
+    state.complete = true;
+    await page.getByRole('button', { name: 'Refresh statement and matches', exact: true }).click();
+    await expect(page.getByText('Inventory and payout total checked', { exact: true })).toBeVisible();
+    await expect(page.getByText('This entry requires an unsupported reconciliation workflow', { exact: true })).toBeVisible();
+    const entry = page.locator('section.card').filter({ has: page.getByRole('heading', { name: 'txn_fictional', exact: true }) });
+    await entry.getByRole('button', { name: 'Inspect a provider item', exact: true }).click();
+    await expect(page.getByLabel('Provider reference', { exact: true })).toHaveValue('txn_fictional');
+    await expect(page.getByLabel('Payment connection', { exact: true })).toHaveValue(id(10));
+    await page.getByRole('button', { name: 'Back to reconciliations', exact: true }).click();
+    await expect(page.getByText('Inventory and payout total checked', { exact: true })).toBeVisible();
+    expect(state.errors).toEqual([]);
+});
+test('staff can stop a queued statement and explicitly remove only its working inventory', async ({ page }) => {
+    const state = await fixture(page); await queueStatement(page);
+    await page.getByRole('button', { name: 'Stop statement retrieval', exact: true }).click();
+    await expect(page.getByText('Retrieval stopped. Remove this working copy and queue a new retrieval if needed.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Remove working statement', exact: true }).click();
+    await page.getByRole('button', { name: 'Keep working statement', exact: true }).click();
+    expect(state.statement).toBe(true);
+    await page.getByRole('button', { name: 'Remove working statement', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove this working copy', exact: true }).click();
+    await expect(page.getByText('No working payout statements yet.', { exact: true })).toBeVisible();
+    expect(state.statement).toBe(false); expect(state.errors).toEqual([]);
+});
+test('completed statement cards reflow at 320px and clear after access loss', async ({ page }) => {
+    const state = await fixture(page); await queueStatement(page); state.complete = true;
+    await page.getByRole('button', { name: 'Refresh statement and matches', exact: true }).click();
+    await page.setViewportSize({ width: 320, height: 900 });
+    const audit = await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(audit.violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    if (process.env.ETSIS_STATEMENT_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_STATEMENT_SCREENSHOT });
+    state.denied = true;
+    await page.getByRole('button', { name: 'Refresh statement and matches', exact: true }).click();
+    await expect(page.locator('#drawer-body')).not.toContainText('txn_fictional');
+    expect(state.errors).toEqual([]);
+});
 test('reviewed fees show exact journal effects and return from the original journal', async ({ page }) => {
     const state = await fixture(page); await inspect(page); await draft(page);
     await page.getByRole('button', { name: 'Review reconciliation', exact: true }).click();

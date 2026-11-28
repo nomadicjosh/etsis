@@ -80,7 +80,8 @@ window.createProcessorSettlements = function (ui) {
     async function open(after = null, back = null) {
         const body = surface(L.title);
         if (back) body.append(button(L.back_record, back, "arrow-left"));
-        body.append(text(L.intro), controls(button(L.inspect, () => inspect(() => open(after, back)), "search", true)));
+        body.append(text(L.intro), controls(button(L.inspect, () => inspect(() => open(after, back)), "search", true),
+            ...(ui.can('sis:import:manage') ? [button(L.statements, () => statements(() => open(after, back)), 'cloud-download')] : [])));
         const r = await call(body, `/sis/settlements/${after ? `?after=${encodeURIComponent(after)}` : ""}`);
         if (!body.isConnected) return;
         for (const row of r.items) body.append(card(row.definition.source.transaction_id,
@@ -89,16 +90,22 @@ window.createProcessorSettlements = function (ui) {
         if (!r.items.length) body.append(text(L.empty));
         if (r.next_after) body.append(button(L.more, () => open(r.next_after, back), "chevron-down"));
     }
-    async function inspect(back) {
+    async function inspect(back, preset = null) {
         const body = surface(L.inspect), form = node("form", { class: "card card-body bg-white border" });
         body.append(button(L.back, back, "arrow-left"), text(L.inspect_help), form);
-        await select(form, "connection_id", L.connection, body, after => call(body,
+        const connection = await select(form, "connection_id", L.connection, body, after => call(body,
             `/sis/settlements/connections/${after ? `?after=${encodeURIComponent(after)}` : ""}`));
         if (!body.isConnected) return;
         const key = `settlement-kind-${++serial}`, kind = node("select", { id: key, name: "kind", class: "form-select" },
             ...["transaction", "payout"].map(v => node("option", { value: v }, L[v])));
         form.append(node("div", { class: "mb-3" }, node("label", { for: key, class: "form-label" }, L.kind), kind));
-        field(form, "reference", L.reference);
+        const reference = field(form, "reference", L.reference);
+        if (preset) {
+            if (![...connection.options].some(o => o.value === preset.connection_id)) {
+                connection.append(node('option', { value: preset.connection_id }, L.statement_connection));
+            }
+            connection.value = preset.connection_id; kind.value = preset.kind; reference.value = preset.reference;
+        }
         const submit = node("button", { type: "submit", class: "btn btn-primary" }, L.fetch); form.append(submit);
         let revision = 0; form.addEventListener("input", () => revision++); form.addEventListener("change", () => revision++);
         form.addEventListener("submit", e => { e.preventDefault(); if (!form.reportValidity()) return;
@@ -183,6 +190,81 @@ window.createProcessorSettlements = function (ui) {
         field(form, "reason", L.reason, "", "textarea");
         reviewable(body, form, values => call(body, `/sis/settlements/${encodeURIComponent(r.id)}/correct/`, "POST",
             { ...values, version: r.version }), saved => record(saved.id, back));
+    }
+    async function statements(back, after = null) {
+        const body = surface(L.statements);
+        body.append(button(L.back, back, 'arrow-left'), text(L.statement_help),
+            controls(button(L.statement_new, () => startStatement(() => statements(back)), 'cloud-download', true)));
+        const r = await call(body, `/sis/processor-statements/${after ? `?after=${encodeURIComponent(after)}` : ''}`);
+        if (!body.isConnected) return;
+        for (const row of r.items) body.append(card(row.payout_id, text(L[`statement_${row.phase}`]),
+            button(L.statement_open, () => statement(row.id, () => statements(back, after)), 'list-check')));
+        if (!r.items.length) body.append(text(L.statement_empty));
+        if (r.next_after) body.append(button(L.more, () => statements(back, r.next_after), 'chevron-down'));
+    }
+    async function startStatement(back) {
+        const body = surface(L.statement_new), form = node('form', { class: 'card card-body bg-white border' });
+        body.append(button(L.statement_back, back, 'arrow-left'), text(L.statement_help), form);
+        await select(form, 'connection_id', L.connection, body, after => call(body,
+            `/sis/settlements/connections/${after ? `?after=${encodeURIComponent(after)}` : ''}`));
+        if (!body.isConnected) return;
+        const reference = field(form, 'reference', L.statement_reference); reference.pattern = 'po_[A-Za-z0-9_]+';
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary' },
+            node('i', { class: 'bi bi-cloud-download me-2', 'aria-hidden': 'true' }), L.statement_queue);
+        form.append(submit);
+        form.addEventListener('submit', e => { e.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                // Freeze this submitted retrieval request; navigation cannot change what was queued.
+                const values = Object.fromEntries(new FormData(form));
+                form.querySelectorAll('input, select, button').forEach(el => { el.disabled = true; });
+                try {
+                    const r = await call(body, '/sis/processor-statements/start/', 'POST', values);
+                    if (body.isConnected) await statement(r.id, back);
+                } finally { form.querySelectorAll('input, select, button').forEach(el => { el.disabled = false; }); }
+            }, submit);
+        });
+    }
+    async function statement(id, back, offset = 0) {
+        const body = surface(L.statement_open);
+        body.append(button(L.statement_back, back, 'arrow-left'));
+        const r = await call(body, `/sis/processor-statements/${encodeURIComponent(id)}/?offset=${offset}`);
+        if (!body.isConnected) return;
+        body.append(card(r.payout_id, text(L[`statement_${r.phase}`]), text(L.statement_progress
+            .replace('{fetched}', String(r.row_count)).replace('{checked}', String(r.checked))),
+        text(L[`statement_job_${r.job.state}`] || L.statement_job_attention)),
+        controls(button(L.statement_refresh, () => statement(id, back, offset), 'arrow-clockwise')));
+        if (r.phase === 'complete') {
+            body.append(card(L.statement_totals, text(`${L.net}: ${money(r.net_minor, r.payout.currency)}`),
+                text(`${L.statement_payout_total}: ${money(r.payout.amount_minor, r.payout.currency)}`), text(L.statement_match_help)));
+            const entry = (title, match, reference, kind, row = null) => card(title,
+                text(L[`statement_match_${match.state}`]), ...(row ? [text(`${row.type} · ${money(row.net_minor, row.currency)}`)] : []),
+                controls(...(match.id ? [button(L.view, () => record(match.id, () => statement(id, back, offset)), 'journal-check')] : []),
+                    button(L.inspect, () => inspect(() => statement(id, back, offset),
+                        { connection_id: r.connection_id, reference, kind }), 'search')));
+            body.append(entry(L.statement_bank, r.bank_match, r.payout_id, 'payout'));
+            for (const row of r.items) body.append(entry(row.transaction_id, row.match, row.transaction_id, 'transaction', row));
+            const paging = controls();
+            if (offset > 0) paging.append(button(L.statement_previous, () => statement(id, back, offset - 20), 'chevron-left'));
+            if (r.next_offset !== null) paging.append(button(L.more, () => statement(id, back, r.next_offset), 'chevron-right'));
+            body.append(paging);
+        }
+        if (['queued', 'running'].includes(r.job.state)) body.append(button(L.statement_stop, async () => {
+            await call(body, `/sis/imports/jobs/${encodeURIComponent(r.job.id)}/cancel/`, 'POST', {});
+            if (body.isConnected) await statement(id, back, offset);
+        }, 'stop-circle'));
+        let removalPanel = null;
+        const remove = button(L.statement_remove, () => {
+            if (removalPanel?.isConnected) { removalPanel.querySelector('button')?.focus(); return; }
+            const panel = card(L.statement_remove, text(L.statement_remove_help));
+            removalPanel = panel;
+            const cancel = button(L.statement_keep, () => { panel.remove(); remove.focus(); }, 'x-lg');
+            const confirm = button(L.statement_remove_confirm, async () => {
+                await call(body, `/sis/processor-statements/${encodeURIComponent(id)}/remove/`, 'POST', { version: r.version });
+                if (body.isConnected) await back();
+            }, 'trash');
+            panel.append(controls(cancel, confirm)); body.append(panel); cancel.focus();
+        }, 'trash');
+        body.append(remove);
     }
     return { open, record };
 };

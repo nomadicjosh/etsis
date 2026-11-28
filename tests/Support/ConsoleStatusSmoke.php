@@ -487,16 +487,20 @@ try {
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-processor-settlements') {
             $kernel->bootstrap();
-            require_once __DIR__ . '/SettlementFixture.php';
-            $settlementFixture = new \Tests\Support\SettlementFixture();
+            require_once __DIR__ . '/ProcessorStatementFixture.php';
+            $statementFixture = new \Tests\Support\ProcessorStatementFixture();
+            $settlementFixture = $statementFixture->f;
             $httpSis = $settlementFixture->g->sis;
             require __DIR__ . '/SisHttpFixture.php';
             $app->delegate(\Domain\Payments\Service\SettlementGateway::class,
                 static fn() => $settlementFixture->provider);
+            $app->delegate(\Domain\Payments\Service\ProcessorStatementGateway::class,
+                static fn() => $statementFixture->provider);
             $app->delegate(\Domain\Payments\Service\GatewayPolicy::class,
                 static fn() => $settlementFixture->g->policy);
             $app->delegate(\Domain\Communications\Service\MessageCipher::class,
                 static fn() => $settlementFixture->g->campus->cipher);
+            require __DIR__ . '/ProcessorStatementBootChecks.php';
             require __DIR__ . '/SettlementBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-payer-payments') {

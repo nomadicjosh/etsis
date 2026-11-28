@@ -309,7 +309,7 @@
         node, request, task, can, buildForm, formData, openDrawer, openRecord, notify });
     const studentLedger = window.createWorkspaceStudentLedger({ labels: config.accounting_labels,
         node, request, task, can, table, buildForm, formData, openDrawer, openRecord, actionMenu, notify });
-    const settlements = window.createProcessorSettlements({ node, request, task, openDrawer, openRecord, actionMenu, notify,
+    const settlements = window.createProcessorSettlements({ node, request, task, openDrawer, openRecord, actionMenu, notify, can,
         labels: config.settlement_labels });
     const paymentGateways = window.createWorkspacePaymentGateways({ node, request, task, openDrawer, notify, actionMenu,
         labels: config.payment_gateway_labels });

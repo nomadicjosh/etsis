@@ -130,6 +130,7 @@ final class PhotoFixture
     public static function worker(
         \SisFixture $s,
     ): \Domain\Import\Service\ImportWorker {
+        require_once __DIR__ . '/NoRemoteImports.php';
         $roles = new SqlAccessRepository($s->sql);
         return new \Domain\Import\Service\ImportWorker(
             new \Infrastructure\Persistence\Repository\SqlImportQueueRepository(
@@ -161,6 +162,7 @@ final class PhotoFixture
             $s->audit,
             $s->dropCipher,
             $s->clock,
+            new NoRemoteImports(),
         );
     }
 
