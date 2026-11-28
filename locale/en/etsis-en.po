@@ -7557,3 +7557,361 @@ msgstr "The provider inventory is incomplete."
 #: src/Infrastructure/Payments/StripeProcessorStatementGateway.php:157
 msgid "The automatic payout inventory could not be verified."
 msgstr "The automatic payout inventory could not be verified."
+
+#: resources/views/shared/aid-labels.php:8
+msgid "Institutional financial aid"
+msgstr "Institutional financial aid"
+
+#: resources/views/shared/aid-labels.php:10
+msgid ""
+"Review institutional grant offers and student decisions for this term "
+"account. Offered or accepted aid does not reduce the balance until staff "
+"disburses it."
+msgstr "Review institutional grant offers and student decisions for this term account. Offered or accepted aid does not reduce the balance until staff disburses it."
+
+#: resources/views/shared/aid-labels.php:13
+msgid "Institutional award types"
+msgstr "Institutional award types"
+
+#: resources/views/shared/aid-labels.php:15
+msgid ""
+"Publish the institutional grant name, currency and liability mapping. "
+"Earlier packages retain their original definition. Federal aid and ISIR "
+"processing require separate setup."
+msgstr "Publish the institutional grant name, currency and liability mapping. Earlier packages retain their original definition. Federal aid and ISIR processing require separate setup."
+
+#: resources/views/shared/aid-labels.php:19
+msgid "Publish an award type"
+msgstr "Publish an award type"
+
+#: resources/views/shared/aid-labels.php:20
+msgid "Revise award type"
+msgstr "Revise award type"
+
+#: resources/views/shared/aid-labels.php:21
+msgid "Award type name"
+msgstr "Award type name"
+
+#: resources/views/shared/aid-labels.php:23
+msgid "Award liability account"
+msgstr "Award liability account"
+
+#: resources/views/shared/aid-labels.php:24
+msgid "Load liability accounts"
+msgstr "Load liability accounts"
+
+#: resources/views/shared/aid-labels.php:26
+msgid "Require a current registration in the account term before disbursement"
+msgstr "Require a current registration in the account term before disbursement"
+
+#: resources/views/shared/aid-labels.php:29
+msgid "Enrollment verification is not required by this award type"
+msgstr "Enrollment verification is not required by this award type"
+
+#: resources/views/shared/aid-labels.php:31
+msgid "Available for new offers and disbursements"
+msgstr "Available for new offers and disbursements"
+
+#: resources/views/shared/aid-labels.php:32
+msgid "Unavailable for new offers and disbursements"
+msgstr "Unavailable for new offers and disbursements"
+
+#: resources/views/shared/aid-labels.php:33
+msgid "No published institutional award types yet."
+msgstr "No published institutional award types yet."
+
+#: resources/views/shared/aid-labels.php:34
+msgid "Offer an aid package"
+msgstr "Offer an aid package"
+
+#: resources/views/shared/aid-labels.php:36
+msgid ""
+"Choose one to ten institutional grants in the account currency and explain "
+"the exact student-facing terms. The student must accept the package before "
+"staff can disburse it. Do not enter FAFSA, tax or ISIR information."
+msgstr "Choose one to ten institutional grants in the account currency and explain the exact student-facing terms. The student must accept the package before staff can disburse it. Do not enter FAFSA, tax or ISIR information."
+
+#: resources/views/shared/aid-labels.php:40
+msgid "Aid package title"
+msgstr "Aid package title"
+
+#: resources/views/shared/aid-labels.php:41
+msgid "Terms shown to the student"
+msgstr "Terms shown to the student"
+
+#: resources/views/shared/aid-labels.php:42
+msgid "Acceptance deadline (UTC)"
+msgstr "Acceptance deadline (UTC)"
+
+#: resources/views/shared/aid-labels.php:43
+msgid "Earliest disbursement date"
+msgstr "Earliest disbursement date"
+
+#: resources/views/shared/aid-labels.php:44
+msgid "Load more award types"
+msgstr "Load more award types"
+
+#: resources/views/shared/aid-labels.php:45
+msgid "Institutional award"
+msgstr "Institutional award"
+
+#: resources/views/shared/aid-labels.php:46
+msgid "Award type"
+msgstr "Award type"
+
+#: resources/views/shared/aid-labels.php:47
+msgid "Award amount"
+msgstr "Award amount"
+
+#: resources/views/shared/aid-labels.php:48
+msgid "Add an award"
+msgstr "Add an award"
+
+#: resources/views/shared/aid-labels.php:49
+msgid "Remove this award"
+msgstr "Remove this award"
+
+#: resources/views/shared/aid-labels.php:51
+msgid "Enter a positive award amount using the currency decimal places."
+msgstr "Enter a positive award amount using the currency decimal places."
+
+#: resources/views/shared/aid-labels.php:53
+msgid "View aid package"
+msgstr "View aid package"
+
+#: resources/views/shared/aid-labels.php:54
+msgid "No institutional aid packages for this account yet."
+msgstr "No institutional aid packages for this account yet."
+
+#: resources/views/shared/aid-labels.php:55
+msgid "Total offered aid"
+msgstr "Total offered aid"
+
+#: resources/views/shared/aid-labels.php:56
+msgid "Awaiting student decision"
+msgstr "Awaiting student decision"
+
+#: resources/views/shared/aid-labels.php:57
+msgid "Accepted by the student; awaiting disbursement"
+msgstr "Accepted by the student; awaiting disbursement"
+
+#: resources/views/shared/aid-labels.php:58
+msgid "Declined by the student"
+msgstr "Declined by the student"
+
+#: resources/views/shared/aid-labels.php:59
+msgid "Offer withdrawn by staff"
+msgstr "Offer withdrawn by staff"
+
+#: resources/views/shared/aid-labels.php:60
+msgid "Applied to the term account"
+msgstr "Applied to the term account"
+
+#: resources/views/shared/aid-labels.php:61
+msgid "Returned to the award source"
+msgstr "Returned to the award source"
+
+#: resources/views/shared/aid-labels.php:62
+msgid "Accept aid package"
+msgstr "Accept aid package"
+
+#: resources/views/shared/aid-labels.php:63
+msgid "Decline aid package"
+msgstr "Decline aid package"
+
+#: resources/views/shared/aid-labels.php:64
+msgid "Withdraw this offer"
+msgstr "Withdraw this offer"
+
+#: resources/views/shared/aid-labels.php:65
+msgid "Disburse accepted aid"
+msgstr "Disburse accepted aid"
+
+#: resources/views/shared/aid-labels.php:66
+msgid "Return disbursed aid"
+msgstr "Return disbursed aid"
+
+#: resources/views/shared/aid-labels.php:68
+msgid ""
+"Accept these exact institutional grant amounts and terms. This does not "
+"initiate a loan or cash payment."
+msgstr "Accept these exact institutional grant amounts and terms. This does not initiate a loan or cash payment."
+
+#: resources/views/shared/aid-labels.php:71
+msgid ""
+"Declining ends this offer. Ask the financial aid office if you need a "
+"revised package."
+msgstr "Declining ends this offer. Ask the financial aid office if you need a revised package."
+
+#: resources/views/shared/aid-labels.php:74
+msgid ""
+"Withdraw the offered or accepted package with a recorded reason. Earlier "
+"student decisions remain in history."
+msgstr "Withdraw the offered or accepted package with a recorded reason. Earlier student decisions remain in history."
+
+#: resources/views/shared/aid-labels.php:77
+msgid ""
+"Verify institutional eligibility, enrollment where required and actual "
+"funding. The full package must fit the current term account balance; pending "
+"online payments retain their collection budget."
+msgstr "Verify institutional eligibility, enrollment where required and actual funding. The full package must fit the current term account balance; pending online payments retain their collection budget."
+
+#: resources/views/shared/aid-labels.php:82
+msgid ""
+"Restore the disbursed amount to the original award liability and increase "
+"the term account balance. This preserves the original journals and does not "
+"send cash to the student or funding source."
+msgstr "Restore the disbursed amount to the original award liability and increase the term account balance. This preserves the original journals and does not send cash to the student or funding source."
+
+#: resources/views/shared/aid-labels.php:86
+msgid ""
+"I verified institutional eligibility, award conditions and available funding"
+msgstr "I verified institutional eligibility, award conditions and available funding"
+
+#: resources/views/shared/aid-labels.php:88
+msgid "Funding verification reference"
+msgstr "Funding verification reference"
+
+#: resources/views/shared/aid-labels.php:90
+msgid "I reviewed the amounts and terms and confirm this decision"
+msgstr "I reviewed the amounts and terms and confirm this decision"
+
+#: resources/views/shared/aid-labels.php:92
+msgid "Private staff reason"
+msgstr "Private staff reason"
+
+#: resources/views/shared/aid-labels.php:93
+msgid "Review aid decision"
+msgstr "Review aid decision"
+
+#: resources/views/shared/aid-labels.php:94
+msgid "Confirm reviewed aid decision"
+msgstr "Confirm reviewed aid decision"
+
+#: resources/views/shared/aid-labels.php:95
+msgid "Reviewed accounting effects"
+msgstr "Reviewed accounting effects"
+
+#: resources/views/shared/aid-labels.php:97
+msgid "Account balance before"
+msgstr "Account balance before"
+
+#: resources/views/shared/aid-labels.php:98
+msgid "Account balance after"
+msgstr "Account balance after"
+
+#: resources/views/shared/aid-labels.php:100
+msgid ""
+"Debit each retained award liability; credit student receivables for the same "
+"amount."
+msgstr "Debit each retained award liability; credit student receivables for the same amount."
+
+#: resources/views/shared/aid-labels.php:103
+msgid ""
+"Debit student receivables; credit each original award liability for the same "
+"amount."
+msgstr "Debit student receivables; credit each original award liability for the same amount."
+
+#: resources/views/shared/aid-labels.php:105
+msgid "Aid package decisions"
+msgstr "Aid package decisions"
+
+#: resources/views/shared/aid-labels.php:106
+msgid "Choose an award account or type"
+msgstr "Choose an award account or type"
+
+#: resources/views/shared/aid-labels.php:107
+msgid "Load more"
+msgstr "Load more"
+
+#: resources/views/shared/aid-labels.php:108
+msgid "Back to financial aid"
+msgstr "Back to financial aid"
+
+#: resources/views/shared/aid-labels.php:109
+msgid "Back to award types"
+msgstr "Back to award types"
+
+#: resources/views/shared/aid-labels.php:111
+msgid "Back to aid packages"
+msgstr "Back to aid packages"
+
+#: resources/views/shared/aid-labels.php:112
+msgid "Back to aid package"
+msgstr "Back to aid package"
+
+#: resources/views/shared/aid-labels.php:114
+msgid "Aid access is unavailable. Sign in again or contact the institution."
+msgstr "Aid access is unavailable. Sign in again or contact the institution."
+
+#: src/Domain/Aid/Service/AidService.php:223
+msgid "Select a liability account in the award currency."
+msgstr "Select a liability account in the award currency."
+
+#: src/Domain/Aid/Service/AidService.php:262
+msgid "Choose one to ten institutional awards."
+msgstr "Choose one to ten institutional awards."
+
+#: src/Domain/Aid/Service/AidService.php:305
+msgid "Choose an acceptance deadline that has not passed."
+msgstr "Choose an acceptance deadline that has not passed."
+
+#: src/Domain/Aid/Service/AidService.php:346
+msgid "The award type changed. Review the package again."
+msgstr "The award type changed. Review the package again."
+
+#: src/Domain/Aid/Service/AidService.php:357
+msgid "Publish accounting controls first."
+msgstr "Publish accounting controls first."
+
+#: src/Domain/Aid/Service/AidService.php:408
+#: src/Domain/Aid/Service/AidService.php:744
+msgid "This aid offer deadline has passed."
+msgstr "This aid offer deadline has passed."
+
+#: src/Domain/Aid/Service/AidService.php:416
+msgid "Confirm institutional eligibility and available award funding."
+msgstr "Confirm institutional eligibility and available award funding."
+
+#: src/Domain/Aid/Service/AidService.php:475
+msgid "The package exceeds this term account balance. Offer a revised package."
+msgstr "The package exceeds this term account balance. Offer a revised package."
+
+#: src/Domain/Aid/Service/AidService.php:497
+msgid "This award requires a current registration in its account term."
+msgstr "This award requires a current registration in its account term."
+
+#: src/Domain/Aid/Service/AidService.php:701
+msgid "This aid review expired. Review the current record again."
+msgstr "This aid review expired. Review the current record again."
+
+#: src/Domain/Aid/ValueObject/AidSchema.php:26
+msgid "Enter plain text within the supported field length."
+msgstr "Enter plain text within the supported field length."
+
+#: src/Domain/Finance/StudentAccount.php:339
+msgid "Retain the exact institutional aid source."
+msgstr "Retain the exact institutional aid source."
+
+#: src/Domain/Finance/StudentAccount.php:450
+msgid ""
+"Allocate refunds to non-aid receipts; return institutional aid through its "
+"package."
+msgstr "Allocate refunds to non-aid receipts; return institutional aid through its package."
+
+#: src/Domain/Finance/StudentAccount.php:600
+#: src/Domain/Finance/StudentAccount.php:669
+msgid "Return institutional aid through its original package."
+msgstr "Return institutional aid through its original package."
+
+#: src/Domain/Finance/StudentAccount.php:709
+msgid "Retain the original aid return source."
+msgstr "Retain the original aid return source."
+
+#: src/Domain/Finance/StudentAccount.php:1261
+msgid "The aid reversal must retain its source."
+msgstr "The aid reversal must retain its source."
+
+#: src/Domain/Finance/StudentAccount.php:1307
+msgid "The aid receipt does not match its account posting."
+msgstr "The aid receipt does not match its account posting."

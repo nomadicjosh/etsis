@@ -2558,6 +2558,10 @@
                         'div',
                         { class: 'campus-actions mt-3' },
                         button(config.payment_activity_labels.title, () => paymentActivity.open('account', account.id, async () => { bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(); await renderService(); })),
+                        button(config.aid_labels.title, () => window.createInstitutionalAid({ node: el, request, task,
+                            staff: false, labels: config.aid_labels,
+                            open: title => { const body = el('div'); dialog(title, body); return body; }
+                        }).list(account.id, async () => { bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(); await renderService(); })),
                         button(config.payment_sharing_labels.share, () => accountPayments.link(account, () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide())),
                         button('View statement', async () => {
                             const statement = await request(

@@ -342,6 +342,9 @@ window.createWorkspaceOperations = function (ui) {
         if (can('sis:history:verify') && can('sis:audit:read') && can('sis:finance:read') && can('sis:student:read'))
             body.append(button('Check account history', () => ui.historyChecks().open('account', row.id, back)));
         body.append(button(ui.paymentActivityLabels.title, () => ui.paymentActivity().open("account", row.id, back)));
+        if (can('sis:aid:read') && can('sis:finance:read') && can('sis:student:read')) {
+            body.append(button(ui.aidLabels.title, () => ui.institutionalAid().list(row.id, back)));
+        }
         const paymentMethods = [
             ["cash", "Cash"],
             ["check", "Check"],
@@ -1105,16 +1108,19 @@ window.createWorkspaceOperations = function (ui) {
             actions.append(button("Post a transaction", () => reviewEntry(), "btn-primary"));
         function entryActions(item) {
             const canRead = can("sis:finance:read"), canPost = can("sis:finance:post");
-            if (!canRead || !canPost) return "—";
+            if (!canRead) return "—";
+            const aid = item.aid_package_id && can('sis:aid:read') && can('sis:student:read')
+                ? button(ui.aidLabels.view, () => ui.institutionalAid().show(item.aid_package_id, back, ui.aidLabels.back_account)) : null;
+            if (!canPost) return aid || "—";
             const history = button("History", () => entryHistory(item.operation_id));
             history.setAttribute("aria-label", `View ${item.operation_id.slice(-8)} entry history`);
             const secondary = [];
-            let primary = history;
+            let primary = aid || history;
             if (!item.reversed && item.can_refund_payment) primary = button("Refund payment", () => reviewEntry(item, "refund"));
             else if (!item.reversed && item.can_credit_charge) primary = button("Credit charge", () => reviewEntry(item, "credit"));
             if (primary !== history) secondary.push(history);
             if (item.can_correct_payment_details) secondary.push(button("Correct receipt details", () => reviewEntry(item, "receipt")));
-            if (!item.reversed) {
+            if (!item.reversed && !item.aid_package_id) {
                 if (item.can_correct_amount) secondary.push(button(item.type === "refund" ? "Correct refund" : "Correct amount", () => reviewEntry(item)));
                 const reverse = button("Reverse entry", () => reviewEntry(item, "reversal"), "btn-outline-danger");
                 secondary.push({ divider: true }, reverse);

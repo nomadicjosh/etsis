@@ -51,6 +51,11 @@ return static function (Psr7Router $router): void {
         ->map(['POST'], '/portal/api/person/photo/confirm/', [$photos, 'confirm'])
         ->name('portal.person.photo.confirm');
     /** @var Psr7Router&Mappable $router */
+    $aid = \Application\Http\Controller\AidController::class;
+    $router->map(['GET'], '/portal/api/aid/accounts/{account}/', [$aid, 'ownerPackages'])->name('portal.aid.packages');
+    $router->map(['GET'], '/portal/api/aid/packages/{id}/', [$aid, 'ownerShow'])->name('portal.aid.show');
+    $router->map(['POST'], '/portal/api/aid/packages/{id}/review/', [$aid, 'ownerReview'])->name('portal.aid.review');
+    $router->map(['POST'], '/portal/api/aid/confirm/', [$aid, 'ownerConfirm'])->name('portal.aid.confirm');
     $websiteForms = \Application\Http\Controller\WebsiteFormController::class;
     $router->get('/portal/api/website-forms/{page}/{form}/prepare/', [$websiteForms, 'prepare'])
         ->name('portal.website-forms.prepare');

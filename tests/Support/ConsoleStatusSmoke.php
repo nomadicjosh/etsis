@@ -84,6 +84,7 @@ try {
                 'check-tuition-refunds',
                 'check-payment-plans',
                 'check-processor-settlements',
+                'check-institutional-aid',
                 'check-payer-payments',
                 'check-payment-gateways',
                 'check-person-photos',
@@ -484,6 +485,14 @@ try {
                 static fn() => $gatewayFixture->campus->cipher
             );
             require __DIR__ . '/PaymentGatewayBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-institutional-aid') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/AidFixture.php';
+            $aidFixture = new \Tests\Support\AidFixture();
+            $httpSis = $aidFixture->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/AidBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-processor-settlements') {
             $kernel->bootstrap();

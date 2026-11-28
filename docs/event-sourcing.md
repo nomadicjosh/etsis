@@ -1,5 +1,10 @@
 # Event sourcing direction
 
+[Institutional financial aid](institutional-financial-aid.md) now retains award-type publications, package offers,
+actual student decisions, disbursement and source returns in the same protected journal. New account credits and
+balanced journals commit with the package decision and original mappings; replay performs no external aid operation.
+ISIR/federal eligibility, external cash settlement and institution-led qualification remain separate milestones.
+
 [Graduation and credentials](graduation-and-credentials.md) now record reviewed eligibility, authorized conferral, wording corrections and revocation in the existing journal. Conferral closes only its pursuit atomically; bounded group confirmations retain individual decisions and receipts. Historical awards are not inferred from current status or legacy fields.
 
 The [etSIS system glossary](glossary.md#history-and-reviewed-decisions) explains events, journals, streams, projections, replay and reconciliation in plain language.

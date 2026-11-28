@@ -307,6 +307,9 @@ final readonly class LedgerControl
                     throw new CorruptHistoryException();
                 }
             }
+            if (isset($event->metadata()['aid_receipt'])) {
+                $target = $this->aidSource($event, $definition);
+            }
             if (isset($event->metadata()['invoice_charge'])) {
                 $invoice = new \Domain\Tuition\ValueObject\InvoiceCharge($event->metadata()['invoice_charge']);
                 $i = $invoice->values();
@@ -402,6 +405,12 @@ final readonly class LedgerControl
                 $p["operation_id"],
                 $currency,
             );
+            if (isset($event->metadata()['aid_return'])) {
+                $target = $this->aidSource($event, $definition, $original);
+                if ($original['counterpart_id'] !== $target['id']) {
+                    throw new CorruptHistoryException();
+                }
+            }
             $parts[] = [$original, -1];
             if (count($ids) > 1) {
                 $started ??= hrtime(true);
@@ -698,6 +707,63 @@ final readonly class LedgerControl
             throw new CorruptHistoryException();
         }
         return $net;
+    }
+
+    private function aidSource(DomainEvent $event, array $book, ?array $original = null): array
+    {
+        $return = $original !== null;
+        $facts = $event->metadata()['aid_receipt'] ?? null;
+        $source = $this->evidence->recordedEvent(new EntityId($return
+            ? $event->metadata()['aid_return'] : $facts['event_id']));
+        $posting = $this->evidence->recordedEvent(new EntityId((string) $event->eventId()));
+        $d = $source->event->payload()['definition'] ?? [];
+        $package = new EntityId((string) $source->event->aggregateId());
+        $line = array_find($d['lines'] ?? [], static fn(array $line): bool =>
+            \Domain\Aid\ValueObject\AidReceipt::forFund($package, new EntityId($line['fund_id']))->value
+                === $event->payload()['operation_id']);
+        if (
+            !$source->event instanceof \Domain\Aid\Event\AidPackageWasRecorded || $line === null ||
+            $d['status'] !== ($return ? 'returned' : 'disbursed') ||
+            $d['account_id'] !== (string) $event->aggregateId() || $d['currency'] !== $book['currency'] ||
+            $line['fund']['liability']['id'] === $book['receivable']['id'] ||
+            $source->context->describe() !== $posting->context->describe() ||
+            $d[$return ? 'return' : 'disbursement']['posted_on'] !==
+                $posting->context->effectiveAt?->setTimezone(new \DateTimeZone($book['timezone']))->format('Y-m-d')
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $fund = $this->evidence->recordedEvent(new EntityId($line['fund_event_id']));
+        if (
+            !$fund->event instanceof \Domain\Aid\Event\AidFundWasPublished ||
+            (string) $fund->event->aggregateId() !== $line['fund_id'] ||
+            $fund->event->playhead() !== $line['fund_version'] ||
+            LedgerSchema::hash($fund->event->payload()['definition']) !== LedgerSchema::hash($line['fund'])
+        ) {
+            throw new CorruptHistoryException();
+        }
+        if ($return) {
+            $paid = $this->evidence->recordedEvent(new EntityId($d['return']['event_id']));
+            $paidDefinition = $paid->event->payload()['definition'] ?? [];
+            $expected = $d;
+            $expected['status'] = 'disbursed';
+            $expected['return'] = null;
+            if (
+                !$paid->event instanceof \Domain\Aid\Event\AidPackageWasRecorded ||
+                (string) $paid->event->aggregateId() !== $package->value || $original['type'] !== 'payment' ||
+                $original['minor'] !== $line['minor'] ||
+                LedgerSchema::hash($paidDefinition) !== LedgerSchema::hash($expected)
+            ) {
+                throw new CorruptHistoryException();
+            }
+        } elseif (
+            LedgerSchema::hash($facts) !== LedgerSchema::hash([
+            'package_id' => $package->value, 'event_id' => (string) $source->event->eventId(),
+            'fund_id' => $line['fund_id'], 'minor' => $line['minor'], 'currency' => $d['currency'],
+            'liability' => $line['fund']['liability']]) || $event->payload()['minor'] !== $line['minor']
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return $line['fund']['liability'];
     }
 
     private function feeLines(StoredEvent $source): array

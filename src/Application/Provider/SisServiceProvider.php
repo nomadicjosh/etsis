@@ -406,6 +406,8 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Persistence\Repository\EventSourcedBillingRuleRepository::class,
             \Domain\Finance\Service\TermFeeBilling::class =>
                 \Infrastructure\Persistence\EventSourcedRegistrationBilling::class,
+            \Domain\Aid\Repository\AidRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlAidRepository::class,
             \Domain\Payments\Repository\SettlementRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlSettlementRepository::class,
             \Domain\Payments\Repository\ProcessorStatementRepository::class =>

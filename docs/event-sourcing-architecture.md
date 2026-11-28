@@ -1,5 +1,11 @@
 # Historical integrity and selective event sourcing
 
+[Institutional grant packages](institutional-financial-aid.md) now use genuine `aid_fund` publications and
+`aid_package` decisions in the existing journal. Explicit owner acceptance precedes staff financial posting;
+source-linked account/GL events and period checkpoints commit atomically with required audit. Return decisions retain
+the original liabilities and earlier student acceptance. The two routing tables are reconstructible projections;
+there is no historical award backfill, alternate journal or federal-data store. ISIR/federal workflows remain open.
+
 [Encrypted database/private-file backups](encrypted-backups.md) now couple native PostgreSQL/SQLite exports and recovery-key/file inventories with the existing independent journal checkpoint. Local/optional S3 repositories remain encrypted; interrupted components do not become complete manifests. Isolated package restoration verifies retained bytes without appending/replaying business events or switching live readers. Independent checkpoint comparison after database import, wider custody, retention and institutional recovery acceptance remain separate requirements.
 
 [Profile photos](profile-photos.md) now retain attributed canonical-person photo selections and original import references in the same protected journal. Encrypted working manifests and pixels remain separate CRUD artifacts with captured disposal deadlines; disposing of old pixels retains the original selection facts. Staff institution-managed photos cannot be replaced through owner uploads, cameras or Gravatar. Exact reviewed imports create no person, academic decision, public image or report.

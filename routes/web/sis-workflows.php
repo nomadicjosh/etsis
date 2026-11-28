@@ -1452,6 +1452,15 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/sis/payment-setup/review/{kind}/', [$gateways, 'review'])
         ->name('sis.payment_setup.review');
     $router->map(['POST'], '/sis/payment-setup/confirm/', [$gateways, 'confirm'])->name('sis.payment_setup.confirm');
+    $aid = \Application\Http\Controller\AidController::class;
+    $router->map(['GET'], '/sis/aid/funds/', [$aid, 'funds'])->name('sis.aid.funds');
+    $router->map(['GET'], '/sis/aid/chart/', [$aid, 'chart'])->name('sis.aid.chart');
+    $router->map(['POST'], '/sis/aid/funds/review/', [$aid, 'reviewFund'])->name('sis.aid.funds.review');
+    $router->map(['GET'], '/sis/aid/accounts/{account}/', [$aid, 'packages'])->name('sis.aid.packages');
+    $router->map(['POST'], '/sis/aid/accounts/{account}/offer/', [$aid, 'offer'])->name('sis.aid.offer');
+    $router->map(['GET'], '/sis/aid/packages/{id}/', [$aid, 'show'])->name('sis.aid.show');
+    $router->map(['POST'], '/sis/aid/packages/{id}/review/', [$aid, 'review'])->name('sis.aid.review');
+    $router->map(['POST'], '/sis/aid/confirm/', [$aid, 'confirm'])->name('sis.aid.confirm');
     $statements = \Application\Http\Controller\ProcessorStatementController::class;
     $router->map(['GET'], '/sis/processor-statements/', [$statements, 'directory'])
         ->name('sis.processor-statements.directory');
