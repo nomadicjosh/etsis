@@ -15,6 +15,9 @@ final class SisServiceProvider extends CodefyServiceProvider
     public function register(): void
     {
         $bindings = [
+            \Domain\Aid\Repository\IsirRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlIsirRepository::class,
+            \Domain\Aid\Service\IsirInbox::class => \Infrastructure\Aid\FixedWidthIsirInbox::class,
             \Domain\Student\Repository\StandingProposalTermRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlStandingProposalTermRepository::class,
             \Domain\Registration\Repository\GraduateApprovalState::class =>
@@ -208,7 +211,7 @@ final class SisServiceProvider extends CodefyServiceProvider
             \Domain\Import\Repository\ImportQueueRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlImportQueueRepository::class,
             \Domain\Import\Service\ImportBatchProcessor::class =>
-                \Infrastructure\Import\ReviewedImportBatchProcessor::class,
+                \Infrastructure\Import\IsirImportProcessor::class,
             \Domain\Person\Repository\PhotoRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlPhotoRepository::class,
             \Domain\Person\Service\PhotoArchive::class => \Infrastructure\Person\ZipPhotoArchive::class,

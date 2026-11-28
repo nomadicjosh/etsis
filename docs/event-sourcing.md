@@ -1,9 +1,11 @@
 # Event sourcing direction
 
+[Restricted ISIR intake](isir-intake.md) now records genuine 2026–27 non-FTI source observations, deliberate canonical-person matching/removal and reasoned intake dispositions in `isir_application` streams in the same protected journal. Newer transactions reset review; older transactions and earlier decisions remain facts. Only encrypted minimized artifacts use the shared import queue, with cancellation and existing completion notices. No raw tax-bearing source, full SSN, automatic person creation, eligibility determination or aid posting is introduced. Federal verification/packaging and institution-led acceptance remain separate work.
+
 [Institutional financial aid](institutional-financial-aid.md) now retains award-type publications, package offers,
 actual student decisions, disbursement and source returns in the same protected journal. New account credits and
 balanced journals commit with the package decision and original mappings; replay performs no external aid operation.
-ISIR/federal eligibility, external cash settlement and institution-led qualification remain separate milestones.
+Federal eligibility, external cash settlement and institution-led qualification remain separate milestones.
 
 [Graduation and credentials](graduation-and-credentials.md) now record reviewed eligibility, authorized conferral, wording corrections and revocation in the existing journal. Conferral closes only its pursuit atomically; bounded group confirmations retain individual decisions and receipts. Historical awards are not inferred from current status or legacy fields.
 

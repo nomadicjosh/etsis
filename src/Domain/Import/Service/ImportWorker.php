@@ -165,14 +165,13 @@ final readonly class ImportWorker
                     $artifact = $this->queue->artifact($id);
                     $payload = $this->payload($job, $artifact);
                     $remaining = (int) $job["total"] - (int) $job["processed"];
-                    $limit = min(
-                        $job["target"] === "photos"
-                            ? 1
-                            : ($job["target"] === "people"
-                                ? 10
-                                : 100),
-                        $remaining,
-                    );
+                    $batchSize = match ($job['target']) {
+                        \Domain\Aid\Service\IsirService::TARGET => 20,
+                        'photos' => 1,
+                        'people' => 10,
+                        default => 100,
+                    };
+                    $limit = min($batchSize, $remaining);
                     if ($limit < 1) {
                         throw new CorruptHistoryException();
                     }

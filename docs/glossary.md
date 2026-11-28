@@ -503,3 +503,7 @@ An **LMS**, or *learning management system*, manages teaching activities and lea
 An eligibility decision retains reviewed academic evidence and institutional clearance; it does not award a degree. Conferral is the separately authorized credential decision and closes only its program pursuit. Revocation preserves the original award while removing its current conferred status; it does not reopen a pursuit or delete academic credit. See [Graduation and credentials](graduation-and-credentials.md).
 
 **Payment plan:** a separately accepted arrangement of installment amounts and dates for outstanding eligible invoice charges. A student request needs staff acceptance; a plan does not itself collect money or change an invoice. See [Payment plans](payment-plans.md).
+
+### ISIR / FAFSA / SAI / FTI
+
+**FAFSA** is the Free Application for Federal Student Aid. An **ISIR** is an Institutional Student Information Record produced for a FAFSA transaction and award year. The **Student Aid Index (SAI)** is a FAFSA processing result used in aid assessment; it is not an award, bill balance or payment. **Federal tax information (FTI)** has separate federal disclosure, use and protection requirements. The SIS currently receives only an explicit non-FTI subset through its [restricted ISIR intake](isir-intake.md); an intake review does not establish federal eligibility, resolve verification or authorize funding.

@@ -2,6 +2,7 @@
 'use strict';
 window.createWorkspaceImportJobs = ({ node, request, task, openDrawer, can, notify, table, labels }) => {
     const text = key => labels[key] || key;
+    const targetName = value => value === 'isir' ? text('isir_target') : value.replaceAll('_', ' ');
     const icon = name => node('i', { class: `bi bi-${name}`, 'aria-hidden': 'true' });
     const button = (key, glyph, run, primary = false) => {
         const el = node('button', { type: 'button', class: `btn btn-${primary ? 'primary' : 'outline-secondary'}` }, icon(glyph), text(key));
@@ -15,7 +16,7 @@ window.createWorkspaceImportJobs = ({ node, request, task, openDrawer, can, noti
         body.append(node('p', { role: 'status' }, text('loading')));
         const result = await request(`/sis/imports/jobs/${after ? '?after=' + encodeURIComponent(after) : ''}`);
         if (!body.isConnected) return;
-        const rows = result.items.map(item => [item.target.replaceAll('_', ' '), text(item.state), `${item.processed} / ${item.total}`,
+        const rows = result.items.map(item => [targetName(item.target), text(item.state), `${item.processed} / ${item.total}`,
             button('details', 'arrow-right', () => detail(item.id, () => activity(after, previous)))]);
         const paging = node('nav', { class: 'd-flex flex-wrap gap-2', 'aria-label': text('pages') });
         if (previous.length) paging.append(button('previous', 'arrow-left', () => {
@@ -163,7 +164,7 @@ window.createImportUpdates = ({ node, request, labels, changed = () => {}, notif
                 actions.append(button('delete', 'trash', () => mutate('remove')));
                 list.append(node('li', { class: 'registration-update-card border rounded mb-3 text-start' },
                     node('h3', { class: 'h6' }, text(item.state)),
-                    node('p', { class: 'text-break' }, `${item.target.replaceAll('_', ' ')} · ${item.processed} / ${item.total}`),
+                    node('p', { class: 'text-break' }, `${targetName(item.target)} · ${item.processed} / ${item.total}`),
                     node('time', { class: 'form-text d-block mb-2', datetime: item.recorded_at }, new Date(item.recorded_at).toLocaleString()), actions));
             }
             const paging = node('nav', { class: 'd-flex flex-wrap gap-2', 'aria-label': text('notices_pages') });

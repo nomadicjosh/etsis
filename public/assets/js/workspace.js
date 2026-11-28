@@ -299,6 +299,7 @@
     };
     datasets.transcripts = { title: 'Transcript requests', description: 'Review a request, prepare the official record, and record delivery after it is complete.', icon: 'file-earmark-text', permission: 'sis:transcript:manage', columns: [['Request', 'short_id'], ['Delivery', 'delivery'], ['Status', 'status'], ['Requested', 'requested_at']] };
     const historyChecks = window.createWorkspaceHistoryChecks({ node, request, task, openDrawer, labels: config.history_check_labels });
+    const isirIntake = window.createIsirIntake({ node, request, task, can, labels: config.isir_labels, open: title => openDrawer(title) });
     const institutionalAid = window.createInstitutionalAid({ node, request, task, can, staff: true,
         labels: config.aid_labels, open: title => openDrawer(title) });
     const paymentPlans = window.createPaymentPlans({ node, request, task, can, buildForm, formData, notify,
@@ -688,6 +689,8 @@
             create.setAttribute('aria-label', 'Open Report Studio');
         } else create.removeAttribute('aria-label');
         if (['accounts', 'journals', 'ledger'].includes(section) && can('sis:finance:ledger') && can('sis:finance:read') && can('sis:payments:reconcile')) tools.append(tool(config.settlement_labels.title, () => settlements.open(), config.settlement_labels.title, 'bank'));
+        if (['accounts', 'students'].includes(section) && can('sis:isir:read') && can('sis:student:read'))
+            tools.append(tool(config.isir_labels.title, () => isirIntake.open(() => drawer.hide()), config.isir_labels.title, 'file-earmark-lock'));
         if (section === 'accounts' && can('sis:aid:read') && can('sis:finance:read') && can('sis:student:read')) {
             tools.append(tool(config.aid_labels.funds, () => institutionalAid.funds(() => drawer.hide()), config.aid_labels.funds, 'gift'));
         }

@@ -1,0 +1,67 @@
+# ISIR intake and staff review
+
+An **Institutional Student Information Record (ISIR)** is a FAFSA Processing System result for a particular FAFSA transaction and award year. The 2026–27 intake workflow receives a selected set of non-tax fields, matches the application to an existing institutional person, and retains staff review decisions. It does not determine federal eligibility, resolve federal verification, offer federal awards or authorize disbursement. See [institutional financial aid](institutional-financial-aid.md) for the separate institutional-grant workflow.
+
+## Set up restricted server intake
+
+Intake is disabled by default. The institution must first approve its source custody, federal-data access, staff duties, server safeguards and retention procedures. A private directory alone does not establish federal compliance. An ISIR can contain federal tax information (FTI), so an operator must use an institution-approved source already held in its authorized server environment. This feature does not retrieve SAIG mail, authenticate an upstream delivery or qualify an institution to receive FTI.
+
+Configure `config/isir.php` through deployment settings:
+
+| Setting | Purpose |
+| --- | --- |
+| `ISIR_INTAKE_ENABLED` | Set to `true` only after the institution approves intake. Defaults to `false`. |
+| `ISIR_SCHOOL_CODE` | The institution's six-character federal school code, including leading zeroes. |
+| `ISIR_PRIVATE_INBOX` | An absolute, canonical directory outside `public/`, accessible only to its server owner. Directory permissions must exclude group/other access, usually `0700`. |
+
+Files must also exclude group/other access, usually `0600`. Symlinks, paths outside the configured inbox, sources beneath `public/`, changed files, unlisted institutions and unsupported layouts are refused. The school check confirms that the configured code appears among the student's listed colleges; the institution must independently verify the delivery's origin and intended recipient.
+
+The implemented adapter supports **2026–27, September 2026 Volume 4A, 7,944-byte ISIR records**. Files may contain contiguous records or LF/CRLF separators. A 2027–28 file needs its own reviewed adapter and is rejected by this one. Intake accepts up to 5,000 records, approximately 40 MB, with a ten-second extraction deadline. Split larger files; background processing does not remove resource limits. Keep this inbox separate from ordinary uploads, shared folders, public assets and disposable application caches.
+
+Assign duties deliberately. The migration adds permission definitions, with no automatic role or user grants:
+
+| Work | Required duties |
+| --- | --- |
+| Read the ISIR queue, transactions and decisions | `sis:isir:read` and `sis:student:read` |
+| Queue and process an institutional source | Both read duties, `sis:isir:import` and `sis:import:manage` |
+| Match a person or record a disposition | Both read duties and `sis:isir:review` |
+
+General finance, institutional-award, student, reporting or import privileges alone do not expose ISIR records. The queue is staff-only; there is no student/payer ISIR endpoint or report source.
+
+## Queue and process a source
+
+An authorized operator runs the following on the server, substituting an authorized sign-in account's ULID and the approved source path. Use a non-sensitive batch reference, without student names, SSNs, tax values or copied source contents.
+
+```sh
+./codex sis:isir:queue --actor=AUTHORIZED_ACCOUNT_ULID --file=/private/approved-inbox/batch.dat --reference=ISIR.BATCH.001
+./codex sis:imports:run --limit=2
+```
+
+The first command authorizes the account, streams the source, extracts only approved fields and queues an encrypted working artifact. It does not create people or ISIR application history. Import messages and job-status rows contain identifiers and counts, rather than source contents or paths. Raw ISIR records are neither staged in the queue nor offered as browser downloads. The source remains in its institution-controlled inbox; the SIS does not copy, delete or assume retention responsibility for that file.
+
+The shared import worker receives at most twenty records per transaction, rechecks current duties and intake policy, and commits progress atomically with those observations. The existing scheduler/worker setup processes remaining chunks. The importing account receives the existing **Imports** completion or attention notification. **Imports → Import activity** shows progress and cancellation; cancelling stops unprocessed chunks and preserves records already accepted. Completion, cancellation and attention clear the encrypted working artifact. A failed chunk retains no partial writes from that chunk; earlier committed chunks remain. Fix the source or authority issue and queue another approved batch to continue. Exact retained records are skipped on redelivery.
+
+## Match and review in the workspace
+
+Open **Students** or **Student accounts → ISIR intake and review**. The tool appears only with the required read duties. Open an application to inspect its latest source transaction, person match, disposition, prior corrections and retained decisions.
+
+1. Choose **Match an existing person**. Enter that person's existing institutional ID. Verify at least two independent identifiers against approved institutional records, confirm the verification checkbox and enter a private reason. A similar name by itself is insufficient.
+2. Choose **Review ISIR decision**. Inspect the resolved institutional ID and person name, then choose **Confirm ISIR decision**. No person, sign-in account, student or program pursuit is created. Corrections to this matching decision use **Correct person matching**, with the earlier decision retained. Use **Remove person matching** when an association is incorrect and the correct person is not yet known; record a reason, review and confirm the removal.
+3. Choose **Record intake review** and select a disposition. **Intake reviewed** records completion of this intake review only. **Follow-up required** retains a case requiring additional work. **Excluded from further intake processing** records a reasoned exclusion; it does not delete the source. Follow-up and exclusion can also be recorded before a person is matched.
+4. Review and confirm the exact decision. A twenty-minute grant binds the staff account, application version, source state, target person, disposition and reason. Editing the form clears its grant. Current duties, source position, target identity and expiry are checked again on confirmation and after mandatory audit.
+
+Rejected, C-flagged, verification-selected, action-required or missing-SAI records cannot be marked **Intake reviewed**. Use follow-up or exclusion. This workflow does not yet record the separate federal resolutions that could clear those conditions. If an institutional person changes after matching, verify the matching decision again before recording an intake disposition. Drawers provide explicit returns to the record and queue; source text remains plain text.
+
+## Corrections, duplicates and retained facts
+
+One application stream represents a FAFSA UUID and award year. Every received transaction retains its transaction UUID and number, source processing date, FAFSA/person UUIDs, student name and date of birth, SAI, processing status, verification group, C flag, reject codes, configured school code and institutional batch reference. Source snapshots and reasoned matching/review decisions use the same protected event journal as the other consequential domains. The routing table contains reconstructible position/status information, not a second event store. These accepted facts are not deleted through the notification drawer or ordinary import activity.
+
+Repeated transaction identities with the same retained fields are skipped, even if the operator uses another batch reference. Conflicting retained fields for the same transaction UUID or number stop the chunk. A changed FAFSA person UUID or institution cannot be silently substituted within an application. A newer numbered transaction resets intake review, preserving its person binding and all prior decisions. An older transaction received later is retained without displacing the higher transaction or its review. Correcting or removing person matching also resets review.
+
+The adapter deliberately drops SSNs, tax fields, tax-derived allowance/income fields, parent/spouse data and all other non-allowlisted bytes. It does not retain a digest of the raw tax-bearing record. Consequently, duplicate comparison covers only retained fields; it does not certify equality of excluded FTI or other omitted content. The original source remains under the institution's separate custody. Staff must not paste excluded information into reasons or references.
+
+Each application permits up to 99 distinct source transaction numbers and 300 total source/decision events, with a bounded replay of 1 MiB/two seconds. Reaching a limit requires administrative review; the SIS does not truncate history or silently discard older facts. This milestone does not introduce federal packaging, verification resolution, COD/NSLDS/SAIG exchange, loans, work-study, required federal notices, excess-aid cash payments, federal returns or institution-led production acceptance.
+
+## Official specifications
+
+The adapter's award-year boundary and byte positions were checked against the Department of Education's [2026–27 FAFSA Specifications Guide, November 2026 update](https://fsapartners.ed.gov/knowledge-center/library/guides-worksheets/2025-02-26/2026-27-fafsa-specifications-guide-november-2026-update) and [Volume 4A record layouts](https://fsapartners.ed.gov/sites/default/files/2025-05/202627FAFSASpecificationsGuideVolume4ARecordLayouts.pdf). The [ISIR Guide](https://fsapartners.ed.gov/sites/default/files/2025-05/202627FSGVol6ISIRGuide.pdf) explains processing results and transaction review. The separation of approved FAFSA data from tax information follows [GEN-25-08 data-use guidance](https://fsapartners.ed.gov/knowledge-center/library/dear-colleague-letters/2025-09-30/guidance-use-federal-tax-information-fti-free-application-federal-student-aid-fafsar-data-and-non-fafsa-data); enabling this limited intake does not establish satisfaction of those institutional obligations.

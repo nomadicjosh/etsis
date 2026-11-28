@@ -1,0 +1,172 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Domain\Aid\Service;
+
+use Domain\Aid\Event\IsirActionWasRecorded;
+use Domain\Aid\IsirApplication;
+use Domain\Aid\Repository\IsirRepository;
+use Domain\Aid\ValueObject\IsirApplicationId;
+use Domain\Aid\ValueObject\IsirSchema;
+use Domain\Finance\ValueObject\LedgerSchema;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\EventSourcing\HistoricalEventStore;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StreamReference;
+use Domain\Shared\ValueObject\EntityId;
+
+/** Source observations and reasoned decisions use the existing protected journal. */
+final readonly class IsirLedger
+{
+    public function __construct(public IsirRepository $records, private HistoricalEventStore $history)
+    {
+    }
+    private function stream(EntityId $id): StreamReference
+    {
+        return new StreamReference(new IsirApplicationId($id->value), 'isir_application');
+    }
+
+    private static function reduce(array $s, string $action, array $d): array
+    {
+        if ($action === 'received') {
+            if (
+                isset($s['transactions'][$d['number']]) ||
+                ($s['transactions'] !== [] && ($s['person_uuid'] !== $d['person_uuid'] ||
+                    $s['school_code'] !== $d['school_code']))
+            ) {
+                throw new CorruptHistoryException();
+            }
+            foreach ($s['transactions'] as $old) {
+                if ($old['transaction_uuid'] === $d['transaction_uuid']) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            $s['transactions'][$d['number']] = $d;
+            $s['person_uuid'] = $d['person_uuid'];
+            $s['school_code'] = $d['school_code'];
+            if ($d['number'] > $s['latest']) {
+                $s['latest'] = $d['number'];
+                $s['disposition'] = 'pending';
+            }
+        } elseif ($action === 'matched') {
+            $s['person'] = $d;
+            $s['disposition'] = 'pending';
+        } elseif ($action === 'unmatched') {
+            if ($s['person'] === null) {
+                throw new CorruptHistoryException();
+            }
+            $s['person'] = null;
+            $s['disposition'] = 'pending';
+        } elseif ($action === 'reviewed') {
+            $latest = $s['transactions'][$s['latest']] ?? null;
+            if (
+                ($s['person'] === null && $d['disposition'] === 'reviewed') || $latest === null ||
+                $d['transaction_uuid'] !== $latest['transaction_uuid'] ||
+                ($d['disposition'] === 'reviewed' && IsirSchema::flagged($latest))
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $s['disposition'] = $d['disposition'];
+        }
+        return $s;
+    }
+
+    private static function emptyState(): array
+    {
+        return ['transactions' => [], 'latest' => 0, 'person' => null, 'disposition' => 'pending'];
+    }
+
+    public function stateBefore(array $items, int $version): array
+    {
+        $state = self::emptyState();
+        foreach ($items as $item) {
+            if ($item['version'] > $version) {
+                break;
+            }
+            $state = self::reduce($state, $item['action'], $item['data']);
+        }
+        return $state;
+    }
+
+    public function load(EntityId $id): ?array
+    {
+        $row = $this->records->find($id);
+        $budget = new HistoryReadBudget(maximumEvents: 300, maximumBytes: 1048576, maximumMilliseconds: 2000);
+        $cursor = null;
+        $s = self::emptyState();
+        $items = [];
+        do {
+            $page = $budget->page($this->history, $this->stream($id), $cursor);
+            foreach ($page->events as $stored) {
+                $event = $stored->event;
+                $p = $event->payload();
+                if (
+                    !$event instanceof IsirActionWasRecorded || (string) $event->aggregateId() !== $id->value ||
+                    $event->playhead() !== count($items) + 1 || $stored->context->actor === null ||
+                    $stored->context->reason === null || $stored->context->origin !== 'command' ||
+                    $stored->context->correlation?->value !== $p['operation_id'] ||
+                    $p['intent'] !== LedgerSchema::hash([$p['action'], $p['data'], $stored->context->reason])
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                IsirApplication::validate($p);
+                if ($p['action'] === 'received' && IsirSchema::id($p['data'])->value !== $id->value) {
+                    throw new CorruptHistoryException();
+                }
+                if (
+                    $p['action'] === 'received' &&
+                    $stored->context->sourceTransactionId !== $p['data']['transaction_uuid']
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                if ($items === [] && $p['action'] !== 'received') {
+                    throw new CorruptHistoryException();
+                }
+                $s = self::reduce($s, $p['action'], $p['data']);
+                $items[] = ['version' => $event->playhead(), 'event_id' => (string) $event->eventId(),
+                    'operation_id' => $p['operation_id'], 'action' => $p['action'], 'data' => $p['data'],
+                    'actor_id' => $stored->context->actor->value, 'reason' => $stored->context->reason,
+                    'recorded_at' => $stored->recordedAt->format('Y-m-d\TH:i:s\Z')];
+            }
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
+        if ($items === []) {
+            if ($row !== null) {
+                throw new CorruptHistoryException();
+            }
+            return null;
+        }
+        $last = $items[count($items) - 1];
+        if (
+            $row === null || (int) $row['version'] !== count($items) || $row['event_id'] !== $last['event_id'] ||
+            $row['source_hash'] !== LedgerSchema::hash($s) || (int) $row['latest_transaction'] !== $s['latest'] ||
+            $row['person_id'] !== ($s['person']['person_id'] ?? null) || $row['disposition'] !== $s['disposition']
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return ['id' => $id->value, 'version' => count($items), 'state' => $s, 'history' => $items];
+    }
+
+    public function record(EntityId $id, string $action, array $data, ?array $prior, EventContext $context): array
+    {
+        IsirSchema::action($action, $data);
+        $expected = $prior['version'] ?? 0;
+        if ($expected >= 300 || ($expected === 0 && $action !== 'received')) {
+            throw new \InvalidArgumentException('The ISIR application requires administrative history review.');
+        }
+        $state = self::reduce($prior['state'] ?? self::emptyState(), $action, $data);
+        $event = IsirActionWasRecorded::occur(
+            new IsirApplicationId($id->value),
+            ['action' => $action, 'data' => $data, 'operation_id' => $context->correlation->value,
+                'intent' => LedgerSchema::hash([$action, $data, $context->reason])],
+            ['__aggregate_type' => 'isir_application']
+        )->withPlayhead($expected + 1);
+        $this->history->append($this->stream($id), $context->correlation, $expected, $context, [$event]);
+        $this->records->save($id, ['version' => $expected + 1, 'event_id' => (string) $event->eventId(),
+            'source_hash' => LedgerSchema::hash($state), 'latest_transaction' => $state['latest'],
+            'person_id' => $state['person']['person_id'] ?? null, 'disposition' => $state['disposition']], $expected);
+        return ['id' => $id->value, 'version' => $expected + 1, 'event_id' => (string) $event->eventId()];
+    }
+}

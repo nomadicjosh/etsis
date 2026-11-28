@@ -1452,6 +1452,11 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/sis/payment-setup/review/{kind}/', [$gateways, 'review'])
         ->name('sis.payment_setup.review');
     $router->map(['POST'], '/sis/payment-setup/confirm/', [$gateways, 'confirm'])->name('sis.payment_setup.confirm');
+    $isir = \Application\Http\Controller\IsirController::class;
+    $router->map(['GET'], '/sis/isir/', [$isir, 'index'])->name('sis.isir.index');
+    $router->map(['GET'], '/sis/isir/{id}/', [$isir, 'show'])->name('sis.isir.show');
+    $router->map(['POST'], '/sis/isir/{id}/review/', [$isir, 'review'])->name('sis.isir.review');
+    $router->map(['POST'], '/sis/isir/{id}/confirm/', [$isir, 'confirm'])->name('sis.isir.confirm');
     $aid = \Application\Http\Controller\AidController::class;
     $router->map(['GET'], '/sis/aid/funds/', [$aid, 'funds'])->name('sis.aid.funds');
     $router->map(['GET'], '/sis/aid/chart/', [$aid, 'chart'])->name('sis.aid.chart');

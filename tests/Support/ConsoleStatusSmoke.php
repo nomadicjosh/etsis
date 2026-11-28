@@ -85,6 +85,7 @@ try {
                 'check-payment-plans',
                 'check-processor-settlements',
                 'check-institutional-aid',
+                'check-isir',
                 'check-payer-payments',
                 'check-payment-gateways',
                 'check-person-photos',
@@ -486,6 +487,15 @@ try {
             );
             require __DIR__ . '/PaymentGatewayBootChecks.php';
             $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-isir') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/IsirFixture.php';
+            $isirFixture = new \Tests\Support\IsirFixture();
+            $isirFixture->service->receive($isirFixture::source());
+            $httpSis = $isirFixture->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/IsirBootChecks.php';
+            $status = 0;
         } elseif (($argv[1] ?? '') === 'check-institutional-aid') {
             $kernel->bootstrap();
             require_once __DIR__ . '/AidFixture.php';
@@ -501,14 +511,22 @@ try {
             $settlementFixture = $statementFixture->f;
             $httpSis = $settlementFixture->g->sis;
             require __DIR__ . '/SisHttpFixture.php';
-            $app->delegate(\Domain\Payments\Service\SettlementGateway::class,
-                static fn() => $settlementFixture->provider);
-            $app->delegate(\Domain\Payments\Service\ProcessorStatementGateway::class,
-                static fn() => $statementFixture->provider);
-            $app->delegate(\Domain\Payments\Service\GatewayPolicy::class,
-                static fn() => $settlementFixture->g->policy);
-            $app->delegate(\Domain\Communications\Service\MessageCipher::class,
-                static fn() => $settlementFixture->g->campus->cipher);
+            $app->delegate(
+                \Domain\Payments\Service\SettlementGateway::class,
+                static fn() => $settlementFixture->provider
+            );
+            $app->delegate(
+                \Domain\Payments\Service\ProcessorStatementGateway::class,
+                static fn() => $statementFixture->provider
+            );
+            $app->delegate(
+                \Domain\Payments\Service\GatewayPolicy::class,
+                static fn() => $settlementFixture->g->policy
+            );
+            $app->delegate(
+                \Domain\Communications\Service\MessageCipher::class,
+                static fn() => $settlementFixture->g->campus->cipher
+            );
             require __DIR__ . '/ProcessorStatementBootChecks.php';
             require __DIR__ . '/SettlementBootChecks.php';
             $status = 0;
@@ -557,8 +575,10 @@ try {
             require __DIR__ . '/SisHttpFixture.php';
             $app->configContainer->setConfigKey('moodle', ['enabled' => true,
                 'grade_import_mode' => 'reviewed_final', 'sync_actor' => $sis->access->actor->value]);
-            $app->delegate(\Domain\Lms\Service\MoodleGradeGateway::class,
-                static fn() => $moodleGradeFixture->remote);
+            $app->delegate(
+                \Domain\Lms\Service\MoodleGradeGateway::class,
+                static fn() => $moodleGradeFixture->remote
+            );
             require __DIR__ . '/MoodleGradeImportBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-internal-transfers') {

@@ -1,10 +1,12 @@
 # Historical integrity and selective event sourcing
 
+[Restricted ISIR intake](isir-intake.md) now records genuine 2026–27 non-FTI source observations, deliberate canonical-person matching/removal and reasoned intake dispositions in `isir_application` streams in the same protected journal. Newer transactions reset review; older transactions and earlier decisions remain facts. Only encrypted minimized artifacts use the shared import queue, with cancellation and existing completion notices. No raw tax-bearing source, full SSN, automatic person creation, eligibility determination or aid posting is introduced. Federal verification/packaging and institution-led acceptance remain separate work.
+
 [Institutional grant packages](institutional-financial-aid.md) now use genuine `aid_fund` publications and
 `aid_package` decisions in the existing journal. Explicit owner acceptance precedes staff financial posting;
 source-linked account/GL events and period checkpoints commit atomically with required audit. Return decisions retain
 the original liabilities and earlier student acceptance. The two routing tables are reconstructible projections;
-there is no historical award backfill, alternate journal or federal-data store. ISIR/federal workflows remain open.
+there is no historical award backfill, alternate journal or FTI store. Federal eligibility and funding workflows remain open.
 
 [Encrypted database/private-file backups](encrypted-backups.md) now couple native PostgreSQL/SQLite exports and recovery-key/file inventories with the existing independent journal checkpoint. Local/optional S3 repositories remain encrypted; interrupted components do not become complete manifests. Isolated package restoration verifies retained bytes without appending/replaying business events or switching live readers. Independent checkpoint comparison after database import, wider custody, retention and institutional recovery acceptance remain separate requirements.
 

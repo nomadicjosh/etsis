@@ -27,6 +27,7 @@ final class EventClassMap
             \Domain\Tuition\Event\TuitionScheduleWasPublished::class,
             \Domain\Aid\Event\AidFundWasPublished::class,
             \Domain\Aid\Event\AidPackageWasRecorded::class,
+            \Domain\Aid\Event\IsirActionWasRecorded::class,
             \Domain\Payments\Event\ProcessorSettlementWasRecorded::class,
             \Domain\Payments\Event\PayerLinkWasRecorded::class,
             \Domain\Payments\Event\PaymentCheckoutWasStarted::class,

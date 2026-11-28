@@ -5,6 +5,7 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    "isir_target" => trans_html("ISIR intake"),
     "activity" => trans_html("Import activity"),
     "cancelled" => trans_html("Cancelled"),
     "cancel" => trans_html("Cancel remaining import steps"),

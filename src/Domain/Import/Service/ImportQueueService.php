@@ -33,6 +33,11 @@ final readonly class ImportQueueService
     ) {
     }
 
+    public function forAccess(StudentAccess $access): self
+    {
+        return new self($this->queue, $access, $this->transactions, $this->audit, $this->cipher, $this->clock);
+    }
+
     /** Called with a server-produced preview; no browser-supplied plan is accepted.
      * @param array<string,mixed> $request
      * @param array<string,mixed> $preview
@@ -373,7 +378,10 @@ final readonly class ImportQueueService
         $actor = $this->access->requirePermission("sis:import:manage");
         if (
             $target !== null &&
-            !in_array($target, ["people", "photos", \Domain\Payments\Service\ProcessorStatementStore::TARGET], true) &&
+            !in_array($target, [
+                "people", "photos", \Domain\Aid\Service\IsirService::TARGET,
+                \Domain\Payments\Service\ProcessorStatementStore::TARGET,
+            ], true) &&
             CatalogImportTarget::tryFrom($target) === null
         ) {
             throw new InvalidArgumentException(
@@ -396,6 +404,17 @@ final readonly class ImportQueueService
         if ($target === \Domain\Payments\Service\ProcessorStatementStore::TARGET) {
             $duties = [\Domain\Payments\Service\SettlementService::MANAGE, 'sis:finance:ledger', 'sis:finance:read'];
             foreach ($duties as $duty) {
+                if ($this->access->requirePermission($duty)->value !== $actor->value) {
+                    throw new AccessDeniedException();
+                }
+            }
+        }
+        if ($target === \Domain\Aid\Service\IsirService::TARGET) {
+            foreach (
+                [
+                \Domain\Aid\Service\IsirService::READ, \Domain\Aid\Service\IsirService::IMPORT, 'sis:student:read',
+                ] as $duty
+            ) {
                 if ($this->access->requirePermission($duty)->value !== $actor->value) {
                     throw new AccessDeniedException();
                 }

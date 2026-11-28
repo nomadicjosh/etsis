@@ -7915,3 +7915,220 @@ msgstr "The aid reversal must retain its source."
 #: src/Domain/Finance/StudentAccount.php:1307
 msgid "The aid receipt does not match its account posting."
 msgstr "The aid receipt does not match its account posting."
+
+#: resources/views/shared/isir-labels.php:8
+msgid "ISIR intake and review"
+msgstr "ISIR intake and review"
+
+#: resources/views/shared/isir-labels.php:9
+msgid "ISIR application"
+msgstr "ISIR application"
+
+#: resources/views/shared/isir-labels.php:14
+msgid "Server-side intake"
+msgstr "Server-side intake"
+
+#: resources/views/shared/isir-labels.php:16
+msgid "An authorized operator queues an approved private server inbox file. The shared import worker processes it and sends the importer a completion or attention notification. Raw ISIR files are not uploaded through this screen."
+msgstr "An authorized operator queues an approved private server inbox file. The shared import worker processes it and sends the importer a completion or attention notification. Raw ISIR files are not uploaded through this screen."
+
+#: resources/views/shared/isir-labels.php:20
+msgid "Back to workspace"
+msgstr "Back to workspace"
+
+#: resources/views/shared/isir-labels.php:21
+msgid "Back to ISIR queue"
+msgstr "Back to ISIR queue"
+
+#: resources/views/shared/isir-labels.php:23
+msgid "Transaction"
+msgstr "Transaction"
+
+#: resources/views/shared/isir-labels.php:24
+msgid "Retained transactions and corrections"
+msgstr "Retained transactions and corrections"
+
+#: resources/views/shared/isir-labels.php:25
+msgid "Date of birth"
+msgstr "Date of birth"
+
+#: resources/views/shared/isir-labels.php:26
+msgid "Source processed date"
+msgstr "Source processed date"
+
+#: resources/views/shared/isir-labels.php:27
+msgid "Student Aid Index"
+msgstr "Student Aid Index"
+
+#: resources/views/shared/isir-labels.php:28
+msgid "Verification tracking group"
+msgstr "Verification tracking group"
+
+#: resources/views/shared/isir-labels.php:29
+msgid "FPS C flag"
+msgstr "FPS C flag"
+
+#: resources/views/shared/isir-labels.php:30
+msgid "Reject codes"
+msgstr "Reject codes"
+
+#: resources/views/shared/isir-labels.php:31
+msgid "Source processing status"
+msgstr "Source processing status"
+
+#: resources/views/shared/isir-labels.php:33
+msgid "Processed with action required"
+msgstr "Processed with action required"
+
+#: resources/views/shared/isir-labels.php:34
+msgid "Institutional batch reference"
+msgstr "Institutional batch reference"
+
+#: resources/views/shared/isir-labels.php:35
+msgid "Matched institutional person"
+msgstr "Matched institutional person"
+
+#: resources/views/shared/isir-labels.php:36
+msgid "Person matched"
+msgstr "Person matched"
+
+#: resources/views/shared/isir-labels.php:37
+msgid "Person matching required"
+msgstr "Person matching required"
+
+#: resources/views/shared/isir-labels.php:38
+msgid "Staff review required"
+msgstr "Staff review required"
+
+#: resources/views/shared/isir-labels.php:39
+msgid "Follow-up required"
+msgstr "Follow-up required"
+
+#: resources/views/shared/isir-labels.php:40
+msgid "Intake reviewed"
+msgstr "Intake reviewed"
+
+#: resources/views/shared/isir-labels.php:41
+msgid "Excluded from further intake processing"
+msgstr "Excluded from further intake processing"
+
+#: resources/views/shared/isir-labels.php:42
+msgid "Source transaction received"
+msgstr "Source transaction received"
+
+#: resources/views/shared/isir-labels.php:43
+msgid "View ISIR application"
+msgstr "View ISIR application"
+
+#: resources/views/shared/isir-labels.php:45
+msgid "No ISIR applications have been received."
+msgstr "No ISIR applications have been received."
+
+#: resources/views/shared/isir-labels.php:46
+msgid "Match an existing person"
+msgstr "Match an existing person"
+
+#: resources/views/shared/isir-labels.php:47
+msgid "Correct person matching"
+msgstr "Correct person matching"
+
+#: resources/views/shared/isir-labels.php:48
+msgid "Remove person matching"
+msgstr "Remove person matching"
+
+#: resources/views/shared/isir-labels.php:49
+msgid "Remove an incorrect person association with a recorded reason. Intake review will reset."
+msgstr "Remove an incorrect person association with a recorded reason. Intake review will reset."
+
+#: resources/views/shared/isir-labels.php:51
+msgid "Enter the existing institutional ID. Compare at least two independent identifiers against approved institutional records. Name similarity alone is insufficient. Confirming a match resets intake review for this application."
+msgstr "Enter the existing institutional ID. Compare at least two independent identifiers against approved institutional records. Name similarity alone is insufficient. Confirming a match resets intake review for this application."
+
+#: resources/views/shared/isir-labels.php:55
+msgid "I verified at least two independent identifiers for this existing person"
+msgstr "I verified at least two independent identifiers for this existing person"
+
+#: resources/views/shared/isir-labels.php:56
+msgid "Existing institutional ID"
+msgstr "Existing institutional ID"
+
+#: resources/views/shared/isir-labels.php:57
+msgid "Record intake review"
+msgstr "Record intake review"
+
+#: resources/views/shared/isir-labels.php:59
+msgid "Review the latest transaction. Rejected, C-flagged, verification-selected or incomplete transactions require follow-up or exclusion. Federal eligibility and verification resolution are separate workflows."
+msgstr "Review the latest transaction. Rejected, C-flagged, verification-selected or incomplete transactions require follow-up or exclusion. Federal eligibility and verification resolution are separate workflows."
+
+#: resources/views/shared/isir-labels.php:63
+msgid "Intake disposition"
+msgstr "Intake disposition"
+
+#: resources/views/shared/isir-labels.php:64
+msgid "Choose a disposition"
+msgstr "Choose a disposition"
+
+#: resources/views/shared/isir-labels.php:67
+msgid "Do not enter tax information, full Social Security numbers or copied ISIR contents in reasons or batch references."
+msgstr "Do not enter tax information, full Social Security numbers or copied ISIR contents in reasons or batch references."
+
+#: resources/views/shared/isir-labels.php:70
+msgid "Review ISIR decision"
+msgstr "Review ISIR decision"
+
+#: resources/views/shared/isir-labels.php:71
+msgid "Confirm ISIR decision"
+msgstr "Confirm ISIR decision"
+
+#: resources/views/shared/isir-labels.php:73
+msgid "Confirm this exact person or disposition. The source transaction, institutional person and current permissions will be checked again."
+msgstr "Confirm this exact person or disposition. The source transaction, institutional person and current permissions will be checked again."
+
+#: resources/views/shared/isir-labels.php:76
+msgid "Retained intake decisions"
+msgstr "Retained intake decisions"
+
+#: resources/views/shared/isir-labels.php:77
+msgid "Staff account"
+msgstr "Staff account"
+
+#: resources/views/shared/isir-labels.php:78
+msgid "Not supplied"
+msgstr "Not supplied"
+
+#: resources/views/shared/isir-labels.php:79
+msgid "None"
+msgstr "None"
+
+#: resources/views/shared/isir-labels.php:82
+msgid "This restricted ISIR record is no longer available to your account."
+msgstr "This restricted ISIR record is no longer available to your account."
+
+#: resources/views/shared/import-labels.php:8
+msgid "ISIR intake"
+msgstr "ISIR intake"
+
+#: src/Domain/Aid/Service/IsirService.php:90
+msgid "The ISIR source conflicts with a retained transaction."
+msgstr "The ISIR source conflicts with a retained transaction."
+
+#: src/Domain/Aid/Service/IsirService.php:168
+msgid "The ISIR application changed. Review it again."
+msgstr "The ISIR application changed. Review it again."
+
+#: src/Domain/Aid/Service/IsirService.php:173
+#: src/Domain/Aid/Service/IsirService.php:263
+msgid "Verify at least two independent identifiers before matching an ISIR."
+msgstr "Verify at least two independent identifiers before matching an ISIR."
+
+#: src/Domain/Aid/Service/IsirService.php:193
+msgid "Match the person and resolve flagged ISIR transactions through follow-up."
+msgstr "Match the person and resolve flagged ISIR transactions through follow-up."
+
+#: src/Domain/Aid/Service/IsirService.php:202
+msgid "Verify the changed institutional person before reviewing this ISIR."
+msgstr "Verify the changed institutional person before reviewing this ISIR."
+
+#: resources/views/shared/isir-labels.php:11
+msgid "Restricted 2026–27 intake and staff review. A reviewed ISIR does not establish federal eligibility or authorize an award or disbursement."
+msgstr "Restricted 2026–27 intake and staff review. A reviewed ISIR does not establish federal eligibility or authorize an award or disbursement."

@@ -53,6 +53,10 @@ final readonly class HistoricalSchemaRegistry
     private function definition(string $class): array
     {
         return match ($class) {
+            \Domain\Aid\Event\IsirActionWasRecorded::class => [
+                'type' => 'isir_application', 'root' => \Domain\Aid\IsirApplication::class,
+                'fields' => \Domain\Aid\IsirApplication::FIELDS,
+            ],
             \Domain\Aid\Event\AidFundWasPublished::class => [
                 'type' => 'aid_fund', 'root' => \Domain\Aid\AidFund::class, 'fields' => \Domain\Aid\AidFund::FIELDS,
             ],
@@ -762,6 +766,7 @@ final readonly class HistoricalSchemaRegistry
             }
             match ($class) {
                 \Domain\Aid\Event\AidFundWasPublished::class => \Domain\Aid\AidFund::validate($payload),
+                \Domain\Aid\Event\IsirActionWasRecorded::class => \Domain\Aid\IsirApplication::validate($payload),
                 \Domain\Aid\Event\AidPackageWasRecorded::class => \Domain\Aid\AidPackage::validate($payload),
                 \Domain\Payments\Event\ProcessorSettlementWasRecorded::class =>
                 \Domain\Payments\ProcessorSettlement::validate($payload),
@@ -1349,6 +1354,7 @@ final readonly class HistoricalSchemaRegistry
                     in_array($class, [
                     \Domain\Aid\Event\AidFundWasPublished::class,
                     \Domain\Aid\Event\AidPackageWasRecorded::class,
+                    \Domain\Aid\Event\IsirActionWasRecorded::class,
                     \Domain\Payments\Event\ProcessorSettlementWasRecorded::class,
                     \Domain\Payments\Event\PayerLinkWasRecorded::class,
                     \Domain\Payments\Event\PaymentCheckoutWasStarted::class,
@@ -2235,6 +2241,7 @@ final readonly class HistoricalSchemaRegistry
             \Domain\Graduation\GraduationCase::class => 'graduation',
             \Domain\Aid\AidFund::class => 'aid_fund',
             \Domain\Aid\AidPackage::class => 'aid_package',
+            \Domain\Aid\IsirApplication::class => 'isir_application',
             \Domain\Payments\ProcessorSettlement::class => 'processor_settlement',
             \Domain\Payments\PayerLink::class => 'payer_link',
             \Domain\Payments\PaymentCheckout::class => 'payment_checkout',
@@ -2313,6 +2320,7 @@ final readonly class HistoricalSchemaRegistry
         $aggregateId = match ($type) {
             'aid_fund' => new \Domain\Aid\ValueObject\AidFundId($id),
             'aid_package' => new \Domain\Aid\ValueObject\AidPackageId($id),
+            'isir_application' => new \Domain\Aid\ValueObject\IsirApplicationId($id),
             'processor_settlement' => new \Domain\Payments\ValueObject\ProcessorSettlementId($id),
             'payer_link' => new \Domain\Payments\ValueObject\PayerLinkId($id),
             'payment_checkout' => new \Domain\Payments\ValueObject\PaymentCheckoutId($id),
