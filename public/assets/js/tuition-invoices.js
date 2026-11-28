@@ -33,6 +33,8 @@ window.createTuitionInvoices = function (ui) {
         if (!body.isConnected || !data) return;
         body.append(node("p", { class: "form-text" }, L.pending_notice), node("h3", { class: "h6" }, data.term_label));
         for (const line of data.lines) body.append(card(line.name, node("p", {}, money(line.minor, data.currency))));
+        body.append(button(ui.refundLabels.view_bill, () => window.createTuitionRefunds({ node, request, task,
+            staff: false, labels: ui.refundLabels, open: ui.open }).list(() => term(id, back, after), id), "cash-stack"));
         body.append(node("h3", { class: "h5" }, L.invoices));
         for (const row of data.invoices) body.append(card(row.reference,
             node("p", {}, `${row.issued_at.slice(0, 10)} · ${money(row.total_minor, data.currency)}`),

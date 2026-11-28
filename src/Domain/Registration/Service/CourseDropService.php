@@ -93,7 +93,7 @@ final readonly class CourseDropService
                     $row,
                     array_flip([
                         'section_id', 'section_code', 'effective_on', 'outcome', 'corequisites', 'has_earned_ceus',
-                        'withdrawal_credit',
+                        'withdrawal_credit', 'tuition_refund',
                     ])
                 ), $context['courses'])];
             return $visible + ['operation_id' => $operation->value, 'revision' => $revision,
@@ -161,7 +161,7 @@ final readonly class CourseDropService
             $items = [];
             $creditQuotes = [];
             foreach ($context['courses'] as $course) {
-                if (($course['outcome']['credit_basis_points'] ?? 0) > 0) {
+                if (!isset($course['tuition_refund']) && ($course['outcome']['credit_basis_points'] ?? 0) > 0) {
                     $quote = $this->billing->withdrawalCreditQuote(
                         $selection->student,
                         new EntityId($course['outcome']['policy_reference']['term_id']),
@@ -209,6 +209,18 @@ final readonly class CourseDropService
                 $this->billing->verifyWithdrawalCredit($quote, $budget);
             }
             foreach ($context['courses'] as $course) {
+                if (
+                    ($this->billing->tuitionWithdrawalQuote(
+                        $selection->student,
+                        $this->registration->section(new EntityId($course['section_id']))->termId,
+                        new EntityId($course['enrollment_id']),
+                        $course['effective_on'],
+                        $course['outcome']['delete_records']
+                    )['revision'] ?? null)
+                    !== ($course['tuition_refund']['revision'] ?? null)
+                ) {
+                    throw new ConcurrentModificationException();
+                }
                 if (
                     array_key_exists('credit_basis_points', $course['outcome']) &&
                     $this->policy->outcome(
@@ -574,8 +586,21 @@ final readonly class CourseDropService
                         reason: 'Course charge reversed by an accepted early drop.'
                     )
                 );
+            $tuitionRefund = $this->billing->stageTuitionWithdrawal(
+                $student,
+                $current->termId,
+                $current->id,
+                $effective,
+                $context['outcome']['delete_records'],
+                $context['section_code'],
+                $context['tuition_refund']['revision'] ?? null,
+                new EventContext($actor, $when, $operation, $current->id, reason: 'Accepted withdrawal refund review.')
+            );
             $withdrawal = null;
-            if (!$context['outcome']['delete_records'] && ($context['outcome']['credit_basis_points'] ?? 0) > 0) {
+            if (
+                !isset($context['tuition_refund']) && !$context['outcome']['delete_records']
+                && ($context['outcome']['credit_basis_points'] ?? 0) > 0
+            ) {
                 $quote = $this->billing->withdrawalCreditQuote(
                     $student,
                     $current->termId,
@@ -624,7 +649,8 @@ final readonly class CourseDropService
                 ...$closed->basis === \Domain\Registration\Enum\EnrollmentBasis::Audit ? ['basis' => 'audit'] : [],
                 "registered_at" => $closed->registeredAt->format(DATE_ATOM),
                 "status_at" => $closed->statusAt->format(DATE_ATOM),
-            ] + ($withdrawal === null ? [] : ['withdrawal_credit' => $context['withdrawal_credit']]);
+            ] + ($withdrawal === null ? [] : ['withdrawal_credit' => $context['withdrawal_credit']])
+                + ($tuitionRefund === null ? [] : ['tuition_refund' => $tuitionRefund]);
             $notification = $this->notifications->record($closed, $budget);
             $this->drops->record(
                 $operation,
@@ -647,6 +673,18 @@ final readonly class CourseDropService
                 $context["outcome"]["delete_records"] ? "registration.removed" : "registration.withdrawn",
                 $enrollment,
             );
+            if (
+                ($this->billing->tuitionWithdrawalQuote(
+                    $student,
+                    $current->termId,
+                    $current->id,
+                    $effective,
+                    $context['outcome']['delete_records']
+                )['revision'] ?? null)
+                !== ($context['tuition_refund']['revision'] ?? null)
+            ) {
+                throw new ConcurrentModificationException();
+            }
             if ($withdrawal !== null) {
                 $this->billing->verifyWithdrawalCredit($withdrawal, $budget);
             }
@@ -843,7 +881,16 @@ final readonly class CourseDropService
         [, $academic] = $this->credits->decisionRecord($student, $section, $e->id, budget: $budget);
         $ceuAward = $academic->earnedCeus();
         $outcome = $this->policy->outcome($e->termId, $effective, $e->studentId, $e->id, $e->sectionId, $budget);
-        $creditQuote = !$outcome['delete_records'] && ($outcome['credit_basis_points'] ?? 0) > 0
+        $tuitionRefund = $this->billing->tuitionWithdrawalQuote(
+            $student,
+            $e->termId,
+            $e->id,
+            $effective,
+            $outcome['delete_records']
+        );
+        $useCourseCredit = $tuitionRefund === null && !$outcome['delete_records']
+        && ($outcome['credit_basis_points'] ?? 0) > 0;
+        $creditQuote = $useCourseCredit
         ? $this->billing->withdrawalCreditQuote(
             $student,
             $e->termId,
@@ -868,6 +915,7 @@ final readonly class CourseDropService
             "effective_on" => $effective,
             "timezone" => $now->getTimezone()->getName(),
             "credit" => $credit,
+            ...($tuitionRefund === null ? [] : ['tuition_refund' => $tuitionRefund]),
             ...($creditQuote === null ? [] : ['withdrawal_credit' => $creditQuote->summary(),
                 'withdrawal_credit_revision' => $creditQuote->fingerprint()]),
             ...($ceuAward !== null ? ['has_earned_ceus' => isset($ceuAward['earned_milli'])] : []),

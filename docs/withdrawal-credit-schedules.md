@@ -2,6 +2,8 @@
 
 Institutions can publish dated account-credit percentages alongside the existing late-withdrawal grade periods. A withdrawal keeps its original registration charges and posts the scheduled reduction as linked credits. It does not send money to the student. [Payment refunds](workflow-review.md#refund-a-payment) remain separate reviewed Finance decisions.
 
+[Invoice refund policies](tuition-refund-policies.md) now cover original invoiced tuition and selected course fees through pending finance review. When selected for a covered bill, that policy supersedes this course-credit percentage so the same withdrawal is not credited twice. Grade/date windows remain authoritative for the academic result. Explicit invoice-policy manual handling suppresses automatic credits for that bill.
+
 ## Configure a schedule
 
 Open **Courses → Terms → Term record → Drop / withdrawal policy**. Each late-withdrawal period has a **Through date (inclusive)**, a catalog grade and an optional **Account credit (% of original registration charges)**. Enter a percentage from 0 through 100 with at most two decimal places. The last period covers all later eligible dates. You can repeat the same grade in several periods when the credit percentage changes before the grade does.
@@ -36,4 +38,4 @@ A tracked withdrawn attempt with an active withdrawal-policy credit cannot be re
 
 The immutable policy reference, percentage, original amount, earlier credited amount, effective date and withdrawal operation are retained with each new linked credit in the existing protected account journal. Earlier unmarked account credits retain their original meaning. Original receipts and issued documents remain unchanged. No schema migration, additional event table or historical backfill is required.
 
-This completes dated registration-charge account credits. Broader institution-wide/flat-term refund rules, retrospective financial reassessments, installment arrangements and external payment settlement remain separate roadmap work.
+This completes dated registration-charge account credits. Invoice tuition defaults/account overrides and pending credit review are implemented in the linked guide. Flat term fees, retrospective financial reassessments, installment arrangements and external payment settlement remain separate roadmap work.

@@ -61,6 +61,7 @@ window.createWorkspaceCourseDrops = function (ui) {
         );
         if (plan.has_earned_ceus === true) body.append(node('p', { class: 'alert alert-info' },
             ui.ceuLabels?.withdrawal_preserves || 'This academic withdrawal preserves the independently recorded CEUs. Any CEU correction or revocation requires a separate reviewed decision.'));
+        if (plan.tuition_refund) body.append(window.tuitionRefundNotice(node, plan.tuition_refund, ui.refundLabels, ui.money));
         if (plan.withdrawal_credit) body.append(creditNotice(plan.withdrawal_credit));
         const command = Object.fromEntries(
             [
@@ -482,7 +483,7 @@ window.createWorkspaceCourseDrops = function (ui) {
         );
         const editor = Array.from(body.childNodes);
     }
-    const plans = window.createRegistrationDrops({ node, request, task, ceuLabels: ui.ceuLabels,
+    const plans = window.createRegistrationDrops({ node, request, task, refundLabels: ui.refundLabels, ceuLabels: ui.ceuLabels,
         creditLabels, money: ui.money,
         open: title => openDrawer(title, 'REGISTRATION'), prefix: '/sis/drop-plans/' });
     return { review, policy, plan: plans.start };

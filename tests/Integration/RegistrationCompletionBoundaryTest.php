@@ -46,7 +46,9 @@ final class RegistrationCompletionBoundaryTest extends TestCase
                 \EventStoreFixture::financialWriter($s->connection->queryBuilder()),
             ),
             $s->admissions,
-            $s->primaryProgramLedger()
+            $s->primaryProgramLedger(),
+            $s->tuitionBilling(),
+            $s->refundCalculator()
         );
         return new RegistrationService(
             $repository ?? $s->registration,

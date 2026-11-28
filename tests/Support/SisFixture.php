@@ -258,6 +258,7 @@ final class SisFixture
             $this->admissions,
             $this->primaryProgramLedger(),
             $this->tuitionBilling(),
+            $this->refundCalculator(),
         );
     }
 
@@ -570,6 +571,7 @@ final class SisFixture
             $this->admissions,
             $this->primaryProgramLedger(),
             $this->tuitionBilling(),
+            $this->refundCalculator(),
         );
         $dropPolicies = new \Infrastructure\Persistence\Repository\SqlDropPolicyRepository(
             $this->sql,
@@ -1524,6 +1526,7 @@ final class SisFixture
             $this->admissions,
             $this->primaryProgramLedger(),
             $this->tuitionBilling(),
+            $this->refundCalculator(),
         );
         return new \Domain\Registration\Service\CourseDropService(
             new \Infrastructure\Persistence\Repository\SqlCourseDropRepository($this->sql),
@@ -1644,6 +1647,23 @@ final class SisFixture
             $this->dropCipher,
             $this->applicationRevisions(),
         );
+    }
+    public function refundLedger(): \Domain\Tuition\Service\RefundLedger
+    {
+        return new \Domain\Tuition\Service\RefundLedger(new \Infrastructure\Persistence\Repository\SqlRefundRepository($this->sql),
+            EventStoreFixture::history($this->connection->queryBuilder()));
+    }
+    public function refunds(?\Domain\Audit\Repository\AuditTrail $audit = null): \Domain\Tuition\Service\RefundService
+    {
+        return new \Domain\Tuition\Service\RefundService($this->refundLedger(), $this->tuitionLedger(), $this->tuition(),
+            $this->accounts, $this->admissions, $this->registration, $this->ledgerControl(), $this->access,
+            $this->financialCommands(), $this->transactions, $audit ?? $this->audit, $this->clock, $this->dropCipher,
+            EventStoreFixture::history($this->connection->queryBuilder()));
+    }
+    public function refundCalculator(): \Domain\Tuition\Service\RefundCalculator
+    {
+        return new \Domain\Tuition\Service\RefundCalculator($this->tuitionLedger(), $this->refundLedger(),
+            $this->accounts, $this->registration, $this->ledgerControl(), $this->audit);
     }
     public function tuitionLedger(): \Domain\Tuition\Service\TuitionLedger
     {

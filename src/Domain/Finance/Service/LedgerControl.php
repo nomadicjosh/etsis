@@ -344,6 +344,23 @@ final readonly class LedgerControl
             $event instanceof AccountChargeWasCredited ||
             $event instanceof AccountEntryWasCorrected
         ) {
+            if (($refund = $event->metaParam('tuition_refund_credit', null)) !== null) {
+                $source = $this->evidence->recordedEvent(new EntityId($refund['event_id']));
+                $payload = $source->event->payload();
+                $posting = $this->evidence->recordedEvent(new EntityId((string) $event->eventId()));
+                $line = array_find($payload['details']['lines'] ?? [], static fn(array $l): bool =>
+                    $l['source_id'] === $refund['source_id'] && $l['minor'] === $refund['minor']);
+                if (
+                    !$source->event instanceof \Domain\Tuition\Event\TuitionBillActionWasRecorded
+                    || ($payload['action'] ?? null) !== 'refund_decided' || $payload['details']['action'] !== 'approve'
+                    || (string) $source->event->aggregateId() !== $refund['bill_id']
+                    || $payload['details']['case_id'] !== $refund['case_id']
+                    || $payload['details']['enrollment_id'] !== $refund['enrollment_id'] || $line === null
+                    || $source->context != $posting->context
+                ) {
+                    throw new CorruptHistoryException();
+                }
+            }
             $old = $this->sourceBasis(
                 $account,
                 $p["source_operation_id"],

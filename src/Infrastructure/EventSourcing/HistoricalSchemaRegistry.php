@@ -53,6 +53,14 @@ final readonly class HistoricalSchemaRegistry
     private function definition(string $class): array
     {
         return match ($class) {
+            \Domain\Tuition\Event\RefundPolicyWasRecorded::class => [
+                'type' => 'tuition_refund_policy', 'root' => \Domain\Tuition\RefundPolicy::class,
+                'fields' => \Domain\Tuition\RefundPolicy::FIELDS,
+            ],
+            \Domain\Tuition\Event\RefundAssignmentWasRecorded::class => [
+                'type' => 'tuition_refund_assignment', 'root' => \Domain\Tuition\RefundAssignment::class,
+                'fields' => \Domain\Tuition\RefundAssignment::FIELDS,
+            ],
             \Domain\Tuition\Event\TuitionScheduleWasPublished::class => [
                 'type' => 'tuition_schedule', 'root' => \Domain\Tuition\TuitionSchedule::class,
                 'fields' => \Domain\Tuition\TuitionSchedule::FIELDS,
@@ -711,6 +719,10 @@ final readonly class HistoricalSchemaRegistry
     ): void {
         try {
             match ($class) {
+                \Domain\Tuition\Event\RefundPolicyWasRecorded::class =>
+                \Domain\Tuition\RefundPolicy::validate($payload),
+                \Domain\Tuition\Event\RefundAssignmentWasRecorded::class =>
+                \Domain\Tuition\RefundAssignment::validate($payload),
                 \Domain\Tuition\Event\TuitionScheduleWasPublished::class =>
                 \Domain\Tuition\TuitionSchedule::validate($payload),
                 \Domain\Tuition\Event\TuitionAssignmentWasRecorded::class =>
@@ -1278,6 +1290,8 @@ final readonly class HistoricalSchemaRegistry
                 // This complete payload is validated by its bounded typed schema above.
                 if (
                     in_array($class, [
+                    \Domain\Tuition\Event\RefundPolicyWasRecorded::class,
+                    \Domain\Tuition\Event\RefundAssignmentWasRecorded::class,
                     \Domain\Tuition\Event\TuitionScheduleWasPublished::class,
                     \Domain\Tuition\Event\TuitionAssignmentWasRecorded::class,
                     \Domain\Tuition\Event\TuitionBillActionWasRecorded::class,
@@ -1650,6 +1664,19 @@ final readonly class HistoricalSchemaRegistry
                         if (!in_array($conflict['own_occurrence_id'], array_column($meetings, 'occurrence_id'), true)) {
                             throw new CorruptHistoryException();
                         }
+                    }
+                    continue;
+                }
+                if ($name === 'tuition_refund_credit') {
+                    if ($class !== \Domain\Finance\Event\AccountChargeWasCredited::class || !is_array($value)) {
+                        throw new CorruptHistoryException();
+                    }
+                    $basis = new \Domain\Tuition\ValueObject\RefundCredit($value);
+                    if (
+                        $value['source_id'] !== $payload['source_operation_id']
+                        || $value['minor'] !== $payload['minor']
+                    ) {
+                        throw new CorruptHistoryException();
                     }
                     continue;
                 }
@@ -2102,6 +2129,8 @@ final readonly class HistoricalSchemaRegistry
         $type = match ($id->aggregateClassName()) {
             \Domain\ServiceFee\ServiceFee::class => 'service_fee',
             \Domain\Graduation\GraduationCase::class => 'graduation',
+            \Domain\Tuition\RefundPolicy::class => 'tuition_refund_policy',
+            \Domain\Tuition\RefundAssignment::class => 'tuition_refund_assignment',
             \Domain\Tuition\TuitionSchedule::class => 'tuition_schedule',
             \Domain\Tuition\TuitionAssignment::class => 'tuition_assignment',
             \Domain\Tuition\TuitionBill::class => 'tuition_bill',
@@ -2169,6 +2198,8 @@ final readonly class HistoricalSchemaRegistry
     public function stream(string $type, string $id): StreamReference
     {
         $aggregateId = match ($type) {
+            'tuition_refund_policy' => new \Domain\Tuition\ValueObject\RefundPolicyId($id),
+            'tuition_refund_assignment' => new \Domain\Tuition\ValueObject\RefundAssignmentId($id),
             'tuition_schedule' => new \Domain\Tuition\ValueObject\TuitionScheduleId($id),
             'tuition_assignment' => new \Domain\Tuition\ValueObject\TuitionAssignmentId($id),
             'tuition_bill' => new \Domain\Tuition\ValueObject\TuitionBillId($id),

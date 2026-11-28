@@ -32,6 +32,27 @@ use function Codefy\Framework\Helpers\trans;
 
 final readonly class EventSourcedRegistrationBilling implements RegistrationBilling, TermFeeBilling
 {
+    public function tuitionWithdrawalQuote(
+        EntityId $student,
+        EntityId $term,
+        EntityId $enrollment,
+        string $date,
+        bool $early
+    ): ?array {
+        return $this->refunds->quote($student, $term, $enrollment, $date, $early)['summary'] ?? null;
+    }
+    public function stageTuitionWithdrawal(
+        EntityId $student,
+        EntityId $term,
+        EntityId $enrollment,
+        string $date,
+        bool $early,
+        string $label,
+        ?string $expected,
+        EventContext $context
+    ): ?array {
+        return $this->refunds->stage($student, $term, $enrollment, $date, $early, $label, $expected, $context);
+    }
     public function withdrawalCreditQuote(
         EntityId $student,
         EntityId $term,
@@ -167,6 +188,9 @@ final readonly class EventSourcedRegistrationBilling implements RegistrationBill
         EntityId $enrollment,
         HistoryReadBudget $budget,
     ): bool {
+        if ($this->refunds->pending($student, $term, $enrollment)) {
+            return true;
+        }
         $row = $this->sql->rows('sis_student_accounts', ['student_id' => $student->value,
             'term_id' => $term->value], 1)[0] ?? null;
         if ($row === null) {
@@ -190,6 +214,7 @@ final readonly class EventSourcedRegistrationBilling implements RegistrationBill
         private AdmissionsRepository $admissions,
         private \Domain\Student\Service\StudentPrimaryProgramLedger $primaryPrograms,
         private \Domain\Tuition\Service\TuitionBilling $tuition,
+        private \Domain\Tuition\Service\RefundCalculator $refunds,
     ) {
     }
 

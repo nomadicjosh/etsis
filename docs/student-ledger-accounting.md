@@ -4,7 +4,7 @@ Open **Student accounts → Accounting controls**. The same tool is available fr
 
 Automatic mapping starts off for every currency. Publish a mapping deliberately before opening student accounts or posting journals in that currency. The current activation workflow supports a currency with no existing financial records; an institution with existing accounts or journals needs a separate reviewed opening-position conversion. It does not infer accounting entries from old balances or silently adopt earlier transactions.
 
-[Tuition and invoices](tuition-invoicing.md) uses these accounting controls: assigned schedules retain classified tuition income and additional-fee counterparts, registration creates pending estimates, and invoice confirmation posts the reviewed charges and balanced journals together. Pending estimates are excluded from account balances and online payment amounts. Tuition-specific refund policies and installment plans remain separate roadmap work.
+[Tuition and invoices](tuition-invoicing.md) uses these accounting controls: assigned schedules retain classified tuition income and additional-fee counterparts, registration creates pending estimates, and invoice confirmation posts the reviewed charges and balanced journals together. Pending estimates are excluded from account balances and online payment amounts. [Tuition refund policies](tuition-refund-policies.md) now propose protected credits for finance review and post accepted credits against the original source journals. Installment plans remain separate roadmap work.
 
 ## Set up the accounts and mapping
 

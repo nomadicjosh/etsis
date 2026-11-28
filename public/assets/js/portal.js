@@ -1987,7 +1987,7 @@
         });
     }
 
-    const dropPlans = window.createRegistrationDrops({ node: el, request, task, ceuLabels,
+    const dropPlans = window.createRegistrationDrops({ node: el, request, task, refundLabels: config.tuition_refund_labels, ceuLabels,
         creditLabels: withdrawalLabels, money: amount,
         prefix: '/portal/api/drop-plan/',
         open: title => { const body = el('div'); dialog(title, body); return body; } });
@@ -2049,6 +2049,7 @@
                                                     ? 'Your enrollment and academic credit will be removed. The original course charge will be reversed if present. This may leave an account credit; cash refunds require a separate review. Other institutional fees are unchanged.'
                                                     : `Your course stays on your academic record with grade ${plan.outcome.grade_code} and zero earned credits. The original course charge stays payable. GPA treatment: ${plan.outcome.counts_gpa ? 'counts toward GPA under the catalog grade definition' : 'excluded from GPA'}.`),
                                                 withdrawalNotice(plan.withdrawal_credit),
+                                                window.tuitionRefundNotice(el, plan.tuition_refund, config.tuition_refund_labels, amount),
                                                 plan.has_earned_ceus === true ? el('p', { class: 'alert alert-info' },
                                                     ceuLabels.withdrawal_preserves || 'This academic withdrawal preserves the independently recorded CEUs. Any CEU correction or revocation requires a separate reviewed decision.') : null,
                                                 plan.corequisites?.warning ? el('div', { role: 'status', class: plan.corequisites.blocked ? 'alert alert-danger' : 'alert alert-warning' },
@@ -2519,7 +2520,7 @@
         container.append(invoices);
         // Mount after the service container has joined the document; never retain private data between pages.
         requestAnimationFrame(() => { if (!pageLeaving && invoices.isConnected) void window.createTuitionInvoices({
-            node: el, request, task, labels: config.tuition_labels,
+            node: el, request, task, labels: config.tuition_labels, refundLabels: config.tuition_refund_labels,
             close: () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
             open: title => { const body = el('div'); dialog(title, body); return body; }
         }).mount(invoices); });

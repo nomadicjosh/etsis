@@ -257,6 +257,18 @@ final readonly class HiatusWorkflowService
                     $dependencyRead,
                     $budget,
                 );
+                if (
+                    ($this->billing->tuitionWithdrawalQuote(
+                        $hiatus->studentId,
+                        new EntityId($row['term_id']),
+                        new EntityId($row['id']),
+                        $context['starts_on'],
+                        $row['drop_policy']['delete_records']
+                    )['revision'] ?? null)
+                    !== ($row['tuition_refund']['revision'] ?? null)
+                ) {
+                    throw new ConcurrentModificationException();
+                }
                 if (($dropped['withdrawal_credit'] ?? null) !== ($row['withdrawal_credit'] ?? null)) {
                     throw new ConcurrentModificationException(\Codefy\Framework\Helpers\trans(
                         'The registration charges changed. Review again.',
@@ -335,6 +347,18 @@ final readonly class HiatusWorkflowService
             }
             foreach ($impact->sections as $section) {
                 $row = $courses[$section->value];
+                if (
+                    ($this->billing->tuitionWithdrawalQuote(
+                        $hiatus->studentId,
+                        new EntityId($row['term_id']),
+                        new EntityId($row['id']),
+                        $context['starts_on'],
+                        $row['drop_policy']['delete_records']
+                    )['revision'] ?? null)
+                    !== ($row['tuition_refund']['revision'] ?? null)
+                ) {
+                    throw new ConcurrentModificationException();
+                }
                 if (
                     array_key_exists('credit_basis_points', $row['drop_policy']) &&
                     $this->dropPolicies->outcome(
@@ -477,7 +501,17 @@ final readonly class HiatusWorkflowService
                 new EntityId($row["section_id"]),
                 $budget,
             );
-            if ($row['eligible'] && ($row['drop_policy']['credit_basis_points'] ?? 0) > 0) {
+            $tuitionRefund = $row['eligible'] ? $this->billing->tuitionWithdrawalQuote(
+                $studentId,
+                new EntityId($row['term_id']),
+                new EntityId($row['id']),
+                $effective,
+                $row['drop_policy']['delete_records']
+            ) : null;
+            if ($tuitionRefund !== null) {
+                $row['tuition_refund'] = $tuitionRefund;
+            }
+            if ($tuitionRefund === null && $row['eligible'] && ($row['drop_policy']['credit_basis_points'] ?? 0) > 0) {
                 $quote = $this->billing->withdrawalCreditQuote(
                     $studentId,
                     new EntityId($row['term_id']),

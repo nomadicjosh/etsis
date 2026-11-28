@@ -86,8 +86,8 @@ return [
          . "registration quantities stay unchanged. Issued terms retain their original pricing.",
     ),
     "adjustment" => trans(
-        "Invoiced term tuition exceeds the current quote. Review the original account charge "
-         . "for any permitted credit; no automatic tuition refund is inferred.",
+        "Invoiced tuition exceeds the current quote. Check withdrawal credits and existing "
+         . "account adjustments before making another change.",
     ),
     "open_account" => trans("Open student account"),
     "print" => trans("Print invoice"),

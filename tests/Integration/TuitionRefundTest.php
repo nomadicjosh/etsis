@@ -1,0 +1,617 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Integration;
+
+use Domain\Shared\ValueObject\EntityId;
+use Domain\Tuition\Service\TuitionLedger;
+use PHPUnit\Framework\TestCase;
+use Tests\Support\PaymentGatewayFixture;
+
+final class TuitionRefundTest extends TestCase
+{
+    public static function setUpBeforeClass(): void
+    {
+        require_once dirname(__DIR__) . "/Support/PaymentGatewayFixture.php";
+    }
+    private function configured(): array
+    {
+        $g = new PaymentGatewayFixture();
+        $s = $g->sis;
+        $student = $s->student();
+        $r = $s->tuition()->reviewSchedule(
+            null,
+            0,
+            "Fictional tuition",
+            "USD",
+            $g->income,
+            [
+                [
+                    "from_milli" => 0,
+                    "through_milli" => 999999,
+                    "flat_minor" => 0,
+                    "rate_minor" => 10000,
+                    "rate_from_milli" => 0,
+                ],
+            ],
+            "Approve fictional tuition.",
+        );
+        $schedule = new EntityId(
+            $s->tuition()->confirm($r["review_token"])["id"],
+        );
+        $r = $s
+            ->tuition()
+            ->reviewAssignment(
+                "term",
+                $s->term,
+                $schedule,
+                0,
+                "Assign fictional tuition.",
+            );
+        $s->tuition()->confirm($r["review_token"]);
+        $r = $s->refunds()->reviewPolicy(
+            null,
+            0,
+            [
+                "name" => "Fictional refund policy",
+                "periods" => [["through_day" => 20, "basis_points" => 5000]],
+                "sources" => ["term_tuition", "section_fee", "credit_fee"],
+            ],
+            "Approve fictional refund periods.",
+        );
+        $policy = new EntityId(
+            $s->refunds()->confirm($r["review_token"])["id"],
+        );
+        $r = $s
+            ->refunds()
+            ->reviewAssignment(
+                "schedule",
+                $schedule,
+                "policy",
+                $policy,
+                0,
+                "Set fictional schedule refund policy.",
+            );
+        $s->refunds()->confirm($r["review_token"]);
+        $a = $s->section(fee: 1000);
+        $b = $s->section(fee: 1000);
+        $enrollment = $s->service->register($student->id, $a->id, true);
+        $s->service->register($student->id, $b->id, true);
+        $bill = TuitionLedger::billId($student->id, $s->term);
+        $detail = $s->tuition()->bill($bill);
+        $r = $s->tuition()->reviewInvoice(
+            $bill,
+            $detail["version"],
+            array_map(
+                static fn(array $l): array => [
+                    "key" => $l["key"],
+                    "minor" => $l["minor"],
+                ],
+                $detail["lines"],
+            ),
+            "2026-08-31",
+            "Issue fictional tuition.",
+        );
+        $invoice = $s->tuition()->confirm($r["review_token"]);
+        $s->legacyGrade(
+            new \Domain\Gradebook\GradeDefinition(
+                EntityId::generate(),
+                "W",
+                0,
+                false,
+                false,
+            ),
+        );
+        $s->clock->time = new \DateTimeImmutable("2026-08-20T12:00:00-07:00");
+        return [
+            $g,
+            $student,
+            $a,
+            $b,
+            $bill,
+            $enrollment,
+            $policy,
+            $schedule,
+            $invoice,
+        ];
+    }
+    public function testWithdrawalCreatesPendingCreditAndOnlyFinanceAcceptancePostsOriginalChargeCredits(): void
+    {
+        [$g, $student, $a, , $bill] = $this->configured();
+        $s = $g->sis;
+        $before = $s->sql->rows("sis_account_balances");
+        $r = $s->drops->review($student->id, $a->id);
+        self::assertSame(15500, $r["tuition_refund"]["minor"]);
+        $drop = $s->drops->commit(
+            $student->id,
+            $a->id,
+            new EntityId($r["enrollment_id"]),
+            $r["version"],
+            new EntityId($r["operation_id"]),
+            $r["revision"],
+            $r["effective_on"],
+        );
+        self::assertSame($before, $s->sql->rows("sis_account_balances"));
+        $id = new EntityId($drop["tuition_refund"]["id"]);
+        $case = $s->refunds()->case($id);
+        self::assertSame("pending", $case["status"]);
+        $r = $s->refunds()->reviewCase(
+            $id,
+            $case["version"],
+            "approve",
+            array_map(
+                static fn(array $l): array => [
+                    "source_id" => $l["source_id"],
+                    "minor" => $l["minor"],
+                ],
+                $case["lines"],
+            ),
+            "Approve fictional refund credit.",
+        );
+        $result = $s->refunds()->confirm($r["review_token"]);
+        self::assertSame("approved", $s->refunds()->case($id)["status"]);
+        self::assertSame(
+            46500,
+            (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"],
+        );
+        self::assertSame($result, $s->refunds()->confirm($r["review_token"]));
+        $period = new EntityId(
+            $s->studentLedger()->overview("USD")["periods"][0]["id"],
+        );
+        self::assertTrue($s->studentLedger()->reconcile($period)["done"]);
+    }
+
+    private function withdraw(
+        \SisFixture $s,
+        EntityId $student,
+        EntityId $section,
+    ): array {
+        $r = $s->drops->review($student, $section);
+        return $s->drops->commit(
+            $student,
+            $section,
+            new EntityId($r["enrollment_id"]),
+            $r["version"],
+            new EntityId($r["operation_id"]),
+            $r["revision"],
+            $r["effective_on"],
+        );
+    }
+    private function reviewCredit(
+        \SisFixture $s,
+        EntityId $id,
+        string $action = "approve",
+        ?int $amount = null,
+    ): array {
+        $case = $s->refunds()->case($id);
+        return $s->refunds()->reviewCase(
+            $id,
+            $case["version"],
+            $action,
+            array_map(
+                static fn(array $l): array => [
+                    "source_id" => $l["source_id"],
+                    "minor" =>
+                        $action === "decline" ? 0 : $amount ?? $l["minor"],
+                ],
+                $case["lines"],
+            ),
+            "Review fictional refund credit.",
+        );
+    }
+    public function testAcceptedPendingCreditKeepsItsPolicyAndDeclineReleasesReinstatementGuard(): void
+    {
+        [$g, $student, $a, , , $enrollment, $policy] = $this->configured();
+        $s = $g->sis;
+        $drop = $this->withdraw($s, $student->id, $a->id);
+        $id = new EntityId($drop["tuition_refund"]["id"]);
+        $r = $s->refunds()->reviewPolicy(
+            $policy,
+            1,
+            [
+                "name" => "Fictional later policy",
+                "periods" => [["through_day" => 50, "basis_points" => 0]],
+                "sources" => ["term_tuition"],
+            ],
+            "Publish fictional later refund policy.",
+        );
+        $s->refunds()->confirm($r["review_token"]);
+        self::assertSame(
+            "Fictional refund policy",
+            $s->refunds()->case($id)["policy_name"],
+        );
+        self::assertTrue(
+            $s->registrationBilling->hasWithdrawalCredits(
+                $student->id,
+                $s->term,
+                $enrollment->id,
+                new \Domain\Shared\EventSourcing\HistoryReadBudget(),
+            ),
+        );
+        $r = $this->reviewCredit($s, $id, "decline");
+        $s->refunds()->confirm($r["review_token"]);
+        self::assertSame("declined", $s->refunds()->case($id)["status"]);
+        self::assertFalse(
+            $s->registrationBilling->hasWithdrawalCredits(
+                $student->id,
+                $s->term,
+                $enrollment->id,
+                new \Domain\Shared\EventSourcing\HistoryReadBudget(),
+            ),
+        );
+        self::assertSame(
+            62000,
+            (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"],
+        );
+    }
+    public function testEarlyDropReversesCourseFeeAndOnlyProposesTuitionUnderTheExplicitPolicy(): void
+    {
+        [$g, $student, $a] = $this->configured();
+        $s = $g->sis;
+        $s->clock->time = new \DateTimeImmutable("2026-08-10T12:00:00-07:00");
+        $drop = $this->withdraw($s, $student->id, $a->id);
+        self::assertSame(15000, $drop["tuition_refund"]["minor"]);
+        self::assertSame(
+            61000,
+            (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"],
+        );
+        $r = $this->reviewCredit(
+            $s,
+            new EntityId($drop["tuition_refund"]["id"]),
+        );
+        $s->refunds()->confirm($r["review_token"]);
+        self::assertSame(
+            46000,
+            (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"],
+        );
+    }
+    public function testMissingPeriodAndFailedAuditCannotPartiallyAcceptCredit(): void
+    {
+        [$g, $student, $a] = $this->configured();
+        $s = $g->sis;
+        $id = new EntityId(
+            $this->withdraw($s, $student->id, $a->id)["tuition_refund"]["id"],
+        );
+        $r = $this->reviewCredit($s, $id);
+        $tables = [
+            "sis_history_events",
+            "sis_account_balances",
+            "sis_journals",
+            "sis_tuition_bills",
+            "sis_tuition_refund_cases",
+        ];
+        $before = array_map($s->sql->rows(...), $tables);
+        $audit = $this->createStub(\Domain\Audit\Repository\AuditTrail::class);
+        $audit
+            ->method("record")
+            ->willThrowException(
+                new \RuntimeException("Fictional audit failure."),
+            );
+        try {
+            $s->refunds($audit)->confirm($r["review_token"]);
+            self::fail("Audit failure must roll back.");
+        } catch (\RuntimeException $e) {
+            self::assertSame("Fictional audit failure.", $e->getMessage());
+        }
+        self::assertSame($before, array_map($s->sql->rows(...), $tables));
+        $s->clock->time = new \DateTimeImmutable("2026-09-01T12:00:00-07:00");
+        $r = $this->reviewCredit($s, $id);
+        try {
+            $s->refunds()->confirm($r["review_token"]);
+            self::fail("Missing period must roll back.");
+        } catch (\Domain\Finance\Exception\AccountingControlException) {
+            self::assertTrue(true);
+        }
+        self::assertSame($before, array_map($s->sql->rows(...), $tables));
+    }
+    public function testBothCourseWithdrawalsReserveOnlyOriginalInvoiceAmountsAndRetryDoesNotRepeat(): void
+    {
+        [$g, $student, $a, $b] = $this->configured();
+        $s = $g->sis;
+        $selection = new \Domain\Registration\ValueObject\RegistrationPlanSelection(
+            $student->id,
+            $a->id,
+            $b->id,
+        );
+        $r = $s->drops->reviewPlan($selection, true);
+        $result = $s->drops->commitPlan(
+            $selection,
+            new EntityId($r["operation_id"]),
+            $r["revision"],
+            $r["review_token"],
+            true,
+        );
+        $cases = $s->refunds()->cases()["items"];
+        self::assertCount(2, $cases);
+        foreach ($cases as $case) {
+            $review = $this->reviewCredit($s, new EntityId($case["id"]));
+            $s->refunds()->confirm($review["review_token"]);
+        }
+        self::assertSame(
+            31000,
+            (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"],
+        );
+        self::assertSame(
+            $result,
+            $s->drops->commitPlan(
+                $selection,
+                new EntityId($r["operation_id"]),
+                $r["revision"],
+                $r["review_token"],
+                true,
+            ),
+        );
+        self::assertSame([], $s->refunds()->cases()["items"]);
+    }
+    public function testAccountManualOverrideAndExpiredPolicyPeriodsDoNotInventCredits(): void
+    {
+        [$g, $student, $a, , $bill, , , , $invoice] = $this->configured();
+        $s = $g->sis;
+        $account = new EntityId(
+            $s->tuition()->invoice(new EntityId($invoice["id"]))["account_id"],
+        );
+        $r = $s
+            ->refunds()
+            ->reviewAssignment(
+                "account",
+                $account,
+                "manual",
+                null,
+                0,
+                "Use fictional manual handling.",
+            );
+        $s->refunds()->confirm($r["review_token"]);
+        self::assertTrue(
+            $s->drops->review($student->id, $a->id)["tuition_refund"]["manual"],
+        );
+        $r = $s
+            ->refunds()
+            ->reviewAssignment(
+                "account",
+                $account,
+                "inherit",
+                null,
+                1,
+                "Restore fictional default.",
+            );
+        $s->refunds()->confirm($r["review_token"]);
+        $s->clock->time = new \DateTimeImmutable("2026-08-22T12:00:00-07:00");
+        $drop = $this->withdraw($s, $student->id, $a->id);
+        self::assertSame("not_due", $drop["tuition_refund"]["status"]);
+        self::assertSame([], $s->refunds()->cases()["items"]);
+        self::assertSame(
+            62000,
+            (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"],
+        );
+    }
+    public function testOwnerReadsStayPrivateEvenForAnotherStaffOwnerAndNewReviewsExpire(): void
+    {
+        [$g, $student, $a] = $this->configured();
+        $s = $g->sis;
+        $id = new EntityId(
+            $this->withdraw($s, $student->id, $a->id)["tuition_refund"]["id"],
+        );
+        $owner = $s->refunds()->case($id, "owner");
+        self::assertArrayNotHasKey("source_id", $owner["lines"][0]);
+        $r = $this->reviewCredit($s, $id);
+        $s->clock->time = $s->clock->time->modify("+21 minutes");
+        try {
+            $s->refunds()->confirm($r["review_token"]);
+            self::fail("New review must expire.");
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertTrue(true);
+        }
+        $s->access->actor = $s->user();
+        $this->expectException(
+            \Domain\Shared\Exception\AccessDeniedException::class,
+        );
+        $s->refunds()->case($id, "owner");
+    }
+
+    public function testHiatusWithdrawalUsesTheSamePendingInvoicePolicyWithoutAutomaticAccountCredits(): void
+    {
+        [$g, $student, $a, $b] = $this->configured();
+        $s = $g->sis;
+        require_once dirname(__DIR__) . "/Support/HiatusFixture.php";
+        $h = new \HiatusFixture($s);
+        $workflow = $h->workflow();
+        $dates = new \Domain\Shared\ValueObject\DateRange(
+            new \DateTimeImmutable("2026-08-20"),
+        );
+        $r = $workflow->review(
+            $student->id,
+            \Domain\Student\Enum\HiatusCode::Withdrawal,
+            $dates,
+        );
+        self::assertSame(15500, $r["courses"][0]["tuition_refund"]["minor"]);
+        $hiatus = new \Domain\Student\StudentHiatus(
+            new EntityId($r["operation_id"]),
+            $student->id,
+            \Domain\Student\Enum\HiatusCode::Withdrawal,
+            $dates,
+        );
+        $impact = new \Domain\Student\ValueObject\HiatusImpact(
+            true,
+            $r["revision"],
+            [],
+            $a->id,
+            $b->id,
+        );
+        $workflow->commit(
+            $hiatus,
+            "Fictional institutional withdrawal.",
+            $impact,
+            $r["review_token"],
+        );
+        self::assertCount(2, $s->refunds()->cases()["items"]);
+        self::assertSame(
+            62000,
+            (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"],
+        );
+    }
+    public function testInvoicePolicySupersedesOldCourseCreditAndAnAuditFailureRollsBackWithdrawalAndProposal(): void
+    {
+        [$g, $student, $a] = $this->configured();
+        $s = $g->sis;
+        $s->publishDropPolicy(
+            $s->term,
+            -1,
+            new \Domain\Registration\ValueObject\DropWindows([
+                [
+                    "through" => null,
+                    "grade_code" => "W",
+                    "credit_basis_points" => 7500,
+                ],
+            ]),
+        );
+        $r = $s->drops->review($student->id, $a->id);
+        self::assertArrayNotHasKey("withdrawal_credit", $r);
+        $tables = [
+            "sis_history_events",
+            "sis_enrollments",
+            "sis_academic_credits",
+            "sis_tuition_bills",
+            "sis_tuition_refund_cases",
+        ];
+        $before = array_map($s->sql->rows(...), $tables);
+        $audit = $this->createStub(\Domain\Audit\Repository\AuditTrail::class);
+        $audit
+            ->method("record")
+            ->willThrowException(
+                new \RuntimeException("Fictional withdrawal audit failure."),
+            );
+        try {
+            $s->dropService(audit: $audit)->commit(
+                $student->id,
+                $a->id,
+                new EntityId($r["enrollment_id"]),
+                $r["version"],
+                new EntityId($r["operation_id"]),
+                $r["revision"],
+                $r["effective_on"],
+            );
+            self::fail(
+                "Failed audit must roll back withdrawal and pending proposal.",
+            );
+        } catch (\RuntimeException $e) {
+            self::assertSame(
+                "Fictional withdrawal audit failure.",
+                $e->getMessage(),
+            );
+        }
+        self::assertSame($before, array_map($s->sql->rows(...), $tables));
+    }
+
+    public function testAccountChangesInvalidateNewCreditReviewsAndOriginalAcceptedRetrySurvivesExpiry(): void
+    {
+        [$g, $student, $a, , , , , , $invoice] = $this->configured();
+        $s = $g->sis;
+        $id = new EntityId(
+            $this->withdraw($s, $student->id, $a->id)["tuition_refund"]["id"],
+        );
+        $r = $this->reviewCredit($s, $id);
+        $account = $s->accounts->get(
+            new \Domain\Finance\ValueObject\AccountId(
+                $s->tuition()->invoice(new EntityId($invoice["id"]))[
+                    "account_id"
+                ],
+            ),
+        );
+        $account->post(
+            EntityId::generate(),
+            \Domain\Finance\Enum\EntryType::Payment,
+            new \Domain\Finance\ValueObject\Money(1000, "USD"),
+            $s->access->actor,
+        );
+        $s->saveAccount($account);
+        try {
+            $s->refunds()->confirm($r["review_token"]);
+            self::fail("Changed account must require fresh review.");
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertTrue(true);
+        }
+        $r = $this->reviewCredit($s, $id);
+        $accepted = $s->refunds()->confirm($r["review_token"]);
+        $events = $s->sql->rows("sis_history_events");
+        $s->clock->time = $s->clock->time->modify("+21 minutes");
+        self::assertSame($accepted, $s->refunds()->confirm($r["review_token"]));
+        self::assertSame($events, $s->sql->rows("sis_history_events"));
+        $s->access->staff = false;
+        $s->access->grants = ["sis:finance:read", "sis:student:read"];
+        $this->expectException(
+            \Domain\Shared\Exception\AccessDeniedException::class,
+        );
+        $s->refunds()->confirm($r["review_token"]);
+    }
+
+    public function testEarlierManualCreditsOffsetEntitlementOnceAcrossOriginalInvoiceShares(): void
+    {
+        [
+            $g,
+            $student,
+            $a,
+            $b,
+            $bill,
+            $enrollment,
+            ,
+            ,
+            $invoice,
+        ] = $this->configured();
+        $s = $g->sis;
+        $account = $s->accounts->get(
+            new \Domain\Finance\ValueObject\AccountId(
+                $s->tuition()->invoice(new EntityId($invoice["id"]))[
+                    "account_id"
+                ],
+            ),
+        );
+        $original = $s->tuitionLedger()->bill($bill)->state()["invoices"][
+        $invoice["id"]
+        ];
+        foreach ($original["lines"] as $line) {
+            $minor =
+            $line["source"] === "term_tuition"
+            ? 3000
+            : ($line["enrollment_id"] === $enrollment->id->value
+                        ? 300
+                        : 0);
+            if ($minor === 0) {
+                continue;
+            }
+            $source = \Domain\Tuition\ValueObject\InvoiceCharge::operation(
+                $invoice["id"],
+                $line,
+            );
+            $account->creditCharge(
+                $source,
+                EntityId::generate(),
+                new \Domain\Finance\ValueObject\Money($minor, "USD"),
+                $s->access->actor,
+                \Domain\Finance\ValueObject\LedgerSchema::hash([
+                    "fictional manual credit",
+                    $source->value,
+                ]),
+            );
+        }
+        $s->saveAccount($account);
+        $first = $this->withdraw($s, $student->id, $a->id);
+        self::assertSame(12200, $first["tuition_refund"]["minor"]);
+        $r = $this->reviewCredit(
+            $s,
+            new EntityId($first["tuition_refund"]["id"]),
+        );
+        $s->refunds()->confirm($r["review_token"]);
+        $second = $this->withdraw($s, $student->id, $b->id);
+        self::assertSame(15500, $second["tuition_refund"]["minor"]);
+        $r = $this->reviewCredit(
+            $s,
+            new EntityId($second["tuition_refund"]["id"]),
+        );
+        $s->refunds()->confirm($r["review_token"]);
+        self::assertSame(
+            31000,
+            (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"],
+        );
+    }
+}

@@ -323,7 +323,7 @@ window.createWorkspaceHiatus = function (ui) {
                         : `Retain course · grade ${course.drop_policy.grade_code} · keep charge`
                     : course.proposed_status === "D"
                       ? "Remove course · reverse course charge"
-                      : "Withdraw (W)", creditNotice(course.withdrawal_credit)),
+                      : "Withdraw (W)", creditNotice(course.withdrawal_credit), (course.tuition_refund ? window.tuitionRefundNotice(node, course.tuition_refund, ui.refundLabels, ui.money) : null)),
                 node(
                     "div",
                     {},

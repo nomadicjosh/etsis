@@ -325,6 +325,10 @@ final readonly class TuitionService
             "pending_minor" => $pending["total_minor"],
             "adjustment_minor" => $pending["adjustment_minor"],
             "schedule_name" => $state["snapshot"]["definition"]["name"],
+            ...($mode === 'staff' ? ['account_id' => $this->ledger->records->account(
+                $student->id,
+                new EntityId($r['term_id'])
+            )['id'] ?? null] : []),
             "can_reprice" => $state["invoices"] === [],
             "invoices" => $invoices,
             "next_invoice_after" =>

@@ -10,6 +10,23 @@ use Domain\Shared\EventSourcing\EventContext;
 
 interface RegistrationBilling extends \Domain\Finance\Service\TermFeeBilling
 {
+    public function tuitionWithdrawalQuote(
+        EntityId $student,
+        EntityId $term,
+        EntityId $enrollment,
+        string $date,
+        bool $early
+    ): ?array;
+    public function stageTuitionWithdrawal(
+        EntityId $student,
+        EntityId $term,
+        EntityId $enrollment,
+        string $date,
+        bool $early,
+        string $label,
+        ?string $expected,
+        EventContext $context
+    ): ?array;
     public function withdrawalCreditQuote(
         EntityId $student,
         EntityId $term,

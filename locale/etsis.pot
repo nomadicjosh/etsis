@@ -14243,3 +14243,168 @@ msgstr ""
 
 msgid "Review tuition and pending fees in Tuition and invoices before posting."
 msgstr ""
+
+msgid "Open term bill"
+msgstr ""
+
+msgid "Open original invoice"
+msgstr ""
+
+msgid "Back to refund credit"
+msgstr ""
+
+msgid "Tuition refund credits"
+msgstr ""
+
+msgid ""
+"Review policy-calculated account credits from accepted withdrawals. Approval "
+"reduces original charges; cash refunds are separate."
+msgstr ""
+
+msgid "Refund policies"
+msgstr ""
+
+msgid "Create refund policy"
+msgstr ""
+
+msgid "Edit refund policy"
+msgstr ""
+
+msgid "Policy name"
+msgstr ""
+
+msgid "Reason for this refund decision"
+msgstr ""
+
+msgid "Refund periods"
+msgstr ""
+
+msgid "Period"
+msgstr ""
+
+msgid "Through day from term start (inclusive)"
+msgstr ""
+
+msgid "Credit percentage"
+msgstr ""
+
+msgid "Add period"
+msgstr ""
+
+msgid "Remove period"
+msgstr ""
+
+msgid ""
+"Use ascending inclusive day offsets from term start and nonincreasing "
+"percentages. Day 0 is the term start. After the last period, no credit is "
+"due."
+msgstr ""
+
+msgid ""
+"Tuition uses the actual invoiced amount, prorated by the withdrawn course’s "
+"original academic credits at each invoice. Selected course fees use their "
+"actual original amount. Existing credits and pending proposals cap the "
+"remaining charge."
+msgstr ""
+
+msgid "Invoiced term tuition"
+msgstr ""
+
+msgid "Invoiced section fees"
+msgstr ""
+
+msgid "Invoiced per-credit fees"
+msgstr ""
+
+msgid "Refund policy assignment"
+msgstr ""
+
+msgid "Set schedule refund default"
+msgstr ""
+
+msgid "Set account refund override"
+msgstr ""
+
+msgid "How to handle refunds"
+msgstr ""
+
+msgid "Use selected refund policy"
+msgstr ""
+
+msgid "Manual adjustment only"
+msgstr ""
+
+msgid "Use schedule default"
+msgstr ""
+
+msgid "Refund policy"
+msgstr ""
+
+msgid "Review refund decision"
+msgstr ""
+
+msgid "Confirm refund decision"
+msgstr ""
+
+msgid "No refund credits on this page."
+msgstr ""
+
+msgid "Refund decision recorded."
+msgstr ""
+
+msgid "Refund information is unavailable with your current access."
+msgstr ""
+
+msgid "View refund credit"
+msgstr ""
+
+msgid "Withdrawal credits"
+msgstr ""
+
+msgid "Awaiting finance review"
+msgstr ""
+
+msgid "Credit approved"
+msgstr ""
+
+msgid "Credit declined"
+msgstr ""
+
+msgid "No invoiced credit due"
+msgstr ""
+
+msgid "Withdrawal effective date"
+msgstr ""
+
+msgid "Retained term start"
+msgstr ""
+
+msgid "Proposed account credit"
+msgstr ""
+
+msgid "Approved account credit"
+msgstr ""
+
+msgid "Amount to credit"
+msgstr ""
+
+msgid "Review credit approval"
+msgstr ""
+
+msgid "Review decline"
+msgstr ""
+
+msgid ""
+"A withdrawal may propose a refund credit under the institution’s invoice "
+"policy. It remains pending until finance approves it and does not issue cash."
+msgstr ""
+
+msgid ""
+"This proposal retains its original policy and invoice amounts. Later policy "
+"changes do not reprice it."
+msgstr ""
+
+msgid ""
+"Invoiced tuition exceeds the current quote. Check withdrawal credits and "
+"existing account adjustments before making another change."
+msgstr ""

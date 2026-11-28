@@ -1458,6 +1458,25 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/sis/payment-activity/{id}/retry/', [$activity, 'staffRetry'])
         ->name('sis.payment_activity.retry');
     $accounting = \Application\Http\Controller\SisAccountingController::class;
+    $refunds = \Application\Http\Controller\TuitionRefundController::class;
+    $router->map(['GET'], '/sis/tuition/refunds/policies/', [$refunds, 'policies'])
+        ->name('sis.tuition.refunds.policies');
+    $router->map(['GET'], '/sis/tuition/refunds/policies/{id}/', [$refunds, 'policy'])
+        ->name('sis.tuition.refunds.policy');
+    $router->map(['GET'], '/sis/tuition/refunds/assignment/', [$refunds, 'assignment'])
+        ->name('sis.tuition.refunds.assignment');
+    $router->map(['GET'], '/sis/tuition/refunds/', [$refunds, 'cases'])
+        ->name('sis.tuition.refunds.cases');
+    $router->map(['GET'], '/sis/tuition/refunds/{id}/', [$refunds, 'staffCase'])
+        ->name('sis.tuition.refunds.case');
+    $router->map(['POST'], '/sis/tuition/refunds/policy/review/', [$refunds, 'reviewPolicy'])
+        ->name('sis.tuition.refunds.policy_review');
+    $router->map(['POST'], '/sis/tuition/refunds/assignment/review/', [$refunds, 'reviewAssignment'])
+        ->name('sis.tuition.refunds.assignment_review');
+    $router->map(['POST'], '/sis/tuition/refunds/{id}/review/', [$refunds, 'reviewCase'])
+        ->name('sis.tuition.refunds.review');
+    $router->map(['POST'], '/sis/tuition/refunds/confirm/', [$refunds, 'confirm'])
+        ->name('sis.tuition.refunds.confirm');
     $tuition = \Application\Http\Controller\TuitionController::class;
     $router->map(['GET'], '/sis/tuition/schedules/', [$tuition, 'schedules'])
         ->name('sis.tuition.schedules');

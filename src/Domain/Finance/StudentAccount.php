@@ -769,11 +769,18 @@ final class StudentAccount extends EventSourcedAggregate
         EntityId $actor,
         string $hash,
         ?\Domain\Finance\ValueObject\WithdrawalCreditBasis $withdrawal = null,
+        ?\Domain\Tuition\ValueObject\RefundCredit $refund = null,
     ): array {
         if (($accepted = $this->chargeCreditResult($operation, $actor, $hash)) !== null) {
             return $accepted;
         }
         $this->creditBalance($source, $amount);
+        if (
+            $refund !== null && ($withdrawal !== null || $refund->facts['source_id'] !== $source->value
+            || $refund->facts['minor'] !== $amount->minor)
+        ) {
+            throw new DomainException('Retain the exact refund credit.');
+        }
         if (
             isset($this->operations[$operation->value]) ||
             isset($this->paymentDetailsReceipts[$operation->value]) ||
@@ -793,7 +800,8 @@ final class StudentAccount extends EventSourcedAggregate
                     "review_hash" => $hash,
                 ],
                 [Metadata::AGGREGATE_TYPE => "student_account"] +
-                    ($withdrawal === null ? [] : ['withdrawal_credit' => $withdrawal->facts]),
+                    ($withdrawal === null ? [] : ['withdrawal_credit' => $withdrawal->facts])
+                    + ($refund === null ? [] : ['tuition_refund_credit' => $refund->facts]),
             ),
         );
         return $this->chargeCreditReceipts[$operation->value]["result"];
@@ -805,6 +813,13 @@ final class StudentAccount extends EventSourcedAggregate
         $source = new EntityId($p["source_operation_id"]);
         $amount = new Money($p["minor"], $p["currency"]);
         $balance = $this->creditBalance($source, $amount);
+        if (($refundFacts = $event->metaParam('tuition_refund_credit', null)) !== null) {
+            $refund = new \Domain\Tuition\ValueObject\RefundCredit($refundFacts);
+            if ($refundFacts['source_id'] !== $source->value || $refundFacts['minor'] !== $amount->minor) {
+                throw new DomainException('The refund credit does not match its source.');
+            }
+            $this->withdrawalCredits[$p['operation_id']] = $refundFacts['enrollment_id'];
+        }
         if (($facts = $event->metaParam('withdrawal_credit', null)) !== null) {
             $basis = new \Domain\Finance\ValueObject\WithdrawalCreditBasis($facts);
             $sources = array_map(

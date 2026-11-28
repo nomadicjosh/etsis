@@ -353,6 +353,11 @@ return static function (Psr7Router $router): void {
         ->name("portal.applications");
     $router->map(["POST"], "/portal/api/contact/", [Portal::class, "contact"])->name("portal.contact");
     $activity = \Application\Http\Controller\PaymentActivityController::class;
+    $refunds = \Application\Http\Controller\TuitionRefundController::class;
+    $router->map(['GET'], '/portal/api/tuition/refunds/', [$refunds, 'ownerCases'])
+        ->name('portal.tuition.refunds');
+    $router->map(['GET'], '/portal/api/tuition/refunds/{id}/', [$refunds, 'ownerCase'])
+        ->name('portal.tuition.refund');
     $tuition = \Application\Http\Controller\TuitionController::class;
     $router->map(['GET'], '/portal/api/tuition/bills/', [$tuition, 'ownerBills'])
         ->name('portal.tuition.bills');

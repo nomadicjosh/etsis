@@ -25,6 +25,8 @@ final class TuitionBill extends EventSourcedAggregate
         "invoices" => [],
     ];
     private array $receipts = [];
+    private array $invoiceCourses = [];
+    private array $knownCourses = [];
 
     public static function validate(array $p): void
     {
@@ -54,6 +56,12 @@ final class TuitionBill extends EventSourcedAggregate
             case "reprice":
                 LedgerSchema::keys($d, ["snapshot"]);
                 self::snapshot($d["snapshot"]);
+                break;
+            case 'refund_proposed':
+                \Domain\Tuition\ValueObject\RefundSchema::proposal($d);
+                break;
+            case 'refund_decided':
+                \Domain\Tuition\ValueObject\RefundSchema::decision($d);
                 break;
             case "invoice":
                 LedgerSchema::keys($d, [
@@ -220,11 +228,75 @@ final class TuitionBill extends EventSourcedAggregate
                     throw new CorruptHistoryException();
                 }
                 $this->data["courses"][$d["enrollment_id"]] = $d;
+                $this->knownCourses[$d["enrollment_id"]] = $d;
             } elseif ($p["action"] === "remove") {
                 if (!isset($this->data["courses"][$d["enrollment_id"]])) {
                     throw new CorruptHistoryException();
                 }
                 unset($this->data["courses"][$d["enrollment_id"]]);
+            } elseif ($p['action'] === 'refund_proposed') {
+                if (
+                    $d['currency'] !== $this->data['snapshot']['definition']['currency']
+                    || !isset($this->knownCourses[$d['enrollment_id']])
+                    || $d['section_label'] !== $this->knownCourses[$d['enrollment_id']]['section_label']
+                    || $d['drop_operation_id'] !== $stored->context->causation?->value
+                    || $d['id'] !== $p['operation_id']
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                if (isset($this->data['refunds'][$d['id']])) {
+                    throw new CorruptHistoryException();
+                }
+                foreach ($this->data['refunds'] ?? [] as $old) {
+                    if ($old['drop_operation_id'] === $d['drop_operation_id']) {
+                        throw new CorruptHistoryException();
+                    }
+                }
+                foreach ($d['lines'] as $line) {
+                    $invoice = $this->data['invoices'][$line['invoice_id']] ?? throw new CorruptHistoryException();
+                    $source = array_find($invoice['lines'], static fn(array $l): bool =>
+                        \Domain\Tuition\ValueObject\InvoiceCharge::operation($invoice['invoice_id'], $l)->value
+                            === $line['source_id']);
+                    $courses = $this->invoiceCourses($invoice['invoice_id']);
+                    $credits = array_sum(array_column($courses, 'credits_milli'));
+                    $eligible = $source !== null && $source['source'] === 'term_tuition'
+                    ? ($credits > 0 ? intdiv($source['minor'] * ($courses[$d['enrollment_id']]['credits_milli'] ?? 0)
+                            + intdiv($credits, 2), $credits) : 0)
+                    : (($source['enrollment_id'] ?? null) === $d['enrollment_id'] ? ($source['minor'] ?? 0) : 0);
+                    if (
+                        $source === null || !in_array($source['source'], $d['policy']['definition']['sources'], true)
+                        || ($d['early'] && $source['source'] !== 'term_tuition')
+                        || $eligible !== $line['eligible_minor']
+                        || $source['name'] !== $line['name'] || $source['minor'] !== $line['original_minor']
+                        || $d['currency'] !== $invoice['currency']
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                }
+                $this->data['refunds'][$d['id']] = $d + ['status' => array_sum(array_column($d['lines'], 'minor')) > 0
+                    ? 'pending' : 'not_due'];
+            } elseif ($p['action'] === 'refund_decided') {
+                $case = $this->data['refunds'][$d['case_id']] ?? throw new CorruptHistoryException();
+                if (
+                    $case['status'] !== 'pending' || $d['enrollment_id'] !== $case['enrollment_id']
+                    || count($d['lines']) !== count($case['lines'])
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $limits = array_column($case['lines'], 'minor', 'source_id');
+                $seen = [];
+                foreach ($d['lines'] as $l) {
+                    if (
+                        !isset($limits[$l['source_id']]) || isset($seen[$l['source_id']])
+                        || $l['minor'] > $limits[$l['source_id']]
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    $seen[$l['source_id']] = true;
+                }
+                $this->data['refunds'][$d['case_id']]['status'] = $d['action'] === 'approve' ? 'approved' : 'declined';
+                $this->data['refunds'][$d['case_id']]['decision'] = $d['lines'];
+                $this->data['refunds'][$d['case_id']]['decision_operation_id'] = $p['operation_id'];
             } elseif ($p["action"] === "reprice") {
                 if (
                     $this->data["invoices"] !== [] ||
@@ -278,6 +350,7 @@ final class TuitionBill extends EventSourcedAggregate
                 ) {
                     throw new CorruptHistoryException();
                 }
+                $this->invoiceCourses[$d["invoice_id"]] = $this->data["courses"];
                 $this->data["invoices"][$d["invoice_id"]] = $d;
             }
         }
@@ -291,6 +364,15 @@ final class TuitionBill extends EventSourcedAggregate
             "intent" => $p["intent"],
             "actor" => $stored->context->actor->value,
         ];
+    }
+
+    public function acceptedCourse(string $id): array
+    {
+        return $this->knownCourses[$id] ?? throw new CorruptHistoryException();
+    }
+    public function invoiceCourses(string $id): array
+    {
+        return $this->invoiceCourses[$id] ?? throw new CorruptHistoryException();
     }
 
     public function receipt(string $id): ?array

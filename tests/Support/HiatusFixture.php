@@ -110,6 +110,8 @@ final class HiatusFixture
                 ),
                 $f->admissions,
                 $f->primaryProgramLedger(),
+                $f->tuitionBilling(),
+                $f->refundCalculator(),
             ),
         );
     }

@@ -1116,7 +1116,7 @@ Registration and batch billing share the same flat-fee calculation and account p
 
 ### Tuition and invoices
 
-**Working.** [Tuition schedules and invoice review](tuition-invoicing.md) connect classified-income credit brackets, student/program/term assignments and accepted registrations to protected pending charges. Finance can adjust or exclude every line, review the due date/reason and atomically issue the invoice with the actual account/GL postings. Staff and verified owners can view and privately print the retained invoice. Pending estimates remain outside balances and payment limits. Unissued terms can be deliberately repriced; issued terms retain their sources. Older-registration opening conversion, bulk issue, tuition-specific refund policies and installment plans remain separate.
+**Working.** [Tuition schedules and invoice review](tuition-invoicing.md) connect classified-income credit brackets, student/program/term assignments and accepted registrations to protected pending charges. Finance can adjust or exclude every line, review the due date/reason and atomically issue the invoice with the actual account/GL postings. Staff and verified owners can view and privately print the retained invoice. Pending estimates remain outside balances and payment limits. Unissued terms can be deliberately repriced; issued terms retain their sources. [Tuition refund policies and pending credits](tuition-refund-policies.md) now connect schedule/account policy selection, withdrawals and finance review, without repeating the older course-credit calculation. Older-registration opening conversion, bulk issue and installment plans remain separate.
 
 ### Finance review evidence
 

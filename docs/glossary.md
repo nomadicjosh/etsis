@@ -312,6 +312,10 @@ A **tuition schedule** calculates term tuition from registered academic credits 
 
 A **pending term bill** holds estimates awaiting staff review; it does not change the payable balance. An **invoice** retains the actual reviewed charges, including adjustments and zero-amount exclusions, and posts positive charges to the student account and general ledger atomically. Later payments and credits change the account statement without rewriting the invoice. See [invoice review](tuition-invoicing.md#review-and-issue-an-invoice).
 
+### Refund policy / pending refund credit
+
+An **invoice refund policy** defines dated percentages and eligible tuition/course fees, with a schedule default or account override. A **pending refund credit** is the captured proposed reduction from an accepted withdrawal. Finance must approve it before it reduces the account; it does not issue cash or rewrite the invoice. Earlier credits and pending proposals limit further credit against each original charge. See [tuition refund policies](tuition-refund-policies.md).
+
 ### Financial journal (general ledger)
 
 A **financial journal** records balanced debit and credit lines. The **general ledger**, or **GL**, organizes those postings by financial account. This is a different use of *journal* from the shared business-event journal. [Student-account accounting](student-ledger-accounting.md) now connects future accepted account transactions to their retained mapping and ledger journals; existing-record opening-position conversion remains separate.

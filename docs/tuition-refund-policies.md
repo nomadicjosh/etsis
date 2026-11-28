@@ -1,0 +1,61 @@
+# Tuition refund policies and pending account credits
+
+Open **Student accounts → Tuition and invoices**. **Refund policies** publishes reusable institutional rules; **Tuition refund credits** is the finance review queue. A tuition schedule can supply the default policy, and an individual student account can override it.
+
+A policy calculates a proposed reduction of **invoiced charges** when a course withdrawal is accepted. It creates a pending credit. Finance must review and approve the actual amount before it changes the account balance. A credit does not send money; [cash refunds](workflow-review.md#refund-a-payment) remain a separate authorized workflow.
+
+## Publish and assign a policy
+
+1. Choose **Refund policies → Create refund policy**. Name the policy and select eligible **Invoiced term tuition**, **Invoiced section fees**, and/or **Invoiced per-credit fees**.
+2. Enter up to twelve periods with **Through day from term start (inclusive)** and **Credit percentage**. Day 0 is the term start, day 1 is the next calendar day and negative days precede the term. Day offsets must increase; percentages must stay the same or decrease. Percentages support hundredths, from 0 through 100. After the final period, the percentage is zero. No percentage is enabled automatically.
+3. Give a reason, choose **Review refund decision**, inspect the exact periods and charge types, then confirm. Editing a field requires another review. Publishing a later version preserves earlier publications and accepted proposals.
+4. Open **Tuition schedules** and choose **Set schedule refund default** on the relevant schedule. Select **Use selected refund policy**, choose the policy, provide a reason, review and confirm.
+5. For an individual exception, open its term bill after an account exists and choose **Set account refund override**. Choose an explicit policy, **Manual adjustment only**, or **Use schedule default**.
+
+An account selection takes precedence over the default of the schedule retained by its term bill. **Manual adjustment only** explicitly suppresses automatic invoice-policy proposals and the older course-credit calculation for that covered bill. **Use schedule default** clears the account exception. A schedule default can also be set to manual handling.
+
+When no invoice refund assignment exists, term tuition requires manual adjustment; an independently configured older [course withdrawal credit schedule](withdrawal-credit-schedules.md) can still govern its course-linked fees. Where an invoice policy is selected, it controls the financial credit for covered withdrawals, including which fee types are refundable. It supersedes the older course-credit percentage; the system does not apply both. Academic grade/date windows continue to govern the academic outcome.
+
+A new withdrawal uses the policy and assignment current when it is reviewed and accepted. It retains those publications and the term-start date used for the calculation. A later policy change does not reprice an already accepted pending credit. Backdated withdrawals use their explicit effective date against that captured term start; this is not a reconstruction of which policy was active on the earlier date.
+
+## How the amount is calculated
+
+The policy uses the actual invoiced amount, including any invoice discount, rather than today's rate or the original unadjusted estimate.
+
+- **Term tuition:** each invoice's actual tuition is prorated by the withdrawn course's original academic credits divided by the total academic credits present when that invoice was issued. Round that share to the nearest minor currency unit, with halves rounded upward. Apply the policy percentage to that share and round half upward again.
+- **Section and per-credit fees:** use the actual invoiced charge tied to that enrollment and apply the percentage, rounding half upward.
+- **Earlier credits:** earlier manual credits offset the proposed entitlement. The system retains how much was allocated to each withdrawal proposal so that the same earlier credit is not deducted repeatedly for later courses. Active approved policy credits are identified from their actual recorded entries. Pending proposals reserve their amounts; no source charge can be credited beyond its remaining original amount.
+
+For example, suppose an invoice contains 1,000.00 tuition for twelve academic credits, and a three-credit course is withdrawn in a 75% period. Its tuition share is 250.00 and its proposed tuition credit is 187.50. A refundable 40.00 section fee adds 30.00. Finance reviews 217.50 before acceptance, subject to existing credits and reservations. This illustrates configuration; institutions supply their own dates, percentages and eligible fees.
+
+Each incremental invoice retains its own course/credit basis. A later registration or catalog change does not change that earlier basis. CEUs and auditing do not increase the academic-credit fraction; an auditor's invoiced section fee can still qualify if the policy includes it. Flat term fees, independent manual charges and service fees remain outside this calculation and require their own adjustment workflows.
+
+The amount displayed during a withdrawal review is an estimate. Source balances, earlier-credit allocation and proposals committed together can reduce the final pending amount. Staff review the captured proposal and current account before approving any money effect. Reservations follow accepted server decisions, not browser-click order.
+
+## Withdraw a course or a selected group
+
+Individual staff/student drops, selected-course drops and guided hiatus/withdrawal plans use the same coordinator. Their review shows that an invoice-policy credit requires finance approval. They cannot choose a different percentage or grant themselves a credit. The academic outcome, protected proposal/index, required audit and original drop receipt commit together; failures roll the entire withdrawal back.
+
+An early drop continues to reverse its actual course-linked charges under the existing drop/add workflow. The invoice policy can propose the tuition portion separately; it does not propose a second credit for those already-reversed course fees. A later withdrawal retains the original charges and proposes the selected tuition/course-fee credit. Posted academic grades, original invoices and historical registration facts remain intact.
+
+If no issued charge qualifies or the period is over, the retained outcome is **No invoiced credit due** and no money is posted. It does not enter the pending queue. Unissued estimates still need deliberate invoice review; an invoice issued after an earlier withdrawal does not silently generate a retrospective refund. Existing-record conversion, retrospective reassessment and bulk/background billing remain separate work.
+
+## Finance review
+
+1. Open **Tuition refund credits** and choose **View refund credit**. Check the student, section, term, effective withdrawal date, captured term start, policy percentage and each proposed amount.
+2. Use **Open original invoice** to inspect the retained source and return with **Back to refund credit**. **Open term bill** provides the broader invoice/account context. Each term bill also has **Withdrawal credits** for that bill's complete paged outcomes, including declined and zero-due decisions.
+3. Choose **Review credit approval**. Staff may reduce or exclude individual amounts, but cannot increase them beyond the captured proposal or remaining source charge. Give a reason, review the exact amounts and confirm. **Review decline** records zero amounts with a reason and retains the original proposal.
+
+Confirmation records the decision, linked account credits, balanced journals using the original charge counterparts, routing and required audit atomically. A missing/closed accounting period, changed bill/account, expired new review, lost authority or failed audit leaves the proposal pending. Refresh the source and obtain a new review. An accepted original confirmation can be retried after expiry or later activity without repeating credits; current authority still applies.
+
+The original invoice remains the issued document. Its current account statement includes approved credits separately. Pending credits have no effect on balances or payment amounts. A pending policy credit prevents academic reinstatement; finance must decline it or finish the review first. Active approved policy credits must be resolved through the existing reviewed reversal process before reinstatement. Reinstatement itself never refunds cash, reverses credit or reprices tuition.
+
+Students see their own proposals and accepted amounts through **My campus → Student accounts → term bill → Withdrawal credits**. They have no approval controls. Ordinary owner responses omit staff reasons, account-source operation identifiers and internal publication references. Having a staff role does not bypass the owner boundary on a portal route.
+
+## Permissions and preservation
+
+Reads require `sis:finance:read` and `sis:student:read`. Reviewing/accepting credits additionally requires `sis:finance:post`; publishing policies and assigning defaults/overrides additionally requires `sis:finance:ledger`. Duties are checked again at confirmation and accepted retries. The feature grants no roles automatically.
+
+Policy publications, assignments, proposals and credit decisions use the existing protected event table. Three ULID support tables hold verified policy/assignment headers and indexed case routing; they are not a second history store. Existing tuition streams and invoice facts remain unchanged. Invoice course bases are derived from their genuine accepted registration prefixes, not fabricated from current catalog rows. Required reasons, expected versions, original-operation receipts and person/student/finance locks protect acceptance. Ordinary reads do not mutate cases or replay side effects.
+
+Case directories use twenty-record keyset pages and a shared bounded replay allowance. Existing per-term limits remain 500 decisions, fifty current retained courses, one hundred proposal lines and two MiB retained state. Browser mutations retain CSRF protection; private reads and review responses are no-store with debug collectors suppressed. Private data and review tokens stay out of browser storage. No notification, report, external payment request or automatic cash refund is generated.

@@ -101,6 +101,7 @@ window.createRegistrationDrops = function (ui) {
                     node('p', {}, row.outcome.delete_records
                         ? 'Remove the current enrollment and academic credit. Reverse the original course charge if present.'
                         : `Keep the attempted course with grade ${row.outcome.grade_code} and no earned credit. Keep its charge. GPA: ${row.outcome.counts_gpa ? 'included' : 'excluded'}.`),
+                    ...(row.tuition_refund ? [window.tuitionRefundNotice(node, row.tuition_refund, ui.refundLabels, ui.money)] : []),
                     ...(row.withdrawal_credit ? [creditNotice(row.withdrawal_credit)] : []),
                     ...(row.has_earned_ceus === true ? [node('p', { class: 'alert alert-info' },
                         ui.ceuLabels?.withdrawal_preserves || 'This academic withdrawal preserves the independently recorded CEUs. Any CEU correction or revocation requires a separate reviewed decision.')] : []))),

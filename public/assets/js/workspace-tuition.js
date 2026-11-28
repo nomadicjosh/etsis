@@ -58,6 +58,8 @@ window.createWorkspaceTuition = function (ui) {
         const nav = controls(button(pending ? L.all : L.pending, () => open(!pending), "list-ul"));
         if (setup()) nav.append(button(L.schedules, () => schedules(() => open(pending, after)), "collection"),
             button(L.assignment, () => assignment(() => open(pending, after)), "diagram-3"));
+        nav.append(button(ui.refundLabels.title, () => ui.refunds().list(() => open(pending, after)), "cash-stack"));
+        if (setup()) nav.append(button(ui.refundLabels.policies, () => ui.refunds().policies(() => open(pending, after)), "sliders"));
         body.append(nav);
         const result = await call(body, `/sis/tuition/bills/?pending=${pending ? "true" : "false"}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
         if (!body.isConnected) return;
@@ -74,7 +76,8 @@ window.createWorkspaceTuition = function (ui) {
         const result = await call(body, `/sis/tuition/schedules/${after ? `?after=${encodeURIComponent(after)}` : ""}`);
         if (!body.isConnected) return;
         for (const r of result.items) body.append(card(r.definition.name, text(r.definition.currency),
-            button(L.edit, () => schedule(r, () => schedules(back, after)), "pencil")));
+            button(L.edit, () => schedule(r, () => schedules(back, after)), "pencil"),
+            button(ui.refundLabels.schedule_default, () => ui.refunds().assignment("schedule", r.id, () => schedules(back, after)), "cash-stack")));
         if (!result.items.length) body.append(text(L.empty));
         if (result.next_after) body.append(button(L.more, () => schedules(back, result.next_after), "chevron-right"));
     }
@@ -188,6 +191,9 @@ window.createWorkspaceTuition = function (ui) {
             listFacts([[L.credits, data.credits_milli / 1000], [L.pending_total, money(data.pending_minor, data.currency)]])), text(L.pending_notice));
         if (data.adjustment_minor > 0) body.append(node("p", { class: "alert alert-warning", role: "status" }, L.adjustment));
         const again = () => bill(id, back, after);
+        body.append(button(ui.refundLabels.view_bill, () => ui.refunds().list(again, id), "cash-stack"));
+        if (data.account_id && setup()) body.append(button(ui.refundLabels.account_override,
+            () => ui.refunds().assignment("account", data.account_id, again), "sliders"));
         if (data.lines.length && can("sis:finance:post")) {
             body.append(button(L.issue, () => invoiceForm(data, again), "receipt", true));
         }
@@ -229,8 +235,8 @@ window.createWorkspaceTuition = function (ui) {
                 ...r.definition.lines.map(l => card(l.name, listFacts([[L.quoted, money(l.quoted_minor, data.currency)],
                     [L.amount, money(l.minor, data.currency)]])))], result => invoice(result.id, back));
     }
-    async function invoice(id, back) {
-        const body = openDrawer(L.invoice); body.append(button(L.back_bill, back, "arrow-left"));
+    async function invoice(id, back, backLabel = L.back_bill) {
+        const body = openDrawer(L.invoice); body.append(button(backLabel, back, "arrow-left"));
         const r = await call(body, `/sis/tuition/invoices/${encodeURIComponent(id)}/`);
         if (!body.isConnected) return;
         body.append(listFacts([[L.reference, r.reference], [L.student, r.recipient.name], [L.term, r.term_label],
@@ -239,8 +245,8 @@ window.createWorkspaceTuition = function (ui) {
         const links = controls(node("a", { class: "btn btn-outline-primary", href: `/sis/tuition/invoices/${encodeURIComponent(id)}/print/`,
             target: "_blank", rel: "noopener" }, node("i", { class: "bi bi-printer me-2", "aria-hidden": "true" }), L.print));
         if (r.account_id) links.append(button(L.open_account, () => openRecord("accounts", { id: r.account_id },
-            { backLabel: L.back_invoice, back: () => invoice(id, back) }), "wallet2"));
+            { backLabel: L.back_invoice, back: () => invoice(id, back, backLabel) }), "wallet2"));
         body.append(links);
     }
-    return { open, assignment };
+    return { open, assignment, bill, invoice };
 };

@@ -362,6 +362,8 @@ final class StudentPrimaryProgramHistoryTest extends TestCase
             ),
             $f->admissions,
             $f->primaryProgramLedger(),
+            $f->tuitionBilling(),
+            $f->refundCalculator(),
         );
         $attempts = [
             fn() => $this->records($f)->view($p->studentId),
@@ -374,8 +376,12 @@ final class StudentPrimaryProgramHistoryTest extends TestCase
                 EntityId::generate(),
                 new \Domain\Finance\ValueObject\Money(1000, "USD"),
                 3000,
-                new \Domain\Shared\EventSourcing\EventContext($f->access->actor, $f->clock->now(),
-                    EntityId::generate(), reason: 'Fictional billing.'),
+                new \Domain\Shared\EventSourcing\EventContext(
+                    $f->access->actor,
+                    $f->clock->now(),
+                    EntityId::generate(),
+                    reason: 'Fictional billing.'
+                ),
             ),
         ];
         foreach ($attempts as $attempt) {
