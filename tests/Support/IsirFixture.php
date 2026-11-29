@@ -32,6 +32,7 @@ final class IsirFixture
         foreach (
             [
             IsirService::READ, IsirService::IMPORT, IsirService::REVIEW, 'sis:student:read', 'sis:import:manage',
+            \Domain\Aid\Service\IsirAuthority::VERIFY, \Domain\Aid\Service\IsirAuthority::REPORT,
             ] as $duty
         ) {
             $p = $s->sql->one('sis_access_permissions', ['name' => $duty]);
@@ -50,14 +51,27 @@ final class IsirFixture
         return new IsirService(
             $this->ledger,
             $s->admissions,
-            $s->access,
-            $this->roles,
+            new \Domain\Aid\Service\IsirAuthority($s->access, $this->roles),
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
             new ReviewProof($s->dropCipher, $s->clock)
         );
     }
+    public function verification(?AuditTrail $audit = null): \Domain\Aid\Service\IsirVerificationService
+    {
+        $s = $this->sis;
+        return new \Domain\Aid\Service\IsirVerificationService(
+            $this->ledger,
+            $s->admissions,
+            new \Domain\Aid\Service\IsirAuthority($s->access, $this->roles),
+            $s->transactions,
+            $audit ?? $s->audit,
+            $s->clock,
+            new ReviewProof($s->dropCipher, $s->clock),
+        );
+    }
+
     public static function source(int $number = 1): array
     {
         return ['year' => 2026, 'application_uuid' => '11111111-2222-3333-4444-555555555555',

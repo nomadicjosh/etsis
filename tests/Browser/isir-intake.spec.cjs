@@ -6,7 +6,14 @@ async function fixture(page, awardYear = 2026) {
         processed_on: '2026-08-09', sai: -1500, c_flag: true, verification: 'V5', rejects: ['13'],
         status: 'Processed with Action Required', source_reference: 'FICTIONAL <script>plain text</script>' };
     if (awardYear === 2027) source.processed_at = '2026-08-09T14:34:56-05:00';
-    const state = { calls: [], errors: [], denied: false, matched: false, version: 1, disposition: 'pending' };
+    const state = { calls: [], errors: [], denied: false, matched: false, version: 1, disposition: 'pending', source,
+        requests: [], results: [], reports: [] };
+    const summary = () => ({ ready: Boolean(state.results.at(-1)?.financial_complete && state.reports.length),
+        requests: state.requests, results: state.results, reports: state.reports, current_result: state.results.at(-1) || null,
+        reporting: { first_requested_on: state.requests.some(q => q.identity_requested) ? '2026-08-01' : null,
+            due_on: state.requests.some(q => q.identity_requested) && !state.reports.length ? '2026-09-30' : null,
+            pending: state.requests.some(q => q.identity_requested) && !state.reports.length,
+            latest_identity: state.results.at(-1) || null, latest_report: state.reports.at(-1) || null } });
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route(/\/sis\//, async route => {
         const req = route.request(), path = new URL(req.url()).pathname;
@@ -17,9 +24,26 @@ async function fixture(page, awardYear = 2026) {
         if (path.startsWith('/sis/isir/') && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access changed.' } });
         const person = { person_id: id(2), identity_version: 0, identity_verified: true,
             institutional_id: 'FICT.001', given_name: 'Fictional', family_name: 'Applicant' };
+        if (path.includes('/verification/')) {
+            const action = data.action;
+            const generated = action === 'verification_request' ? { ...data, request_id: data.request_id || id(10), person_id: id(2), group: 'V5', voided: false }
+                : action === 'verification_result' ? { ...data, result_id: id(11), person_id: id(2), group: 'V5' }
+                : { ...data, person_id: id(2), code: 1, due_on: '2026-09-30' };
+            if (path.endsWith('/confirm/')) {
+                ++state.version;
+                if (action === 'verification_request') state.requests.push(generated);
+                if (action === 'verification_result') state.results.push(generated);
+                if (action === 'verification_report') state.reports.push(generated);
+                return route.fulfill({ json: { id: id(1), version: state.version } });
+            }
+            if (path.endsWith('/review/')) return route.fulfill({ json: { proposal: { action, data: generated, reason: data.reason },
+                summary: summary(), operation_id: id(12), review_token: 'fictional-verification-proof' } });
+            return route.fulfill({ json: { id: id(1), version: state.version, state: { latest: 1, person: state.matched ? person : null,
+                transactions: { 1: source } }, summary: summary(), today: '2026-08-10' } });
+        }
         if (path === '/sis/isir/') result.items = [{ id: id(1), year: awardYear, latest: 1, given_name: 'Fictional',
             family_name: 'Applicant', disposition: state.disposition, matched: state.matched }];
-        if (path === `/sis/isir/${id(1)}/`) result = { id: id(1), version: state.version,
+        if (path === `/sis/isir/${id(1)}/`) result = { id: id(1), version: state.version, verification_summary: summary(),
             state: { latest: 1, person: state.matched ? person : null, transactions: { 1: source }, disposition: state.disposition },
             history: [{ version: 1, action: 'received', actor_id: id(3), data: source, recorded_at: '2026-08-10T10:00:00Z', reason: 'Fictional received source.' }] };
         if (path.endsWith('/review/')) result = { operation_id: id(4), review_token: 'fictional-isir-proof',
@@ -102,4 +126,68 @@ test('a future award year and its supplied timestamp remain visible through revi
     await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Correct person matching', exact: true })).toBeVisible();
     await expect(page.getByText('Award year: 2027–28', { exact: true }).first()).toBeVisible();
+});
+
+async function openVerification(page) {
+    const state = await fixture(page); await match(page);
+    await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).click();
+    await page.getByRole('button', { name: 'Verification follow-up', exact: true }).click();
+    return state;
+}
+async function actualAction(page, dateLabel, date, reference) {
+    await page.getByLabel(dateLabel, { exact: true }).fill(date);
+    if (reference) await page.getByLabel('Non-sensitive external case or receipt reference', { exact: true }).fill(reference);
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional verified external action.');
+    await page.getByLabel('I verified that this records an actual action and its supporting external reference').check();
+}
+async function acceptVerification(page) {
+    await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).click();
+}
+test('verification request, result and reporting receipt retain context and leave other source flags blocked', async ({ page }) => {
+    const state = await openVerification(page);
+    await page.getByRole('button', { name: 'Record a request already sent', exact: true }).click();
+    await actualAction(page, 'Actual request date', '2026-08-01', 'FICTIONAL.REQUEST');
+    await page.getByLabel('Identity documentation was requested', { exact: true }).check();
+    await acceptVerification(page);
+    await expect(page.getByText('Identity reporting due date: 2026-09-30', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Record verification result', exact: true }).click();
+    await actualAction(page, 'Actual verification review date', '2026-08-05', 'FICTIONAL.REVIEW');
+    await page.getByLabel('Required financial verification items were verified in the approved system').check();
+    await page.getByLabel('Identity verification result', { exact: true }).selectOption('1');
+    await acceptVerification(page);
+    await page.getByRole('button', { name: 'Record FPP reporting receipt', exact: true }).click();
+    await actualAction(page, 'Actual FPP submission date', '2026-08-06', 'FICTIONAL.FPP');
+    await acceptVerification(page);
+    await expect(page.getByText('Recorded verification requirements are complete', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to record', exact: true }).click();
+    await page.getByRole('button', { name: 'Record intake review', exact: true }).click();
+    await expect(page.getByRole('option', { name: 'Intake reviewed', exact: true })).toBeDisabled();
+    const posts = state.calls.filter(call => call.path.includes('/verification/') && call.path.endsWith('/confirm/'));
+    expect(posts).toHaveLength(3); expect(posts.every(call => call.csrf && call.data.confirmed)).toBe(true);
+    expect(posts[1].data.identity_code).toBe(1); expect(posts[1].data.financial_complete).toBe(true);
+    expect(state.errors).toEqual([]);
+});
+test('editing a verification reference invalidates proof and later permission loss clears the form', async ({ page }) => {
+    const state = await openVerification(page);
+    await page.getByRole('button', { name: 'Record a request already sent', exact: true }).click();
+    await actualAction(page, 'Actual request date', '2026-08-01', 'FICTIONAL.REQUEST');
+    await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click();
+    await page.getByLabel('Non-sensitive external case or receipt reference', { exact: true }).fill('FICTIONAL.EDITED');
+    await expect(page.getByRole('button', { name: 'Confirm ISIR decision', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click();
+    state.denied = true;
+    await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).click();
+    await expect(page.getByText('This restricted ISIR record is no longer available to your account.')).toBeVisible();
+    await expect(page.getByLabel('Non-sensitive external case or receipt reference', { exact: true })).toHaveCount(0);
+});
+test('verification forms reflow at 320px with accessible dates, identity controls and confirmation', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 850 });
+    const state = await openVerification(page);
+    await page.getByRole('button', { name: 'Record verification result', exact: true }).click();
+    await actualAction(page, 'Actual verification review date', '2026-08-05', 'FICTIONAL.REVIEW');
+    await page.getByLabel('Identity verification result', { exact: true }).selectOption('5');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(state.errors).toEqual([]);
 });

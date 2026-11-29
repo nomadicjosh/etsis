@@ -24,6 +24,12 @@ window.createIsirIntake = function (ui) {
         form.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label' }, label), input));
         return input;
     }
+    function check(form, label, checked = false, required = false) {
+        const id = `isir-${++sequence}`, input = node('input', { id, type: 'checkbox', class: 'form-check-input', checked, required });
+        form.append(node('div', { class: 'form-check mb-3' }, input,
+            node('label', { for: id, class: 'form-check-label' }, label)));
+        return input;
+    }
     function sourceCard(s) {
         return card(`${L.transaction} ${s.number}`, text(`${s.given_name} ${s.family_name}`),
             text(`${L.award_year}: ${yearLabel(s.year)}`),
@@ -54,6 +60,7 @@ window.createIsirIntake = function (ui) {
         if (!body.isConnected) return;
         const state = r.state, latest = state.transactions[state.latest];
         body.append(text(L.intro), sourceCard(latest));
+        body.append(button(L.verification_title, () => verification(id, () => show(id, back)), 'clipboard-check'));
         const person = state.person;
         body.append(card(L.person, person ? text(`${person.institutional_id} · ${person.given_name} ${person.family_name}`) : text(L.unmatched),
             text(L[state.disposition])));
@@ -67,8 +74,15 @@ window.createIsirIntake = function (ui) {
         const corrections = node('details', { class: 'card card-body bg-white mb-3' }, node('summary', { class: 'fw-semibold' }, L.transactions));
         for (const s of Object.values(state.transactions).sort((a, b) => b.number - a.number)) corrections.append(sourceCard(s));
         const history = node('details', { class: 'card card-body bg-white' }, node('summary', { class: 'fw-semibold' }, L.history));
-        for (const event of r.history) history.append(card(`${event.version} · ${L[event.action]}`,
+        for (const event of r.history) history.append(card(`${event.version} · ${L[event.action] || L.history}`,
             text(`${event.recorded_at} · ${L.actor}: ${event.actor_id}`), text(event.reason),
+            ...(event.action.startsWith('verification_') ? [
+                ...['requested_on', 'voided_on', 'reviewed_on', 'reported_on', 'aware_on'].filter(key => event.data[key])
+                    .map(key => text(`${L[key]}: ${event.data[key]}`)),
+                ...(event.data.reference ? [text(event.data.reference)] : []),
+                ...(event.data.identity_requested !== undefined ? [text(`${L.identity_requested}: ${event.data.identity_requested ? L.yes : L.no}`)] : []),
+                ...(event.data.identity_code ? [text(L[`identity_${event.data.identity_code}`])] : []),
+                ...(event.data.code ? [text(L[`identity_${event.data.code}`])] : [])] : []),
             ...(event.action === 'matched' ? [text(`${event.data.institutional_id} · ${event.data.given_name} ${event.data.family_name}`)] : []),
             ...(event.action === 'reviewed' ? [text(L[event.data.disposition])] : [])));
         body.append(corrections, history);
@@ -92,7 +106,8 @@ window.createIsirIntake = function (ui) {
         } else {
             const id = `isir-${++sequence}`;
             const s = r.state.transactions[r.state.latest];
-            const flagged = !r.state.person || s.c_flag || s.rejects.length || s.verification || s.status !== 'Processed' || s.sai === null;
+            const flagged = !r.state.person || s.c_flag || s.rejects.length ||
+                (s.verification && !r.verification_summary?.ready) || s.status !== 'Processed' || s.sai === null;
             choice = node('select', { id, required: true, class: 'form-select' },
                 node('option', { value: '' }, L.choose),
                 ...['needs_followup', 'reviewed', 'excluded'].map(value => node('option',
@@ -125,6 +140,161 @@ window.createIsirIntake = function (ui) {
                     `${d.institutional_id} · ${d.given_name} ${d.family_name}` : action === 'unmatched' ? L.unmatched : L[d.disposition]),
                     text(`${L.award_year}: ${yearLabel(r.state.transactions[r.state.latest].year)}`),
                     text(review.proposal.reason), text(L.confirm_help)), confirm);
+                confirm.focus();
+            }, submit);
+        });
+    }
+    function verificationSummary(summary, today) {
+        const reporting = summary.reporting;
+        const panel = card(L.verification_status, text(summary.ready ? L.verification_ready : L.verification_pending));
+        if (reporting?.first_requested_on) panel.append(text(`${L.first_request}: ${reporting.first_requested_on}`));
+        if (reporting?.due_on) panel.append(node('p', { class: reporting.due_on < today ? 'alert alert-warning' : 'text-break' },
+            `${L.reporting_due}: ${reporting.due_on}${reporting.due_on < today ? ` · ${L.overdue}` : ''}`));
+        if (reporting?.latest_report) {
+            const report = reporting.latest_report;
+            panel.append(text(`${L.reported_on}: ${report.reported_on} · ${L[`identity_${report.code}`]}`));
+            if (report.due_on && report.reported_on > report.due_on) panel.append(text(L.late_receipt));
+        }
+        return panel;
+    }
+    async function verification(id, back) {
+        const body = ui.open(L.verification_title);
+        body.append(button(L.back_record, back, 'arrow-left'), text(L.verification_help));
+        const r = await call(body, `${encodeURIComponent(id)}/verification/`);
+        if (!body.isConnected) return;
+        const source = r.state.transactions[r.state.latest];
+        body.append(sourceCard(source), verificationSummary(r.summary, r.today));
+        const done = () => verification(id, back);
+        if (ui.can('sis:isir:verify') && r.state.person && ['V1', 'V4', 'V5'].includes(source.verification)) {
+            body.append(node('div', { class: 'd-flex flex-wrap gap-2 mb-3' },
+                button(L.new_request, () => verificationForm(r, 'verification_request', done), 'envelope-check'),
+                button(L.new_result, () => verificationForm(r, 'verification_result', done), 'clipboard-check')));
+        }
+        const requests = card(L.requests);
+        for (const q of r.summary.requests) {
+            const row = card(`${q.group} · ${q.requested_on}`, text(q.reference), text(`${L.person}: ${q.person_id}`),
+                text(`${L.identity_requested}: ${q.identity_requested ? L.yes : L.no}`),
+                text(q.voided ? L.voided : L.request_active));
+            if (ui.can('sis:isir:verify') && !q.voided) row.append(node('div', { class: 'd-flex flex-wrap gap-2' },
+                button(L.correct_request, () => verificationForm(r, 'verification_request', done, q), 'pencil'),
+                button(L.void_request, () => verificationForm(r, 'verification_void', done, q), 'x-circle')));
+            requests.append(row);
+        }
+        const results = card(L.results), latest = new Map();
+        for (const item of r.summary.results) if (item.identity_code !== null) latest.set(item.person_id, item.result_id);
+        for (const item of r.summary.results) {
+            const row = card(`${item.group} · ${item.reviewed_on}`, text(item.reference),
+                text(`${L.person}: ${item.person_id}`),
+                text(item.financial_complete ? L.financial_complete : L.financial_pending),
+                ...(item.existing_evidence ? [text(L.existing_evidence)] : []),
+                ...(item.identity_code === null ? [] : [text(L[`identity_${item.identity_code}`])]),
+                ...(item.aware_on ? [text(`${L.aware_on}: ${item.aware_on}`)] : []));
+            if (ui.can('sis:isir:report') && latest.get(item.person_id) === item.result_id)
+                row.append(button(L.new_report, () => verificationForm(r, 'verification_report', done, item), 'journal-check'));
+            results.append(row);
+        }
+        const reports = card(L.reports);
+        for (const report of r.summary.reports) reports.append(card(`${report.reported_on} · ${L[`identity_${report.code}`]}`,
+            text(report.reference), text(`${L.person}: ${report.person_id}`),
+            ...(report.due_on ? [text(`${L.reporting_due}: ${report.due_on}`)] : []),
+            ...(report.due_on && report.reported_on > report.due_on ? [text(L.late_receipt)] : [])));
+        body.append(requests, results, reports);
+    }
+    function verificationForm(r, action, back, existing = null) {
+        const body = ui.open(L[action]), source = r.state.transactions[r.state.latest];
+        body.append(button(L.back_verification, back, 'arrow-left'), text(L.verification_help),
+            text(`${L.award_year}: ${yearLabel(source.year)}`));
+        if (existing) body.append(card(L.retained_scope, text(`${L.person}: ${existing.person_id}`),
+            text(`${L.verification}: ${existing.group}`), text(existing.reference)));
+        const form = node('form', { class: 'card card-body bg-white border mb-3', autocomplete: 'off' });
+        const values = {}, dateKey = { verification_request: 'requested_on', verification_void: 'voided_on',
+            verification_result: 'reviewed_on', verification_report: 'reported_on' }[action];
+        const date = field(form, L[dateKey], 'date'); date.max = r.today;
+        if (action === 'verification_request' && existing) date.value = existing.requested_on;
+        const reference = action === 'verification_void' ? null : field(form, L.external_reference);
+        if (reference) { reference.maxLength = 100; if (action === 'verification_request' && existing) reference.value = existing.reference; }
+        let financial = null, identity = null, aware = null, identityRequest = null, evidence = null;
+        if (action === 'verification_request') {
+            const group = existing?.group || source.verification;
+            if (group !== 'V1') identityRequest = check(form, L.identity_requested,
+                existing?.identity_requested ?? group === 'V4', group === 'V4');
+        }
+        if (action === 'verification_result') {
+            evidence = check(form, L.existing_evidence);
+            if (source.verification !== 'V4') {
+                const id = `isir-${++sequence}`;
+                financial = node('input', { id, type: 'checkbox', class: 'form-check-input' });
+                form.append(node('div', { class: 'form-check mb-3' }, financial,
+                    node('label', { for: id, class: 'form-check-label' }, L.financial_attestation)));
+            }
+            if (source.verification !== 'V1') {
+                const id = `isir-${++sequence}`;
+                identity = node('select', { id, class: 'form-select', required: true }, node('option', { value: '' }, L.choose),
+                    ...[1, 2, 3, 5].map(code => node('option', { value: String(code) }, L[`identity_${code}`])));
+                form.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label' }, L.identity_result), identity));
+                aware = field(form, L.aware_on, 'date'); aware.max = r.today; aware.required = false;
+                const update = () => {
+                    const previous = r.summary.reporting?.latest_report;
+                    const needed = Boolean(previous && identity.value && Number(identity.value) !== previous.code);
+                    aware.required = needed; aware.closest('.mb-3').hidden = !needed;
+                    if (!needed) aware.value = '';
+                };
+                identity.addEventListener('change', update); update();
+            }
+        }
+        const reason = field(form, L.reason, 'textarea');
+        form.append(text(L.private_help));
+        const id = `isir-${++sequence}`, confirmed = node('input', { id, type: 'checkbox', class: 'form-check-input', required: true });
+        form.append(node('div', { class: 'form-check mb-3' }, confirmed,
+            node('label', { for: id, class: 'form-check-label' }, L.actual_attestation)));
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.preview), preview = node('div', { 'aria-live': 'polite' });
+        let generation = 0, proof = null;
+        const invalidate = () => { ++generation; proof = null; preview.replaceChildren(); };
+        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
+        form.append(submit); body.append(form, preview);
+        form.addEventListener('submit', event => {
+            event.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const at = generation;
+                values[dateKey] = date.value;
+                if (reference) values.reference = reference.value;
+                if (action === 'verification_request') {
+                    values.request_id = existing?.request_id || null;
+                    values.identity_requested = identityRequest?.checked || false;
+                }
+                if (action === 'verification_void') values.request_id = existing.request_id;
+                if (action === 'verification_result') {
+                    values.financial_complete = financial?.checked || false;
+                    values.identity_code = identity ? Number(identity.value) : null;
+                    values.aware_on = aware?.value || null;
+                    values.existing_evidence = evidence.checked;
+                }
+                if (action === 'verification_report') values.result_id = existing.result_id;
+                const data = { ...values, version: r.version, action, reason: reason.value, confirmed: confirmed.checked };
+                const response = await call(body, `${encodeURIComponent(r.id)}/verification/review/`, 'POST', data);
+                if (!body.isConnected || at !== generation) return;
+                proof = { ...data, operation_id: response.operation_id, review_token: response.review_token };
+                const d = response.proposal.data;
+                const scope = action === 'verification_void' ? r.summary.requests.find(q => q.request_id === d.request_id) : d;
+                const confirm = button(L.confirm, async () => {
+                    if (!proof) return;
+                    try {
+                        await call(body, `${encodeURIComponent(r.id)}/verification/confirm/`, 'POST', proof);
+                        invalidate(); if (body.isConnected) await back();
+                    } catch (error) { invalidate(); throw error; }
+                }, 'check2-circle');
+                preview.replaceChildren(card(L.preview, text(L[action]), text(`${L.award_year}: ${yearLabel(source.year)}`),
+                    text(d[dateKey]), ...(d.reference ? [text(d.reference)] : []),
+                    ...(scope?.person_id ? [text(`${L.person}: ${scope.person_id}`)] : []),
+                    ...(scope?.group ? [text(`${L.verification}: ${scope.group}`)] : []),
+                    ...(action === 'verification_void' ? [text(scope.reference), text(`${L.requested_on}: ${scope.requested_on}`)] : []),
+                    ...(d.identity_requested !== undefined ? [text(`${L.identity_requested}: ${d.identity_requested ? L.yes : L.no}`)] : []),
+                    ...(d.existing_evidence ? [text(L.existing_evidence)] : []),
+                    ...(d.financial_complete !== undefined ? [text(d.financial_complete ? L.financial_complete : L.financial_pending)] : []),
+                    ...(d.identity_code !== undefined && d.identity_code !== null ? [text(L[`identity_${d.identity_code}`])] : []),
+                    ...(d.code ? [text(L[`identity_${d.code}`])] : []),
+                    ...(d.due_on ? [text(`${L.reporting_due}: ${d.due_on}`)] : []),
+                    text(response.proposal.reason)), verificationSummary(response.summary, r.today), confirm);
                 confirm.focus();
             }, submit);
         });

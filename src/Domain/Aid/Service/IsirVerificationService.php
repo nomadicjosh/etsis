@@ -1,0 +1,286 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Domain\Aid\Service;
+
+use Domain\Admissions\Repository\AdmissionsRepository;
+use Domain\Aid\ValueObject\IsirSchema;
+use Domain\Aid\ValueObject\IsirVerification;
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Finance\ValueObject\LedgerSchema;
+use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Persistence\UnitOfWork;
+use Domain\Shared\Service\Clock;
+use Domain\Shared\Service\ReviewProof;
+use Domain\Shared\ValueObject\EntityId;
+
+use function Codefy\Framework\Helpers\trans;
+
+final readonly class IsirVerificationService
+{
+    public function __construct(
+        private IsirLedger $ledger,
+        private AdmissionsRepository $people,
+        private IsirAuthority $authority,
+        private UnitOfWork $transactions,
+        private AuditTrail $audit,
+        private Clock $clock,
+        private ReviewProof $proof,
+    ) {
+    }
+    private function duty(string $action): string
+    {
+        if (!in_array($action, IsirVerification::ACTIONS, true)) {
+            throw new \InvalidArgumentException();
+        }
+        return $action === 'verification_report' ? IsirAuthority::REPORT : IsirAuthority::VERIFY;
+    }
+    private function person(string $id): array
+    {
+        $p = $this->people->person(new EntityId($id));
+        if ($p->ownerUserId === null) {
+            throw new AccessDeniedException();
+        }
+        return ['person_id' => $p->id->value, 'identity_version' => $p->identityVersion, 'identity_verified' => true,
+            'institutional_id' => $p->institutionalId->value, 'given_name' => $p->givenName,
+                'family_name' => $p->familyName];
+    }
+    public function show(EntityId $id): array
+    {
+        $actor = $this->authority->actor();
+        return $this->transactions->run(function () use ($id, $actor): array {
+            $r = $this->ledger->load($id) ?? throw new RecordNotFoundException();
+            $summary = IsirVerification::summary($r['state']);
+            $this->audit->record($actor, 'isir.verification_read', $id);
+            $this->authority->actor(expected: $actor);
+            if ($r !== $this->ledger->load($id)) {
+                throw new ConcurrentModificationException();
+            }
+            return $r + ['summary' => $summary, 'today' => $this->clock->now()->format('Y-m-d')];
+        });
+    }
+
+    private function proposal(array $r, string $action, array $input, string $reason, EntityId $operation): array
+    {
+        IsirSchema::text($reason, 1000);
+        $s = $r['state'];
+        $v = $s['verification'] ?? ['requests' => [], 'results' => [], 'reports' => []];
+        $source = $s['transactions'][$s['latest']];
+        $fields = match ($action) {
+            'verification_request' => ['request_id', 'requested_on', 'reference', 'identity_requested'],
+            'verification_void' => ['request_id', 'voided_on'],
+            'verification_result' => ['reviewed_on', 'reference', 'financial_complete', 'identity_code',
+                'aware_on', 'existing_evidence'],
+            'verification_report' => ['result_id', 'reported_on', 'reference'],
+        };
+        LedgerSchema::keys($input, $fields);
+        if ($action === 'verification_request') {
+            $old = $input['request_id'] === null ? null :
+            ($v['requests'][$input['request_id']] ?? throw new RecordNotFoundException());
+            $scope = $old === null ? IsirVerification::scope($s) : array_intersect_key(
+                $old,
+                array_flip(['person_id', 'transaction_uuid', 'group'])
+            );
+            $data = $scope + ['request_id' => $old['request_id'] ?? $operation->value,
+                'requested_on' => $input['requested_on'], 'reference' => $input['reference'],
+                'identity_requested' => $input['identity_requested'],
+                'rules' => $old['rules'] ?? IsirVerification::rules($source['year'])];
+        } elseif ($action === 'verification_void') {
+            $data = $input;
+        } elseif ($action === 'verification_result') {
+            $data = IsirVerification::scope($s) + $input + ['result_id' => $operation->value,
+                'rules' => IsirVerification::rules($source['year'])];
+        } else {
+            $result = $v['results'][$input['result_id']] ?? throw new RecordNotFoundException();
+            $reporting = IsirVerification::reporting($v, $result['person_id']);
+            $data = $input + ['person_id' => $result['person_id'], 'code' => $result['identity_code'],
+                'due_on' => $reporting['due_on'] ?? $reporting['latest_report']['due_on'] ?? null];
+        }
+        $data['input_hash'] = LedgerSchema::hash($input);
+        if ($action !== 'verification_void') {
+            $person = $this->person($data['person_id']);
+            if (
+                ($action === 'verification_result' ||
+                    ($action === 'verification_request' && $input['request_id'] === null)) &&
+                LedgerSchema::hash($person) !== LedgerSchema::hash($s['person'])
+            ) {
+                throw new ConcurrentModificationException(
+                    trans('Verify the changed institutional person before recording verification.'),
+                );
+            }
+            $data['person_basis'] = LedgerSchema::hash($person);
+        }
+        foreach (['requested_on', 'voided_on', 'reviewed_on', 'reported_on', 'aware_on'] as $key) {
+            if (isset($data[$key])) {
+                IsirVerification::date($data[$key]);
+                if ($data[$key] > $this->clock->now()->format('Y-m-d')) {
+                    throw new \InvalidArgumentException(
+                        trans('Record actual verification actions; future dates are not accepted.'),
+                    );
+                }
+            }
+        }
+        IsirVerification::apply($s, $action, $data);
+        return ['action' => $action, 'data' => $data, 'reason' => $reason, 'version' => $r['version'],
+            'source_hash' => LedgerSchema::hash($s)];
+    }
+
+    public function review(
+        EntityId $id,
+        int $version,
+        string $action,
+        array $input,
+        string $reason,
+        bool $confirmed
+    ): array {
+        $actor = $this->authority->actor($this->duty($action));
+        if (!$confirmed) {
+            throw new \InvalidArgumentException(
+                trans('Confirm that this records an actual verification action in the approved system.'),
+            );
+        }
+        return $this->transactions->run(function () use ($id, $version, $action, $input, $reason, $actor): array {
+            $r = $this->ledger->load($id) ?? throw new RecordNotFoundException();
+            if ($r['version'] !== $version) {
+                throw new ConcurrentModificationException();
+            }
+            $operation = EntityId::generate();
+            $p = $this->proposal($r, $action, $input, $reason, $operation);
+            $this->audit->record($actor, 'isir.verification_reviewed', $id);
+            $this->authority->actor($this->duty($action), $actor);
+            $current = $this->ledger->load($id) ?? throw new RecordNotFoundException();
+            if (
+                LedgerSchema::hash($p) !== LedgerSchema::hash($this->proposal(
+                    $current,
+                    $action,
+                    $input,
+                    $reason,
+                    $operation
+                ))
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            return ['proposal' => $p, 'operation_id' => $operation->value,
+                'summary' => IsirVerification::summary(IsirVerification::apply($r['state'], $action, $p['data'])),
+                'review_token' => $this->proof->issue(
+                    'isir.verification',
+                    $action,
+                    $id,
+                    $actor,
+                    $operation,
+                    LedgerSchema::hash($p)
+                )];
+        });
+    }
+
+    public function confirm(
+        EntityId $id,
+        int $version,
+        string $action,
+        array $input,
+        string $reason,
+        bool $confirmed,
+        EntityId $operation,
+        string $token
+    ): array {
+        $actor = $this->authority->actor($this->duty($action));
+        if (!$confirmed) {
+            throw new \InvalidArgumentException();
+        }
+        return $this->transactions->run(function () use (
+            $id,
+            $version,
+            $action,
+            $input,
+            $reason,
+            $actor,
+            $operation,
+            $token
+): array {
+            $this->authority->lock();
+            $r = $this->ledger->load($id) ?? throw new RecordNotFoundException();
+            foreach ($r['history'] as $old) {
+                if ($old['operation_id'] !== $operation->value) {
+                    continue;
+                }
+                if (
+                    $old['version'] !== $version + 1 || $old['actor_id'] !== $actor->value ||
+                    $old['action'] !== $action || $old['reason'] !== $reason ||
+                    ($old['data']['input_hash'] ?? null) !== LedgerSchema::hash($input)
+                ) {
+                    throw new AccessDeniedException();
+                }
+                $p = ['action' => $action, 'data' => $old['data'], 'reason' => $reason, 'version' => $version,
+                    'source_hash' => LedgerSchema::hash($this->ledger->stateBefore($r['history'], $version))];
+                $this->proof->validate(
+                    $token,
+                    'isir.verification',
+                    $action,
+                    $id,
+                    $actor,
+                    $operation,
+                    LedgerSchema::hash($p),
+                    true
+                );
+                return ['id' => $id->value, 'version' => $old['version'], 'event_id' => $old['event_id']];
+            }
+            if ($r['version'] !== $version) {
+                throw new ConcurrentModificationException();
+            }
+            $p = $this->proposal($r, $action, $input, $reason, $operation);
+            if ($action !== 'verification_void') {
+                $this->people->lockPerson(new EntityId($p['data']['person_id']));
+                if (
+                    LedgerSchema::hash($p) !== LedgerSchema::hash($this->proposal(
+                        $r,
+                        $action,
+                        $input,
+                        $reason,
+                        $operation
+                    ))
+                ) {
+                    throw new ConcurrentModificationException();
+                }
+            }
+            $this->proof->validate(
+                $token,
+                'isir.verification',
+                $action,
+                $id,
+                $actor,
+                $operation,
+                LedgerSchema::hash($p)
+            );
+            $saved = $this->ledger->record(
+                $id,
+                $action,
+                $p['data'],
+                $r,
+                new EventContext($actor, $this->clock->now(), $operation, reason: $reason)
+            );
+            $this->audit->record($actor, 'isir.verification_recorded', $id);
+            $this->authority->actor($this->duty($action), $actor);
+            $this->proof->validate(
+                $token,
+                'isir.verification',
+                $action,
+                $id,
+                $actor,
+                $operation,
+                LedgerSchema::hash($p)
+            );
+            if (
+                $this->ledger->load($id)['version'] !== $saved['version'] ||
+                ($action !== 'verification_void' && $p['data']['person_basis'] !==
+                    LedgerSchema::hash($this->person($p['data']['person_id'])))
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            return $saved;
+        });
+    }
+}

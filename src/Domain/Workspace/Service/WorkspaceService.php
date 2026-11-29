@@ -119,6 +119,8 @@ final readonly class WorkspaceService
         'sis:isir:read',
         'sis:isir:import',
         'sis:isir:review',
+        'sis:isir:verify',
+        'sis:isir:report',
         "sis:reporting:manage",
         "sis:reporting:run",
         "sis:communications:manage",

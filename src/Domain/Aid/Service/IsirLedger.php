@@ -9,6 +9,7 @@ use Domain\Aid\IsirApplication;
 use Domain\Aid\Repository\IsirRepository;
 use Domain\Aid\ValueObject\IsirApplicationId;
 use Domain\Aid\ValueObject\IsirSchema;
+use Domain\Aid\ValueObject\IsirVerification;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
@@ -30,6 +31,9 @@ final readonly class IsirLedger
 
     private static function reduce(array $s, string $action, array $d): array
     {
+        if (in_array($action, IsirVerification::ACTIONS, true)) {
+            return IsirVerification::apply($s, $action, $d);
+        }
         if ($action === 'received') {
             if (
                 isset($s['transactions'][$d['number']]) ||
@@ -49,22 +53,32 @@ final readonly class IsirLedger
             if ($d['number'] > $s['latest']) {
                 $s['latest'] = $d['number'];
                 $s['disposition'] = 'pending';
+                if (isset($s['verification'])) {
+                    $s['verification']['current_result'] = null;
+                }
             }
         } elseif ($action === 'matched') {
             $s['person'] = $d;
             $s['disposition'] = 'pending';
+            if (isset($s['verification'])) {
+                $s['verification']['current_result'] = null;
+            }
         } elseif ($action === 'unmatched') {
             if ($s['person'] === null) {
                 throw new CorruptHistoryException();
             }
             $s['person'] = null;
             $s['disposition'] = 'pending';
+            if (isset($s['verification'])) {
+                $s['verification']['current_result'] = null;
+            }
         } elseif ($action === 'reviewed') {
             $latest = $s['transactions'][$s['latest']] ?? null;
             if (
                 ($s['person'] === null && $d['disposition'] === 'reviewed') || $latest === null ||
                 $d['transaction_uuid'] !== $latest['transaction_uuid'] ||
-                ($d['disposition'] === 'reviewed' && IsirSchema::flagged($latest))
+                ($d['disposition'] === 'reviewed' &&
+                    IsirSchema::flagged($latest, IsirVerification::summary($s)['ready']))
             ) {
                 throw new CorruptHistoryException();
             }

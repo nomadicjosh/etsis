@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Domain\Aid\Service;
 
-use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Aid\ValueObject\IsirSchema;
+use Domain\Aid\ValueObject\IsirVerification;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Person\ValueObject\InstitutionalId;
@@ -31,8 +31,7 @@ final readonly class IsirService
     public function __construct(
         private IsirLedger $ledger,
         private AdmissionsRepository $people,
-        private StudentAccess $access,
-        private AccessRepository $roles,
+        private IsirAuthority $authority,
         private UnitOfWork $transactions,
         private AuditTrail $audit,
         private Clock $clock,
@@ -45,8 +44,7 @@ final readonly class IsirService
         return new self(
             $this->ledger,
             $this->people,
-            $access,
-            $this->roles,
+            $this->authority->forAccess($access),
             $this->transactions,
             $this->audit,
             $this->clock,
@@ -56,19 +54,7 @@ final readonly class IsirService
 
     private function actor(?string $duty = null, ?EntityId $expected = null): EntityId
     {
-        $actor = $this->access->authenticatedUserId();
-        foreach (array_unique([self::READ, 'sis:student:read', ...($duty === null ? [] : [$duty])]) as $permission) {
-            if (
-                $this->access->requirePermission($permission)->value !== $actor->value ||
-                !$this->roles->allows($actor->value, $permission)
-            ) {
-                throw new AccessDeniedException();
-            }
-        }
-        if ($expected !== null && $expected->value !== $actor->value) {
-            throw new AccessDeniedException();
-        }
-        return $actor;
+        return $this->authority->actor($duty, $expected);
     }
 
     /** Called only with an explicit, minimized server parser result inside the shared worker transaction. */
@@ -77,7 +63,7 @@ final readonly class IsirService
         IsirSchema::source($source);
         $actor = $this->actor(self::IMPORT);
         return $this->transactions->run(function () use ($source, $actor): bool {
-            $this->roles->lock();
+            $this->authority->lock();
             $id = IsirSchema::id($source);
             $prior = $this->ledger->load($id);
             foreach ($prior['state']['transactions'] ?? [] as $old) {
@@ -150,7 +136,7 @@ final readonly class IsirService
             if ($this->ledger->load($id) !== $r) {
                 throw new ConcurrentModificationException();
             }
-            return $r;
+            return $r + ['verification_summary' => IsirVerification::summary($r['state'])];
         });
     }
 
@@ -188,7 +174,10 @@ final readonly class IsirService
             $data = [];
         } elseif ($action === 'reviewed') {
             $latest = $r['state']['transactions'][$r['state']['latest']];
-            if ($choice === 'reviewed' && ($r['state']['person'] === null || IsirSchema::flagged($latest))) {
+            if (
+                $choice === 'reviewed' && ($r['state']['person'] === null ||
+                IsirSchema::flagged($latest, IsirVerification::summary($r['state'])['ready']))
+            ) {
                 throw new \InvalidArgumentException(
                     trans('Match the person and resolve flagged ISIR transactions through follow-up.'),
                 );
@@ -275,7 +264,7 @@ final readonly class IsirService
             $verified,
             $actor,
         ): array {
-            $this->roles->lock();
+            $this->authority->lock();
             $r = $this->ledger->load($id) ?? throw new \Domain\Shared\Exception\RecordNotFoundException();
             foreach ($r['history'] as $old) {
                 if ($old['operation_id'] !== $operation->value) {

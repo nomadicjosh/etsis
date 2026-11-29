@@ -8144,3 +8144,227 @@ msgstr "Source processed timestamp"
 #: resources/views/shared/isir-labels.php:28
 msgid "Award year"
 msgstr "Award year"
+
+#: resources/views/shared/isir-labels.php:85
+msgid "Verification follow-up"
+msgstr "Verification follow-up"
+
+#: resources/views/shared/isir-labels.php:87
+msgid "Record actual requests, results and reporting receipts from the institution-approved verification system. Keep tax information and documents there. This screen does not submit anything to FSA or determine aid eligibility."
+msgstr "Record actual requests, results and reporting receipts from the institution-approved verification system. Keep tax information and documents there. This screen does not submit anything to FSA or determine aid eligibility."
+
+#: resources/views/shared/isir-labels.php:91
+msgid "Verification follow-up status"
+msgstr "Verification follow-up status"
+
+#: resources/views/shared/isir-labels.php:92
+msgid "Recorded verification requirements are complete"
+msgstr "Recorded verification requirements are complete"
+
+#: resources/views/shared/isir-labels.php:93
+msgid "Verification follow-up remains"
+msgstr "Verification follow-up remains"
+
+#: resources/views/shared/isir-labels.php:94
+msgid "First recorded identity request"
+msgstr "First recorded identity request"
+
+#: resources/views/shared/isir-labels.php:95
+msgid "Identity reporting due date"
+msgstr "Identity reporting due date"
+
+#: resources/views/shared/isir-labels.php:96
+msgid "Past the recorded due date"
+msgstr "Past the recorded due date"
+
+#: resources/views/shared/isir-labels.php:97
+msgid "Identity reporting occurred after the retained reporting deadline."
+msgstr "Identity reporting occurred after the retained reporting deadline."
+
+#: resources/views/shared/isir-labels.php:98
+msgid "Record a request already sent"
+msgstr "Record a request already sent"
+
+#: resources/views/shared/isir-labels.php:99
+msgid "Record verification result"
+msgstr "Record verification result"
+
+#: resources/views/shared/isir-labels.php:100
+msgid "Record FPP reporting receipt"
+msgstr "Record FPP reporting receipt"
+
+#: resources/views/shared/isir-labels.php:101
+msgid "Recorded requests"
+msgstr "Recorded requests"
+
+#: resources/views/shared/isir-labels.php:102
+msgid "Retained verification results"
+msgstr "Retained verification results"
+
+#: resources/views/shared/isir-labels.php:103
+msgid "Retained FPP reporting receipts"
+msgstr "Retained FPP reporting receipts"
+
+#: resources/views/shared/isir-labels.php:104
+msgid "Correct request details"
+msgstr "Correct request details"
+
+#: resources/views/shared/isir-labels.php:105
+msgid "Void incorrect request"
+msgstr "Void incorrect request"
+
+#: resources/views/shared/isir-labels.php:106
+msgid "Request voided; original facts retained"
+msgstr "Request voided; original facts retained"
+
+#: resources/views/shared/isir-labels.php:107
+msgid "Recorded request remains active"
+msgstr "Recorded request remains active"
+
+#: resources/views/shared/isir-labels.php:108
+msgid "Back to verification follow-up"
+msgstr "Back to verification follow-up"
+
+#: resources/views/shared/isir-labels.php:109
+msgid "Original request or result scope"
+msgstr "Original request or result scope"
+
+#: resources/views/shared/isir-labels.php:110
+msgid "Actual request date"
+msgstr "Actual request date"
+
+#: resources/views/shared/isir-labels.php:111
+msgid "Date incorrect request was identified"
+msgstr "Date incorrect request was identified"
+
+#: resources/views/shared/isir-labels.php:112
+msgid "Actual verification review date"
+msgstr "Actual verification review date"
+
+#: resources/views/shared/isir-labels.php:113
+msgid "Actual FPP submission date"
+msgstr "Actual FPP submission date"
+
+#: resources/views/shared/isir-labels.php:114
+msgid "Non-sensitive external case or receipt reference"
+msgstr "Non-sensitive external case or receipt reference"
+
+#: resources/views/shared/isir-labels.php:115
+msgid "Identity documentation was requested"
+msgstr "Identity documentation was requested"
+
+#: resources/views/shared/isir-labels.php:116
+msgid "Acceptable evidence was already held in the approved verification system"
+msgstr "Acceptable evidence was already held in the approved verification system"
+
+#: resources/views/shared/isir-labels.php:117
+msgid "Required financial verification items were verified in the approved system"
+msgstr "Required financial verification items were verified in the approved system"
+
+#: resources/views/shared/isir-labels.php:118
+msgid "Required financial items recorded as verified"
+msgstr "Required financial items recorded as verified"
+
+#: resources/views/shared/isir-labels.php:119
+msgid "Financial items incomplete or not applicable to this group"
+msgstr "Financial items incomplete or not applicable to this group"
+
+#: resources/views/shared/isir-labels.php:120
+msgid "Identity verification result"
+msgstr "Identity verification result"
+
+#: resources/views/shared/isir-labels.php:121
+msgid "1 — Identity verified in person"
+msgstr "1 — Identity verified in person"
+
+#: resources/views/shared/isir-labels.php:122
+msgid "2 — Identity verified through an accepted remote method"
+msgstr "2 — Identity verified through an accepted remote method"
+
+#: resources/views/shared/isir-labels.php:123
+msgid "3 — Acceptable identity documentation was not received"
+msgstr "3 — Acceptable identity documentation was not received"
+
+#: resources/views/shared/isir-labels.php:124
+msgid "5 — No applicant response or applicant could not be located"
+msgstr "5 — No applicant response or applicant could not be located"
+
+#: resources/views/shared/isir-labels.php:125
+msgid "Date institution learned the reported result changed"
+msgstr "Date institution learned the reported result changed"
+
+#: resources/views/shared/isir-labels.php:127
+msgid "I verified that this records an actual action and its supporting external reference"
+msgstr "I verified that this records an actual action and its supporting external reference"
+
+#: resources/views/shared/isir-labels.php:129
+msgid "Record or correct verification request"
+msgstr "Record or correct verification request"
+
+#: resources/views/shared/isir-labels.php:130
+msgid "Void an incorrect verification request"
+msgstr "Void an incorrect verification request"
+
+#: resources/views/shared/isir-labels.php:131
+msgid "Record verification review result"
+msgstr "Record verification review result"
+
+#: resources/views/shared/isir-labels.php:132
+msgid "Record actual identity-reporting receipt"
+msgstr "Record actual identity-reporting receipt"
+
+#: src/Domain/Aid/ValueObject/IsirVerification.php:23
+msgid "Verification rules have not been reviewed for this award year."
+msgstr "Verification rules have not been reviewed for this award year."
+
+#: src/Domain/Aid/ValueObject/IsirVerification.php:34
+msgid "Enter a valid verification date."
+msgstr "Enter a valid verification date."
+
+#: src/Domain/Aid/ValueObject/IsirVerification.php:95
+msgid "Use verification results applicable to this tracking group."
+msgstr "Use verification results applicable to this tracking group."
+
+#: src/Domain/Aid/ValueObject/IsirVerification.php:103
+msgid "Record whether identity documentation was actually requested."
+msgstr "Record whether identity documentation was actually requested."
+
+#: src/Domain/Aid/ValueObject/IsirVerification.php:120
+msgid "Match a person with a supported FPS verification selection first."
+msgstr "Match a person with a supported FPS verification selection first."
+
+#: src/Domain/Aid/ValueObject/IsirVerification.php:226
+msgid "Retain the request scope; void an incorrect association instead."
+msgstr "Retain the request scope; void an incorrect association instead."
+
+#: src/Domain/Aid/ValueObject/IsirVerification.php:250
+msgid "Record the actual request or attest that acceptable evidence was already held."
+msgstr "Record the actual request or attest that acceptable evidence was already held."
+
+#: src/Domain/Aid/ValueObject/IsirVerification.php:256
+msgid "A no-response result requires an actual identity-document request."
+msgstr "A no-response result requires an actual identity-document request."
+
+#: src/Domain/Aid/ValueObject/IsirVerification.php:264
+msgid "Record when the institution learned that the reported identity result changed."
+msgstr "Record when the institution learned that the reported identity result changed."
+
+#: src/Domain/Aid/ValueObject/IsirVerification.php:280
+msgid "Record the latest actual identity result and its current reporting receipt."
+msgstr "Record the latest actual identity result and its current reporting receipt."
+
+#: src/Domain/Aid/ValueObject/IsirVerification.php:289
+msgid "This identity-reporting receipt has already been recorded."
+msgstr "This identity-reporting receipt has already been recorded."
+
+#: src/Domain/Aid/Service/IsirVerificationService.php:112
+msgid "Verify the changed institutional person before recording verification."
+msgstr "Verify the changed institutional person before recording verification."
+
+#: src/Domain/Aid/Service/IsirVerificationService.php:122
+msgid "Record actual verification actions; future dates are not accepted."
+msgstr "Record actual verification actions; future dates are not accepted."
+
+#: src/Domain/Aid/Service/IsirVerificationService.php:143
+msgid "Confirm that this records an actual verification action in the approved system."
+msgstr "Confirm that this records an actual verification action in the approved system."

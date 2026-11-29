@@ -90,6 +90,10 @@ final class IsirSchema
 
     public static function action(string $action, array $data): void
     {
+        if (in_array($action, IsirVerification::ACTIONS, true)) {
+            IsirVerification::schema($action, $data);
+            return;
+        }
         if ($action === 'unmatched') {
             LedgerSchema::keys($data, []);
             return;
@@ -127,9 +131,9 @@ final class IsirSchema
         throw new InvalidArgumentException('Invalid ISIR action.');
     }
 
-    public static function flagged(array $s): bool
+    public static function flagged(array $s, bool $verificationSatisfied = false): bool
     {
-        return $s['c_flag'] || $s['rejects'] !== [] || $s['verification'] !== '' ||
+        return $s['c_flag'] || $s['rejects'] !== [] || ($s['verification'] !== '' && !$verificationSatisfied) ||
         $s['status'] !== 'Processed' || $s['sai'] === null;
     }
 }
