@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 const { recordAction } = require('./support/workspace-actions.cjs');
 const AxeBuilder = require('@axe-core/playwright').default;
 const id = n => String(n).padStart(26, '0');
-async function fixture(page, mode = 'student') {
+async function fixture(page, mode = 'student', recorded = false) {
     const student = { id: id(1), primary_program_id: id(2), institutional_id: 'FICT.001', name: 'Alex Example', given_name: 'Alex', family_name: 'Example', active: true };
     const program = { id: id(2), code: 'FICT.UG', title: 'Fictional undergraduate program' };
     const term = { id: id(3), code: 'FICT.FALL', starts_on: '2026-08-01', ends_on: '2026-12-20' };
@@ -10,12 +10,19 @@ async function fixture(page, mode = 'student') {
         level: 'undergraduate', unit: 'semester', program_length_milli: 120000, minimum_gpa_milli: 2000,
         pace_numerator: 2, pace_denominator: 3, maximum_numerator: 3, maximum_denominator: 2,
         frequency: 'payment_period', active: true, policy_reference: 'FICTIONAL.PRIVATE.POLICY' } };
+    const evidence = { source_hash: 'a'.repeat(64), qualified: true, calculated_on: '2026-12-21', rows: [{ id: id(12), course_code: 'FICT.101',
+        course_title: 'Fictional <script>plain text</script>', origin: 'institutional', disposition: 'included', period: term,
+        attempted_milli: 3000, completed_milli: 3000, grade: { code: 'A' } }], references: [{ removed: false }],
+        totals: { attempted_milli: 3000, completed_milli: 3000, gpa_milli: 4000, gpa_credits_milli: 3000,
+            quality_points_milli: 12000, transfer_milli: 0, gpa_treatment: { [id(12)]: 'included' } } };
+    if (recorded) policy.definition.coursework = { repeat_completed: 'highest_earned', repeat_gpa: 'highest_grade', withdrawal_gpa: 'exclude' };
     policy.history = [{ version: 1, definition: policy.definition, recorded_at: '2026-12-21', reason: 'FICTIONAL.PRIVATE.POLICY.REASON' }];
     const s = { calls: [], errors: [], policy, record: null, denied: false, stale: false };
     function studentDefinition(data) {
         const measures = Object.fromEntries(['attempted_milli', 'completed_milli', 'remaining_milli', 'gpa_milli', 'evaluated_on', 'complete_review', 'evidence_reference'].map(k => [k, data[k]]));
         return { kind: 'student', voided: data.voided || false, name: policy.definition.name, program, term, student_id: student.id, pursuit_id: id(5),
             policy: { id: policy.id, version: 1, definition: policy.definition }, measures,
+            ...(data.coursework_hash ? { coursework: evidence } : {}),
             result: { status: data.voided ? 'voided' : 'standards_met', gpa_met: true, pace_met: true, timeframe_met: true } };
     }
     function record(d) {
@@ -46,8 +53,11 @@ async function fixture(page, mode = 'student') {
             if (s.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
             if (path.endsWith('/choices/')) {
                 result.items = u.searchParams.get('kind') === 'terms' ? [term] : u.searchParams.get('kind') === 'programs' ? [program] : [{ id: id(5), program_id: program.id, program, status: 'active' }];
-            } else if (path.endsWith('/review/')) {
+            } else if (path.endsWith('/coursework/')) result = evidence;
+            else if (path.endsWith('/review/')) {
                 s.proposal = data.student_id ? studentDefinition(data) : { ...policy.definition, ...data, kind: 'policy', program };
+                if (!data.student_id && data.coursework_enabled) s.proposal.coursework = { repeat_completed: data.repeat_completed,
+                    repeat_gpa: data.repeat_gpa, withdrawal_gpa: data.withdrawal_gpa };
                 if (!data.student_id && data.outcomes_enabled) s.proposal.outcomes = { warnings_allowed: data.warnings_allowed, student_instructions: data.student_instructions };
                 result = { proposal: { id: data.student_id ? id(6) : policy.id, definition: s.proposal, reason: data.reason }, operation_id: id(9), review_token: 'fictional-sap-proof' };
             } else if (path.endsWith('/confirm/')) {
@@ -141,6 +151,10 @@ test('staff publishes a policy with explicit exact ratios and inert text', async
     await page.getByLabel('Enable outcome decisions and student notices for this publication', { exact: true }).check();
     await page.getByLabel('Permit one-period warnings after every-payment-period reviews', { exact: true }).check();
     await page.getByLabel('Student notice instructions for recovery, appeals and contacting the aid office', { exact: true }).fill('Fictional student-facing recovery instructions.');
+    await page.getByLabel('Enable recorded coursework calculations', { exact: true }).check();
+    await page.getByLabel('Completed institutional repeat credits', { exact: true }).selectOption('highest_earned');
+    await page.getByLabel('Institutional repeat GPA', { exact: true }).selectOption('highest_grade');
+    await page.getByLabel('Withdrawal GPA treatment', { exact: true }).selectOption('exclude');
     await page.getByLabel('Approved written policy reference', { exact: true }).fill('FICTIONAL.POLICY');
     await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional approved standards.');
     await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
@@ -149,6 +163,63 @@ test('staff publishes a policy with explicit exact ratios and inert text', async
     expect(await page.locator('script').filter({ hasText: 'plain text' }).count()).toBe(0);
     const posted = s.calls.find(c => c.path.endsWith('/sap-assessments/confirm/'));
     expect(posted.data.outcomes_enabled).toBe(true); expect(posted.data.warnings_allowed).toBe(true);
+    expect(posted.data.coursework_enabled).toBe(true); expect(posted.data.repeat_gpa).toBe('highest_grade');
+    expect(s.errors).toEqual([]);
+});
+
+test('staff reviews source coursework, explicitly qualifies it and retains calculated totals', async ({ page }) => {
+    const s = await fixture(page, 'student', true); await measurements(page);
+    await page.getByLabel('Use recorded coursework totals', { exact: true }).check();
+    await page.getByRole('button', { name: 'Calculate recorded coursework', exact: true }).click();
+    await expect(page.getByLabel('Cumulative attempted credits', { exact: true })).toHaveValue('3');
+    await expect(page.getByLabel('Cumulative GPA', { exact: true })).toHaveValue('4');
+    await expect(page.getByLabel('Cumulative GPA', { exact: true })).toHaveAttribute('readonly', '');
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    expect(s.calls.filter(c => c.path.endsWith('/review/'))).toHaveLength(0);
+    await page.getByLabel('I verified pursuit applicability', { exact: false }).check();
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    await page.getByLabel('Credits still required to finish', { exact: true }).fill('99');
+    await expect(page.getByRole('button', { name: 'Confirm SAP record', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm SAP record', exact: true }).click();
+    const posted = s.calls.find(c => c.path.endsWith('/confirm/')).data;
+    expect(posted.coursework_hash).toBe('a'.repeat(64)); expect(posted.source_qualified).toBe(true);
+    expect(posted.attempted_milli).toBe(3000); expect(posted.remaining_milli).toBe(99000);
+    await page.getByText('Review coursework and exclusions (1)', { exact: true }).first().click();
+    await expect(page.getByText('GPA treatment: Included in GPA', { exact: true }).first()).toBeVisible();
+    expect(await page.locator('script').filter({ hasText: 'plain text' }).count()).toBe(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('coursework source changes clear the calculation and lost access clears the private draft', async ({ page }) => {
+    const s = await fixture(page, 'student', true); await measurements(page);
+    await page.getByLabel('Use recorded coursework totals', { exact: true }).check();
+    await page.getByRole('button', { name: 'Calculate recorded coursework', exact: true }).click();
+    await page.getByLabel('Completed review period', { exact: true }).selectOption('');
+    await expect(page.getByLabel('Cumulative attempted credits', { exact: true })).toHaveValue('');
+    await page.getByLabel('Completed review period', { exact: true }).selectOption(id(3));
+    await page.getByRole('button', { name: 'Calculate recorded coursework', exact: true }).click();
+    await page.getByLabel('I verified pursuit applicability', { exact: false }).check();
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click(); s.stale = true;
+    await page.getByRole('button', { name: 'Confirm SAP record', exact: true }).click();
+    await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveValue('Fictional complete review.');
+    await expect(page.getByRole('button', { name: 'Confirm SAP record', exact: true })).toHaveCount(0);
+    s.denied = true; await page.getByRole('button', { name: 'Calculate recorded coursework', exact: true }).click();
+    await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveCount(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('source review reflows with keyboard access on a narrow screen', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 850 });
+    const s = await fixture(page, 'student', true); await measurements(page);
+    await page.getByLabel('Use recorded coursework totals', { exact: true }).check();
+    await page.getByRole('button', { name: 'Calculate recorded coursework', exact: true }).click();
+    const summary = page.getByText('Review coursework and exclusions (1)', { exact: true });
+    await summary.focus(); await page.keyboard.press('Enter');
+    await expect(page.getByText('GPA treatment: Included in GPA', { exact: true })).toBeVisible();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.ETSIS_COURSEWORK_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_COURSEWORK_SCREENSHOT });
     expect(s.errors).toEqual([]);
 });
 test('private owner assessment is readable and accessible on a narrow screen', async ({ page }) => {

@@ -47,7 +47,11 @@ final class SapRules
     {
         if (($d['kind'] ?? null) === 'policy') {
             LedgerSchema::keys($d, ['kind', 'program', ...self::POLICY,
-                 ...(array_key_exists('outcomes', $d) ? ['outcomes'] : [])]);
+                 ...(array_key_exists('outcomes', $d) ? ['outcomes'] : []),
+                 ...(array_key_exists('coursework', $d) ? ['coursework'] : [])]);
+            if (array_key_exists('coursework', $d)) {
+                SapCourseworkRules::policy($d['coursework']);
+            }
             if (array_key_exists('outcomes', $d)) {
                 SapOutcomeRules::policy($d);
             }
@@ -82,7 +86,8 @@ final class SapRules
             return;
         }
         LedgerSchema::keys($d, ['kind', 'name', 'program', 'student_id', 'person_id', 'pursuit_id', 'term',
-            'policy', 'measures', 'result', 'voided']);
+            'policy', 'measures', 'result', 'voided',
+            ...(array_key_exists('coursework', $d) ? ['coursework'] : [])]);
         if ($d['kind'] !== 'student' || !is_bool($d['voided'])) {
             throw new \InvalidArgumentException();
         }
@@ -110,6 +115,31 @@ final class SapRules
             throw new \InvalidArgumentException();
         }
         $m = $d['measures'];
+        if (array_key_exists('coursework', $d)) {
+            if (!isset($p['coursework'])) {
+                throw new \InvalidArgumentException();
+            }
+            SapCourseworkRules::validate($d['coursework'], $p['coursework']);
+            if ($d['coursework']['calculated_on'] !== $m['evaluated_on']) {
+                throw new \InvalidArgumentException(trans(
+                    'Use the actual calculation date for recorded SAP coursework; historical ' .
+                    'calculations are not inferred.'
+                ));
+            }
+            foreach (['attempted_milli', 'completed_milli', 'gpa_milli'] as $key) {
+                if ($m[$key] !== $d['coursework']['totals'][$key]) {
+                    throw new \InvalidArgumentException();
+                }
+            }
+            foreach ($d['coursework']['rows'] as $row) {
+                if (
+                    ($row['disposition'] === 'future_period') !== ($row['period']['ends_on'] > $d['term']['ends_on']) &&
+                    !in_array($row['disposition'], ['voided', 'audit', 'ceu'], true)
+                ) {
+                    throw new \InvalidArgumentException();
+                }
+            }
+        }
         LedgerSchema::keys($m, self::MEASURES);
         foreach (['attempted_milli', 'completed_milli', 'remaining_milli'] as $key) {
             self::integer($m[$key], 0, 10000000);

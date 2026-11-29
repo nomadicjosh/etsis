@@ -86,6 +86,7 @@ try {
                 'check-processor-settlements',
                 'check-institutional-aid',
                 'check-sap-appeals',
+                'check-sap-coursework',
                 'check-sap-outcomes',
                 'check-sap-assessments',
                 'check-attendance-costs',
@@ -499,6 +500,14 @@ try {
             $httpSis = $isirFixture->sis;
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/IsirBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-sap-coursework') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/SapCourseworkFixture.php';
+            $courseworkFixture = new \Tests\Support\SapCourseworkFixture();
+            $httpSis = $courseworkFixture->sap->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/SapCourseworkBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-sap-appeals') {
             $kernel->bootstrap();

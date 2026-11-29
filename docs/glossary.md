@@ -535,3 +535,7 @@ A **financial aid warning** is a SAP position for one named payment period under
 ### SAP probation and academic plan
 
 **SAP probation** follows a successful appeal and covers one named payment period. An **academic plan** records student-agreed conditions and a finite point for meeting SAP standards or completing the program; progress must be reviewed before another period is covered. A staff offer, notice acknowledgment and actual owner agreement are separate facts. Amendments require a new request, decision and agreement. See [SAP appeals and plans](sap-appeals-and-plans.md).
+
+### SAP coursework sources and cutoff
+
+A **recorded SAP coursework calculation** retains verified academic attempts and accepted program transfers through a selected posting-period end, with published repeat/withdrawal and grading treatment. Attempted hours, completed hours and GPA are distinct measures. It captures current facts on the actual calculation date, rather than reconstructing an earlier database state. Later corrections preserve earlier measurements and source references. See [recorded SAP coursework](sap-recorded-coursework.md).

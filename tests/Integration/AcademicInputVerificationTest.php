@@ -124,9 +124,15 @@ final class AcademicInputVerificationTest extends TestCase
         foreach (["sis_enrollments", "sis_academic_credit_streams", "sis_registration_streams"] as $table) {
             $f = new StudentRequirementsFixture();
             [, $enrollment, $credit] = $this->registered($f);
-            $f->f->sis->sql->execute("DELETE FROM " . $table . " WHERE id = ?", [
-                $table === "sis_academic_credit_streams" ? $credit->value : $enrollment->value,
-            ]);
+            // Deliberately damage only this disposable fixture; normal foreign keys prevent the corruption.
+            $f->f->sis->sql->execute('PRAGMA foreign_keys = OFF');
+            try {
+                $f->f->sis->sql->execute("DELETE FROM " . $table . " WHERE id = ?", [
+                    $table === "sis_academic_credit_streams" ? $credit->value : $enrollment->value,
+                ]);
+            } finally {
+                $f->f->sis->sql->execute('PRAGMA foreign_keys = ON');
+            }
             self::assertSame(
                 AcademicInputStatus::Inconsistent,
                 $this->service($f)->collect($f->student, $f->assignment)->status,

@@ -136,6 +136,11 @@ final readonly class SapOutcomeService
             }
             $s = $this->assessmentService->show(new EntityId($input['assessment_id']));
             $d = $s['definition'];
+            if (!$this->assessmentService->recordedSourcesCurrent($d)) {
+                throw new ConcurrentModificationException(trans(
+                    'The recorded coursework changed. Correct the SAP assessment before deciding an outcome.'
+                ));
+            }
             if (
                 $d['kind'] !== 'student' || $d['student_id'] !== $student->value ||
                      $d['person_id'] !== $scope['person_id'] ||
@@ -504,7 +509,9 @@ final readonly class SapOutcomeService
             }
         }
         $source = $sources[$d['assessment']['id']];
-        $r['source_current'] = $source['version'] === $d['assessment']['version'] && !$source['definition']['voided'];
+        $r['source_current'] = $source['version'] === $d['assessment']['version'] &&
+        !$source['definition']['voided'] &&
+        $this->assessmentService->recordedSourcesCurrent($source['definition'], $budget);
         return $r;
     }
 

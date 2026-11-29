@@ -87,6 +87,7 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
         <script defer src="/assets/js/institutional-aid.js"></script>
         <script defer src="/assets/js/sap-appeals.js"></script>
         <script defer src="/assets/js/sap-outcomes.js"></script>
+        <script defer src="/assets/js/sap-coursework.js"></script>
         <script defer src="/assets/js/sap-assessments.js"></script>
         <script defer src="/assets/js/attendance-budgets.js"></script>
         <script defer src="/assets/js/account-payments.js"></script>

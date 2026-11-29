@@ -53,10 +53,24 @@ final readonly class SapAssessmentController
         ), $f->optionalId('student_id'), $f->optionalId('after')));
     }
 
+    public function coursework(ServerRequest $request): ResponseInterface
+    {
+        $f = FormInput::from($request);
+        return $this->json($this->service->courseworkPreview($f->id('student_id'), [
+            'pursuit_id' => $f->id('pursuit_id')->value,
+            'term_id' => $f->id('term_id')->value,
+            'policy_id' => $f->id('policy_id')->value,
+            'policy_version' => $f->integer('policy_version'),
+        ]));
+    }
+
     private function values(FormInput $f): array
     {
         if ($f->optionalId('student_id') !== null) {
-            return ['pursuit_id' => $f->id('pursuit_id')->value, 'term_id' => $f->id('term_id')->value,
+            return [...($f->optionalText('coursework_hash', 64) === null ? [] : [
+                'coursework_hash' => $f->text('coursework_hash', 64),
+                'source_qualified' => $f->requiredBoolean('source_qualified'),
+            ]), 'pursuit_id' => $f->id('pursuit_id')->value, 'term_id' => $f->id('term_id')->value,
                 'voided' => $f->requiredBoolean('voided'),
                 'policy_id' => $f->id('policy_id')->value, 'policy_version' => $f->integer('policy_version'),
                 'attempted_milli' => $f->integer('attempted_milli'),
@@ -82,6 +96,13 @@ final readonly class SapAssessmentController
                 'enabled' => $f->requiredBoolean('appeals_enabled'),
                 'allow_plans' => $f->requiredBoolean('allow_plans'),
                 'deadline_days' => $f->optionalInteger('appeal_days'),
+            ];
+        }
+        if ($f->boolean('coursework_enabled')) {
+            $outcomes['coursework'] = [
+                'repeat_completed' => $f->text('repeat_completed', 20),
+                'repeat_gpa' => $f->text('repeat_gpa', 20),
+                'withdrawal_gpa' => $f->text('withdrawal_gpa', 20),
             ];
         }
         return $outcomes + ['name' => $f->text('name', 120), 'program_id' => $f->id('program_id')->value,

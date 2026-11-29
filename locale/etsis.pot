@@ -17361,3 +17361,183 @@ msgstr ""
 
 msgid "Withdrawn"
 msgstr ""
+
+msgid "Accepted transfer credits"
+msgstr ""
+
+msgid "Accepted transfer work"
+msgstr ""
+
+msgid "All applicable attempts count for pace, including repeats and withdrawals. Accepted program transfer hours count as both attempted and completed; GPA uses institutional work and the retained published grading scale."
+msgstr ""
+
+msgid "Another repeat supplies GPA"
+msgstr ""
+
+msgid "Audit enrollment; excluded"
+msgstr ""
+
+msgid "CEU-only work; excluded"
+msgstr ""
+
+msgid "Calculate and review the recorded coursework before continuing."
+msgstr ""
+
+msgid "Calculate recorded coursework"
+msgstr ""
+
+msgid "Calculated on"
+msgstr ""
+
+msgid "Choose a SAP publication with recorded coursework rules."
+msgstr ""
+
+msgid "Choose the published SAP repeat and withdrawal treatment."
+msgstr ""
+
+msgid "Complete the review period before calculating SAP coursework."
+msgstr ""
+
+msgid "Completed institutional repeat credits"
+msgstr ""
+
+msgid "Confirm the SAP coursework scope, credit unit and policy treatment."
+msgstr ""
+
+msgid "Enable recorded coursework calculations"
+msgstr ""
+
+msgid "Equivalent repeat; counted once"
+msgstr ""
+
+msgid "Every eligible attempt"
+msgstr ""
+
+msgid "Exclude withdrawals from GPA"
+msgstr ""
+
+msgid "Excluded under this policy"
+msgstr ""
+
+msgid "GPA treatment"
+msgstr ""
+
+msgid "Highest earned credits per course"
+msgstr ""
+
+msgid "Highest eligible grade per course"
+msgstr ""
+
+msgid "I verified pursuit applicability, all relevant periods, common credit units, accepted transfers, and the published treatment of repeats, withdrawals, incompletes and special coursework."
+msgstr ""
+
+msgid "Included in GPA"
+msgstr ""
+
+msgid "Included in the SAP review"
+msgstr ""
+
+msgid "Institutional coursework"
+msgstr ""
+
+msgid "Institutional repeat GPA"
+msgstr ""
+
+msgid "Later posting period; excluded"
+msgstr ""
+
+msgid "Latest eligible posting period per course"
+msgstr ""
+
+msgid "No GPA credits"
+msgstr ""
+
+msgid "Not established"
+msgstr ""
+
+msgid "Publish a grading scale before enabling recorded SAP coursework."
+msgstr ""
+
+msgid "Qualify the pursuit attribution and earlier academic history before calculating SAP."
+msgstr ""
+
+msgid "Reconcile differing grading policies before calculating SAP coursework."
+msgstr ""
+
+msgid "Record a final or explicit incomplete grade for ended coursework before calculating SAP."
+msgstr ""
+
+msgid "Record the published withdrawal grade before calculating SAP."
+msgstr ""
+
+msgid "Recorded SAP coursework"
+msgstr ""
+
+msgid "Recorded attempted credits"
+msgstr ""
+
+msgid "Recorded completed credits"
+msgstr ""
+
+msgid "This publication has no recorded coursework calculation rules."
+msgstr ""
+
+msgid "Recorded grade"
+msgstr ""
+
+msgid "Resolve ambiguous repeat or grading sources before calculating SAP."
+msgstr ""
+
+msgid "Resolve unaccepted transfer work before calculating SAP."
+msgstr ""
+
+msgid "Review coursework and exclusions"
+msgstr ""
+
+msgid "Review every source and exclusion. These totals use current verified work through the selected posting period, including periods without aid. Review remaining program requirements separately."
+msgstr ""
+
+msgid "SAP attempted credits"
+msgstr ""
+
+msgid "SAP completed credits"
+msgstr ""
+
+msgid "SAP coursework requires the retained institutional grading policy."
+msgstr ""
+
+msgid "Select the pursuit, completed review period and SAP publication first."
+msgstr ""
+
+msgid "The published grade excludes GPA"
+msgstr ""
+
+msgid "The recorded coursework changed. Calculate and review SAP again."
+msgstr ""
+
+msgid "The recorded coursework changed. Correct the SAP assessment before deciding an outcome."
+msgstr ""
+
+msgid "The recorded coursework has changed. Correct this assessment before using it for a new SAP decision."
+msgstr ""
+
+msgid "The retained SAP coursework calculation is inconsistent."
+msgstr ""
+
+msgid "Use published withdrawal grade flags"
+msgstr ""
+
+msgid "Use recorded coursework totals"
+msgstr ""
+
+msgid "Use the actual calculation date for recorded SAP coursework; historical calculations are not inferred."
+msgstr ""
+
+msgid "Verified early removals"
+msgstr ""
+
+msgid "Voided award; excluded"
+msgstr ""
+
+msgid "Withdrawal GPA treatment"
+msgstr ""

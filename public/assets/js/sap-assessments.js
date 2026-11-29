@@ -2,6 +2,7 @@ window.createSapAssessments = function (ui) {
     'use strict';
     const { node, request, task, labels: L } = ui, base = `${ui.staff ? '/sis' : '/portal/api'}/sap-assessments/`;
     const outcomeStudio = window.createSapOutcomes({ ...ui, labels: L.outcomes });
+    const coursework = window.createSapCoursework({ ...ui, labels: L.coursework });
     let serial = 0;
     const button = (label, run, icon = 'arrow-right') => node('button', { type: 'button', class: 'btn btn-outline-primary',
         onclick: e => task(run, e.currentTarget) }, node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
@@ -24,7 +25,7 @@ window.createSapAssessments = function (ui) {
             text(`${L.maximum}: ${p.maximum_numerator}/${p.maximum_denominator}`), text(`${L.frequency}: ${L[p.frequency]}`));
     }
     function details(d) {
-        if (d.kind === 'policy') return node('div', {}, standards(d), text(d.active ? L.active : L.inactive),
+        if (d.kind === 'policy') return node('div', {}, standards(d), coursework.policyDetails(d), text(d.active ? L.active : L.inactive),
             d.outcomes ? card(L.outcomes.title, text(d.outcomes.warnings_allowed ? L.outcomes.warning_allowed : L.outcomes.warning_not_allowed), text(d.outcomes.student_instructions),
                 ...(d.outcomes.appeals ? [text(d.outcomes.appeals.enabled ? L.appeals_enabled : L.appeals_disabled),
                     text(d.outcomes.appeals.allow_plans ? L.allow_plans : L.plans_disabled),
@@ -34,7 +35,8 @@ window.createSapAssessments = function (ui) {
             node('p', { class: 'fw-semibold' }, L[r.status]), text(`${L.evaluated}: ${m.evaluated_on}`),
             text(`${L.attempted}: ${decimal(m.attempted_milli)}`), text(`${L.completed}: ${decimal(m.completed_milli)}`),
             text(`${L.remaining}: ${decimal(m.remaining_milli)}`), text(`${L.gpa}: ${decimal(m.gpa_milli)}`),
-            ...['gpa_met', 'pace_met', 'timeframe_met'].map(k => text(`${L[k]}: ${r[k] === null ? L.unavailable : r[k] ? L.met : L.not_met}`)));
+            ...['gpa_met', 'pace_met', 'timeframe_met'].map(k => text(`${L[k]}: ${r[k] === null ? L.unavailable : r[k] ? L.met : L.not_met}`)),
+            ...(d.coursework ? [coursework.details(d.coursework)] : []));
     }
     async function list(student = null, back = () => {}, after = null) {
         const body = ui.open(student ? L.title : L.policies);
@@ -56,7 +58,9 @@ window.createSapAssessments = function (ui) {
         const r = await call(body, `${encodeURIComponent(id)}/`);
         if (!body.isConnected) return;
         const d = ui.staff ? r.definition : r.current;
+        const again = () => show(id, back);
         body.append(details(d));
+        if (r.coursework_current === false) body.append(node('p', { class: 'alert alert-warning', role: 'status' }, L.coursework.changed));
         if (outcomeStudio && d.kind === 'student') body.append(button(L.outcomes.title, () => outcomeStudio.list(d.student_id || ui.student, again), 'journal-check'));
         if (ui.staff) {
             if (allowed(d.kind === 'policy' ? 'sis:aid:sap:manage' : 'sis:aid:sap:evaluate')) body.append(button(
@@ -104,6 +108,7 @@ window.createSapAssessments = function (ui) {
         body.append(button(d ? (student ? L.back_assessment : L.back_policy) : L.back_list, back, 'arrow-left'), text(ui.staff ? L.help : L.owner_help));
         const form = node('form', { class: 'card card-body bg-white border', autocomplete: 'off' });
         const controls = {}, scaled = new Set();
+        let courseworkValues = () => ({});
         const number = (key, label, value, scale = false, optional = false) => {
             const c = field(form, label, value === null || value === '' ? '' : scale ? decimal(value) : value, 'number', !optional);
             c.min = 0; c.max = scale ? (key.includes('gpa') ? 10 : 10000) : 1000; c.step = scale ? '0.001' : '1';
@@ -135,6 +140,7 @@ window.createSapAssessments = function (ui) {
             controls.appeals_configured = { type: 'checkbox', checked: true };
             const update = () => { warnings.disabled = !enabled.checked; appeals.disabled = !enabled.checked; plans.disabled = !enabled.checked; days.disabled = !enabled.checked; instructions.disabled = !enabled.checked; instructions.required = enabled.checked; };
             enabled.addEventListener('change', update); update();
+            coursework.policy(form, d, controls, select);
             controls.policy_reference = field(form, L.policy_reference, d?.policy_reference || ''); controls.policy_reference.maxLength = 100;
             controls.active = select(form, L.availability, [{ value: 'true', label: L.active }, { value: 'false', label: L.inactive }], String(d?.active ?? true));
         } else {
@@ -162,6 +168,7 @@ window.createSapAssessments = function (ui) {
             await load(); controls.policy = policy;
             for (const key of ['attempted_milli', 'completed_milli', 'remaining_milli', 'gpa_milli']) number(key, L[key.replace('_milli', '')], d?.measures[key] ?? '', true, key === 'gpa_milli');
             controls.evaluated_on = field(form, L.evaluated, d?.measures.evaluated_on || '', 'date');
+            courseworkValues = coursework.measurements({ form, body, student, d, voided, controls, policies, call });
             controls.evidence_reference = field(form, L.evidence_reference, voided ? d.measures.evidence_reference : '', 'text'); controls.evidence_reference.maxLength = 100;
             const id = `sap-${++serial}`;
             controls.complete_review = node('input', { id, type: 'checkbox', class: 'form-check-input', required: true });
@@ -192,7 +199,7 @@ window.createSapAssessments = function (ui) {
                 else input[key] = c.value;
             }
             if (student) { input.voided = voided; const [id, version] = controls.policy.value.split(':'); input.policy_id = id; input.policy_version = Number(version); }
-            return { ...input, id: old?.id || null, version: old?.version || 0, student_id: student, reason: reason.value };
+            return { ...input, ...courseworkValues(), id: old?.id || null, version: old?.version || 0, student_id: student, reason: reason.value };
         }
         form.addEventListener('submit', e => {
             e.preventDefault(); if (!form.reportValidity()) return;

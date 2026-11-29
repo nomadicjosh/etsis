@@ -58,7 +58,18 @@ final class SapAssessmentFixture
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
-            new ReviewProof($s->dropCipher, $s->clock)
+            new ReviewProof($s->dropCipher, $s->clock),
+            new \Domain\Aid\Service\SapCourseworkService(
+                $s->inputVerifier(),
+                $s->workPursuits(),
+                new SqlSapAssessmentRepository($s->sql),
+                $s->gradingScales(),
+                new \Domain\Gradebook\Service\RetainedGradingReader(
+                    \EventStoreFixture::history($s->connection->queryBuilder())
+                ),
+                $s->clock,
+                new SqlStudentRecordRepository($s->sql)
+            )
         );
     }
     public function save(

@@ -102,6 +102,69 @@ return [
     'appeals_enabled' => trans('Permit student SAP appeals'),
     'allow_plans' => trans('Permit agreed academic plans after successful appeals'),
     'appeal_days' => trans('Appeal window in days (optional, from the current notice)'),
+    'coursework' => [
+        'title' => trans('Recorded SAP coursework'),
+        'enable' => trans('Enable recorded coursework calculations'),
+        'use' => trans('Use recorded coursework totals'),
+        'calculate' => trans('Calculate recorded coursework'),
+        'repeat_completed' => trans('Completed institutional repeat credits'),
+        'repeat_gpa' => trans('Institutional repeat GPA'),
+        'withdrawal_gpa' => trans('Withdrawal GPA treatment'),
+        'all_eligible' => trans('Every eligible attempt'),
+        'highest_earned' => trans('Highest earned credits per course'),
+        'highest_grade' => trans('Highest eligible grade per course'),
+        'latest_eligible' => trans('Latest eligible posting period per course'),
+        'exclude' => trans('Exclude withdrawals from GPA'),
+        'published' => trans('Use published withdrawal grade flags'),
+        'policy_help' => trans(
+            'All applicable attempts count for pace, including repeats and withdrawals. ' .
+            'Accepted program transfer hours count as both attempted and completed; GPA uses ' .
+            'institutional work and the retained published grading scale.'
+        ),
+        'measure_help' => trans(
+            'Review every source and exclusion. These totals use current verified work ' .
+            'through the selected posting period, including periods without aid. Review ' .
+            'remaining program requirements separately.'
+        ),
+        'qualify' => trans(
+            'I verified pursuit applicability, all relevant periods, common credit units, ' .
+            'accepted transfers, and the published treatment of repeats, withdrawals, ' .
+            'incompletes and special coursework.'
+        ),
+        'attempted' => trans('SAP attempted credits'),
+        'completed' => trans('SAP completed credits'),
+        'gpa' => trans('Institutional GPA'),
+        'gpa_credits' => trans('GPA credits'),
+        'transfers' => trans('Accepted transfer credits'),
+        'recorded_attempted' => trans('Recorded attempted credits'),
+        'recorded_completed' => trans('Recorded completed credits'),
+        'gpa_treatment' => trans('GPA treatment'),
+        'calculated_on' => trans('Calculated on'),
+        'gpa_included' => trans('Included in GPA'),
+        'gpa_not_included' => trans('Excluded under this policy'),
+        'gpa_grade_excludes_gpa' => trans('The published grade excludes GPA'),
+        'gpa_no_gpa_credits' => trans('No GPA credits'),
+        'gpa_repeat_not_selected' => trans('Another repeat supplies GPA'),
+        'gpa_equivalent_gpa_alternative' => trans('Equivalent repeat; counted once'),
+        'review_records' => trans('Review coursework and exclusions'),
+        'removed' => trans('Verified early removals'),
+        'grade' => trans('Recorded grade'),
+        'unavailable' => trans('Not established'),
+        'included' => trans('Included in the SAP review'),
+        'future_period' => trans('Later posting period; excluded'),
+        'audit' => trans('Audit enrollment; excluded'),
+        'ceu' => trans('CEU-only work; excluded'),
+        'voided' => trans('Voided award; excluded'),
+        'institutional' => trans('Institutional coursework'),
+        'transfer' => trans('Accepted transfer work'),
+        'not_enabled' => trans('This publication has no recorded coursework calculation rules.'),
+        'choose_scope' => trans('Select the pursuit, completed review period and SAP publication first.'),
+        'calculate_first' => trans('Calculate and review the recorded coursework before continuing.'),
+        'changed' => trans(
+            'The recorded coursework has changed. Correct this assessment before using it for' .
+            ' a new SAP decision.'
+        ),
+    ],
     'outcomes' => [
         'title' => trans('SAP decisions and notices'),
         'warning_allowed' => trans('One-period warnings permitted after qualifying reviews.'),

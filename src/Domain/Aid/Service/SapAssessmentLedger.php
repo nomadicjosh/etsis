@@ -103,6 +103,14 @@ final readonly class SapAssessmentLedger
         string $inputHash,
         EventContext $context
     ): array {
+        $old = $this->load($id);
+        $size = strlen(json_encode($d, JSON_THROW_ON_ERROR)) + 2048;
+        foreach ($old['history'] ?? [] as $record) {
+            $size += strlen(json_encode($record['definition'], JSON_THROW_ON_ERROR)) + 2048;
+        }
+        if ($size > 900000) {
+            throw new \Domain\Shared\EventSourcing\HistoryReadLimitException();
+        }
         $event = SapAssessmentWasRecorded::occur(
             $this->stream($id)->aggregateId,
             ['definition' => $d, 'operation_id' => $context->correlation->value,
