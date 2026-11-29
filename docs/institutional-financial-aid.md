@@ -73,3 +73,5 @@ The [SBCTC institutional accounting manual](https://www.sbctc.edu/colleges-staff
 ## Restricted ISIR intake
 
 [ISIR intake and staff review](isir-intake.md) now documents the separate award-year private server-inbox workflow, with verified 2026–27 and 2027–28 layouts, explicit non-FTI field selection, shared background processing, deliberate existing-person matching, correction lineage and retained intake dispositions. It does not connect imported data to grant eligibility or authorize federal awards or disbursements.
+
+[Cost-of-attendance planning](cost-of-attendance.md) now provides published standard term budgets and retained student estimates/adjustments, with private owner views. These estimates do not determine federal eligibility, change billed charges or authorize an aid offer or disbursement. Qualified annual/program-specific budgets and federal packaging remain separate work.

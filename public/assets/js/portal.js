@@ -2558,6 +2558,10 @@
                         'div',
                         { class: 'campus-actions mt-3' },
                         button(config.payment_activity_labels.title, () => paymentActivity.open('account', account.id, async () => { bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(); await renderService(); })),
+                        button(config.attendance_cost_labels.title, () => window.createAttendanceBudgets({ node: el, request, task,
+                            staff: false, labels: config.attendance_cost_labels,
+                            open: title => { const body = el('div'); dialog(title, body); return body; }
+                        }).list(account.id, async () => { bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(); await renderService(); })),
                         button(config.aid_labels.title, () => window.createInstitutionalAid({ node: el, request, task,
                             staff: false, labels: config.aid_labels,
                             open: title => { const body = el('div'); dialog(title, body); return body; }

@@ -1,0 +1,419 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Domain\Aid\Service;
+
+use Domain\Access\Repository\AccessRepository;
+use Domain\Admissions\Repository\AdmissionsRepository;
+use Domain\Aid\ValueObject\AttendanceCosts;
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Finance\Repository\AccountRepository;
+use Domain\Finance\ValueObject\AccountId;
+use Domain\Finance\ValueObject\LedgerSchema;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Persistence\UnitOfWork;
+use Domain\Shared\Security\StudentAccess;
+use Domain\Shared\Service\Clock;
+use Domain\Shared\Service\ReviewProof;
+use Domain\Shared\ValueObject\EntityId;
+
+use function Codefy\Framework\Helpers\trans;
+
+/** Term cost estimates. No charges, financial-need calculation or federal award authorization. */
+final readonly class AttendanceBudgetService
+{
+    public const string READ = 'sis:aid:costs:read';
+    public const string MANAGE = 'sis:aid:costs:manage';
+    public const string ASSIGN = 'sis:aid:costs:assign';
+
+    public function __construct(
+        private AttendanceBudgetLedger $ledger,
+        private AdmissionsRepository $people,
+        private AccountRepository $accounts,
+        private StudentAccess $access,
+        private AccessRepository $roles,
+        private UnitOfWork $transactions,
+        private AuditTrail $audit,
+        private Clock $clock,
+        private ReviewProof $proof,
+    ) {
+    }
+
+    private function actor(string $mode, ?string $duty = null, ?EntityId $expected = null): EntityId
+    {
+        $actor = $this->access->authenticatedUserId();
+        if ($mode === 'staff') {
+            foreach (
+                array_unique([self::READ, 'sis:finance:read', 'sis:student:read',
+                ...($duty === null ? [] : [$duty])]) as $p
+            ) {
+                if (
+                    $this->access->requirePermission($p)->value !== $actor->value ||
+                    !$this->roles->allows($actor->value, $p)
+                ) {
+                    throw new AccessDeniedException();
+                }
+            }
+        } elseif ($mode !== 'owner' || $duty !== null) {
+            throw new AccessDeniedException();
+        }
+        if ($expected !== null && $expected->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        return $actor;
+    }
+
+    private function scope(EntityId $id, string $mode, EntityId $actor): array
+    {
+        $row = $this->ledger->records->account($id);
+        $student = $this->people->student(new EntityId($row['student_id']));
+        $person = $this->people->person($student->personId);
+        if ($person->ownerUserId === null || ($mode === 'owner' && $person->ownerUserId->value !== $actor->value)) {
+            throw new AccessDeniedException();
+        }
+        $a = $this->accounts->get(new AccountId($id->value), new HistoryReadBudget());
+        if (
+            $a->studentId()->value !== $student->id->value || $a->termId()->value !== $row['term_id'] ||
+            $a->balance()->currency !== $row['currency']
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return ['account_id' => $id->value, 'student_id' => $student->id->value, 'person_id' => $person->id->value,
+            'term_id' => $row['term_id'], 'currency' => $row['currency'], 'owner_id' => $person->ownerUserId->value,
+            'identity' => [$person->identityVersion, $person->institutionalId->value, $person->givenName,
+                $person->familyName]];
+    }
+
+    private function sources(?EntityId $account, array $input, EntityId $actor): array
+    {
+        if ($account === null) {
+            LedgerSchema::keys($input, ['name', 'year', 'term_id', 'currency', 'costs', 'active']);
+            $term = $this->ledger->records->term(new EntityId($input['term_id']));
+            $d = ['kind' => 'preset', 'name' => $input['name'], 'year' => $input['year'], 'term' => $term,
+                'currency' => $input['currency'], 'costs' => $input['costs'], 'active' => $input['active']];
+            return [$d, LedgerSchema::hash($term)];
+        }
+        LedgerSchema::keys($input, ['preset_id', 'costs', 'active', 'adjustment_reference']);
+        $scope = $this->scope($account, 'staff', $actor);
+        $p = $this->ledger->load(new EntityId($input['preset_id'])) ?? throw new RecordNotFoundException();
+        $d = $p['definition'];
+        if ($d['kind'] === 'preset' && $input['active'] === false) {
+            $old = $this->ledger->load(AttendanceBudgetLedger::studentId($account, $d['year']))
+            ?? throw new RecordNotFoundException();
+            $old = $old['definition'];
+            if (
+                $old['kind'] !== 'student' || $old['preset']['id'] !== $p['id'] ||
+                $old['student_id'] !== $scope['student_id'] || $old['person_id'] !== $scope['person_id'] ||
+                LedgerSchema::hash($old['costs']) !== LedgerSchema::hash($input['costs']) ||
+                $old['adjustment_reference'] !== $input['adjustment_reference']
+            ) {
+                throw new AccessDeniedException();
+            }
+            $old['active'] = false;
+            return [$old, LedgerSchema::hash([$scope, $old['preset']])];
+        }
+        if (
+            $d['kind'] !== 'preset' || !$d['active'] || $d['term']['id'] !== $scope['term_id'] ||
+            $d['currency'] !== $scope['currency'] || LedgerSchema::hash($d['term']) !==
+                LedgerSchema::hash($this->ledger->records->term(new EntityId($scope['term_id'])))
+        ) {
+            throw new \InvalidArgumentException(
+                trans('Choose an available budget publication for this account currency and current term.'),
+            );
+        }
+        $d = array_replace($d, [
+            'kind' => 'student', 'account_id' => $account->value, 'student_id' => $scope['student_id'],
+            'person_id' => $scope['person_id'], 'costs' => $input['costs'], 'active' => $input['active'],
+            'adjustment_reference' => $input['adjustment_reference'],
+            'preset' => ['id' => $p['id'], 'version' => $p['version'],
+                'event_id' => $p['history'][count($p['history']) - 1]['event_id'], 'definition' => $p['definition']],
+        ]);
+        return [$d, LedgerSchema::hash([$scope, $p['id'], $p['version'], $p['definition']])];
+    }
+
+    private function proposal(
+        ?EntityId $id,
+        int $version,
+        ?EntityId $account,
+        array $input,
+        string $reason,
+        EntityId $op
+    ): array {
+        AttendanceCosts::text($reason, 1000, multiline: true);
+        [$d, $basis] = $this->sources($account, $input, $this->actor(
+            'staff',
+            $account === null ? self::MANAGE : self::ASSIGN
+        ));
+        AttendanceCosts::validate($d);
+        $target = $account === null ? ($id ?? $op) : AttendanceBudgetLedger::studentId($account, $d['year']);
+        if ($id !== null && $id->value !== $target->value) {
+            throw new ConcurrentModificationException();
+        }
+        $old = $this->ledger->load($target);
+        if ($account !== null && $version === 0 && $old !== null) {
+            throw new \InvalidArgumentException(
+                trans('An estimate already exists for this account and award year. Open it to record a revision.'),
+            );
+        }
+        if (($old['version'] ?? 0) !== $version || $version >= 64) {
+            throw new ConcurrentModificationException();
+        }
+        AttendanceCosts::transition($old['definition'] ?? null, $d);
+        return ['id' => $target->value, 'version' => $version, 'definition' => $d,
+            'reason' => $reason, 'basis_hash' => $basis, 'input_hash' => LedgerSchema::hash($input)];
+    }
+
+    public function review(?EntityId $id, int $version, ?EntityId $account, array $input, string $reason): array
+    {
+        $actor = $this->actor('staff', $account === null ? self::MANAGE : self::ASSIGN);
+        return $this->transactions->run(function () use ($id, $version, $account, $input, $reason, $actor): array {
+            $op = EntityId::generate();
+            $p = $this->proposal($id, $version, $account, $input, $reason, $op);
+            $target = new EntityId($p['id']);
+            $this->audit->record($actor, 'attendance_budget.reviewed', $target);
+            $this->actor('staff', $account === null ? self::MANAGE : self::ASSIGN, $actor);
+            if (
+                LedgerSchema::hash($p) !== LedgerSchema::hash($this->proposal(
+                    $target,
+                    $version,
+                    $account,
+                    $input,
+                    $reason,
+                    $op
+                ))
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            return ['proposal' => $p, 'operation_id' => $op->value,
+                'review_token' => $this->proof->issue(
+                    'attendance_budget',
+                    $p['definition']['kind'],
+                    $target,
+                    $actor,
+                    $op,
+                    LedgerSchema::hash($p)
+                )];
+        });
+    }
+
+    public function confirm(
+        EntityId $id,
+        int $version,
+        ?EntityId $account,
+        array $input,
+        string $reason,
+        EntityId $op,
+        string $token
+    ): array {
+        $actor = $this->actor('staff', $account === null ? self::MANAGE : self::ASSIGN);
+        return $this->transactions->run(function () use (
+            $id,
+            $version,
+            $account,
+            $input,
+            $reason,
+            $op,
+            $token,
+            $actor
+): array {
+            $this->roles->lock();
+            $scope = $account === null ? null : $this->scope($account, 'staff', $actor);
+            if ($scope !== null) {
+                $this->people->lockPerson(new EntityId($scope['person_id']));
+            }
+            $current = $this->ledger->load($id);
+            foreach ($current['history'] ?? [] as $old) {
+                if ($old['operation_id'] !== $op->value) {
+                    continue;
+                }
+                $d = $old['definition'];
+                if (
+                    $old['version'] !== $version + 1 || $old['actor_id'] !== $actor->value ||
+                    $old['reason'] !== $reason ||
+                    $old['input_hash'] !== LedgerSchema::hash($input) ||
+                    ($account === null ? $d['kind'] !== 'preset' :
+                        ($d['kind'] !== 'student' || $d['account_id'] !== $account->value ||
+                            $d['student_id'] !== $scope['student_id'] || $d['person_id'] !== $scope['person_id']))
+                ) {
+                    throw new AccessDeniedException();
+                }
+                $p = ['id' => $id->value, 'version' => $version, 'definition' => $d, 'reason' => $reason,
+                    'basis_hash' => $old['basis_hash'], 'input_hash' => $old['input_hash']];
+                $this->proof->validate(
+                    $token,
+                    'attendance_budget',
+                    $d['kind'],
+                    $id,
+                    $actor,
+                    $op,
+                    LedgerSchema::hash($p),
+                    true
+                );
+                return ['id' => $id->value, 'version' => $old['version'], 'event_id' => $old['event_id']];
+            }
+            if ($account === null) {
+                $this->ledger->records->lockTerm(new EntityId($input['term_id']));
+            } elseif ($input['active'] !== false) {
+                $this->ledger->records->lockTerm(new EntityId($scope['term_id']));
+            }
+            $p = $this->proposal($id, $version, $account, $input, $reason, $op);
+            $kind = $p['definition']['kind'];
+            $this->proof->validate($token, 'attendance_budget', $kind, $id, $actor, $op, LedgerSchema::hash($p));
+            $saved = $this->ledger->record(
+                $id,
+                $p['definition'],
+                $version,
+                $p['basis_hash'],
+                $p['input_hash'],
+                new EventContext($actor, $this->clock->now(), $op, reason: $reason)
+            );
+            $this->audit->record($actor, 'attendance_budget.recorded', $id);
+            $this->actor('staff', $account === null ? self::MANAGE : self::ASSIGN, $actor);
+            $this->proof->validate($token, 'attendance_budget', $kind, $id, $actor, $op, LedgerSchema::hash($p));
+            [$definition, $basis] = $this->sources($account, $input, $actor);
+            $now = $this->ledger->load($id);
+            if (
+                $now['version'] !== $saved['version'] || $basis !== $p['basis_hash'] ||
+                LedgerSchema::hash($definition) !== LedgerSchema::hash($p['definition'])
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            return $saved;
+        });
+    }
+
+    private function authorizedRecord(
+        EntityId $id,
+        string $mode,
+        EntityId $actor,
+        ?HistoryReadBudget $budget = null
+    ): array {
+        $r = $this->ledger->load($id, $budget) ?? throw new RecordNotFoundException();
+        $d = $r['definition'];
+        if ($d['kind'] === 'student') {
+            $scope = $this->scope(new EntityId($d['account_id']), $mode, $actor);
+            if (
+                $d['student_id'] !== $scope['student_id'] || $d['person_id'] !== $scope['person_id'] ||
+                $d['term']['id'] !== $scope['term_id'] || $d['currency'] !== $scope['currency']
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $preset = $this->ledger->load(
+                new EntityId($d['preset']['id']),
+                $budget
+            ) ?? throw new CorruptHistoryException();
+            $publication = $preset['history'][$d['preset']['version'] - 1] ?? throw new CorruptHistoryException();
+            if (
+                $publication['event_id'] !== $d['preset']['event_id'] ||
+                LedgerSchema::hash($publication['definition']) !==
+                LedgerSchema::hash($d['preset']['definition'])
+            ) {
+                throw new CorruptHistoryException();
+            }
+        } elseif ($mode === 'owner') {
+            throw new AccessDeniedException();
+        }
+        return $r;
+    }
+
+    private function output(array $r, string $mode): array
+    {
+        if ($mode === 'staff') {
+            return $r + ['total_minor' => AttendanceCosts::total($r['definition']['costs'])];
+        }
+        $safe = static function (array $item): array {
+            $d = $item['definition'];
+            return ['version' => $item['version'], 'recorded_at' => $item['recorded_at'],
+                'name' => $d['name'], 'year' => $d['year'], 'term' => $d['term'], 'currency' => $d['currency'],
+                'costs' => $d['costs'], 'active' => $d['active'], 'total_minor' => AttendanceCosts::total($d['costs'])];
+        };
+        $history = array_map($safe, $r['history']);
+        return ['id' => $r['id'], 'current' => $history[count($history) - 1], 'history' => $history];
+    }
+
+    public function show(EntityId $id, string $mode = 'staff'): array
+    {
+        $actor = $this->actor($mode);
+        return $this->transactions->run(function () use ($id, $mode, $actor): array {
+            $r = $this->authorizedRecord($id, $mode, $actor);
+            $this->audit->record($actor, 'attendance_budget.read', $id);
+            $this->actor($mode, expected: $actor);
+            if ($r !== $this->authorizedRecord($id, $mode, $actor)) {
+                throw new ConcurrentModificationException();
+            }
+            return $this->output($r, $mode);
+        });
+    }
+
+    public function index(
+        ?EntityId $account = null,
+        ?EntityId $after = null,
+        string $mode = 'staff',
+        bool $choices = false
+    ): array {
+        $actor = $this->actor($mode);
+        if ($mode === 'owner' && $account === null) {
+            throw new AccessDeniedException();
+        }
+        if ($choices && ($mode !== 'staff' || $account === null)) {
+            throw new AccessDeniedException();
+        }
+        return $this->transactions->run(function () use ($account, $after, $mode, $actor, $choices): array {
+            $source = $account === null ? null : $this->scope($account, $mode, $actor);
+            $kind = $account === null || $choices ? 'preset' : 'student';
+            $rows = $this->ledger->records->page($kind, $account, $after);
+            $next = count($rows) > 20 ? $rows[19]['id'] : null;
+            $items = [];
+            $budget = new HistoryReadBudget(maximumEvents: 2560, maximumBytes: 4194304, maximumMilliseconds: 2000);
+            foreach (array_slice($rows, 0, 20) as $row) {
+                $r = $this->authorizedRecord(new EntityId($row['id']), $mode, $actor, $budget);
+                if (
+                    $r['definition']['kind'] !== $kind ||
+                    ($kind === 'student' && $r['definition']['account_id'] !== $account->value) ||
+                    ($choices && (!$r['definition']['active'] ||
+                        $r['definition']['term']['id'] !== $source['term_id'] ||
+                        $r['definition']['currency'] !== $source['currency']))
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $items[] = $this->output($r, $mode);
+            }
+            $subject = $account ?? $actor;
+            $this->audit->record($actor, 'attendance_budget.list_read', $subject);
+            $this->actor($mode, expected: $actor);
+            if (
+                $rows !== $this->ledger->records->page($kind, $account, $after) ||
+                ($account !== null && $source !== $this->scope($account, $mode, $actor))
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            foreach ($items as $item) {
+                $now = $this->authorizedRecord(new EntityId($item['id']), $mode, $actor, $budget);
+                if ($this->output($now, $mode) !== $item) {
+                    throw new ConcurrentModificationException();
+                }
+            }
+            return ['items' => $items, 'next_after' => $next];
+        });
+    }
+
+    public function terms(?EntityId $after = null): array
+    {
+        $actor = $this->actor('staff');
+        return $this->transactions->run(function () use ($after, $actor): array {
+            $rows = $this->ledger->records->terms($after);
+            $this->audit->record($actor, 'attendance_budget.terms_read', $actor);
+            $this->actor('staff', expected: $actor);
+            if ($rows !== $this->ledger->records->terms($after)) {
+                throw new ConcurrentModificationException();
+            }
+            return ['items' => array_slice($rows, 0, 20), 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+        });
+    }
+}

@@ -16453,3 +16453,227 @@ msgstr ""
 #: src/Domain/Aid/Service/IsirCaseService.php:188
 msgid "Confirm that this records an actual case action in the approved system."
 msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:8
+msgid "Cost of attendance"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:9
+msgid "Standard term budgets"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:11
+msgid "Planning estimates of educational costs. These estimates are separate from billed charges and aid offers."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:14
+msgid "Use a separate standard budget for each term, award year and group of students with comparable costs."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:17
+msgid "Review the term and student circumstances before assigning a standard budget. Document individual adjustments in the approved system."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:21
+msgid "Keep sensitive documents and tax information in the approved system. Enter only a non-sensitive reference and private reason."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:24
+msgid "No attendance budgets have been recorded."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:25
+msgid "Publish standard budget"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:26
+msgid "Assign a term budget"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:27
+msgid "Revise cost estimate"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:28
+msgid "Publish a new revision"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:29
+msgid "Withdraw estimate"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:30
+msgid "Withdraw the current estimate while retaining its original amounts and history."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:31
+msgid "Available"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:32
+msgid "Retired or withdrawn"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:33
+msgid "Available for new use"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:34
+msgid "Standard budget name"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:35
+msgid "Award-year start"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:37
+msgid "Retained term dates"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:40
+msgid "Choose a term"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:41
+msgid "More"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:42
+msgid "View budget"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:45
+msgid "Back to attendance budgets"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:46
+msgid "Back to standard budgets"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:47
+msgid "Back to budget"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:48
+msgid "Review attendance budget"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:49
+msgid "Confirm attendance budget"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:51
+msgid "Individual adjustment evidence reference"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:53
+msgid "Required when costs differ from the selected publication. Student views omit this reference and staff reasons."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:56
+msgid "Retained standard publication"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:57
+msgid "Budget revisions"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:58
+msgid "Estimated educational costs"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:59
+msgid "Use the selected currency’s decimal precision."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:60
+msgid "Enter a non-negative amount within the component limit."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:61
+msgid "This attendance budget is no longer available to your account."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:62
+msgid "Tuition"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:63
+msgid "Required fees"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:64
+msgid "Books, materials, supplies and equipment"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:65
+msgid "Housing"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:66
+msgid "Food"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:67
+msgid "Transportation"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:68
+msgid "Personal expenses"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:69
+msgid "Dependent care"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:70
+msgid "Disability-related expenses"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:71
+msgid "Loan fees"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php:72
+msgid "Professional licensing or certification"
+msgstr ""
+
+#: src/Domain/Aid/ValueObject/AttendanceCosts.php:26
+msgid "Enter non-negative attendance costs within the allowed limit."
+msgstr ""
+
+#: src/Domain/Aid/ValueObject/AttendanceCosts.php:32
+msgid "The attendance budget must have a positive, bounded total."
+msgstr ""
+
+#: src/Domain/Aid/ValueObject/AttendanceCosts.php:64
+msgid "The term must overlap the selected July-to-June award year."
+msgstr ""
+
+#: src/Domain/Aid/ValueObject/AttendanceCosts.php:67
+msgid "Choose an ISO currency with known decimal precision."
+msgstr ""
+
+#: src/Domain/Aid/ValueObject/AttendanceCosts.php:100
+msgid "An individual budget adjustment requires its approved evidence reference."
+msgstr ""
+
+#: src/Domain/Aid/ValueObject/AttendanceCosts.php:118
+msgid "Create a separate budget when its identity or award-year scope changes."
+msgstr ""
+
+#: src/Domain/Aid/Service/AttendanceBudgetService.php:128
+msgid "Choose an available budget publication for this account currency and current term."
+msgstr ""
+
+#: src/Domain/Aid/Service/AttendanceBudgetService.php:162
+msgid "An estimate already exists for this account and award year. Open it to record a revision."
+msgstr ""
+
+#: src/Domain/Aid/ValueObject/AttendanceCosts.php:28
+msgid "Enter valid attendance budget text within the field limit."
+msgstr ""
+
+#: src/Domain/Aid/ValueObject/AttendanceCosts.php:36
+msgid "Enter a valid attendance budget date."
+msgstr ""

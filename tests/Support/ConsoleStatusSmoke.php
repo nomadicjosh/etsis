@@ -85,6 +85,7 @@ try {
                 'check-payment-plans',
                 'check-processor-settlements',
                 'check-institutional-aid',
+                'check-attendance-costs',
                 'check-isir',
                 'check-payer-payments',
                 'check-payment-gateways',
@@ -495,6 +496,14 @@ try {
             $httpSis = $isirFixture->sis;
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/IsirBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-attendance-costs') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/AttendanceBudgetFixture.php';
+            $costFixture = new \Tests\Support\AttendanceBudgetFixture();
+            $httpSis = $costFixture->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/AttendanceBudgetBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-institutional-aid') {
             $kernel->bootstrap();

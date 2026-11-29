@@ -342,6 +342,8 @@ window.createWorkspaceOperations = function (ui) {
         if (can('sis:history:verify') && can('sis:audit:read') && can('sis:finance:read') && can('sis:student:read'))
             body.append(button('Check account history', () => ui.historyChecks().open('account', row.id, back)));
         body.append(button(ui.paymentActivityLabels.title, () => ui.paymentActivity().open("account", row.id, back)));
+        if (can('sis:aid:costs:read') && can('sis:finance:read') && can('sis:student:read'))
+            body.append(button(ui.costLabels.title, () => ui.attendanceBudgets().list(row.id, back)));
         if (can('sis:aid:read') && can('sis:finance:read') && can('sis:student:read')) {
             body.append(button(ui.aidLabels.title, () => ui.institutionalAid().list(row.id, back)));
         }

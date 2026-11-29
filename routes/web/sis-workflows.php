@@ -1469,6 +1469,14 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/sis/isir/{id}/review/', [$isir, 'review'])->name('sis.isir.review');
     $router->map(['POST'], '/sis/isir/{id}/confirm/', [$isir, 'confirm'])->name('sis.isir.confirm');
     $aid = \Application\Http\Controller\AidController::class;
+    $costs = \Application\Http\Controller\AttendanceBudgetController::class;
+    $router->map(['GET'], '/sis/attendance-budgets/', [$costs, 'index'])->name('sis.attendance_budgets');
+    $router->map(['GET'], '/sis/attendance-budgets/terms/', [$costs, 'terms'])->name('sis.attendance_budgets.terms');
+    $router->map(['POST'], '/sis/attendance-budgets/review/', [$costs,
+        'review'])->name('sis.attendance_budgets.review');
+    $router->map(['POST'], '/sis/attendance-budgets/confirm/', [$costs,
+        'confirm'])->name('sis.attendance_budgets.confirm');
+    $router->map(['GET'], '/sis/attendance-budgets/{id}/', [$costs, 'show'])->name('sis.attendance_budgets.show');
     $router->map(['GET'], '/sis/aid/funds/', [$aid, 'funds'])->name('sis.aid.funds');
     $router->map(['GET'], '/sis/aid/chart/', [$aid, 'chart'])->name('sis.aid.chart');
     $router->map(['POST'], '/sis/aid/funds/review/', [$aid, 'reviewFund'])->name('sis.aid.funds.review');
