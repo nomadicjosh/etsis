@@ -12,6 +12,21 @@ window.createAttendanceBudgets = function (ui) {
     const factor = currency => 10 ** format(currency).resolvedOptions().maximumFractionDigits;
     const money = (minor, currency) => format(currency).format(minor / factor(currency));
     const allowed = p => ui.staff && ui.can(p);
+    function needDetails(n) {
+        if (!n) return node('div');
+        const values = node('dl', { class: 'row mb-2' });
+        for (const key of ['coa_minor', 'effective_sai_minor', 'assistance_minor', 'remaining_need_minor', 'remaining_coa_minor', 'assistance_above_cost_minor']) {
+            if (n.result[key] !== undefined) values.append(node('dt', { class: 'col-7 fw-normal text-break' }, L[key]),
+                node('dd', { class: 'col-5 text-end text-break' }, money(n.result[key], 'USD')));
+        }
+        return card(L.need_title, text(`${L.funding_program}: ${L[n.funding_program]}`),
+            text(`${L.program}: ${n.program.code} · ${n.program.title}`), text(`${L.reviewed_on}: ${n.reviewed_on}`),
+            ...(n.source ? [text(`${L.isir_source}: ${n.source.year} · ${L.transaction} ${n.source.number}`),
+                text(`${L.sai_minor}: ${n.source.sai}`)] : []), values,
+            ...(n.assistance ? n.assistance.map(a => text(`${a.label}: ${money(a.minor, 'USD')}`)) : []),
+            ...(n.coa_reference ? [text(`${L.coa_reference}: ${n.coa_reference}`),
+                text(`${L.assistance_reference}: ${n.assistance_reference}`)] : []), text(L.need_help));
+    }
     async function call(body, path = '', method = 'GET', data) {
         try { return await request(base + path, method, data); }
         catch (error) {
@@ -25,7 +40,7 @@ window.createAttendanceBudgets = function (ui) {
             node('dd', { class: 'col-5 text-end text-break' }, money(d.costs[key], d.currency)));
         return card(d.name, text(`${L.year}: ${d.year}–${String(d.year + 1).slice(-2)}`), text(`${L.term}: ${d.term.code}`),
             text(`${L.period}: ${d.term.starts_on} – ${d.term.ends_on}`), text(d.active ? L.active : L.inactive), costs,
-            node('p', { class: 'fw-semibold' }, `${L.total}: ${money(keys.reduce((s, k) => s + d.costs[k], 0), d.currency)}`));
+            node('p', { class: 'fw-semibold' }, `${L.total}: ${money(keys.reduce((s, k) => s + d.costs[k], 0), d.currency)}`), needDetails(d.need_review));
     }
     async function list(account = null, back = () => {}, after = null, choose = false, old = null) {
         const body = ui.open(account && !choose ? L.title : L.presets);
@@ -55,12 +70,14 @@ window.createAttendanceBudgets = function (ui) {
         if (!body.isConnected) return;
         const d = ui.staff ? r.definition : r.current, again = () => show(id, back);
         body.append(details(d));
+        if (d.active && r.need_source_current === false) body.append(node('p', { class: 'alert alert-warning', role: 'status' }, L.need_changed));
+        if (r.need_restricted) body.append(text(L.need_restricted));
         if (ui.staff) {
             if (d.kind === 'preset' && allowed('sis:aid:costs:manage')) body.append(button(L.edit, () => edit(null, r, null, again), 'pencil-square'));
             if (d.kind === 'student' && allowed('sis:aid:costs:assign')) {
                 body.append(node('div', { class: 'd-flex flex-wrap gap-2 mb-3' },
-                    button(L.adjust, () => list(d.account_id, again, null, true, r), 'pencil-square')));
-                if (d.active) body.append(button(L.withdraw, () => edit(d.account_id, null, r, again, true), 'x-circle'));
+                    ...(!r.need_restricted ? [button(L.adjust, () => list(d.account_id, again, null, true, r), 'pencil-square')] : [])));
+                if (d.active && !r.need_restricted) body.append(button(L.withdraw, () => edit(d.account_id, null, r, again, true), 'x-circle'));
             }
             if (d.preset) body.append(card(L.source, text(`${d.preset.definition.name} · ${d.preset.version}`)),
                 ...(d.adjustment_reference ? [text(d.adjustment_reference)] : []));
@@ -77,6 +94,73 @@ window.createAttendanceBudgets = function (ui) {
         const id = `attendance-${++serial}`, input = node(type === 'textarea' ? 'textarea' : 'input', { id,
             class: 'form-control', required, ...(type === 'textarea' ? { rows: 3, maxLength: 1000 } : { type, maxLength: 120 }), value });
         form.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label' }, label), input)); return input;
+    }
+    function needEditor(form, body, account, year, saved, costFields) {
+        const generation = { pursuits: 0, isir: 0 };
+        const id = `attendance-${++serial}`, enabled = node('input', { id, type: 'checkbox', class: 'form-check-input', checked: !!saved?.need_review });
+        form.append(node('div', { class: 'form-check mb-3' }, enabled, node('label', { for: id, class: 'form-check-label' }, L.need_enable)));
+        const section = node('fieldset', { class: 'border rounded bg-white p-3 mb-3', style: 'min-width: 0' }, node('legend', { class: 'float-none w-auto h6' }, L.need_title), text(L.need_help), text(L.need_scope)); form.append(section);
+        const select = (label, values = []) => {
+            const key = `attendance-${++serial}`, c = node('select', { id: key, class: 'form-select', required: true }, node('option', { value: '' }, L.need_choose),
+                ...values.map(value => node('option', { value }, L[value])));
+            section.append(node('div', { class: 'mb-3' }, node('label', { for: key, class: 'form-label' }, label), c)); return c;
+        };
+        const funding = select(L.funding_program, ['fseog', 'fws', 'direct_subsidized']); funding.value = saved?.need_review?.funding_program || '';
+        const pursuit = select(L.pursuit), source = select(L.isir_source);
+        if (saved?.need_review) {
+            const n = saved.need_review;
+            pursuit.append(node('option', { value: n.pursuit_id }, `${n.program.code} · ${n.program.title}`)); pursuit.value = n.pursuit_id;
+            source.append(node('option', { value: n.source.id }, `${n.source.year}–${n.source.year + 1} · ${L.transaction} ${n.source.number} · SAI ${n.source.sai}`)); source.value = n.source.id;
+        }
+        const loadControls = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' }); section.append(loadControls);
+        const loadNote = node('p', { class: 'small text-body-secondary', role: 'status' }); section.append(loadNote);
+        async function load(kind, after = null) {
+            const at = ++generation[kind];
+            const r = await call(body, `need-sources/?${new URLSearchParams({ account_id: account, year: String(year), kind, ...(after ? { after } : {}) })}`);
+            if (!body.isConnected || !enabled.checked || at !== generation[kind]) return;
+            const c = kind === 'pursuits' ? pursuit : source;
+            for (const item of r.items) {
+                const option = [...c.options].find(o => o.value === item.id) || node('option', { value: item.id });
+                option.disabled = kind === 'isir' && (item.disposition !== 'reviewed' || item.sai === null);
+                option.textContent = kind === 'pursuits' ? `${item.program.code} · ${item.status}` :
+                    `${item.year}–${item.year + 1} · ${L.transaction} ${item.number} · SAI ${item.sai ?? L.unavailable} · ${item.disposition === 'reviewed' ? L.reviewed_source : L.review_needed}`;
+                if (!option.parentElement) c.append(option);
+            }
+            qualified.checked = false; form.dispatchEvent(new Event('input', { bubbles: true }));
+            loadNote.textContent = r.items.length ? '' : kind === 'pursuits' ? L.no_pursuits : L.no_isir;
+            if (r.next_after) { const more = button(kind === 'pursuits' ? L.more_pursuits : L.more_isir, async () => { await load(kind, r.next_after); more.remove(); }); loadControls.append(more); }
+        }
+        loadControls.append(button(L.load_pursuits, () => load('pursuits'), 'collection'), button(L.load_isir, () => load('isir'), 'file-earmark-check'));
+        const coa = field(section, L.coa_reference, saved?.need_review?.coa_reference || ''); coa.maxLength = 100;
+        const assistanceReference = field(section, L.assistance_reference, saved?.need_review?.assistance_reference || ''); assistanceReference.maxLength = 100;
+        const rows = [], container = node('div'); section.append(container, text(L.assistance_help));
+        function syncRows() { addButton.disabled = rows.length >= 40; rows.forEach((r, i) => { r.title.textContent = `${L.assistance_entry} ${i + 1}`; r.remove.setAttribute('aria-label', `${L.remove_assistance} ${i + 1}`); }); }
+        function add(item = {}) {
+            if (rows.length >= 40) return;
+            const box = node('fieldset', { class: 'border rounded bg-white p-3 mb-3', style: 'min-width: 0' }), title = node('legend', { class: 'float-none w-auto h6' }); box.append(title);
+            const label = field(box, L.assistance_label, item.label || ''), amount = field(box, L.assistance_amount, item.minor === undefined ? '' : (item.minor / 100).toFixed(2));
+            label.maxLength = 120; amount.inputMode = 'decimal';
+            const row = { box, title, label, amount }; row.remove = button(L.remove_assistance, () => { rows.splice(rows.indexOf(row), 1); box.remove(); syncRows(); qualified.checked = false; form.dispatchEvent(new Event('input', { bubbles: true })); }, 'trash');
+            row.remove.className = 'btn btn-outline-danger'; box.append(row.remove); rows.push(row); container.append(box); syncRows();
+        }
+        const addButton = button(L.add_assistance, () => { add(); qualified.checked = false; form.dispatchEvent(new Event('input', { bubbles: true })); }, 'plus-circle'); section.append(addButton);
+        for (const item of saved?.need_review?.assistance || []) add(item);
+        const qualifiedId = `attendance-${++serial}`, qualified = node('input', { id: qualifiedId, type: 'checkbox', class: 'form-check-input', required: true });
+        section.append(node('div', { class: 'form-check mt-3' }, qualified, node('label', { for: qualifiedId, class: 'form-check-label' }, L.need_attest)));
+        function sync() { ++generation.pursuits; ++generation.isir; section.hidden = !enabled.checked; for (const c of section.querySelectorAll('input,select')) c.disabled = !enabled.checked; qualified.checked = false; }
+        enabled.addEventListener('change', sync); sync();
+        for (const c of Object.values(costFields)) c.addEventListener('input', () => { qualified.checked = false; });
+        section.addEventListener('input', e => { if (e.target !== qualified) qualified.checked = false; });
+        section.addEventListener('change', e => { if (e.target !== qualified) qualified.checked = false; });
+        return () => {
+            if (!enabled.checked) return saved?.need_review ? { need_removed: true } : {};
+            return { need_enabled: true, pursuit_id: pursuit.value, source_id: source.value, funding_program: funding.value,
+                coa_reference: coa.value, assistance_reference: assistanceReference.value, need_qualified: qualified.checked,
+                assistance: rows.map(r => { const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(r.amount.value.trim());
+                    if (!match) throw new Error(L.invalid_amount); const minor = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
+                    if (!Number.isSafeInteger(minor) || minor > 99999999) throw new Error(L.invalid_amount);
+                    return { label: r.label.value, minor }; }) };
+        };
     }
     async function edit(account, preset, old, back, withdraw = false) {
         const body = ui.open(withdraw ? L.withdraw : account ? L.adjust : L.create);
@@ -116,6 +200,8 @@ window.createAttendanceBudgets = function (ui) {
         form.append(grid, text(L.precision));
         let reference = null;
         if (account && !withdraw) { reference = field(form, L.reference, saved?.adjustment_reference || '', 'text', false); reference.maxLength = 100; form.append(text(L.reference_help)); }
+        const needValues = account && !withdraw && currency.value === 'USD' && allowed('sis:isir:read') ?
+            needEditor(form, body, account, d.year, saved, fields) : () => ({});
         let active = null;
         if (!account) {
             const id = `attendance-${++serial}`;
@@ -140,7 +226,7 @@ window.createAttendanceBudgets = function (ui) {
                     if (!Number.isSafeInteger(minor) || minor < 0 || minor > 99999999) { fields[key].setCustomValidity(L.invalid_amount); fields[key].reportValidity(); return; }
                     costs.push({ component: key, minor });
                 }
-                const input = { id: account ? old?.id || null : preset?.id || null, version: account ? old?.version || 0 : preset?.version || 0,
+                const input = { ...needValues(), id: account ? old?.id || null : preset?.id || null, version: account ? old?.version || 0 : preset?.version || 0,
                     account_id: account, costs, reason: reason.value, active: account ? !withdraw : active.checked };
                 if (account) Object.assign(input, { preset_id: withdraw ? saved.preset.id : preset.id,
                     adjustment_reference: withdraw ? saved.adjustment_reference : reference.value.trim() || null });

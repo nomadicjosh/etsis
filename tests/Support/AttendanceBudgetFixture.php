@@ -57,7 +57,20 @@ final class AttendanceBudgetFixture
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
-            new ReviewProof($s->dropCipher, $s->clock)
+            new ReviewProof($s->dropCipher, $s->clock),
+            new \Domain\Aid\Service\TermNeedSources(
+                new \Domain\Aid\Service\IsirLedger(
+                    new \Infrastructure\Persistence\Repository\SqlIsirRepository($s->sql),
+                    \EventStoreFixture::history($s->connection->queryBuilder())
+                ),
+                new \Domain\Aid\Service\IsirCoordination(new \Domain\Aid\Service\IsirLedger(
+                    new \Infrastructure\Persistence\Repository\SqlIsirRepository($s->sql),
+                    \EventStoreFixture::history($s->connection->queryBuilder())
+                )),
+                new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
+                $s->programStatusLedger(),
+                $s->clock
+            )
         );
     }
     public function save(

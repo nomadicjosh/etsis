@@ -1496,6 +1496,8 @@ return static function (Psr7Router $router): void {
     $costs = \Application\Http\Controller\AttendanceBudgetController::class;
     $router->map(['GET'], '/sis/attendance-budgets/', [$costs, 'index'])->name('sis.attendance_budgets');
     $router->map(['GET'], '/sis/attendance-budgets/terms/', [$costs, 'terms'])->name('sis.attendance_budgets.terms');
+    $router->map(['GET'], '/sis/attendance-budgets/need-sources/', [$costs, 'needChoices'])
+        ->name('sis.attendance_budgets.need_sources');
     $router->map(['POST'], '/sis/attendance-budgets/review/', [$costs,
         'review'])->name('sis.attendance_budgets.review');
     $router->map(['POST'], '/sis/attendance-budgets/confirm/', [$costs,

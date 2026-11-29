@@ -47,6 +47,16 @@ final readonly class AttendanceBudgetController
     {
         return $this->json($this->service->terms(new FormInput($request->getQueryParams())->optionalId('after')));
     }
+    public function needChoices(ServerRequest $request): ResponseInterface
+    {
+        $f = new FormInput($request->getQueryParams());
+        return $this->json($this->service->needChoices(
+            $f->id('account_id'),
+            $f->text('kind', 12),
+            $f->integer('year', 1900, 9998),
+            $f->optionalId('after')
+        ));
+    }
     private function values(FormInput $f): array
     {
         $amounts = [];
@@ -59,6 +69,17 @@ final readonly class AttendanceBudgetController
         }
         if ($f->optionalId('account_id') !== null) {
             return ['preset_id' => $f->id('preset_id')->value, 'costs' => $amounts,
+                ...($f->boolean('need_removed') ? ['need_removed' => true] : []),
+                ...($f->boolean('need_enabled') ? ['need_review' => [
+                    'pursuit_id' => $f->id('pursuit_id')->value, 'source_id' => $f->id('source_id')->value,
+                    'funding_program' => $f->text('funding_program', 24),
+                    'assistance' => array_map(static fn(FormInput $a): array => [
+                        'label' => $a->text('label', 120), 'minor' => $a->integer('minor', 0, 99999999),
+                    ], $f->items('assistance', 40)),
+                    'coa_reference' => $f->text('coa_reference', 100),
+                    'assistance_reference' => $f->text('assistance_reference', 100),
+                    'qualified' => $f->requiredBoolean('need_qualified'),
+                ]] : []),
                 'active' => $f->requiredBoolean('active'),
                     'adjustment_reference' => $f->optionalText('adjustment_reference', 100)];
         }

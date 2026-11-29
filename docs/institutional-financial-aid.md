@@ -85,3 +85,5 @@ The [SBCTC institutional accounting manual](https://www.sbctc.edu/colleges-staff
 [Program SAP schedules and progression standards](sap-policy-schedules-and-progression.md) now support exact program-wide date matching and optional cumulative credit-based GPA/pace thresholds. Assessments retain the applied selection and band; existing outcome and plan reviews use those measured results. Full category/program/calendar eligibility and remaining-requirement qualification still require institutional review.
 
 [Verification exclusions](isir-verification-exclusions.md) now retain reviewed source-bound decisions, partial-verification boundaries and reasoned corrections. Existing source/conflict controls and federal eligibility qualification still apply.
+
+[Reviewed term financial need](term-financial-need.md) connects current reviewed same-person/year ISIRs to qualified USD term costs and documented applicable assistance. Cross-year conflicts stop fresh use; original source facts and need reviews remain. Award authorization, annual/program-specific packaging qualification and complete assistance aggregation remain separate.

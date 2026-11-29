@@ -5,6 +5,68 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'need_title' => trans('Term financial-need review'),
+    'need_enable' => trans('Include a term financial-need review'),
+    'need_help' => trans(
+        'Planning calculation only. Review eligibility and applicable program limits separately; '
+        . 'this does not authorize an award or calculate Pell.'
+    ),
+    'need_scope' => trans(
+        'Qualify this USD term budget for the selected funding program and actual period. '
+        . 'The full annual SAI is used; negative SAI becomes zero. '
+        . 'Clearing this option withdraws the current need review while preserving history.'
+    ),
+    'funding_program' => trans('Funding program being reviewed'),
+    'fseog' => trans('FSEOG'),
+    'fws' => trans('Federal Work-Study'),
+    'direct_subsidized' => trans('Direct Subsidized Loan'),
+    'program' => trans('Academic program'),
+    'pursuit' => trans('Program pursuit'),
+    'isir_source' => trans('Reviewed ISIR for this award year'),
+    'need_choose' => trans('Choose an option'),
+    'load_pursuits' => trans('Load program pursuits'),
+    'load_isir' => trans('Load matched ISIR records'),
+    'more_pursuits' => trans('More program pursuits'),
+    'more_isir' => trans('More matched ISIR records'),
+    'no_pursuits' => trans('No program pursuit is available on this page.'),
+    'no_isir' => trans('No current matched ISIR is available for this person and award year on this page.'),
+    'reviewed_source' => trans('Intake reviewed'),
+    'review_needed' => trans('Review needed'),
+    'transaction' => trans('Transaction'),
+    'unavailable' => trans('Unavailable'),
+    'coa_reference' => trans('Private program and period cost-qualification reference'),
+    'assistance_reference' => trans('Private complete assistance-review reference'),
+    'assistance_help' => trans(
+        'List every applicable known assistance amount, including estimated Pell and institutional awards '
+        . 'where applicable. Use the approved review to resolve exclusions and program-specific treatment. '
+        . 'This list is documented staff input and is not collected automatically from all aid sources. '
+        . 'An empty list explicitly records no applicable assistance.'
+    ),
+    'assistance_entry' => trans('Other assistance entry'),
+    'assistance_label' => trans('Non-sensitive assistance label'),
+    'assistance_amount' => trans('Applicable assistance amount (USD)'),
+    'add_assistance' => trans('Add assistance entry'),
+    'remove_assistance' => trans('Remove assistance entry'),
+    'need_attest' => trans(
+        'I qualified these costs for the funding program and period '
+        . 'and reviewed all applicable assistance and exclusions.'
+    ),
+    'reviewed_on' => trans('Reviewed on'),
+    'coa_minor' => trans('Reviewed term cost of attendance'),
+    'sai_minor' => trans('Original annual Student Aid Index'),
+    'effective_sai_minor' => trans('SAI used in this calculation'),
+    'assistance_minor' => trans('Documented other assistance'),
+    'remaining_need_minor' => trans('Calculated remaining need (planning)'),
+    'remaining_coa_minor' => trans('Remaining cost room (planning)'),
+    'assistance_above_cost_minor' => trans('Assistance above reviewed costs'),
+    'need_changed' => trans(
+        'The ISIR or related casework changed. '
+        . 'Reassess this need review before using it for further planning.'
+    ),
+    'need_restricted' => trans(
+        'ISIR read authority is required to view or revise this budget’s need review. '
+        . 'The cost estimate remains available.'
+    ),
     'title' => trans('Cost of attendance'),
     'presets' => trans('Standard term budgets'),
     'help' => trans(

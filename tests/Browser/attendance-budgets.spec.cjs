@@ -3,23 +3,42 @@ const AxeBuilder = require('@axe-core/playwright').default;
 const { recordAction } = require('./support/workspace-actions.cjs');
 const id = n => String(n).padStart(26, '0');
 const keys = ['tuition', 'fees', 'books', 'housing', 'food', 'transportation', 'personal', 'dependent_care', 'disability', 'loan_fees', 'licensing'];
-async function fixture(page, portal = false, standard = false) {
+async function fixture(page, portal = false, standard = false, need = false) {
     const account = { id: id(1), student_id: id(2), term_id: id(3), currency: 'USD', balance_minor: 12345, institutional_id: 'FICT.001' };
     const term = { id: id(3), code: 'FICT.FALL', starts_on: '2026-08-01', ends_on: '2026-12-20' };
     const preset = { id: id(5), version: 1, definition: { kind: 'preset', name: 'Fictional fall budget', year: 2026, term,
         currency: 'USD', costs: Object.fromEntries(keys.map(k => [k, k === 'tuition' ? 50000 : 0])), active: true } };
     const state = { account, preset, budget: null, calls: [], errors: [], denied: false, stale: false, late: false };
+    const program = { id: id(11), code: 'FICT.UG', title: 'Fictional undergraduate program' };
+    function needDefinition(data, costs) {
+        const assistance = data.assistance || [{ label: 'FICTIONAL.PRIVATE.SCHOLARSHIP', minor: 20000 }];
+        const coa = Object.values(costs).reduce((sum, minor) => sum + minor, 0), ofa = assistance.reduce((sum, a) => sum + a.minor, 0);
+        return { pursuit_id: id(10), program, funding_program: data.funding_program || 'direct_subsidized',
+            source: { id: id(12), year: 2026, number: 1, sai: -1500 }, assistance, qualified: true,
+            coa_reference: data.coa_reference || 'FICTIONAL.PRIVATE.COA', assistance_reference: data.assistance_reference || 'FICTIONAL.PRIVATE.OFA',
+            reviewed_on: '2026-08-10', result: { coa_minor: coa, sai_minor: -150000, effective_sai_minor: 0,
+                assistance_minor: ofa, remaining_need_minor: Math.max(0, coa - ofa), remaining_coa_minor: Math.max(0, coa - ofa), assistance_above_cost_minor: Math.max(0, ofa - coa) } };
+    }
     function record(d) {
         const version = (state.budget?.version || 0) + 1;
         return { id: id(6), version, definition: d,
             history: [...(state.budget?.history || []), { version, definition: d, recorded_at: '2026-08-10', reason: 'FICTIONAL.PRIVATE.REASON' }] };
     }
-    if (portal) state.budget = record({ ...preset.definition, kind: 'student', account_id: account.id,
+    if (portal || need) state.budget = record({ ...preset.definition, kind: 'student', account_id: account.id,
+        ...(need ? { need_review: needDefinition({}, preset.definition.costs) } : {}),
         preset: { id: preset.id, version: 1, definition: preset.definition }, adjustment_reference: 'FICTIONAL.PRIVATE.REFERENCE' });
     function visible(r) {
-        if (!portal) return r;
-        const safe = h => ({ ...h.definition, preset: undefined, adjustment_reference: undefined, version: h.version, recorded_at: h.recorded_at });
-        const history = r.history.map(safe); return { id: r.id, current: history.at(-1), history };
+        if (!portal) {
+            if (!state.restricted) return { ...r, need_source_current: !state.needStale };
+            const strip = d => ({ ...d, need_review: undefined });
+            return { ...r, definition: strip(r.definition), history: r.history.map(h => ({ ...h, definition: strip(h.definition) })), need_restricted: true };
+        }
+        const safe = h => { const n = h.definition.need_review; const result = n ? { ...n.result } : null;
+            if (result) { delete result.sai_minor; delete result.effective_sai_minor; }
+            return { ...h.definition, preset: undefined, adjustment_reference: undefined,
+                ...(n ? { need_review: { program: n.program, funding_program: n.funding_program, reviewed_on: n.reviewed_on, result } } : {}),
+                version: h.version, recorded_at: h.recorded_at }; };
+        const history = r.history.map(safe); return { id: r.id, current: history.at(-1), history, need_source_current: !state.needStale };
     }
     page.on('pageerror', e => state.errors.push(e.message));
     await page.route(/\/(sis|portal\/api)\//, async route => {
@@ -35,10 +54,14 @@ async function fixture(page, portal = false, standard = false) {
         if (path.includes('/attendance-budgets/')) {
             if (state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
             if (path.endsWith('/terms/')) result.items = [term];
+            else if (path.endsWith('/need-sources/')) result.items = u.searchParams.get('kind') === 'pursuits' ?
+                [{ id: id(10), program, status: 'active' }] : [{ id: id(12), year: 2026, number: 1, sai: -1500, disposition: 'reviewed' }];
             else if (path.endsWith('/review/')) {
                 if (state.late) await new Promise(resolve => setTimeout(resolve, 180));
                 const costs = Object.fromEntries(data.costs.map(c => [c.component, c.minor]));
                 state.proposal = data.account_id ? { ...preset.definition, kind: 'student', account_id: account.id,
+                    ...(data.need_enabled ? { need_review: needDefinition(data, costs) } :
+                        data.active === false && state.budget?.definition.need_review ? { need_review: state.budget.definition.need_review } : {}),
                     costs, active: data.active, adjustment_reference: data.adjustment_reference,
                     preset: { id: preset.id, version: preset.version, definition: preset.definition } } :
                     { ...preset.definition, name: data.name, year: data.year, currency: data.currency, costs, active: data.active };
@@ -135,5 +158,87 @@ test('owner estimates are read only and accessible at 320px', async ({ page }) =
     expect((await new AxeBuilder({ page }).include('#campus-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     if (process.env.ETSIS_COST_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_COST_SCREENSHOT });
     expect(s.calls.every(c => !c.path.endsWith('/attendance-budgets/confirm/'))).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+async function needFields(page) {
+    await page.getByLabel('Include a term financial-need review', { exact: true }).check();
+    await page.getByLabel('Funding program being reviewed', { exact: true }).selectOption('direct_subsidized');
+    await page.getByRole('button', { name: 'Load program pursuits', exact: true }).click();
+    await page.getByLabel('Program pursuit', { exact: true }).selectOption(id(10));
+    await page.getByRole('button', { name: 'Load matched ISIR records', exact: true }).click();
+    await page.getByLabel('Reviewed ISIR for this award year', { exact: true }).selectOption(id(12));
+    await page.getByLabel('Private program and period cost-qualification reference', { exact: true }).fill('FICTIONAL.COA.REVIEW');
+    await page.getByLabel('Private complete assistance-review reference', { exact: true }).fill('FICTIONAL.ASSISTANCE.REVIEW');
+}
+
+test('term need reviews bind actual source choices, exact assistance and fresh qualification on a narrow screen', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 950 });
+    const s = await fixture(page); await assign(page); await needFields(page);
+    await page.getByRole('button', { name: 'Add assistance entry', exact: true }).click();
+    await page.getByLabel('Non-sensitive assistance label', { exact: true }).fill('Fictional <script>scholarship</script>');
+    await page.getByLabel('Applicable assistance amount (USD)', { exact: true }).fill('200.01');
+    const qualified = page.getByLabel('I qualified these costs for the funding program and period and reviewed all applicable assistance and exclusions.', { exact: true });
+    await qualified.check(); await reason(page);
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.ETSIS_NEED_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_NEED_SCREENSHOT });
+    await page.getByRole('button', { name: 'Review attendance budget', exact: true }).click();
+    await expect(page.getByText('$299.99', { exact: true }).first()).toBeVisible();
+    await page.getByLabel('Applicable assistance amount (USD)', { exact: true }).fill('201');
+    await expect(qualified).not.toBeChecked();
+    await expect(page.getByRole('button', { name: 'Confirm attendance budget', exact: true })).toHaveCount(0);
+    await qualified.check(); await accept(page);
+    const posted = s.calls.filter(c => c.path.endsWith('/confirm/')).at(-1).data;
+    expect(posted.assistance[0].minor).toBe(20100); expect(posted.source_id).toBe(id(12)); expect(posted.need_qualified).toBe(true);
+    expect(s.account.balance_minor).toBe(12345); expect(s.errors).toEqual([]);
+});
+
+test('need review corrections retain earlier figures and can explicitly withdraw only the current review', async ({ page }) => {
+    const s = await fixture(page, false, false, true);
+    await page.getByRole('button', { name: 'View budget', exact: true }).click();
+    await page.getByRole('button', { name: 'Revise cost estimate', exact: true }).click();
+    await page.getByRole('button', { name: 'Choose a publication', exact: true }).click();
+    await expect(page.getByLabel('Include a term financial-need review', { exact: true })).toBeChecked();
+    const qualified = page.getByLabel('I qualified these costs for the funding program and period and reviewed all applicable assistance and exclusions.', { exact: true });
+    await expect(qualified).not.toBeChecked();
+    await page.getByLabel('Include a term financial-need review', { exact: true }).uncheck();
+    await reason(page); await accept(page);
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/')).at(-1).data.need_removed).toBe(true);
+    expect(s.budget.definition.need_review).toBeUndefined(); expect(s.budget.history[0].definition.need_review.result.remaining_need_minor).toBe(30000);
+    expect(s.errors).toEqual([]);
+});
+
+test('owner need results omit ISIR and external reference details and remain accessible', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 950 });
+    const s = await fixture(page, true, false, true);
+    await page.getByRole('button', { name: 'View budget', exact: true }).click();
+    await expect(page.getByText('Calculated remaining need (planning)', { exact: true }).first()).toBeVisible();
+    const content = await page.locator('#campus-dialog').textContent();
+    expect(content).not.toContain('PRIVATE'); expect(content).not.toContain('Original annual Student Aid Index');
+    expect((await new AxeBuilder({ page }).include('#campus-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(s.errors).toEqual([]);
+});
+
+test('need source access loss clears private fields', async ({ page }) => {
+    const s = await fixture(page); await assign(page); await needFields(page);
+    s.denied = true; await page.getByRole('button', { name: 'Load matched ISIR records', exact: true }).click();
+    await expect(page.getByLabel('Private complete assistance-review reference', { exact: true })).toHaveCount(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('restricted budget readers retain ordinary costs while stale sources require review', async ({ page }) => {
+    const s = await fixture(page, false, false, true); s.restricted = true;
+    await page.getByRole('button', { name: 'View budget', exact: true }).click();
+    await expect(page.getByText('Estimated educational costs: $500.00', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Revise cost estimate', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Withdraw estimate', exact: true })).toHaveCount(0);
+    await expect(page.getByText('ISIR read authority is required to view or revise this budget’s need review. The cost estimate remains available.', { exact: true })).toBeVisible();
+    expect(await page.locator('#record-drawer').textContent()).not.toContain('PRIVATE.OFA');
+    s.restricted = false; s.needStale = true;
+    await page.getByRole('button', { name: 'Back to attendance budgets', exact: true }).click();
+    await page.getByRole('button', { name: 'View budget', exact: true }).click();
+    await expect(page.getByText('The ISIR or related casework changed. Reassess this need review before using it for further planning.', { exact: true })).toBeVisible();
+    expect(s.budget.definition.need_review.result.remaining_need_minor).toBe(30000);
     expect(s.errors).toEqual([]);
 });

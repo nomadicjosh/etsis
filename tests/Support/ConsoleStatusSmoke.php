@@ -94,6 +94,7 @@ try {
                 'check-sap-outcomes',
                 'check-sap-assessments',
                 'check-attendance-costs',
+                'check-term-need',
                 'check-isir',
                 'check-payer-payments',
                 'check-payment-gateways',
@@ -562,6 +563,14 @@ try {
             $httpSis = $sapFixture->aid->g->sis;
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/SapAssessmentBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-term-need') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/TermNeedFixture.php';
+            $needFixture = new \Tests\Support\TermNeedFixture();
+            $httpSis = $needFixture->cost->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/TermNeedBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-attendance-costs') {
             $kernel->bootstrap();

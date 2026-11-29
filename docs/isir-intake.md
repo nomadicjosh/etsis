@@ -88,3 +88,5 @@ The 2027–28 definition was independently checked against [the 2027–28 guide'
 [Verification exclusions](isir-verification-exclusions.md) now retain reviewed source-bound decisions, partial-verification boundaries and reasoned corrections. Existing source/conflict controls and federal eligibility qualification still apply.
 
 [Cross-year conflict coordination](isir-cross-year-conflicts.md) now connects retained person/source cases, per-year findings, earlier-year intake blockers and bounded person-index repair. Changing a match does not remove original issues or authorize aid.
+
+[Reviewed term financial need](term-financial-need.md) connects current reviewed same-person/year ISIRs to qualified USD term costs and documented applicable assistance. Cross-year conflicts stop fresh use; original source facts and need reviews remain. Award authorization, annual/program-specific packaging qualification and complete assistance aggregation remain separate.

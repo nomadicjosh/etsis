@@ -518,11 +518,15 @@ An **FPS C flag** indicates an eligibility concern identified by federal process
 
 ### Cost of attendance
 
-**Cost of attendance (COA)** estimates educational expenses for a specified period, including costs beyond the institution’s bill. An etSIS standard term budget can be assigned to a student and revised with retained evidence and history. It is not an invoice, aid offer, financial-need calculation or annual federal award calculation. See [Cost-of-attendance planning](cost-of-attendance.md).
+**Cost of attendance (COA)** estimates educational expenses for a specified period, including costs beyond the institution’s bill. An etSIS standard term budget can be assigned to a student and revised with retained evidence and history. The budget itself is separate from invoices, aid offers and annual federal awards; an optional reviewed term workflow can retain a source-linked need calculation. See [Cost-of-attendance planning](cost-of-attendance.md).
 
 ### Aid award year
 
 An **aid award year** identifies a financial-aid application cycle, such as 2027–28. It is distinct from the current calendar year and the institution's academic terms. ISIR intake selects the award-year start explicitly (`2027` for 2027–28), and source observations, matching and intake decisions remain separate for each year. See [award-year intake](isir-intake.md#set-up-restricted-server-intake).
+
+### Term financial-need review / other financial assistance
+
+A reviewed non-Pell planning calculation connecting a student's qualified term cost estimate, actual annual Student Aid Index and documented applicable **other financial assistance (OFA)**. It uses the full annual SAI and treats a negative SAI as zero for arithmetic while retaining the original index. The assistance list is explicit staff input, not an automatically complete award inventory. See [term financial need](term-financial-need.md).
 
 ### Satisfactory academic progress (SAP)
 

@@ -10510,3 +10510,167 @@ msgstr "The second-year GPA checkpoint does not apply at this review."
 
 msgid "Verify the student’s actual academic-year stage and required evaluation calendar."
 msgstr "Verify the student’s actual academic-year stage and required evaluation calendar."
+
+#: resources/views/shared/attendance-cost-labels.php:8
+msgid "Term financial-need review"
+msgstr "Term financial-need review"
+
+#: resources/views/shared/attendance-cost-labels.php:9
+msgid "Include a term financial-need review"
+msgstr "Include a term financial-need review"
+
+#: resources/views/shared/attendance-cost-labels.php:11
+msgid "Planning calculation only. Review eligibility and applicable program limits separately; this does not authorize an award or calculate Pell."
+msgstr "Planning calculation only. Review eligibility and applicable program limits separately; this does not authorize an award or calculate Pell."
+
+#: resources/views/shared/attendance-cost-labels.php:15
+msgid "Qualify this USD term budget for the selected funding program and actual period. The full annual SAI is used; negative SAI becomes zero. Clearing this option withdraws the current need review while preserving history."
+msgstr "Qualify this USD term budget for the selected funding program and actual period. The full annual SAI is used; negative SAI becomes zero. Clearing this option withdraws the current need review while preserving history."
+
+#: resources/views/shared/attendance-cost-labels.php:19
+msgid "Funding program being reviewed"
+msgstr "Funding program being reviewed"
+
+#: resources/views/shared/attendance-cost-labels.php:20
+msgid "FSEOG"
+msgstr "FSEOG"
+
+#: resources/views/shared/attendance-cost-labels.php:21
+msgid "Federal Work-Study"
+msgstr "Federal Work-Study"
+
+#: resources/views/shared/attendance-cost-labels.php:22
+msgid "Direct Subsidized Loan"
+msgstr "Direct Subsidized Loan"
+
+#: resources/views/shared/attendance-cost-labels.php:25
+msgid "Reviewed ISIR for this award year"
+msgstr "Reviewed ISIR for this award year"
+
+#: resources/views/shared/attendance-cost-labels.php:27
+msgid "Load program pursuits"
+msgstr "Load program pursuits"
+
+#: resources/views/shared/attendance-cost-labels.php:28
+msgid "Load matched ISIR records"
+msgstr "Load matched ISIR records"
+
+#: resources/views/shared/attendance-cost-labels.php:29
+msgid "More program pursuits"
+msgstr "More program pursuits"
+
+#: resources/views/shared/attendance-cost-labels.php:30
+msgid "More matched ISIR records"
+msgstr "More matched ISIR records"
+
+#: resources/views/shared/attendance-cost-labels.php:31
+msgid "No program pursuit is available on this page."
+msgstr "No program pursuit is available on this page."
+
+#: resources/views/shared/attendance-cost-labels.php:32
+msgid "No current matched ISIR is available for this person and award year on this page."
+msgstr "No current matched ISIR is available for this person and award year on this page."
+
+#: resources/views/shared/attendance-cost-labels.php:34
+msgid "Review needed"
+msgstr "Review needed"
+
+#: resources/views/shared/attendance-cost-labels.php:37
+msgid "Private program and period cost-qualification reference"
+msgstr "Private program and period cost-qualification reference"
+
+#: resources/views/shared/attendance-cost-labels.php:38
+msgid "Private complete assistance-review reference"
+msgstr "Private complete assistance-review reference"
+
+#: resources/views/shared/attendance-cost-labels.php:40
+msgid "List every applicable known assistance amount, including estimated Pell and institutional awards where applicable. Use the approved review to resolve exclusions and program-specific treatment. This list is documented staff input and is not collected automatically from all aid sources. An empty list explicitly records no applicable assistance."
+msgstr "List every applicable known assistance amount, including estimated Pell and institutional awards where applicable. Use the approved review to resolve exclusions and program-specific treatment. This list is documented staff input and is not collected automatically from all aid sources. An empty list explicitly records no applicable assistance."
+
+#: resources/views/shared/attendance-cost-labels.php:45
+msgid "Other assistance entry"
+msgstr "Other assistance entry"
+
+#: resources/views/shared/attendance-cost-labels.php:46
+msgid "Non-sensitive assistance label"
+msgstr "Non-sensitive assistance label"
+
+#: resources/views/shared/attendance-cost-labels.php:47
+msgid "Applicable assistance amount (USD)"
+msgstr "Applicable assistance amount (USD)"
+
+#: resources/views/shared/attendance-cost-labels.php:48
+msgid "Add assistance entry"
+msgstr "Add assistance entry"
+
+#: resources/views/shared/attendance-cost-labels.php:49
+msgid "Remove assistance entry"
+msgstr "Remove assistance entry"
+
+#: resources/views/shared/attendance-cost-labels.php:51
+msgid "I qualified these costs for the funding program and period and reviewed all applicable assistance and exclusions."
+msgstr "I qualified these costs for the funding program and period and reviewed all applicable assistance and exclusions."
+
+#: resources/views/shared/attendance-cost-labels.php:54
+msgid "Reviewed on"
+msgstr "Reviewed on"
+
+#: resources/views/shared/attendance-cost-labels.php:55
+msgid "Reviewed term cost of attendance"
+msgstr "Reviewed term cost of attendance"
+
+#: resources/views/shared/attendance-cost-labels.php:56
+msgid "Original annual Student Aid Index"
+msgstr "Original annual Student Aid Index"
+
+#: resources/views/shared/attendance-cost-labels.php:57
+msgid "SAI used in this calculation"
+msgstr "SAI used in this calculation"
+
+#: resources/views/shared/attendance-cost-labels.php:58
+msgid "Documented other assistance"
+msgstr "Documented other assistance"
+
+#: resources/views/shared/attendance-cost-labels.php:59
+msgid "Calculated remaining need (planning)"
+msgstr "Calculated remaining need (planning)"
+
+#: resources/views/shared/attendance-cost-labels.php:60
+msgid "Remaining cost room (planning)"
+msgstr "Remaining cost room (planning)"
+
+#: resources/views/shared/attendance-cost-labels.php:61
+msgid "Assistance above reviewed costs"
+msgstr "Assistance above reviewed costs"
+
+#: resources/views/shared/attendance-cost-labels.php:63
+msgid "The ISIR or related casework changed. Reassess this need review before using it for further planning."
+msgstr "The ISIR or related casework changed. Reassess this need review before using it for further planning."
+
+#: resources/views/shared/attendance-cost-labels.php:67
+msgid "ISIR read authority is required to view or revise this budget’s need review. The cost estimate remains available."
+msgstr "ISIR read authority is required to view or revise this budget’s need review. The cost estimate remains available."
+
+#: src/Domain/Aid/ValueObject/TermNeed.php:20
+msgid "Review at most forty applicable assistance entries."
+msgstr "Review at most forty applicable assistance entries."
+
+#: src/Domain/Aid/ValueObject/TermNeed.php:27
+msgid "Use a bounded non-negative USD assistance amount."
+msgstr "Use a bounded non-negative USD assistance amount."
+
+#: src/Domain/Aid/ValueObject/TermNeed.php:32
+msgid "The assistance total exceeds the review limit."
+msgstr "The assistance total exceeds the review limit."
+
+#: src/Domain/Aid/ValueObject/TermNeed.php:86
+msgid "Retain the actual USD term, reviewed ISIR and complete need review."
+msgstr "Retain the actual USD term, reviewed ISIR and complete need review."
+
+#: src/Domain/Aid/Service/TermNeedSources.php:52
+msgid "Complete the current ISIR intake and person review first."
+msgstr "Complete the current ISIR intake and person review first."
+
+#: src/Domain/Aid/Service/AttendanceBudgetService.php:159
+msgid "Explicitly retain or withdraw the current financial-need review."
+msgstr "Explicitly retain or withdraw the current financial-need review."

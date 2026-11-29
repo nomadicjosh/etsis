@@ -73,7 +73,8 @@ final class AttendanceCosts
             'student' => ['account_id', 'student_id', 'person_id', 'preset', 'adjustment_reference'],
             default => throw new \InvalidArgumentException(),
         };
-        LedgerSchema::keys($d, ['kind', 'name', 'year', 'term', 'currency', 'costs', 'active', ...$extra]);
+        LedgerSchema::keys($d, ['kind', 'name', 'year', 'term', 'currency', 'costs', 'active', ...$extra,
+            ...(array_key_exists('need_review', $d) ? ['need_review'] : [])]);
         self::text($d['name'], 120);
         new AwardYear($d['year']);
         self::term($d['term']);
@@ -120,6 +121,9 @@ final class AttendanceCosts
                     trans('An individual budget adjustment requires its approved evidence reference.'),
                 );
             }
+        }
+        if (array_key_exists('need_review', $d)) {
+            TermNeed::validate($d['need_review'], $d);
         }
     }
 
