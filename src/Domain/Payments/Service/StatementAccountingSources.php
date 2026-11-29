@@ -48,6 +48,13 @@ final readonly class StatementAccountingSources
         if ($record["definition"]["action"] !== "reconcile") {
             return ["state" => "offset", "id" => $id->value];
         }
+        if (isset($record['definition']['existing_journal'])) {
+            try {
+                $ledger->links()->verify($record['definition'], current: true);
+            } catch (\InvalidArgumentException | \Domain\Shared\Exception\ConcurrentModificationException) {
+                return ['state' => 'different', 'id' => $id->value];
+            }
+        }
         $s = $record["definition"]["source"];
         $same =
         $s["merchant"] === $payout["merchant"] &&
@@ -110,7 +117,7 @@ final readonly class StatementAccountingSources
             ));
         }
         $id = new EntityId($match['id']);
-        $r = $this->ledger->load($id) ?? throw new CorruptHistoryException();
+        $r = $this->ledger->load($id, $budget) ?? throw new CorruptHistoryException();
         $past = $this->ledger->history($id, $budget);
         $last = $past[count($past) - 1];
         if (count($past) !== $r['version'] || $last['event_id'] !== $r['event_id']) {
@@ -118,7 +125,10 @@ final readonly class StatementAccountingSources
         }
         $d = $r['definition'];
         $journalEvent = null;
-        if ($d['journal_id'] !== null) {
+        if (isset($d['existing_journal'])) {
+            $j = $this->ledger->links()->verify($d, $budget, true);
+            $journalEvent = $j['event_id'];
+        } elseif ($d['journal_id'] !== null) {
             $page = $budget->page($this->history, new StreamReference(new JournalId($d['journal_id']), 'journal'));
             $stored = $page->events[0] ?? null;
             if (

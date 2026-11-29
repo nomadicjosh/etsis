@@ -5,6 +5,40 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'association_recorded' => trans('Association decision recorded'),
+    'accounting_treatment' => trans('Accounting treatment'),
+    'post_new' => trans('Post new accounting'),
+    'associate_existing' => trans('Associate an earlier manual journal'),
+    'existing_journal' => trans('Earlier manual journal'),
+    'existing_confirmed' => trans(
+        'I verified this exact earlier journal accounts for this provider item and ' .
+        'has no other active association.'
+    ),
+    'existing_help' => trans(
+        'Select the exact manual journal already posted for this item. Its date, ' .
+        'currency and complete lines must match. Association records a link and ' .
+        'posts no money.'
+    ),
+    'existing_unavailable' => trans('Unavailable for association'),
+    'existing_more' => trans('More recorded journals'),
+    'existing_choose' => trans('Choose a recorded journal'),
+    'existing_zero' => trans('A zero-cost source requires no journal association.'),
+    'existing_amounts' => trans('Original journal amounts already posted'),
+    'association_review' => trans('Proposed journal association'),
+    'associated' => trans('Earlier journal associated'),
+    'unlinked' => trans('Journal association removed'),
+    'unlink' => trans('Remove journal association'),
+    'unlink_help' => trans(
+        'Remove this association while preserving the original manual journal and ' .
+        'its money effects. Resolve the original accounting separately when needed, ' .
+        'then deliberately review a replacement.'
+    ),
+    'existing_changed' => trans(
+        'The associated manual journal changed or was reversed. Review the ' .
+        'association and original accounting.'
+    ),
+    'original_date' => trans('Original journal date'),
+
     'close_retained' => trans('View retained certification'),
     'close_current' => trans('Back to current certification'),
     'close_historical' => trans(

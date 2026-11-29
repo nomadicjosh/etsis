@@ -54,6 +54,12 @@ final readonly class ProcessorSettlementController
         );
     }
 
+    public function journals(ServerRequest $request): ResponseInterface
+    {
+        $f = new FormInput($request->getQueryParams());
+        return $this->json($this->service->journalChoices($f->text('currency', 3), $f->optionalId('after')));
+    }
+
     public function show(string $id): ResponseInterface
     {
         return $this->json($this->service->show(new EntityId($id)));
@@ -74,20 +80,26 @@ final readonly class ProcessorSettlementController
     public function review(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json(
-            $this->service->review(
-                $f->text("source_token", 32768),
-                [
-                    "asset_id" => $f->optionalId("asset_id")?->value,
-                    "expense_id" => $f->optionalId("expense_id")?->value,
-                    "bank_id" => $f->optionalId("bank_id")?->value,
-                    "posted_on" => $f->date("posted_on")->format("Y-m-d"),
-                    "bank_reference" => $f->optionalText("bank_reference"),
-                    "unrecorded" => $f->boolean("unrecorded"),
-                ],
-                $f->bodyText("reason"),
-            ),
-        );
+        $journal = $f->optionalId('existing_journal_id');
+        $input = [
+            'asset_id' => $f->optionalId('asset_id')?->value,
+            'expense_id' => $f->optionalId('expense_id')?->value,
+            'bank_id' => $f->optionalId('bank_id')?->value,
+            'posted_on' => $f->date('posted_on')->format('Y-m-d'),
+            'bank_reference' => $f->optionalText('bank_reference'),
+            'unrecorded' => $f->boolean('unrecorded'),
+            'existing_confirmed' => $journal !== null && $f->requiredBoolean('existing_confirmed'),
+        ];
+        return $this->json($journal === null ? $this->service->review(
+            $f->text('source_token', 32768),
+            $input,
+            $f->bodyText('reason')
+        ) : $this->service->reviewAssociation(
+            $f->text('source_token', 32768),
+            $input,
+            $f->bodyText('reason'),
+            $journal
+        ));
     }
 
     public function correction(

@@ -25,6 +25,8 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use DomainException;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class SettlementService
 {
     public const string MANAGE = "sis:payments:reconcile";
@@ -201,6 +203,9 @@ final readonly class SettlementService
             throw new ConcurrentModificationException();
         }
         $result["lines"] = $this->lineSummary($result["definition"]);
+        if (isset($result['definition']['existing_journal'])) {
+            $result['existing_journal_current'] = $this->settlements->links()->current($result['definition']);
+        }
         $this->actor($actor);
         return $result;
     }
@@ -277,10 +282,38 @@ final readonly class SettlementService
         );
     }
 
-    public function review(
+    public function journalChoices(string $currency, ?EntityId $after = null): array
+    {
+        $actor = $this->actor();
+        new \Domain\Finance\ValueObject\Money(0, $currency);
+        $rows = $this->settlements->records->journals($currency, $after);
+        $budget = StatementAccountingSources::budget();
+        $items = [];
+        foreach (array_slice($rows, 0, 20) as $row) {
+            $j = $this->settlements->links()->journal(new EntityId($row['id']), $budget);
+            $state = $this->settlements->links()->load(new EntityId($row['id']), $budget);
+            $items[] = array_intersect_key($j, array_flip(['id', 'reference', 'currency', 'posted_on'])) +
+            ['available' => $j['eligible'] && !($state['definition']['linked'] ?? false) && $state['version'] < 64];
+        }
+        $this->actor($actor);
+        return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+    }
+
+    public function review(string $sourceToken, array $input, string $reason): array
+    {
+        return $this->prepare($sourceToken, $input, $reason, null);
+    }
+
+    public function reviewAssociation(string $sourceToken, array $input, string $reason, EntityId $journal): array
+    {
+        return $this->prepare($sourceToken, $input, $reason, $journal);
+    }
+
+    private function prepare(
         string $sourceToken,
         array $input,
         string $reason,
+        ?EntityId $journal,
     ): array {
         $actor = $this->actor();
         $p = $this->open($sourceToken, "settlement.source", $actor);
@@ -295,7 +328,8 @@ final readonly class SettlementService
                     $old["version"] >= 64 ||
                     LedgerSchema::hash($old["definition"]["source"]) !==
                         LedgerSchema::hash($s))) ||
-            ($input["unrecorded"] ?? false) !== true
+            ($journal === null ? ($input["unrecorded"] ?? false) !== true :
+                ($input["existing_confirmed"] ?? false) !== true)
         ) {
             throw new ConcurrentModificationException();
         }
@@ -345,6 +379,10 @@ final readonly class SettlementService
             "action" => "reconcile",
             "reverses" => null,
         ];
+        if ($journal !== null) {
+            $d['existing_journal'] = $this->settlements->links()->prepare($d, $journal);
+            $d['journal_id'] = $journal->value;
+        }
         return $this->issue($d, $old["version"] ?? 0, $book, $reason, $actor);
     }
 
@@ -366,8 +404,11 @@ final readonly class SettlementService
         $d = $r["definition"];
         $d["action"] = "correct";
         $d["reverses"] = $r["event_id"];
-        $d["journal_id"] =
-        $d["journal_id"] === null ? null : EntityId::generate()->value;
+        if (isset($d['existing_journal']) && $date !== $d['posted_on']) {
+            throw new \InvalidArgumentException(trans('Retain the original associated journal date.'));
+        }
+        $d["journal_id"] = isset($d['existing_journal']) ? $d['journal_id'] :
+        ($d["journal_id"] === null ? null : EntityId::generate()->value);
         $d["posted_on"] = $date;
         $book =
         $this->control->book($d["source"]["currency"]) ??
@@ -388,7 +429,9 @@ final readonly class SettlementService
                 "A reconciliation cannot post in the future.",
             );
         }
-        $this->control->accounting($d["source"]["currency"], $d["posted_on"]);
+        if (!isset($d['existing_journal'])) {
+            $this->control->accounting($d["source"]["currency"], $d["posted_on"]);
+        }
         $reason = $this->commands->reason($reason);
         $p = [
             "purpose" => "settlement.review",
@@ -411,6 +454,9 @@ final readonly class SettlementService
 
     private function lineSummary(array $d): array
     {
+        if (isset($d['existing_journal']) && $d['action'] === 'correct') {
+            return [];
+        }
         return array_map(
             static fn(\Domain\Finance\LedgerLine $line): array => [
                 "account_id" => $line->accountId->value,
@@ -497,6 +543,7 @@ final readonly class SettlementService
             $operation,
             $id,
         ): array {
+            $this->roles->lock();
             $this->control->records->lock();
             $this->actor($actor);
             $accepted = $this->accepted($p, $actor);
@@ -573,23 +620,35 @@ final readonly class SettlementService
                     }
                 }
             }
-            $accounting = $this->control->accounting(
-                $d["source"]["currency"],
-                $d["posted_on"],
+            $existing = isset($d['existing_journal']);
+            if ($existing && $d['action'] === 'reconcile') {
+                $reference = $this->settlements->links()->prepare($d, new EntityId($d['journal_id']));
+                if (LedgerSchema::hash($reference) !== LedgerSchema::hash($d['existing_journal'])) {
+                    throw new ConcurrentModificationException();
+                }
+            } elseif ($existing) {
+                $this->settlements->links()->verify($d, current: false);
+            }
+            $accounting = $existing ? null : $this->control->accounting(
+                $d['source']['currency'],
+                $d['posted_on']
             );
             $context = new EventContext(
                 $actor,
-                new \DateTimeImmutable($d["posted_on"] . "T00:00:00+00:00"),
+                $existing ? $this->clock->now() : new \DateTimeImmutable($d["posted_on"] . "T00:00:00+00:00"),
                 $operation,
                 reason: $p["reason"],
             );
+            if ($existing) {
+                $this->settlements->links()->record($d, $context);
+            }
             $saved = $this->settlements->record(
                 $id,
                 $d,
                 $p["version"],
                 $context,
             );
-            if ($d["journal_id"] !== null) {
+            if (!$existing && $d["journal_id"] !== null) {
                 $accounting["source"] = [
                     "kind" => "processor_settlement",
                     "settlement_id" => $id->value,
@@ -612,6 +671,9 @@ final readonly class SettlementService
             );
             $this->fresh($p);
             $this->actor($actor);
+            if ($existing) {
+                $this->settlements->links()->verify($d, current: $d['action'] === 'reconcile');
+            }
             $final = $this->settlements->load($id);
             if ($final["event_id"] !== $saved["event_id"]) {
                 throw new ConcurrentModificationException();

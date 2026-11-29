@@ -32,6 +32,7 @@ final class EventClassMap
             \Domain\Aid\Event\AidPackageWasRecorded::class,
             \Domain\Aid\Event\IsirActionWasRecorded::class,
             \Domain\Payments\Event\ProcessorSettlementWasRecorded::class,
+            \Domain\Payments\Event\ProcessorJournalLinkWasRecorded::class,
             \Domain\Payments\Event\StatementCertificationWasRecorded::class,
             \Domain\Payments\Event\PayerLinkWasRecorded::class,
             \Domain\Payments\Event\PaymentCheckoutWasStarted::class,

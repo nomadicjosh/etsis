@@ -146,7 +146,20 @@ final class SettlementSchema
             "journal_id",
             "action",
             "reverses",
+            ...(array_key_exists('existing_journal', $d) ? ['existing_journal'] : []),
         ]);
+        if (array_key_exists('existing_journal', $d)) {
+            $j = $d['existing_journal'];
+            LedgerSchema::keys($j, ['event_id', 'link_version', 'reference']);
+            new EntityId($j['event_id']);
+            if (
+                $d['journal_id'] === null || !is_int($j['link_version']) || $j['link_version'] < 1 ||
+                $j['link_version'] > 63 || $j['link_version'] % 2 !== 1 || !is_string($j['reference']) ||
+                preg_match('/^[A-Z0-9][A-Z0-9._\\/-]{0,79}$/D', $j['reference']) !== 1
+            ) {
+                throw new InvalidArgumentException();
+            }
+        }
         self::source($d["source"]);
         new EntityId($d["connection_id"]);
         self::date($d["posted_on"]);

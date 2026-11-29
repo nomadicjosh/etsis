@@ -17841,3 +17841,75 @@ msgstr ""
 
 msgid "Viewing an earlier accounting certification. Review the latest status before taking action."
 msgstr ""
+
+msgid "A zero-cost source requires no journal association."
+msgstr ""
+
+msgid "Accounting treatment"
+msgstr ""
+
+msgid "Associate an earlier manual journal"
+msgstr ""
+
+msgid "Association decision recorded"
+msgstr ""
+
+msgid "Choose a genuine recorded manual journal."
+msgstr ""
+
+msgid "Choose a recorded journal"
+msgstr ""
+
+msgid "Choose an available matching manual journal with known accounting history."
+msgstr ""
+
+msgid "Earlier journal associated"
+msgstr ""
+
+msgid "Earlier manual journal"
+msgstr ""
+
+msgid "I verified this exact earlier journal accounts for this provider item and has no other active association."
+msgstr ""
+
+msgid "Journal association removed"
+msgstr ""
+
+msgid "More recorded journals"
+msgstr ""
+
+msgid "Original journal amounts already posted"
+msgstr ""
+
+msgid "Original journal date"
+msgstr ""
+
+msgid "Post new accounting"
+msgstr ""
+
+msgid "Proposed journal association"
+msgstr ""
+
+msgid "Remove journal association"
+msgstr ""
+
+msgid "Remove this association while preserving the original manual journal and its money effects. Resolve the original accounting separately when needed, then deliberately review a replacement."
+msgstr ""
+
+msgid "Retain the original associated journal date."
+msgstr ""
+
+msgid "Select the exact manual journal already posted for this item. Its date, currency and complete lines must match. Association records a link and posts no money."
+msgstr ""
+
+msgid "The associated manual journal changed or was reversed. Review the association and original accounting."
+msgstr ""
+
+msgid "The associated manual journal is no longer active."
+msgstr ""
+
+msgid "The original journal lines must exactly match this provider item and its accounts."
+msgstr ""
+
+msgid "Unavailable for association"
+msgstr ""

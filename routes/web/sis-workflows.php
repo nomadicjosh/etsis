@@ -1525,6 +1525,8 @@ return static function (Psr7Router $router): void {
     $router->map(['GET'], '/sis/settlements/', [$settlements, 'directory'])->name('sis.settlements.directory');
     $router->map(['GET'], '/sis/settlements/connections/', [$settlements, 'connections'])
         ->name('sis.settlements.connections');
+    $router->map(['GET'], '/sis/settlements/journals/', [$settlements, 'journals'])
+        ->name('sis.settlements.journals');
     $router->map(['GET'], '/sis/settlements/accounts/', [$settlements, 'accounts'])->name('sis.settlements.accounts');
     $router->map(['POST'], '/sis/settlements/inspect/', [$settlements, 'inspect'])->name('sis.settlements.inspect');
     $router->map(['POST'], '/sis/settlements/review/', [$settlements, 'review'])->name('sis.settlements.review');

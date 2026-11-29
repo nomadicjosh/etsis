@@ -58,14 +58,15 @@ window.createProcessorSettlements = function (ui) {
         }
         return card(L.source, list);
     }
-    function definitionDetails(d, lines = []) {
+    function definitionDetails(d, lines = [], proposed = false) {
+        const existing = !!d.existing_journal, effects = existing ? L.existing_amounts : L.effects;
         const list = node("dl", { class: "detail-list text-break" });
         for (const [key, label] of [["asset", L.asset], ["expense", L.expense], ["bank", L.bank]]) {
             if (d[key]) list.append(node("dt", {}, label), node("dd", {}, `${d[key].code} · ${d[key].title}`));
         }
-        list.append(node("dt", {}, L.date), node("dd", {}, d.posted_on));
+        list.append(node("dt", {}, existing ? L.original_date : L.date), node("dd", {}, d.posted_on));
         if (d.bank_reference) list.append(node("dt", {}, L.bank_reference), node("dd", {}, d.bank_reference));
-        const table = node("table", { class: "table table-sm align-middle mb-0" }, node("caption", { class: "visually-hidden" }, L.effects),
+        const table = node("table", { class: "table table-sm align-middle mb-0" }, node("caption", { class: "visually-hidden" }, effects),
             node("thead", {}, node("tr", {}, ...[L.account, L.debit, L.credit].map(label => node("th", { scope: "col" }, label)))));
         const rows = node("tbody");
         for (const line of lines) {
@@ -75,7 +76,10 @@ window.createProcessorSettlements = function (ui) {
                 node("td", { class: "text-end" }, line.minor < 0 ? money(-line.minor, d.source.currency) : "")));
         }
         table.append(rows);
-        return card(L.review_title, list, ...(d.journal_id === null ? [text(L.zero)] : [node("div", { class: "table-scroll table-responsive", tabIndex: 0, role: "region", "aria-label": L.effects }, table)]));
+        return card(existing ? (d.action === 'correct' ? L.unlinked : proposed ? L.association_review : L.associated) : L.review_title,
+            list, ...(existing ? [text(d.existing_journal.reference), text(d.action === 'correct' ? L.unlink_help : L.existing_help)] : []),
+            ...(d.journal_id === null ? [text(L.zero)] : existing && d.action === 'correct' ? [] :
+                [node('div', { class: 'table-scroll table-responsive', tabIndex: 0, role: 'region', 'aria-label': effects }, table)]));
     }
     async function open(after = null, back = null) {
         const body = surface(L.title);
@@ -137,7 +141,7 @@ window.createProcessorSettlements = function (ui) {
                         if (body.isConnected) { ui.notify(L.saved); await after(saved); }
                     } catch (error) { proof = null; panel.replaceChildren(); throw error; }
                 }, "check2-circle", true);
-                panel.replaceChildren(definitionDetails(r.definition, r.lines), card(L.reason, text(r.reason), confirm)); confirm.focus();
+                panel.replaceChildren(definitionDetails(r.definition, r.lines, true), card(L.reason, text(r.reason), confirm)); confirm.focus();
             }, submit);
         });
     }
@@ -156,38 +160,85 @@ window.createProcessorSettlements = function (ui) {
             field(form, "bank_reference", L.bank_reference); form.append(text(L.bank_help));
         }
         if (!body.isConnected) return;
-        field(form, "posted_on", L.date, new Date().toISOString().slice(0, 10), "date");
+        const postedOn = field(form, "posted_on", L.date, new Date().toISOString().slice(0, 10), "date");
         field(form, "reason", L.reason, "", "textarea");
         const id = `settlement-unrecorded-${++serial}`, check = node("input", { type: "checkbox", id, name: "unrecorded", class: "form-check-input", required: true });
         form.append(node("div", { class: "form-check mb-3" }, check, node("label", { class: "form-check-label", for: id }, L.unrecorded)));
+        const association = manualJournalForm(form, body, source, check, postedOn);
         reviewable(body, form, values => call(body, "/sis/settlements/review/", "POST",
-            { ...values, unrecorded: check.checked, source_token: source.source_token }), saved => record(saved.id, back));
+            { ...values, ...association(), unrecorded: check.checked, source_token: source.source_token }), saved => record(saved.id, back));
+    }
+    function manualJournalForm(form, body, source, unrecorded, postedOn) {
+        const modeId = `settlement-mode-${++serial}`, journalId = `settlement-existing-${++serial}`;
+        const canAssociate = source.source.kind === 'payout' || (source.source.kind === 'provider_fee' ? source.source.net_minor !== 0 : source.source.fee_minor !== 0);
+        const mode = node('select', { id: modeId, class: 'form-select' },
+            node('option', { value: 'post' }, L.post_new), node('option', { value: 'associate', disabled: !canAssociate }, L.associate_existing));
+        if (!canAssociate) form.append(text(L.existing_zero));
+        form.append(node('div', { class: 'mb-3' }, node('label', { for: modeId, class: 'form-label' }, L.accounting_treatment), mode));
+        const wrap = node('section', { class: 'card card-body bg-white border mb-3' }, text(L.existing_help));
+        const journal = node('select', { id: journalId, class: 'form-select' }, node('option', { value: '' }, L.existing_choose));
+        wrap.append(node('div', { class: 'mb-3' }, node('label', { for: journalId, class: 'form-label' }, L.existing_journal), journal));
+        const key = `settlement-existing-attest-${++serial}`, confirmed = node('input', { id: key, type: 'checkbox', class: 'form-check-input' });
+        wrap.append(node('div', { class: 'form-check mb-3' }, confirmed, node('label', { for: key, class: 'form-check-label' }, L.existing_confirmed)));
+        const more = button(L.existing_more, async () => { await load(); }, 'chevron-down'); wrap.append(more); form.append(wrap);
+        let loaded = false, after = null;
+        async function load() {
+            const r = await call(body, `/sis/settlements/journals/?currency=${encodeURIComponent(source.source.currency)}${after ? `&after=${encodeURIComponent(after)}` : ''}`);
+            if (!body.isConnected) return;
+            for (const j of r.items) journal.append(node('option', { value: j.id, disabled: !j.available, 'data-date': j.posted_on },
+                `${j.reference} · ${j.posted_on}${j.available ? '' : ` · ${L.existing_unavailable}`}`));
+            loaded = true; after = r.next_after; more.hidden = !after;
+        }
+        function sync() {
+            const existing = mode.value === 'associate'; wrap.hidden = !existing;
+            journal.disabled = !existing; journal.required = existing;
+            confirmed.disabled = !existing; confirmed.required = existing;
+            unrecorded.disabled = existing; unrecorded.required = !existing;
+            unrecorded.parentElement.hidden = existing; postedOn.readOnly = existing;
+            form.querySelector(`label[for="${postedOn.id}"]`).textContent = existing ? L.original_date : L.date;
+            if (existing) postedOn.value = journal.selectedOptions[0]?.dataset.date || '';
+        }
+        mode.addEventListener('change', () => task(async () => {
+            confirmed.checked = false; unrecorded.checked = false; sync();
+            if (mode.value === 'associate' && !loaded) await load();
+            if (body.isConnected) sync();
+        }, mode));
+        journal.addEventListener('change', () => { confirmed.checked = false; sync(); });
+        sync();
+        return () => mode.value === 'associate' ? { existing_journal_id: journal.value, existing_confirmed: confirmed.checked } : {};
     }
     async function record(id, back = () => open()) {
         const body = surface(L.record); body.append(button(L.back, back, "arrow-left"));
         const r = await call(body, `/sis/settlements/${encodeURIComponent(id)}/`);
         if (!body.isConnected) return;
         const d = r.definition;
-        body.append(text(d.action === "correct" ? L.corrected : L.reconcile), sourceDetails(d.source), definitionDetails(d, r.lines), card(L.reason, text(r.reason)));
+        body.append(text(d.existing_journal ? (d.action === 'correct' ? L.unlinked : L.associated) : d.action === "correct" ? L.corrected : L.reconcile), sourceDetails(d.source), definitionDetails(d, r.lines), card(L.reason, text(r.reason)));
+        if (d.existing_journal && r.recorded_at) body.append(text(`${L.association_recorded}: ${r.recorded_at}`));
+        if (d.existing_journal && d.action === 'reconcile' && r.existing_journal_current === false) {
+            body.append(node('p', { class: 'alert alert-warning', role: 'status' }, L.existing_changed));
+        }
         if (r.statement_close_id) body.append(button(L.close_open, () => certification(r.statement_close_id, () => record(id, back)), 'clipboard-check'));
         if (d.journal_id) body.append(button(L.journal, () => ui.openRecord("journals", { id: d.journal_id, currency: d.source.currency },
             { backLabel: L.back_record, back: () => record(id, back) }), "journal-text"));
         if (r.history?.length > 1) {
             const history = card(L.history);
             for (const old of r.history.slice(0, -1).reverse()) history.firstElementChild.append(node("section", { class: "bg-white border rounded p-3 mb-2" },
-                node("h4", { class: "h6" }, `${old.posted_on} · ${old.action === "correct" ? L.corrected : L.reconcile}`),
-                text(old.reason), ...(old.journal_id ? [button(L.earlier_journal, () => ui.openRecord("journals", { id: old.journal_id, currency: d.source.currency },
+                node("h4", { class: "h6" }, `${old.posted_on} · ${old.existing_journal ? (old.action === "correct" ? L.unlinked : L.associated) : old.action === "correct" ? L.corrected : L.reconcile}`),
+                text(old.reason), ...(old.existing_journal && old.recorded_at ? [text(`${L.association_recorded}: ${old.recorded_at}`)] : []), ...(old.journal_id ? [button(L.earlier_journal, () => ui.openRecord("journals", { id: old.journal_id, currency: d.source.currency },
                     { backLabel: L.back_record, back: () => record(id, back) }), "journal-text")] : [])));
             body.append(history);
         }
         if (r.version < 64 && d.action === "reconcile") {
-            body.append(ui.actionMenu(L.more_actions, [{ label: L.correct, icon: "arrow-counterclockwise", run: () => correction(r, back) }]));
+            body.append(ui.actionMenu(L.more_actions, [{ label: d.existing_journal ? L.unlink : L.correct, icon: d.existing_journal ? "link-45deg" : "arrow-counterclockwise", run: () => correction(r, back) }]));
         } else if (r.version < 64) body.append(button(L.again, () => inspect(() => record(id, back)), "arrow-repeat"));
     }
     async function correction(r, back) {
-        const body = surface(L.correct), form = node("form", { class: "card card-body bg-white border" });
-        body.append(button(L.back_record, () => record(r.id, back), "arrow-left"), text(L.correct_help), sourceDetails(r.definition.source), form);
-        field(form, "posted_on", L.date, new Date().toISOString().slice(0, 10), "date");
+        const existing = !!r.definition.existing_journal;
+        const body = surface(existing ? L.unlink : L.correct), form = node("form", { class: "card card-body bg-white border" });
+        body.append(button(L.back_record, () => record(r.id, back), "arrow-left"), text(existing ? L.unlink_help : L.correct_help), sourceDetails(r.definition.source), form);
+        const date = field(form, 'posted_on', existing ? L.original_date : L.date,
+            existing ? r.definition.posted_on : new Date().toISOString().slice(0, 10), 'date');
+        date.readOnly = existing;
         field(form, "reason", L.reason, "", "textarea");
         reviewable(body, form, values => call(body, `/sis/settlements/${encodeURIComponent(r.id)}/correct/`, "POST",
             { ...values, version: r.version }), saved => record(saved.id, back));

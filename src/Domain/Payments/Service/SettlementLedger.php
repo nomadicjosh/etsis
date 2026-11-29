@@ -32,7 +32,7 @@ final readonly class SettlementLedger
         );
     }
 
-    public function load(EntityId $id): ?array
+    public function load(EntityId $id, ?\Domain\Shared\EventSourcing\HistoryReadBudget $budget = null): ?array
     {
         $row = $this->records->find($id);
         $stored = $this->history->latest($this->stream($id));
@@ -64,6 +64,9 @@ final readonly class SettlementLedger
         ) {
             throw new CorruptHistoryException();
         }
+        if (isset($d['existing_journal'])) {
+            $this->links()->verify($d, $budget, context: $stored->context);
+        }
         return [
             "id" => $id->value,
             "version" => (int) $row["version"],
@@ -71,7 +74,13 @@ final readonly class SettlementLedger
             "definition" => $d,
             "reason" => $stored->context->reason,
             "actor_id" => $stored->context->actor->value,
+            "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
         ];
+    }
+
+    public function links(): ProcessorJournalLinks
+    {
+        return new ProcessorJournalLinks($this->records, $this->history);
     }
 
     public function history(EntityId $id, ?\Domain\Shared\EventSourcing\HistoryReadBudget $budget = null): array
@@ -129,8 +138,10 @@ final readonly class SettlementLedger
                     "version" => $n,
                     "event_id" => (string) $stored->event->eventId(),
                     "action" => $d["action"],
+                    "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
                     "posted_on" => $d["posted_on"],
                     "journal_id" => $d["journal_id"],
+                    ...(isset($d['existing_journal']) ? ['existing_journal' => $d['existing_journal']] : []),
                     "reason" => $stored->context->reason,
                 ];
                 $prior = $d;

@@ -84,6 +84,7 @@ try {
                 'check-tuition-refunds',
                 'check-payment-plans',
                 'check-processor-settlements',
+                'check-journal-associations',
                 'check-institutional-aid',
                 'check-sap-appeals',
                 'check-sap-coursework',
@@ -557,6 +558,20 @@ try {
             $httpSis = $aidFixture->g->sis;
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/AidBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-journal-associations') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/JournalAssociationFixture.php';
+            $associationFixture = new \Tests\Support\JournalAssociationFixture();
+            $httpSis = $associationFixture->f->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(\Domain\Payments\Service\SettlementGateway::class,
+                static fn() => $associationFixture->f->provider);
+            $app->delegate(\Domain\Payments\Service\GatewayPolicy::class,
+                static fn() => $associationFixture->f->g->policy);
+            $app->delegate(\Domain\Communications\Service\MessageCipher::class,
+                static fn() => $associationFixture->f->g->campus->cipher);
+            require __DIR__ . '/JournalAssociationBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-processor-settlements') {
             $kernel->bootstrap();

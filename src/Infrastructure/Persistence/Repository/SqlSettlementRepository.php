@@ -24,6 +24,22 @@ final readonly class SqlSettlementRepository implements SettlementRepository
         )[0] ?? null;
     }
 
+    public function journal(EntityId $id): ?array
+    {
+        return $this->sql->rows('sis_journals', ['id' => $id->value], 1)[0] ?? null;
+    }
+
+    public function journals(string $currency, ?EntityId $after = null): array
+    {
+        $q = $this->sql->quote(...);
+        return $this->sql->fetch(
+            'SELECT * FROM ' . $q('sis_journals') . ' WHERE ' . $q('currency') . ' = ?' .
+            ($after === null ? '' : ' AND ' . $q('id') . ' > ?') . ' ORDER BY ' . $q('id'),
+            $after === null ? [$currency] : [$currency, $after->value],
+            21
+        );
+    }
+
     public function page(?EntityId $after = null): array
     {
         $q = $this->sql->quote(...);
