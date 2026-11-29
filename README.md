@@ -1,5 +1,22 @@
 # etSIS
 
+eduTrac SIS (etSIS) brings admissions, student records, registration and billing together to help colleges and universities spend less time chasing information and more time supporting students.
+
+## The eduTrac SIS Difference
+
+A student's record tells a story that matters long after graduation. When a grade is corrected, etSIS keeps the earlier grade, who approved the correction and why. The course and program rules used for their studies also stay with their record when requirements change. Your staff can answer questions with a clear account of what happened, even years later.
+
+Benefits for your institution:
+
+- **Less repeat paperwork.** An applicant who becomes a student, or a student who later becomes an employee, keeps their existing record. Staff can build on information already provided.
+- **Offices working together.** Admissions, registrar and finance teams can follow decisions and next steps across departments, making it easier to pick up where a colleague left off.
+- **Clearer answers for students.** Students can check their applications, progress toward graduation and bills themselves, with fewer routine calls and visits to campus offices.
+- **Policies that fit your institution.** Set your own academic requirements, grading rules and tuition policies, and apply them consistently.
+- **Control over sensitive information.** Choose who can view or change private records according to their responsibilities. Students have private access to their own information.
+- **More choice for the future.** Choose your hosting and support arrangements, and adapt the software as your institution's needs change.
+
+Explore the [development roadmap](docs/development-roadmap.md) to see what is available and what is still being built.
+
 Use the [etSIS system glossary](docs/glossary.md) for plain-language definitions of academic, financial and technical terms used throughout these guides.
 
 ## Version 10 - A New Beginning
@@ -8,7 +25,7 @@ Configure optional [application and official transcript fees](docs/service-fees.
 
 ## Alpha development
 
-The application is in active alpha. Breaking changes and necessary database migrations are expected. We evolve one current domain model instead of maintaining a new class for each development-era field addition. Release compatibility will be stabilized during release-candidate planning. Historical publications and student/financial decisions remain distinct, preserved facts.
+etSIS is currently an early development release for evaluation and testing. It is not yet a production release. Setup and configuration may change between updates, so use a separate test installation when exploring whether it fits your institution.
 
 ## Install and setup for alpha testing
 

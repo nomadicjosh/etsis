@@ -875,8 +875,9 @@ Payment plans allow students to pay their invoices in installments. A payment pl
   - [x] [Choose an enabled named Stripe connection by currency](payment-gateways.md#assign-payment-purposes) independently for student-account, application and official-transcript payments; review assignment/removal and preserve outstanding sessions. Additional provider adapters and donations remain open in the parent feature.
 
 ## 12. The eduTrac SIS Difference
-- [ ] Near the top of the main `README.md`, add a heading `The eduTrac SIS Difference`. etSIS is built using event sourcing which is unlike other SIS systems that are just a single source of truth system with audit logs. Under the `The eduTrac SIS Difference` heading, give a brief understanding of the primary benefit that etSIS brings to the table and what makes it unique.
-- [ ] Then give a short list of 6 other strong benefits (not features) of using etSIS.
+
+- [x] Add [The eduTrac SIS Difference](../README.md#the-edutrac-sis-difference) near the top of the main README for non-technical institutional decision-makers: explain preserved student history through a grade-correction example, without requiring architecture knowledge. Include a plain-language development-status notice and roadmap link. Avoid unsupported claims about every other SIS or completed release readiness.
+- [x] Give six additional benefits in everyday language: less repeat paperwork, offices working together, clearer answers for students, room for institutional policies, care with private information and future hosting/support choices.
 
 **Managed hosting boundary:** the separate hosting-service assessment recommends independent SIS installations and institutional databases, with an external customer/provisioning control plane. No core multi-tenancy section, shared academic database or institution keys on SIS tables are planned. The assessment is a design, not implemented provisioning or completion of the S3/backup items above.
 
