@@ -18290,3 +18290,111 @@ msgstr ""
 
 msgid "Verify the catalog cohort and recorded load required by the SAP schedule."
 msgstr ""
+
+
+msgid "Academic-year SAP rules"
+msgstr ""
+
+
+msgid "Academic-year applicability review"
+msgstr ""
+
+
+msgid "At or after the end of the second academic year"
+msgstr ""
+
+
+msgid "Before the end of the second academic year"
+msgstr ""
+
+
+msgid "Choose the reviewed program length; programs of one academic year or less require payment-period reviews."
+msgstr ""
+
+
+msgid "Determine the stage at the selected review-period end. Review actual enrollment and the institution’s academic-year and payment-period rules. Do not infer this stage from credits, class level, elapsed calendar time or catalog cohort. Use a non-sensitive reference to the review held in the approved system."
+msgstr ""
+
+
+msgid "GPA consistent with graduation requirements"
+msgstr ""
+
+
+msgid "I verified the actual academic-year stage and required evaluation calendar."
+msgstr ""
+
+
+msgid "Institutional C-equivalent GPA"
+msgstr ""
+
+
+msgid "More than one, up to two academic years"
+msgstr ""
+
+
+msgid "More than two academic years"
+msgstr ""
+
+
+msgid "One academic year or less"
+msgstr ""
+
+
+msgid "Private academic-year review reference"
+msgstr ""
+
+
+msgid "Programs of one academic year or less require payment-period reviews."
+msgstr ""
+
+
+msgid "Publish a second-year qualitative standard for this program."
+msgstr ""
+
+
+msgid "Publish academic-year applicability"
+msgstr ""
+
+
+msgid "Publish the institution’s numeric C-equivalent or graduation-consistent GPA threshold."
+msgstr ""
+
+
+msgid "Publish the institution’s reviewed program length and numeric GPA standard. Programs of one academic year or less require payment-period reviews. Programs longer than two academic years need a C-equivalent or graduation-consistent standard. Credits and cohort years do not establish completed academic years."
+msgstr ""
+
+
+msgid "Record the academic-year stage and calendar review."
+msgstr ""
+
+
+msgid "Reviewed program length in academic years"
+msgstr ""
+
+
+msgid "Reviewed student academic-year stage"
+msgstr ""
+
+
+msgid "Second-year GPA standard"
+msgstr ""
+
+
+msgid "Second-year checkpoint does not apply to this program length"
+msgstr ""
+
+
+msgid "Second-year minimum GPA"
+msgstr ""
+
+
+msgid "Second-year qualitative basis"
+msgstr ""
+
+
+msgid "The second-year GPA checkpoint does not apply at this review."
+msgstr ""
+
+
+msgid "Verify the student’s actual academic-year stage and required evaluation calendar."
+msgstr ""

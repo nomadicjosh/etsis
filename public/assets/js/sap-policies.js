@@ -49,6 +49,11 @@ window.createSapPolicies = function (ui) {
     }
     function assessment(d) {
         const wrap = node('div'), b = d.result.progression;
+        const y = d.result.academic_years;
+        if (y) wrap.append(card(L.year_review, text(`${L.program_years}: ${L[y.program_length]}`),
+            text(`${L.year_stage}: ${L[y.stage]}`),
+            text(y.second_year_applies ? `${L.year_minimum}: ${decimal(y.minimum_gpa_milli)}` : L.year_not_due),
+            ...(y.second_year_applies ? [text(`${L.year_result}: ${y.second_year_met === null ? L.unknown : y.second_year_met ? L.met : L.not_met}`)] : [])));
         if (b) wrap.append(card(L.applied_band, text(`${L[b.basis]}: ${decimal(b.credits_milli)}`),
             text(`${L.from_credits}: ${decimal(b.from_milli)}`), text(`${L.before_credits}: ${decimal(b.until_milli)}`),
             text(`${L.minimum_gpa}: ${decimal(b.minimum_gpa_milli)}`), text(`${L.pace}: ${b.pace_numerator}/${b.pace_denominator}`)));
@@ -62,6 +67,57 @@ window.createSapPolicies = function (ui) {
                 applicability(d.selection.categories || visible(d.selection.applicability))));
         }
         return wrap;
+    }
+    function yearPolicy(p) {
+        const y = p.academic_years;
+        if (!y) return node('div');
+        return card(L.year_policy, text(`${L.program_years}: ${L[y.program_length]}`),
+            ...(y.second_year ? [text(`${L.year_basis}: ${L[y.second_year.basis]}`),
+                text(`${L.year_minimum}: ${decimal(y.second_year.minimum_gpa_milli)}`)] : []), text(L.year_help));
+    }
+    function yearPolicyEditor(form, d, field, select, frequency) {
+        const enabled = check(form, L.enable_years, !!d?.academic_years), section = card(L.year_policy, text(L.year_help));
+        form.append(section);
+        const length = select(section, L.program_years, ['one_or_less', 'over_one_through_two', 'over_two']
+            .map(value => ({ value, label: L[value] })), d?.academic_years?.program_length || '');
+        const basis = select(section, L.year_basis, ['c_equivalent', 'graduation_consistent']
+            .map(value => ({ value, label: L[value] })), d?.academic_years?.second_year?.basis || '');
+        const gpa = field(section, L.year_minimum, d?.academic_years?.second_year ? decimal(d.academic_years.second_year.minimum_gpa_milli) : '', 'number');
+        gpa.min = '0.001'; gpa.max = '10'; gpa.step = '0.001';
+        function sync() {
+            section.hidden = !enabled.checked; length.disabled = !enabled.checked; length.required = enabled.checked;
+            frequency.setCustomValidity(enabled.checked && length.value === 'one_or_less' && frequency.value !== 'payment_period' ? L.year_cadence : '');
+            for (const c of [basis, gpa]) { c.disabled = !enabled.checked || length.value !== 'over_two'; c.required = !c.disabled; c.parentElement.hidden = c.disabled; }
+        }
+        enabled.addEventListener('change', sync); length.addEventListener('change', sync); frequency.addEventListener('change', sync); sync();
+        return () => ({ academic_years_enabled: enabled.checked, ...(enabled.checked ? { program_years: length.value,
+            ...(length.value === 'over_two' ? { second_year_basis: basis.value, second_year_gpa_milli: milli(gpa.value) } : {}) } : {}) });
+    }
+    function yearReviewEditor({ form, d, voided, controls, policies, field, select }) {
+        const section = card(L.year_review, text(L.year_review_help)); form.append(section);
+        const stage = select(section, L.year_stage, [], ''), reference = field(section, L.year_reference, d?.measures.academic_year_review?.reference || '');
+        reference.maxLength = 100;
+        const confirmed = check(section, L.year_attest, voided && !!d?.measures.academic_year_review);
+        stage.addEventListener('change', () => { confirmed.checked = false; });
+        reference.addEventListener('input', () => { confirmed.checked = false; });
+        let configured = false;
+        function sync(initial = false) {
+            const y = policies.get(controls.policy.value)?.definition.academic_years;
+            configured = !!y; section.hidden = !configured;
+            const choices = y?.program_length === 'over_two' ? ['before_second_year_end', 'second_year_end_or_later'] : ['not_applicable'];
+            stage.replaceChildren(node('option', { value: '' }, L.choose), ...choices.map(value => node('option', { value }, L[value])));
+            stage.value = initial ? d?.measures.academic_year_review?.stage || '' : '';
+            if (!initial) { reference.value = ''; confirmed.checked = false; }
+            for (const c of [stage, reference, confirmed]) { c.disabled = !configured || voided; c.required = configured && !voided; }
+        }
+        for (const key of ['policy', 'pursuit_id', 'term_id']) controls[key].addEventListener?.('change', () => sync());
+        sync(true);
+        return () => {
+            if (!configured) return {};
+            if (!stage.value || !reference.value || !confirmed.checked) throw new Error(L.year_required);
+            return { academic_year_review_enabled: true, academic_year_stage: stage.value,
+                academic_year_reference: reference.value, academic_year_confirmed: confirmed.checked };
+        };
     }
     function progressionEditor(form, d, field, select) {
         const enabled = check(form, L.enable_progression, !!d?.progression), section = node('div'); form.append(section);
@@ -277,5 +333,6 @@ window.createSapPolicies = function (ui) {
         });
         if (body.isConnected) body.append(form, review);
     }
-    return { progression, assessment, progressionEditor, selection, scheduleDetails, programs, schedule };
+    return { progression, assessment, progressionEditor, selection, scheduleDetails, programs, schedule,
+        yearPolicy, yearPolicyEditor, yearReviewEditor };
 };

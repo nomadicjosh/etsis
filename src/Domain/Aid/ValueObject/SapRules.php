@@ -53,9 +53,13 @@ final class SapRules
             LedgerSchema::keys($d, ['kind', 'program', ...self::POLICY,
                  ...(array_key_exists('outcomes', $d) ? ['outcomes'] : []),
                  ...(array_key_exists('coursework', $d) ? ['coursework'] : []),
+                 ...(array_key_exists('academic_years', $d) ? ['academic_years'] : []),
                  ...(array_key_exists('progression', $d) ? ['progression'] : [])]);
             if (array_key_exists('progression', $d)) {
                 SapPolicyRules::progression($d['progression']);
+            }
+            if (array_key_exists('academic_years', $d)) {
+                SapAcademicYears::policy($d);
             }
             if (array_key_exists('coursework', $d)) {
                 SapCourseworkRules::policy($d['coursework']);
@@ -152,7 +156,9 @@ final class SapRules
                 }
             }
         }
-        LedgerSchema::keys($m, self::MEASURES);
+        LedgerSchema::keys($m, [...self::MEASURES,
+            ...(array_key_exists('academic_year_review', $m) ? ['academic_year_review'] : [])]);
+        SapAcademicYears::review($p, $m);
         foreach (['attempted_milli', 'completed_milli', 'remaining_milli'] as $key) {
             self::integer($m[$key], 0, 10000000);
         }
@@ -184,12 +190,17 @@ final class SapRules
         $m['completed_milli'] * $standards['pace_denominator'] >=
         $m['attempted_milli'] * $standards['pace_numerator'];
         $gpa = $m['gpa_milli'] === null ? null : $m['gpa_milli'] >= $standards['minimum_gpa_milli'];
+        $years = SapAcademicYears::result($p, $m);
+        if (($years['second_year_applies'] ?? false) && $gpa !== false) {
+            $gpa = $years['second_year_met'];
+        }
         $maximum = ($m['attempted_milli'] + $m['remaining_milli']) * $p['maximum_denominator'] <=
         $p['program_length_milli'] * $p['maximum_numerator'];
         $status = in_array(false, [$pace, $gpa, $maximum], true) ? 'standards_not_met' :
         (in_array(null, [$pace, $gpa], true) ? 'not_evaluable' : 'standards_met');
         return ['pace_met' => $pace, 'gpa_met' => $gpa, 'timeframe_met' => $maximum,
              'status' => $voided ? 'voided' : $status,
+             ...($years === null ? [] : ['academic_years' => $years]),
              ...isset($p['progression']) ? ['progression' => $standards] : []];
     }
     public static function transition(?array $old, array $d): void

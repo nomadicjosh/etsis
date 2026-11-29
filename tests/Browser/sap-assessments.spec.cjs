@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 const { recordAction } = require('./support/workspace-actions.cjs');
 const AxeBuilder = require('@axe-core/playwright').default;
 const id = n => String(n).padStart(26, '0');
-async function fixture(page, mode = 'student', recorded = false, extended = false) {
+async function fixture(page, mode = 'student', recorded = false, extended = false, years = false) {
     const student = { id: id(1), primary_program_id: id(2), institutional_id: 'FICT.001', name: 'Alex Example', given_name: 'Alex', family_name: 'Example', active: true };
     const program = { id: id(2), code: 'FICT.UG', title: 'Fictional undergraduate program' };
     const term = { id: id(3), code: 'FICT.FALL', starts_on: '2026-08-01', ends_on: '2026-12-20' };
@@ -17,18 +17,28 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
             quality_points_milli: 12000, transfer_milli: 0, gpa_treatment: { [id(12)]: 'included' } } };
     if (recorded) policy.definition.coursework = { repeat_completed: 'highest_earned', repeat_gpa: 'highest_grade', withdrawal_gpa: 'exclude' };
     if (extended) policy.definition.progression = { basis: 'attempted_milli', bands: [{ from_milli: 30000, minimum_gpa_milli: 2000, pace_numerator: 2, pace_denominator: 3 }] };
+    if (years) { policy.definition.minimum_gpa_milli = 1500; policy.definition.academic_years = { program_length: 'over_two',
+        second_year: { basis: 'c_equivalent', minimum_gpa_milli: 2000 } }; }
     const schedule = { id: id(15), version: 1, definition: { kind: 'schedule', name: 'Fictional program schedule', program, active: true,
         entries: [{ from: '2026-01-01', through: null, policy: { id: policy.id, version: 1, event_id: id(16) }, policy_name: policy.definition.name }] }, history: [] };
     policy.history = [{ version: 1, definition: policy.definition, recorded_at: '2026-12-21', reason: 'FICTIONAL.PRIVATE.POLICY.REASON' }];
     const s = { calls: [], errors: [], policy, record: null, schedule: null, denied: false, stale: false };
     function studentDefinition(data) {
         const measures = Object.fromEntries(['attempted_milli', 'completed_milli', 'remaining_milli', 'gpa_milli', 'evaluated_on', 'complete_review', 'evidence_reference'].map(k => [k, data[k]]));
+        if (years) measures.academic_year_review = { stage: data.academic_year_stage || 'second_year_end_or_later',
+            reference: data.academic_year_reference || 'FICTIONAL.PRIVATE.YEAR.REFERENCE', calendar_reviewed: true };
+        const yearApplies = years && measures.academic_year_review.stage === 'second_year_end_or_later';
+        const gpaMet = data.gpa_milli >= (yearApplies ? 2000 : policy.definition.minimum_gpa_milli);
         return { kind: 'student', voided: data.voided || false, name: policy.definition.name, program, term, student_id: student.id, pursuit_id: id(5),
             policy: { id: policy.id, version: 1, definition: policy.definition }, measures,
             ...((data.selection_mode === 'automatic' || data.selection_mode === 'retained' || extended) ? { selection: { checked_on: '2026-12-21', schedule: s.schedule || schedule,
                 ...(s.applicability ? { applicability: s.applicability } : {}) } } : {}),
             ...(data.coursework_hash ? { coursework: evidence } : {}),
-            result: { status: data.voided ? 'voided' : 'standards_met', gpa_met: true, pace_met: true, timeframe_met: true, ...(policy.definition.progression ? { progression: { ...policy.definition.progression.bands[0], until_milli: null, basis: 'attempted_milli', credits_milli: measures.attempted_milli } } : {}) } };
+            result: { status: data.voided ? 'voided' : gpaMet ? 'standards_met' : 'standards_not_met', gpa_met: gpaMet, pace_met: true, timeframe_met: true,
+                ...(years ? { academic_years: { program_length: 'over_two', stage: measures.academic_year_review.stage,
+                    second_year_applies: yearApplies, minimum_gpa_milli: yearApplies ? 2000 : null,
+                    second_year_met: yearApplies ? gpaMet : null } } : {}),
+                ...(policy.definition.progression ? { progression: { ...policy.definition.progression.bands[0], until_milli: null, basis: 'attempted_milli', credits_milli: measures.attempted_milli } } : {}) } };
     }
     function record(d) {
         const version = (s.record?.version || 0) + 1;
@@ -40,6 +50,7 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
         const history = r.history.map(h => {
             const d = h.definition, standards = { ...d.policy.definition }, measures = { ...d.measures };
             delete standards.policy_reference; delete measures.evidence_reference; delete measures.complete_review;
+            if (measures.academic_year_review) measures.academic_year_review = { stage: measures.academic_year_review.stage };
             return { ...d, selection: d.selection ? { checked_on: d.selection.checked_on, window: { from: '2026-01-01', through: null } } : undefined, policy: undefined, standards, measures, version: h.version, recorded_at: h.recorded_at };
         }); return { id: r.id, current: history.at(-1), history };
     }
@@ -71,6 +82,8 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
                     entries: data.entries.map(e => ({ from: e.from, through: e.through, policy: { id: e.policy_id, version: e.policy_version, event_id: id(16) }, policy_name: policy.definition.name,
                         ...(e.categories_enabled ? { categories: { cohort: e.cohort_year_id ? { id: e.cohort_year_id, code: '2026-2027' } : null, load_code: e.load_code } } : {}) })) };
                 if (!data.student_id && data.progression_enabled) s.proposal.progression = { basis: data.progression_basis, bands: data.progression_bands };
+                if (!data.student_id && data.academic_years_enabled) s.proposal.academic_years = { program_length: data.program_years,
+                    second_year: data.program_years === 'over_two' ? { basis: data.second_year_basis, minimum_gpa_milli: data.second_year_gpa_milli } : null };
                 if (!data.student_id && data.coursework_enabled) s.proposal.coursework = { repeat_completed: data.repeat_completed,
                     repeat_gpa: data.repeat_gpa, withdrawal_gpa: data.withdrawal_gpa };
                 if (!data.student_id && data.outcomes_enabled) s.proposal.outcomes = { warnings_allowed: data.warnings_allowed, student_instructions: data.student_instructions };
@@ -428,5 +441,86 @@ test('recorded load choices bind an automatic match and scope changes clear the 
     await page.getByLabel('Policy selection method', { exact: true }).selectOption('manual');
     await page.getByLabel('Policy selection method', { exact: true }).selectOption('automatic');
     await expect(load).toHaveValue('');
+    expect(s.errors).toEqual([]);
+});
+
+test('academic-year policy publication uses explicit numeric standards and accessible narrow controls', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const s = await fixture(page, 'policy');
+    await page.getByRole('button', { name: 'View SAP record', exact: true }).click();
+    await page.getByRole('button', { name: 'Revise SAP policy', exact: true }).click();
+    await page.getByLabel('Publish academic-year applicability', { exact: true }).check();
+    await page.getByLabel('Evaluation frequency', { exact: true }).selectOption('annual');
+    await page.getByLabel('Reviewed program length in academic years', { exact: true }).selectOption('one_or_less');
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    expect(s.calls.filter(c => c.path.endsWith('/review/'))).toHaveLength(0);
+    await page.getByLabel('Evaluation frequency', { exact: true }).selectOption('payment_period');
+    await page.getByLabel('Reviewed program length in academic years', { exact: true }).selectOption('over_two');
+    await page.getByLabel('Second-year qualitative basis', { exact: true }).selectOption('graduation_consistent');
+    await page.getByLabel('Second-year minimum GPA', { exact: true }).fill('2.001');
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional approved academic-year rules.');
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    await page.getByLabel('Second-year minimum GPA', { exact: true }).fill('2');
+    await expect(page.getByRole('button', { name: 'Confirm SAP record', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm SAP record', exact: true }).click();
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/')).at(-1).data.second_year_gpa_milli).toBe(2000);
+    expect(s.policy.definition.academic_years.second_year.basis).toBe('graduation_consistent');
+    expect(s.errors).toEqual([]);
+});
+
+test('actual year stage changes the reviewed GPA result and corrections require fresh calendar attestation', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 1000 });
+    const s = await fixture(page, 'student', false, false, true); await measurements(page);
+    await page.getByLabel('Cumulative GPA', { exact: true }).fill('1.9');
+    const stage = page.getByLabel('Reviewed student academic-year stage', { exact: true });
+    const reference = page.getByLabel('Private academic-year review reference', { exact: true });
+    const attestation = page.getByLabel('I verified the actual academic-year stage and required evaluation calendar.', { exact: true });
+    await stage.selectOption('before_second_year_end'); await reference.fill('FICTIONAL.YEAR.REVIEW'); await attestation.check();
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    await expect(page.getByText('The second-year GPA checkpoint does not apply at this review.', { exact: true })).toBeVisible();
+    await stage.selectOption('second_year_end_or_later');
+    await expect(attestation).not.toBeChecked();
+    await expect(page.getByRole('button', { name: 'Confirm SAP record', exact: true })).toHaveCount(0);
+    await attestation.check();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    if (process.env.ETSIS_YEAR_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_YEAR_SCREENSHOT });
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    await expect(page.getByText('Second-year GPA standard: Not met', { exact: true })).toBeVisible();
+    const confirm = page.getByRole('button', { name: 'Confirm SAP record', exact: true }); await confirm.focus(); await page.keyboard.press('Enter');
+    await expect(page.getByText('Measured standards not met', { exact: true }).first()).toBeVisible();
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/')).at(-1).data.academic_year_stage).toBe('second_year_end_or_later');
+    await page.getByRole('button', { name: 'Correct SAP assessment', exact: true }).click();
+    await expect(stage).toHaveValue('second_year_end_or_later'); await expect(attestation).not.toBeChecked();
+    await page.getByRole('button', { name: 'Back to assessment', exact: true }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+test('recorded coursework requests retain explicit academic-year review inputs', async ({ page }) => {
+    const s = await fixture(page, 'student', true, false, true); await measurements(page);
+    await page.getByLabel('Reviewed student academic-year stage', { exact: true }).selectOption('second_year_end_or_later');
+    await page.getByLabel('Private academic-year review reference', { exact: true }).fill('FICTIONAL.COURSEWORK.YEAR');
+    await page.getByLabel('I verified the actual academic-year stage and required evaluation calendar.', { exact: true }).check();
+    await page.getByLabel('Use recorded coursework totals', { exact: true }).check();
+    await page.getByRole('button', { name: 'Calculate recorded coursework', exact: true }).click();
+    const input = s.calls.filter(c => c.path.endsWith('/coursework/')).at(-1).data;
+    expect(input.academic_year_stage).toBe('second_year_end_or_later'); expect(input.academic_year_confirmed).toBe(true);
+    await page.getByLabel('I verified pursuit applicability', { exact: false }).check();
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    await expect(page.getByText('Second-year GPA standard: Met', { exact: true })).toBeVisible();
+    expect(s.errors).toEqual([]);
+});
+
+test('owners can read retained academic-year results without private review references', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const s = await fixture(page, 'owner', false, false, true);
+    await page.getByRole('button', { name: 'View SAP record', exact: true }).click();
+    await expect(page.getByText('Second-year GPA standard: Met', { exact: true }).first()).toBeVisible();
+    await expect(page.getByLabel('Private academic-year review reference', { exact: true })).toHaveCount(0);
+    expect(await page.locator('#campus-dialog').textContent()).not.toContain('PRIVATE.YEAR');
+    expect((await new AxeBuilder({ page }).include('#campus-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(s.errors).toEqual([]);
 });

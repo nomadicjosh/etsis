@@ -97,11 +97,12 @@ final readonly class SapAssessmentService
             LedgerSchema::keys($input, ['program_id', ...SapRules::POLICY,
                  ...(array_key_exists('outcomes', $input) ? ['outcomes'] : []),
                  ...(array_key_exists('coursework', $input) ? ['coursework'] : []),
+                 ...(array_key_exists('academic_years', $input) ? ['academic_years'] : []),
                  ...(array_key_exists('progression', $input) ? ['progression'] : [])]);
             $program = $this->students->program(new EntityId($input['program_id']));
             $old = $id === null ? null : $this->ledger->load($id);
             $d = ['kind' => 'policy', 'program' => $old['definition']['program'] ?? $program] +
-            array_intersect_key($input, array_flip([...SapRules::POLICY, 'outcomes', 'progression']));
+            array_intersect_key($input, array_flip([...SapRules::POLICY, 'outcomes', 'progression', 'academic_years']));
             if (isset($input['coursework'])) {
                 $d['coursework'] = $this->coursework->publish(
                     new EntityId($program['id']),
@@ -116,6 +117,7 @@ final readonly class SapAssessmentService
         }
         LedgerSchema::keys($input, ['pursuit_id', 'term_id',
              'policy_id', 'policy_version', 'voided', ...SapRules::MEASURES,
+             ...(array_key_exists('academic_year_review', $input) ? ['academic_year_review'] : []),
              ...(array_key_exists('coursework_hash', $input) ? ['coursework_hash', 'source_qualified'] : []),
              ...(array_key_exists('selection_mode', $input) ? ['selection_mode', 'selection_hash'] : []),
              ...(array_key_exists('load_id', $input) ? ['load_id'] : [])]);
@@ -164,6 +166,9 @@ final readonly class SapAssessmentService
             ));
         }
         $m = array_intersect_key($input, array_flip(SapRules::MEASURES));
+        if (array_key_exists('academic_year_review', $input)) {
+            $m['academic_year_review'] = $input['academic_year_review'];
+        }
         if (!is_string($m['evaluated_on']) || $m['evaluated_on'] > $this->clock->now()->format('Y-m-d')) {
             throw new \InvalidArgumentException(trans('A SAP evaluation cannot have a future review date.'));
         }
@@ -371,6 +376,7 @@ final readonly class SapAssessmentService
     public function courseworkPreview(EntityId $student, array $input): array
     {
         LedgerSchema::keys($input, ['pursuit_id', 'term_id', 'policy_id', 'policy_version',
+            ...(array_key_exists('academic_year_review', $input) ? ['academic_year_review'] : []),
             ...(array_key_exists('selection_mode', $input) ? ['selection_mode', 'selection_hash'] : []),
             ...(array_key_exists('load_id', $input) ? ['load_id'] : [])]);
         $actor = $this->actor('staff', self::EVALUATE);
@@ -646,6 +652,7 @@ final readonly class SapAssessmentService
             unset($policy['coursework']['grading']);
             $m = $d['measures'];
             unset($m['evidence_reference'], $m['complete_review']);
+            unset($m['academic_year_review']['reference'], $m['academic_year_review']['calendar_reviewed']);
             return ['version' => $h['version'], 'recorded_at' => $h['recorded_at'], 'name' => $d['name'],
                 'program' => $d['program'], 'term' => $d['term'], 'measures' => $m, 'result' => $d['result'],
                 'standards' => $policy, 'voided' => $d['voided'],

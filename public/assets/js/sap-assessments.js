@@ -23,7 +23,7 @@ window.createSapAssessments = function (ui) {
         return card(p.name, text(`${L.program}: ${p.program?.code || ''}`), text(`${L.level}: ${L[p.level]}`),
             text(`${L.unit}: ${L[p.unit]}`), text(`${L.length}: ${decimal(p.program_length_milli)}`),
             text(`${L.minimum_gpa}: ${decimal(p.minimum_gpa_milli)}`), text(`${L.pace}: ${p.pace_numerator}/${p.pace_denominator}`),
-            text(`${L.maximum}: ${p.maximum_numerator}/${p.maximum_denominator}`), text(`${L.frequency}: ${L[p.frequency]}`));
+            text(`${L.maximum}: ${p.maximum_numerator}/${p.maximum_denominator}`), text(`${L.frequency}: ${L[p.frequency]}`), policyStudio.yearPolicy(p));
     }
     function details(d) {
         if (d.kind === 'policy') return node('div', {}, standards(d), policyStudio.progression(d), coursework.policyDetails(d), text(d.active ? L.active : L.inactive),
@@ -129,7 +129,9 @@ window.createSapAssessments = function (ui) {
             number('program_length_milli', L.length, d?.program_length_milli ?? '', true);
             number('minimum_gpa_milli', L.minimum_gpa, d?.minimum_gpa_milli ?? '', true);
             for (const key of ['pace_numerator', 'pace_denominator', 'maximum_numerator', 'maximum_denominator']) number(key, L[key], d?.[key] ?? '');
-            policyValues = policyStudio.progressionEditor(form, d, field, select);
+            const progressionValues = policyStudio.progressionEditor(form, d, field, select);
+            const yearValues = policyStudio.yearPolicyEditor(form, d, field, select, controls.frequency);
+            policyValues = () => ({ ...progressionValues(), ...yearValues() });
             const checkbox = (key, label, checked) => {
                 const id = `sap-${++serial}`, c = node('input', { id, type: 'checkbox', class: 'form-check-input', checked });
                 form.append(node('div', { class: 'form-check mb-3' }, c, node('label', { for: id, class: 'form-check-label' }, label))); controls[key] = c; return c;
@@ -171,7 +173,9 @@ window.createSapAssessments = function (ui) {
                 if (r.next_after) { const more = button(L.next, async () => { await load(r.next_after); more.remove(); }); form.append(more); }
             }
             await load(); controls.policy = policy;
-            selectionValues = policyStudio.selection({ form, body, student, d, voided, controls, policies, select });
+            const matchedValues = policyStudio.selection({ form, body, student, d, voided, controls, policies, select });
+            const yearValues = policyStudio.yearReviewEditor({ form, d, voided, controls, policies, field, select });
+            selectionValues = () => ({ ...matchedValues(), ...yearValues() });
             for (const key of ['attempted_milli', 'completed_milli', 'remaining_milli', 'gpa_milli']) number(key, L[key.replace('_milli', '')], d?.measures[key] ?? '', true, key === 'gpa_milli');
             controls.evaluated_on = field(form, L.evaluated, d?.measures.evaluated_on || '', 'date');
             courseworkValues = coursework.measurements({ form, body, student, d, voided, controls, policies, call, selectionValues });

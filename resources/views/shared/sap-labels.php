@@ -103,6 +103,42 @@ return [
     'allow_plans' => trans('Permit agreed academic plans after successful appeals'),
     'appeal_days' => trans('Appeal window in days (optional, from the current notice)'),
     'policy_rules' => [
+        'year_policy' => trans('Academic-year SAP rules'),
+        'enable_years' => trans('Publish academic-year applicability'),
+        'program_years' => trans('Reviewed program length in academic years'),
+        'year_cadence' => trans('Programs of one academic year or less require payment-period reviews.'),
+        'one_or_less' => trans('One academic year or less'),
+        'over_one_through_two' => trans('More than one, up to two academic years'),
+        'over_two' => trans('More than two academic years'),
+        'year_basis' => trans('Second-year qualitative basis'),
+        'c_equivalent' => trans('Institutional C-equivalent GPA'),
+        'graduation_consistent' => trans('GPA consistent with graduation requirements'),
+        'year_minimum' => trans('Second-year minimum GPA'),
+        'year_help' => trans(
+            'Publish the institution’s reviewed program length and numeric GPA standard. ' .
+            'Programs of one academic year or less require payment-period reviews. ' .
+            'Programs longer than two academic years need a C-equivalent or graduation-consistent standard. ' .
+            'Credits and cohort years do not establish completed academic years.'
+        ),
+        'year_review' => trans('Academic-year applicability review'),
+        'year_stage' => trans('Reviewed student academic-year stage'),
+        'before_second_year_end' => trans('Before the end of the second academic year'),
+        'second_year_end_or_later' => trans('At or after the end of the second academic year'),
+        'not_applicable' => trans('Second-year checkpoint does not apply to this program length'),
+        'year_reference' => trans('Private academic-year review reference'),
+        'year_attest' => trans('I verified the actual academic-year stage and required evaluation calendar.'),
+        'year_review_help' => trans(
+            'Determine the stage at the selected review-period end. ' .
+            'Review actual enrollment and the institution’s academic-year and payment-period rules. ' .
+            'Do not infer this stage from credits, class level, elapsed calendar time or catalog cohort. ' .
+            'Use a non-sensitive reference to the review held in the approved system.'
+        ),
+        'year_not_due' => trans('The second-year GPA checkpoint does not apply at this review.'),
+        'year_result' => trans('Second-year GPA standard'),
+        'year_required' => trans('Record the academic-year stage and calendar review.'),
+        'met' => trans('Met'),
+        'not_met' => trans('Not met'),
+        'unknown' => trans('Additional measurements needed'),
         'schedules' => trans('Program SAP schedules'),
         'schedule_help' => trans(
             'Match exact policy publications by the completed review period’s end date, ' .

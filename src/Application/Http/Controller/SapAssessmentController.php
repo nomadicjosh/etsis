@@ -56,7 +56,8 @@ final readonly class SapAssessmentController
     public function coursework(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json($this->service->courseworkPreview($f->id('student_id'), [...$this->selection($f),
+        return $this->json($this->service->courseworkPreview($f->id('student_id'), [
+            ...$this->selection($f), ...$this->academicYearReview($f),
             'pursuit_id' => $f->id('pursuit_id')->value,
             'term_id' => $f->id('term_id')->value,
             'policy_id' => $f->id('policy_id')->value,
@@ -98,7 +99,7 @@ final readonly class SapAssessmentController
             return [...($f->optionalText('coursework_hash', 64) === null ? [] : [
                 'coursework_hash' => $f->text('coursework_hash', 64),
                 'source_qualified' => $f->requiredBoolean('source_qualified'),
-            ]), ...$this->selection($f),
+            ]), ...$this->selection($f), ...$this->academicYearReview($f),
                 'pursuit_id' => $f->id('pursuit_id')->value, 'term_id' => $f->id('term_id')->value,
                 'voided' => $f->requiredBoolean('voided'),
                 'policy_id' => $f->id('policy_id')->value, 'policy_version' => $f->integer('policy_version'),
@@ -156,6 +157,14 @@ final readonly class SapAssessmentController
                     'pace_denominator' => $b->integer('pace_denominator', 1, 1000),
                 ], $f->items('progression_bands', 20))];
         }
+        if ($f->boolean('academic_years_enabled')) {
+            $length = $f->text('program_years', 24);
+            $outcomes['academic_years'] = ['program_length' => $length,
+                'second_year' => $length === 'over_two' ? [
+                    'basis' => $f->text('second_year_basis', 24),
+                    'minimum_gpa_milli' => $f->integer('second_year_gpa_milli', 1, 10000),
+                ] : null];
+        }
         return $outcomes + ['name' => $f->text('name', 120), 'program_id' => $f->id('program_id')->value,
             'level' => $f->text('level', 16), 'unit' => $f->text('unit', 8),
             'program_length_milli' => $f->integer('program_length_milli'),
@@ -177,6 +186,15 @@ final readonly class SapAssessmentController
             ...($f->text('selection_mode', 12) === 'automatic' && $f->optionalId('load_id') !== null ?
                 ['load_id' => $f->id('load_id')->value] : []),
         ];
+    }
+
+    private function academicYearReview(FormInput $f): array
+    {
+        return !$f->boolean('academic_year_review_enabled') ? [] : ['academic_year_review' => [
+            'stage' => $f->text('academic_year_stage', 32),
+            'reference' => $f->text('academic_year_reference', 100),
+            'calendar_reviewed' => $f->requiredBoolean('academic_year_confirmed'),
+        ]];
     }
 
     public function review(ServerRequest $request): ResponseInterface

@@ -548,6 +548,10 @@ A published program set of inclusive review-period-end windows, optionally limit
 
 The genuine assigned catalog cohort and explicitly selected recorded enrollment-load determination used to match a SAP policy. The cohort identifies the retained curriculum year, not elapsed attendance. A load record retains its original classification after later withdrawals; staff choose the appropriate actual record under the institution's policy. Neither supplies a federal census or second-year qualification. See [SAP applicability](sap-policy-schedules-and-progression.md#match-catalog-cohorts-and-recorded-load-categories).
 
+### SAP academic-year review
+
+A documented staff review of the student's actual stage at a selected review-period end and the institution's required evaluation calendar. It is separate from credit progression, catalog-cohort identity and elapsed calendar time. An optional published second-year GPA standard combines with the normal GPA minimum for programs longer than two academic years. See [SAP academic-year reviews](sap-academic-year-reviews.md).
+
 ### SAP progression band
 
 Published cumulative attempted- or completed-credit thresholds that change the applicable minimum cumulative GPA and completion pace. The base standards apply below the first boundary. Credit bands do not establish academic years. See [progression standards](sap-policy-schedules-and-progression.md#publish-progression-standards).
