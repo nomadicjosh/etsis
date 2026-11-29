@@ -7,13 +7,25 @@ async function fixture(page, awardYear = 2026) {
         status: 'Processed with Action Required', source_reference: 'FICTIONAL <script>plain text</script>' };
     if (awardYear === 2027) source.processed_at = '2026-08-09T14:34:56-05:00';
     const state = { calls: [], errors: [], denied: false, matched: false, version: 1, disposition: 'pending', source,
-        requests: [], results: [], reports: [] };
+        requests: [], results: [], reports: [], issues: [], clearances: [], currentClearance: null };
     const summary = () => ({ ready: Boolean(state.results.at(-1)?.financial_complete && state.reports.length),
         requests: state.requests, results: state.results, reports: state.reports, current_result: state.results.at(-1) || null,
         reporting: { first_requested_on: state.requests.some(q => q.identity_requested) ? '2026-08-01' : null,
             due_on: state.requests.some(q => q.identity_requested) && !state.reports.length ? '2026-09-30' : null,
             pending: state.requests.some(q => q.identity_requested) && !state.reports.length,
             latest_identity: state.results.at(-1) || null, latest_report: state.reports.at(-1) || null } });
+    const resolutionSummary = () => {
+        const blockers = [];
+        if (!state.matched) blockers.push('unmatched');
+        if (source.rejects.length) blockers.push('rejects');
+        if (source.status !== 'Processed') blockers.push('status');
+        if (source.verification && !summary().ready) blockers.push('verification');
+        if (source.c_flag && !state.currentClearance) blockers.push('c_flag_review');
+        if (state.issues.some(i => i.status === 'open')) blockers.push('conflicts');
+        if (state.issues.some(i => i.status !== 'voided') && !state.currentClearance) blockers.push('clearance_required');
+        return { intake_ready: !blockers.length, blockers, issues: state.issues,
+            clearances: state.clearances, current_clearance: state.currentClearance };
+    };
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route(/\/sis\//, async route => {
         const req = route.request(), path = new URL(req.url()).pathname;
@@ -24,6 +36,26 @@ async function fixture(page, awardYear = 2026) {
         if (path.startsWith('/sis/isir/') && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access changed.' } });
         const person = { person_id: id(2), identity_version: 0, identity_verified: true,
             institutional_id: 'FICT.001', given_name: 'Fictional', family_name: 'Applicant' };
+        if (path.includes('/resolution/')) {
+            const generated = { ...data, person_id: id(2), year: awardYear };
+            if (data.action === 'conflict_opened') Object.assign(generated, { issue_id: id(20), status: 'open', opened_on: data.acted_on });
+            if (data.action === 'source_clearance') generated.clearance_id = id(21);
+            if (path.endsWith('/confirm/')) {
+                ++state.version; state.currentClearance = null; state.disposition = 'pending';
+                if (data.action === 'conflict_opened') state.issues.push(generated);
+                if (data.action === 'conflict_decided') {
+                    const issue = state.issues.find(i => i.issue_id === data.issue_id);
+                    Object.assign(issue, { status: data.decision === 'reopened' ? 'open' : data.decision,
+                        acted_on: data.acted_on, decision_reference: data.reference });
+                }
+                if (data.action === 'source_clearance') { state.clearances.push(generated); state.currentClearance = generated; }
+                return route.fulfill({ json: { id: id(1), version: state.version } });
+            }
+            if (path.endsWith('/review/')) return route.fulfill({ json: { proposal: { action: data.action, data: generated, reason: data.reason },
+                resolution_summary: resolutionSummary(), operation_id: id(22), review_token: 'fictional-source-proof' } });
+            return route.fulfill({ json: { id: id(1), version: state.version, state: { latest: 1, person: state.matched ? person : null,
+                transactions: { 1: source } }, resolution_summary: resolutionSummary(), today: '2026-08-10' } });
+        }
         if (path.includes('/verification/')) {
             const action = data.action;
             const generated = action === 'verification_request' ? { ...data, request_id: data.request_id || id(10), person_id: id(2), group: 'V5', voided: false }
@@ -44,6 +76,7 @@ async function fixture(page, awardYear = 2026) {
         if (path === '/sis/isir/') result.items = [{ id: id(1), year: awardYear, latest: 1, given_name: 'Fictional',
             family_name: 'Applicant', disposition: state.disposition, matched: state.matched }];
         if (path === `/sis/isir/${id(1)}/`) result = { id: id(1), version: state.version, verification_summary: summary(),
+            resolution_summary: resolutionSummary(),
             state: { latest: 1, person: state.matched ? person : null, transactions: { 1: source }, disposition: state.disposition },
             history: [{ version: 1, action: 'received', actor_id: id(3), data: source, recorded_at: '2026-08-10T10:00:00Z', reason: 'Fictional received source.' }] };
         if (path.endsWith('/review/')) result = { operation_id: id(4), review_token: 'fictional-isir-proof',
@@ -189,5 +222,70 @@ test('verification forms reflow at 320px with accessible dates, identity control
     await page.getByLabel('Identity verification result', { exact: true }).selectOption('5');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(state.errors).toEqual([]);
+});
+
+async function openResolution(page) {
+    const state = await fixture(page);
+    Object.assign(state.source, { verification: '', rejects: [], status: 'Processed' });
+    await match(page); await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).click();
+    await page.getByRole('button', { name: 'Conflicts and C flags', exact: true }).click();
+    return state;
+}
+test('conflict resolution and current C-flag review permit intake completion; reopening requires follow-up', async ({ page }) => {
+    const state = await openResolution(page);
+    await page.getByRole('button', { name: 'Open conflicting-information issue', exact: true }).click();
+    await actualAction(page, 'Actual action date', '2026-08-10', 'FICTIONAL.OPEN');
+    await page.getByLabel('Issue summary without sensitive details', { exact: true }).fill('Fictional eligibility discrepancy');
+    await acceptVerification(page);
+    await expect(page.getByRole('button', { name: 'Review current source completion', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Resolve issue', exact: true }).click();
+    await actualAction(page, 'Actual action date', '2026-08-10', 'FICTIONAL.RESOLVED');
+    await acceptVerification(page);
+    await page.getByRole('button', { name: 'Review current source completion', exact: true }).click();
+    await actualAction(page, 'Actual action date', '2026-08-10', 'FICTIONAL.COMPLETION');
+    await page.getByLabel('I reviewed every applicable C-flag comment and documented its required resolution', { exact: true }).check();
+    await acceptVerification(page);
+    await expect(page.getByText('Current intake checks are complete', { exact: true })).toBeVisible();
+    await expect(page.getByText('FPS C flag: Yes', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to record', exact: true }).click();
+    await page.getByRole('button', { name: 'Record intake review', exact: true }).click();
+    await expect(page.getByRole('option', { name: 'Intake reviewed', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Back to record', exact: true }).click();
+    await page.getByRole('button', { name: 'Conflicts and C flags', exact: true }).click();
+    await page.getByRole('button', { name: 'Reopen issue', exact: true }).click();
+    await actualAction(page, 'Actual action date', '2026-08-10', 'FICTIONAL.REOPENED');
+    await acceptVerification(page);
+    await expect(page.getByText('Issue remains open', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review current source completion', exact: true })).toBeDisabled();
+    const posts = state.calls.filter(c => c.path.includes('/resolution/') && c.path.endsWith('/confirm/'));
+    expect(posts).toHaveLength(4); expect(posts.every(c => c.csrf && c.data.confirmed)).toBe(true);
+    expect(state.errors).toEqual([]);
+});
+test('source blockers remain explicit and a changed reference invalidates confirmation before permission loss clears the form', async ({ page }) => {
+    const state = await openResolution(page);
+    await page.getByRole('button', { name: 'Open conflicting-information issue', exact: true }).click();
+    await actualAction(page, 'Actual action date', '2026-08-10', 'FICTIONAL.REFERENCE');
+    await page.getByLabel('Issue summary without sensitive details', { exact: true }).fill('Fictional discrepancy');
+    await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click();
+    await page.getByLabel('Non-sensitive external case or receipt reference', { exact: true }).fill('FICTIONAL.EDITED');
+    await expect(page.getByRole('button', { name: 'Confirm ISIR decision', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click(); state.denied = true;
+    await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).click();
+    await expect(page.getByText('This restricted ISIR record is no longer available to your account.')).toBeVisible();
+    await expect(page.getByLabel('Issue summary without sensitive details', { exact: true })).toHaveCount(0);
+});
+test('conflict form stays inert, keyboard accessible and within the viewport at 320px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 850 });
+    const state = await openResolution(page);
+    await page.getByRole('button', { name: 'Open conflicting-information issue', exact: true }).click();
+    await actualAction(page, 'Actual action date', '2026-08-10', 'FICTIONAL.A11Y');
+    await page.getByLabel('Issue summary without sensitive details', { exact: true }).fill('Fictional <script>plain text</script>');
+    await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm ISIR decision', exact: true })).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('script').filter({ hasText: 'plain text' }).count()).toBe(0);
+    if (process.env.ETSIS_CASE_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_CASE_SCREENSHOT });
     expect(state.errors).toEqual([]);
 });

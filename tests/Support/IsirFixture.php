@@ -33,6 +33,7 @@ final class IsirFixture
             [
             IsirService::READ, IsirService::IMPORT, IsirService::REVIEW, 'sis:student:read', 'sis:import:manage',
             \Domain\Aid\Service\IsirAuthority::VERIFY, \Domain\Aid\Service\IsirAuthority::REPORT,
+            \Domain\Aid\Service\IsirAuthority::RESOLVE,
             ] as $duty
         ) {
             $p = $s->sql->one('sis_access_permissions', ['name' => $duty]);
@@ -58,10 +59,10 @@ final class IsirFixture
             new ReviewProof($s->dropCipher, $s->clock)
         );
     }
-    public function verification(?AuditTrail $audit = null): \Domain\Aid\Service\IsirVerificationService
+    public function verification(?AuditTrail $audit = null): \Domain\Aid\Service\IsirCaseService
     {
         $s = $this->sis;
-        return new \Domain\Aid\Service\IsirVerificationService(
+        return new \Domain\Aid\Service\IsirCaseService(
             $this->ledger,
             $s->admissions,
             new \Domain\Aid\Service\IsirAuthority($s->access, $this->roles),

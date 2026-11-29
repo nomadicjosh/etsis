@@ -1453,7 +1453,12 @@ return static function (Psr7Router $router): void {
         ->name('sis.payment_setup.review');
     $router->map(['POST'], '/sis/payment-setup/confirm/', [$gateways, 'confirm'])->name('sis.payment_setup.confirm');
     $isir = \Application\Http\Controller\IsirController::class;
-    $verification = \Application\Http\Controller\IsirVerificationController::class;
+    $verification = \Application\Http\Controller\IsirCaseController::class;
+    $router->map(['GET'], '/sis/isir/{id}/resolution/', [$verification, 'show'])->name('sis.isir.resolution');
+    $router->map(['POST'], '/sis/isir/{id}/resolution/review/', [$verification, 'review'])
+        ->name('sis.isir.resolution.review');
+    $router->map(['POST'], '/sis/isir/{id}/resolution/confirm/', [$verification, 'confirm'])
+        ->name('sis.isir.resolution.confirm');
     $router->map(['GET'], '/sis/isir/{id}/verification/', [$verification, 'show'])->name('sis.isir.verification');
     $router->map(['POST'], '/sis/isir/{id}/verification/review/', [$verification, 'review'])
         ->name('sis.isir.verification.review');

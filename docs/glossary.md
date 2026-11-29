@@ -512,6 +512,10 @@ An eligibility decision retains reviewed academic evidence and institutional cle
 
 An FPS **verification tracking group** identifies the items selected for review: V1 financial items, V4 identity, or V5 both. An **FPP receipt** records an actual identity-result submission through the FAFSA Partner Portal; saving it in the SIS does not submit a report. An actual identity-document request starts the reviewed initial reporting interval. Evidence already held does not require an invented request. See [ISIR verification follow-up](isir-verification.md).
 
+### FPS C flag and source completion review
+
+An **FPS C flag** indicates an eligibility concern identified by federal processing. Its associated comments determine the required resolution; a single flag does not explain the cause. An etSIS **source completion review** records an authorized review of the current intake case and its external supporting resolutions. It preserves the original flag and does not determine federal eligibility or authorize aid. See [ISIR conflicts and C flags](isir-conflicts.md).
+
 ### Aid award year
 
 An **aid award year** identifies a financial-aid application cycle, such as 2027–28. It is distinct from the current calendar year and the institution's academic terms. ISIR intake selects the award-year start explicitly (`2027` for 2027–28), and source observations, matching and intake decisions remain separate for each year. See [award-year intake](isir-intake.md#set-up-restricted-server-intake).

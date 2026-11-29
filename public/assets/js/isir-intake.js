@@ -61,6 +61,7 @@ window.createIsirIntake = function (ui) {
         const state = r.state, latest = state.transactions[state.latest];
         body.append(text(L.intro), sourceCard(latest));
         body.append(button(L.verification_title, () => verification(id, () => show(id, back)), 'clipboard-check'));
+        body.append(button(L.resolution_title, () => resolution(id, () => show(id, back)), 'shield-check'));
         const person = state.person;
         body.append(card(L.person, person ? text(`${person.institutional_id} · ${person.given_name} ${person.family_name}`) : text(L.unmatched),
             text(L[state.disposition])));
@@ -76,10 +77,13 @@ window.createIsirIntake = function (ui) {
         const history = node('details', { class: 'card card-body bg-white' }, node('summary', { class: 'fw-semibold' }, L.history));
         for (const event of r.history) history.append(card(`${event.version} · ${L[event.action] || L.history}`,
             text(`${event.recorded_at} · ${L.actor}: ${event.actor_id}`), text(event.reason),
-            ...(event.action.startsWith('verification_') ? [
-                ...['requested_on', 'voided_on', 'reviewed_on', 'reported_on', 'aware_on'].filter(key => event.data[key])
+            ...(event.action.startsWith('verification_') || ['conflict_opened', 'conflict_decided', 'source_clearance'].includes(event.action) ? [
+                ...['requested_on', 'voided_on', 'reviewed_on', 'reported_on', 'aware_on', 'acted_on'].filter(key => event.data[key])
                     .map(key => text(`${L[key]}: ${event.data[key]}`)),
                 ...(event.data.reference ? [text(event.data.reference)] : []),
+                ...(event.data.title ? [text(event.data.title)] : []),
+                ...(event.data.decision ? [text(L[`issue_${event.data.decision}`])] : []),
+                ...(event.data.c_resolved ? [text(L.c_attestation)] : []),
                 ...(event.data.identity_requested !== undefined ? [text(`${L.identity_requested}: ${event.data.identity_requested ? L.yes : L.no}`)] : []),
                 ...(event.data.identity_code ? [text(L[`identity_${event.data.identity_code}`])] : []),
                 ...(event.data.code ? [text(L[`identity_${event.data.code}`])] : [])] : []),
@@ -105,9 +109,7 @@ window.createIsirIntake = function (ui) {
             form.append(text(L.remove_help));
         } else {
             const id = `isir-${++sequence}`;
-            const s = r.state.transactions[r.state.latest];
-            const flagged = !r.state.person || s.c_flag || s.rejects.length ||
-                (s.verification && !r.verification_summary?.ready) || s.status !== 'Processed' || s.sai === null;
+            const flagged = !r.resolution_summary.intake_ready;
             choice = node('select', { id, required: true, class: 'form-select' },
                 node('option', { value: '' }, L.choose),
                 ...['needs_followup', 'reviewed', 'excluded'].map(value => node('option',
@@ -295,6 +297,103 @@ window.createIsirIntake = function (ui) {
                     ...(d.code ? [text(L[`identity_${d.code}`])] : []),
                     ...(d.due_on ? [text(`${L.reporting_due}: ${d.due_on}`)] : []),
                     text(response.proposal.reason)), verificationSummary(response.summary, r.today), confirm);
+                confirm.focus();
+            }, submit);
+        });
+    }
+    function resolutionStatus(summary) {
+        return card(L.intake_checks, text(summary.intake_ready ? L.source_ready : L.source_pending),
+            ...summary.blockers.map(code => text(L[`block_${code}`])));
+    }
+    function casePerson(r, personId) {
+        return r.state.person?.person_id === personId ?
+            `${r.state.person.institutional_id} · ${r.state.person.given_name} ${r.state.person.family_name}` : personId;
+    }
+    async function resolution(id, back) {
+        const body = ui.open(L.resolution_title);
+        body.append(button(L.back_record, back, 'arrow-left'), text(L.resolution_help));
+        const r = await call(body, `${encodeURIComponent(id)}/resolution/`);
+        if (!body.isConnected) return;
+        const source = r.state.transactions[r.state.latest], done = () => resolution(id, back);
+        body.append(sourceCard(source), resolutionStatus(r.resolution_summary),
+            button(L.verification_title, () => verification(id, back), 'clipboard-check'));
+        if (ui.can('sis:isir:resolve') && r.state.person) {
+            const complete = button(L.source_clearance, () => resolutionForm(r, 'source_clearance', done), 'shield-check');
+            complete.disabled = r.resolution_summary.blockers.some(code => !['c_flag_review', 'clearance_required'].includes(code));
+            body.append(node('div', { class: 'd-flex flex-wrap gap-2 mb-3' },
+                button(L.conflict_opened, () => resolutionForm(r, 'conflict_opened', done), 'plus-circle'),
+                complete));
+        }
+        const issues = card(L.issues);
+        for (const issue of r.resolution_summary.issues) {
+            const person = casePerson(r, issue.person_id);
+            const row = card(issue.title, text(L[`issue_${issue.status}`]), text(`${L.person}: ${person}`),
+                text(`${L.issue_opened_on}: ${issue.opened_on}`), text(issue.reference),
+                ...(issue.decision_reference ? [text(`${L.acted_on}: ${issue.acted_on}`), text(issue.decision_reference)] : []));
+            if (ui.can('sis:isir:resolve') && issue.status !== 'voided') {
+                row.append(node('div', { class: 'd-flex flex-wrap gap-2' },
+                    button(issue.status === 'open' ? L.resolve_issue : L.reopen_issue,
+                        () => resolutionForm(r, 'conflict_decided', done, issue, issue.status === 'open' ? 'resolved' : 'reopened'), 'pencil-square'),
+                    button(L.void_issue, () => resolutionForm(r, 'conflict_decided', done, issue, 'voided'), 'x-circle')));
+            }
+            issues.append(row);
+        }
+        if (!r.resolution_summary.issues.length) issues.append(text(L.no_issues));
+        const completions = card(L.source_reviews);
+        for (const item of r.resolution_summary.clearances) completions.append(card(item.acted_on,
+            text(item.reference), text(`${L.person}: ${casePerson(r, item.person_id)}`),
+            text(item.clearance_id === r.resolution_summary.current_clearance?.clearance_id ? L.current_source_review : L.retained_source_review)));
+        body.append(issues, completions, text(L.resolution_history_help));
+    }
+    function resolutionForm(r, action, back, issue = null, decision = null) {
+        const title = decision ? { resolved: L.resolve_issue, reopened: L.reopen_issue, voided: L.void_issue }[decision] : L[action];
+        const body = ui.open(title);
+        const source = r.state.transactions[r.state.latest];
+        body.append(button(L.back_resolution, back, 'arrow-left'), text(L.resolution_help),
+            sourceCard(source), resolutionStatus(r.resolution_summary));
+        if (issue) body.append(card(L.retained_issue, text(issue.title), text(`${L.person}: ${casePerson(r, issue.person_id)}`),
+            text(`${L.issue_opened_on}: ${issue.opened_on}`), text(issue.reference)));
+        const form = node('form', { class: 'card card-body bg-white border mb-3', autocomplete: 'off' });
+        const acted = field(form, L.acted_on, 'date'); acted.max = r.today;
+        if (issue) acted.min = issue.acted_on;
+        if (action === 'source_clearance') acted.min = source.processed_on;
+        const reference = field(form, L.external_reference); reference.maxLength = 100;
+        const summary = action === 'conflict_opened' ? field(form, L.issue_title) : null;
+        if (summary) summary.maxLength = 120;
+        const cFlag = action === 'source_clearance' && source.c_flag ? check(form, L.c_attestation, false, true) : null;
+        const reason = field(form, L.reason, 'textarea');
+        form.append(text(L.private_help));
+        const confirmed = check(form, L.actual_attestation, false, true);
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.preview);
+        const preview = node('div', { 'aria-live': 'polite' });
+        let generation = 0, proof = null;
+        const invalidate = () => { ++generation; proof = null; preview.replaceChildren(); };
+        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
+        form.append(submit); body.append(form, preview);
+        form.addEventListener('submit', event => {
+            event.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const at = generation, data = { version: r.version, action, reason: reason.value,
+                    confirmed: confirmed.checked, acted_on: acted.value, reference: reference.value };
+                if (summary) data.title = summary.value;
+                if (issue) { data.issue_id = issue.issue_id; data.decision = decision; }
+                if (action === 'source_clearance') data.c_resolved = cFlag?.checked || false;
+                const response = await call(body, `${encodeURIComponent(r.id)}/resolution/review/`, 'POST', data);
+                if (!body.isConnected || at !== generation) return;
+                proof = { ...data, operation_id: response.operation_id, review_token: response.review_token };
+                const d = response.proposal.data;
+                const confirm = button(L.confirm, async () => {
+                    if (!proof) return;
+                    try {
+                        await call(body, `${encodeURIComponent(r.id)}/resolution/confirm/`, 'POST', proof);
+                        invalidate(); if (body.isConnected) await back();
+                    } catch (error) { invalidate(); throw error; }
+                }, 'check2-circle');
+                preview.replaceChildren(card(L.preview, text(title), text(`${L.award_year}: ${yearLabel(d.year)}`),
+                    text(`${L.person}: ${casePerson(r, d.person_id)}`), text(`${L.acted_on}: ${d.acted_on}`), text(d.reference),
+                    ...(d.title ? [text(d.title)] : []), ...(issue ? [text(issue.title)] : []),
+                    ...(d.c_resolved ? [text(L.c_attestation)] : []), text(response.proposal.reason)),
+                    resolutionStatus(response.resolution_summary), confirm);
                 confirm.focus();
             }, submit);
         });

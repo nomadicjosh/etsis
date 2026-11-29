@@ -5,15 +5,15 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Aid\Service\IsirVerificationService;
+use Domain\Aid\Service\IsirCaseService;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
-final readonly class IsirVerificationController
+final readonly class IsirCaseController
 {
-    public function __construct(private IsirVerificationService $service)
+    public function __construct(private IsirCaseService $service)
     {
     }
     private function json(array $data): ResponseInterface
@@ -27,6 +27,13 @@ final readonly class IsirVerificationController
     private function values(FormInput $f, string $action): array
     {
         return match ($action) {
+            'conflict_opened' => ['acted_on' => $f->date('acted_on')->format('Y-m-d'),
+                'reference' => $f->text('reference', 100), 'title' => $f->text('title', 120)],
+            'conflict_decided' => ['acted_on' => $f->date('acted_on')->format('Y-m-d'),
+                'reference' => $f->text('reference', 100), 'issue_id' => $f->id('issue_id')->value,
+                'decision' => $f->text('decision', 20)],
+            'source_clearance' => ['acted_on' => $f->date('acted_on')->format('Y-m-d'),
+                'reference' => $f->text('reference', 100), 'c_resolved' => $f->requiredBoolean('c_resolved')],
             'verification_request' => ['request_id' => $f->optionalId('request_id')?->value,
                 'identity_requested' => $f->requiredBoolean('identity_requested'),
                 'requested_on' => $f->date('requested_on')->format('Y-m-d'), 'reference' => $f->text('reference', 100)],

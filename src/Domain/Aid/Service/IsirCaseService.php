@@ -7,6 +7,7 @@ namespace Domain\Aid\Service;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Aid\ValueObject\IsirSchema;
 use Domain\Aid\ValueObject\IsirVerification;
+use Domain\Aid\ValueObject\IsirResolution;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\EventContext;
@@ -20,7 +21,7 @@ use Domain\Shared\ValueObject\EntityId;
 
 use function Codefy\Framework\Helpers\trans;
 
-final readonly class IsirVerificationService
+final readonly class IsirCaseService
 {
     public function __construct(
         private IsirLedger $ledger,
@@ -34,10 +35,49 @@ final readonly class IsirVerificationService
     }
     private function duty(string $action): string
     {
+        if (in_array($action, IsirResolution::ACTIONS, true)) {
+            return IsirAuthority::RESOLVE;
+        }
         if (!in_array($action, IsirVerification::ACTIONS, true)) {
             throw new \InvalidArgumentException();
         }
         return $action === 'verification_report' ? IsirAuthority::REPORT : IsirAuthority::VERIFY;
+    }
+
+    private function auditName(string $action, string $phase): string
+    {
+        return (in_array($action, IsirResolution::ACTIONS, true) ? 'isir.resolution_' : 'isir.verification_') . $phase;
+    }
+
+    private function proofKind(string $action): string
+    {
+        return in_array($action, IsirResolution::ACTIONS, true) ? 'isir.casework' : 'isir.verification';
+    }
+
+    private function apply(array $state, string $action, array $data): array
+    {
+        return in_array($action, IsirResolution::ACTIONS, true)
+        ? IsirResolution::apply($state, $action, $data) : IsirVerification::apply($state, $action, $data);
+    }
+
+    private function resolution(array $state, string $action, array $input, EntityId $operation): array
+    {
+        $fields = match ($action) {
+            'conflict_opened' => ['acted_on', 'reference', 'title'],
+            'conflict_decided' => ['acted_on', 'reference', 'issue_id', 'decision'],
+            'source_clearance' => ['acted_on', 'reference', 'c_resolved'],
+        };
+        LedgerSchema::keys($input, $fields);
+        if ($action === 'conflict_decided') {
+            $issue = $state['resolution']['issues'][$input['issue_id']] ?? throw new RecordNotFoundException();
+            return array_intersect_key($issue, array_flip(['person_id', 'transaction_uuid', 'year'])) + $input;
+        }
+        $data = IsirResolution::scope($state) + $input;
+        if ($action === 'conflict_opened') {
+            return $data + ['issue_id' => $operation->value];
+        }
+        return $data + ['clearance_id' => $operation->value,
+            'rule_source' => IsirResolution::rule($data['year']), 'basis_hash' => IsirResolution::basis($state)];
     }
     private function person(string $id): array
     {
@@ -47,7 +87,7 @@ final readonly class IsirVerificationService
         }
         return ['person_id' => $p->id->value, 'identity_version' => $p->identityVersion, 'identity_verified' => true,
             'institutional_id' => $p->institutionalId->value, 'given_name' => $p->givenName,
-                'family_name' => $p->familyName];
+            'family_name' => $p->familyName];
     }
     public function show(EntityId $id): array
     {
@@ -55,12 +95,13 @@ final readonly class IsirVerificationService
         return $this->transactions->run(function () use ($id, $actor): array {
             $r = $this->ledger->load($id) ?? throw new RecordNotFoundException();
             $summary = IsirVerification::summary($r['state']);
-            $this->audit->record($actor, 'isir.verification_read', $id);
+            $this->audit->record($actor, 'isir.casework_read', $id);
             $this->authority->actor(expected: $actor);
             if ($r !== $this->ledger->load($id)) {
                 throw new ConcurrentModificationException();
             }
-            return $r + ['summary' => $summary, 'today' => $this->clock->now()->format('Y-m-d')];
+            return $r + ['summary' => $summary, 'resolution_summary' => IsirResolution::summary($r['state']),
+                'today' => $this->clock->now()->format('Y-m-d')];
         });
     }
 
@@ -70,61 +111,65 @@ final readonly class IsirVerificationService
         $s = $r['state'];
         $v = $s['verification'] ?? ['requests' => [], 'results' => [], 'reports' => []];
         $source = $s['transactions'][$s['latest']];
-        $fields = match ($action) {
-            'verification_request' => ['request_id', 'requested_on', 'reference', 'identity_requested'],
-            'verification_void' => ['request_id', 'voided_on'],
-            'verification_result' => ['reviewed_on', 'reference', 'financial_complete', 'identity_code',
-                'aware_on', 'existing_evidence'],
-            'verification_report' => ['result_id', 'reported_on', 'reference'],
-        };
-        LedgerSchema::keys($input, $fields);
-        if ($action === 'verification_request') {
-            $old = $input['request_id'] === null ? null :
-            ($v['requests'][$input['request_id']] ?? throw new RecordNotFoundException());
-            $scope = $old === null ? IsirVerification::scope($s) : array_intersect_key(
-                $old,
-                array_flip(['person_id', 'transaction_uuid', 'group'])
-            );
-            $data = $scope + ['request_id' => $old['request_id'] ?? $operation->value,
-                'requested_on' => $input['requested_on'], 'reference' => $input['reference'],
-                'identity_requested' => $input['identity_requested'],
-                'rules' => $old['rules'] ?? IsirVerification::rules($source['year'])];
-        } elseif ($action === 'verification_void') {
-            $data = $input;
-        } elseif ($action === 'verification_result') {
-            $data = IsirVerification::scope($s) + $input + ['result_id' => $operation->value,
-                'rules' => IsirVerification::rules($source['year'])];
+        if (in_array($action, IsirResolution::ACTIONS, true)) {
+            $data = $this->resolution($s, $action, $input, $operation);
         } else {
-            $result = $v['results'][$input['result_id']] ?? throw new RecordNotFoundException();
-            $reporting = IsirVerification::reporting($v, $result['person_id']);
-            $data = $input + ['person_id' => $result['person_id'], 'code' => $result['identity_code'],
-                'due_on' => $reporting['due_on'] ?? $reporting['latest_report']['due_on'] ?? null];
+            $fields = match ($action) {
+                'verification_request' => ['request_id', 'requested_on', 'reference', 'identity_requested'],
+                'verification_void' => ['request_id', 'voided_on'],
+                'verification_result' => ['reviewed_on', 'reference', 'financial_complete', 'identity_code',
+                    'aware_on', 'existing_evidence'],
+                'verification_report' => ['result_id', 'reported_on', 'reference'],
+            };
+            LedgerSchema::keys($input, $fields);
+            if ($action === 'verification_request') {
+                $old = $input['request_id'] === null ? null :
+                ($v['requests'][$input['request_id']] ?? throw new RecordNotFoundException());
+                $scope = $old === null ? IsirVerification::scope($s) : array_intersect_key(
+                    $old,
+                    array_flip(['person_id', 'transaction_uuid', 'group'])
+                );
+                $data = $scope + ['request_id' => $old['request_id'] ?? $operation->value,
+                    'requested_on' => $input['requested_on'], 'reference' => $input['reference'],
+                    'identity_requested' => $input['identity_requested'],
+                    'rules' => $old['rules'] ?? IsirVerification::rules($source['year'])];
+            } elseif ($action === 'verification_void') {
+                $data = $input;
+            } elseif ($action === 'verification_result') {
+                $data = IsirVerification::scope($s) + $input + ['result_id' => $operation->value,
+                    'rules' => IsirVerification::rules($source['year'])];
+            } else {
+                $result = $v['results'][$input['result_id']] ?? throw new RecordNotFoundException();
+                $reporting = IsirVerification::reporting($v, $result['person_id']);
+                $data = $input + ['person_id' => $result['person_id'], 'code' => $result['identity_code'],
+                    'due_on' => $reporting['due_on'] ?? $reporting['latest_report']['due_on'] ?? null];
+            }
         }
         $data['input_hash'] = LedgerSchema::hash($input);
         if ($action !== 'verification_void') {
             $person = $this->person($data['person_id']);
             if (
-                ($action === 'verification_result' ||
+                (in_array($action, ['conflict_opened', 'source_clearance', 'verification_result'], true) ||
                     ($action === 'verification_request' && $input['request_id'] === null)) &&
                 LedgerSchema::hash($person) !== LedgerSchema::hash($s['person'])
             ) {
                 throw new ConcurrentModificationException(
-                    trans('Verify the changed institutional person before recording verification.'),
+                    trans('Verify the changed institutional person before recording casework.'),
                 );
             }
             $data['person_basis'] = LedgerSchema::hash($person);
         }
-        foreach (['requested_on', 'voided_on', 'reviewed_on', 'reported_on', 'aware_on'] as $key) {
+        foreach (['requested_on', 'voided_on', 'reviewed_on', 'reported_on', 'aware_on', 'acted_on'] as $key) {
             if (isset($data[$key])) {
                 IsirVerification::date($data[$key]);
                 if ($data[$key] > $this->clock->now()->format('Y-m-d')) {
                     throw new \InvalidArgumentException(
-                        trans('Record actual verification actions; future dates are not accepted.'),
+                        trans('Record actual case actions; future dates are not accepted.'),
                     );
                 }
             }
         }
-        IsirVerification::apply($s, $action, $data);
+        $this->apply($s, $action, $data);
         return ['action' => $action, 'data' => $data, 'reason' => $reason, 'version' => $r['version'],
             'source_hash' => LedgerSchema::hash($s)];
     }
@@ -140,7 +185,7 @@ final readonly class IsirVerificationService
         $actor = $this->authority->actor($this->duty($action));
         if (!$confirmed) {
             throw new \InvalidArgumentException(
-                trans('Confirm that this records an actual verification action in the approved system.'),
+                trans('Confirm that this records an actual case action in the approved system.'),
             );
         }
         return $this->transactions->run(function () use ($id, $version, $action, $input, $reason, $actor): array {
@@ -150,7 +195,7 @@ final readonly class IsirVerificationService
             }
             $operation = EntityId::generate();
             $p = $this->proposal($r, $action, $input, $reason, $operation);
-            $this->audit->record($actor, 'isir.verification_reviewed', $id);
+            $this->audit->record($actor, $this->auditName($action, 'reviewed'), $id);
             $this->authority->actor($this->duty($action), $actor);
             $current = $this->ledger->load($id) ?? throw new RecordNotFoundException();
             if (
@@ -165,9 +210,10 @@ final readonly class IsirVerificationService
                 throw new ConcurrentModificationException();
             }
             return ['proposal' => $p, 'operation_id' => $operation->value,
-                'summary' => IsirVerification::summary(IsirVerification::apply($r['state'], $action, $p['data'])),
+                'summary' => IsirVerification::summary($this->apply($r['state'], $action, $p['data'])),
+                'resolution_summary' => IsirResolution::summary($this->apply($r['state'], $action, $p['data'])),
                 'review_token' => $this->proof->issue(
-                    'isir.verification',
+                    $this->proofKind($action),
                     $action,
                     $id,
                     $actor,
@@ -218,7 +264,7 @@ final readonly class IsirVerificationService
                     'source_hash' => LedgerSchema::hash($this->ledger->stateBefore($r['history'], $version))];
                 $this->proof->validate(
                     $token,
-                    'isir.verification',
+                    $this->proofKind($action),
                     $action,
                     $id,
                     $actor,
@@ -248,7 +294,7 @@ final readonly class IsirVerificationService
             }
             $this->proof->validate(
                 $token,
-                'isir.verification',
+                $this->proofKind($action),
                 $action,
                 $id,
                 $actor,
@@ -262,11 +308,11 @@ final readonly class IsirVerificationService
                 $r,
                 new EventContext($actor, $this->clock->now(), $operation, reason: $reason)
             );
-            $this->audit->record($actor, 'isir.verification_recorded', $id);
+            $this->audit->record($actor, $this->auditName($action, 'recorded'), $id);
             $this->authority->actor($this->duty($action), $actor);
             $this->proof->validate(
                 $token,
-                'isir.verification',
+                $this->proofKind($action),
                 $action,
                 $id,
                 $actor,

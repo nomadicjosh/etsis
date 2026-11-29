@@ -14,6 +14,7 @@ final readonly class IsirAuthority
 {
     public const string VERIFY = 'sis:isir:verify';
     public const string REPORT = 'sis:isir:report';
+    public const string RESOLVE = 'sis:isir:resolve';
 
     public function __construct(private StudentAccess $access, private AccessRepository $roles)
     {

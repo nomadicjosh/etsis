@@ -54,6 +54,7 @@ if ($received['year'] !== 2027 || $received['processed_at'] !== $future['process
 }
 $verificationSource = $isirFixture::source(3);
 $verificationSource['verification'] = 'V4';
+$verificationSource['c_flag'] = true;
 $isirFixture->service->receive($verificationSource);
 $verificationBase = $base . 'verification/';
 $case = $isirDecode($isirRead($verificationBase));
@@ -91,6 +92,48 @@ $isirDecode($teachingPost($verificationBase . 'confirm/', $reportInput + [
 $case = $isirDecode($isirRead($verificationBase));
 if (!$case['summary']['ready'] || $case['state']['transactions'][3]['verification'] !== 'V4') {
     throw new RuntimeException('Verification HTTP result and receipt changed the original source selection.');
+}
+$resolutionBase = $base . 'resolution/';
+$case = $isirDecode($isirRead($resolutionBase));
+$openInput = ['version' => $case['version'], 'action' => 'conflict_opened', 'acted_on' => '2026-08-10',
+    'title' => 'Fictional institutional discrepancy', 'reference' => 'FICTIONAL.HTTP.CONFLICT',
+    'reason' => 'Fictional actual institutional case.', 'confirmed' => true];
+$withoutCsrf = $get->withUri(new \Laminas\Diactoros\Uri('https://campus.example.invalid' . $resolutionBase . 'review/'))
+    ->withMethod('POST')->withParsedBody($openInput);
+if ($app->router->match($withoutCsrf)->getStatusCode() !== 403) {
+    throw new RuntimeException('Source follow-up lost CSRF protection.');
+}
+foreach (['conflict_opened', 'conflict_decided', 'source_clearance'] as $action) {
+    $case = $isirDecode($isirRead($resolutionBase));
+    $input = ['version' => $case['version'], 'action' => $action, 'acted_on' => '2026-08-10',
+        'reference' => 'FICTIONAL.HTTP.' . $action, 'reason' => 'Fictional external evidence reviewed.',
+        'confirmed' => true];
+    if ($action === 'conflict_opened') {
+        $input['title'] = $openInput['title'];
+    } elseif ($action === 'conflict_decided') {
+        $input['issue_id'] = $case['resolution_summary']['issues'][0]['issue_id'];
+        $input['decision'] = 'resolved';
+    } else {
+        $input['c_resolved'] = true;
+    }
+    $review = $isirDecode($teachingPost($resolutionBase . 'review/', $input));
+    $isirDecode($teachingPost($resolutionBase . 'confirm/', $input + [
+        'operation_id' => $review['operation_id'], 'review_token' => $review['review_token']]));
+}
+$case = $isirDecode($isirRead($resolutionBase));
+if (!$case['resolution_summary']['intake_ready'] || !$case['state']['transactions'][3]['c_flag']) {
+    throw new RuntimeException('Recorded source completion changed the original C flag.');
+}
+$permission = $sis->sql->one('sis_access_permissions', ['name' => \Domain\Aid\Service\IsirAuthority::RESOLVE]);
+$isirFixture->roles->assign(
+    \Domain\Access\Enum\GrantKind::UserPermission,
+    $sis->access->actor,
+    new \Domain\Shared\ValueObject\EntityId($permission['id']),
+    false
+);
+$input['version'] = $case['version'];
+if ($teachingPost($resolutionBase . 'review/', $input)->getStatusCode() !== 403) {
+    throw new RuntimeException('Source follow-up ignored current independent SQL authority.');
 }
 $permission = $sis->sql->one('sis_access_permissions', ['name' => \Domain\Aid\Service\IsirAuthority::VERIFY]);
 $isirFixture->roles->assign(

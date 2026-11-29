@@ -16281,3 +16281,175 @@ msgstr ""
 #: src/Domain/Aid/Service/IsirVerificationService.php:143
 msgid "Confirm that this records an actual verification action in the approved system."
 msgstr ""
+
+#: resources/views/shared/isir-labels.php:86
+msgid "Conflicts and C flags"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:88
+msgid "Record actual issues and evidence-based decisions from the approved institutional system. Source completion covers this ISIR intake review; federal eligibility, packaging and funding remain separate."
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:91
+msgid "Conflicting-information issues"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:92
+msgid "No issues have been recorded in this case."
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:93
+msgid "Issue summary without sensitive details"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:94
+msgid "Issue identified on"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:95
+msgid "Actual action date"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:96
+msgid "Open conflicting-information issue"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:97
+msgid "Record issue decision"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:98
+msgid "Review current source completion"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:99
+msgid "Current intake checks are complete"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:100
+msgid "Current intake review"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:101
+msgid "Current intake checks require follow-up"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:102
+msgid "Retained source completion reviews"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:103
+msgid "Review applies to the current source and case decisions"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:104
+msgid "Earlier review retained; reassessment required"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:105
+msgid "I reviewed every applicable C-flag comment and documented its required resolution"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:106
+msgid "Resolve issue"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:107
+msgid "Reopen issue"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:108
+msgid "Void incorrect issue"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:109
+msgid "Issue remains open"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:110
+msgid "Issue resolved"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:111
+msgid "Issue reopened"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:112
+msgid "Issue voided; original facts retained"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:113
+msgid "Original issue association"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:114
+msgid "Back to conflicts and C flags"
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:116
+msgid "Return to the record and expand Retained intake decisions for earlier actions and reasons."
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:118
+msgid "Match an existing institutional person."
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:119
+msgid "Reject codes require correction through the authorized federal process."
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:120
+msgid "The source still requires processing action."
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:121
+msgid "A valid source SAI is still required."
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:122
+msgid "Complete the applicable verification follow-up."
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:123
+msgid "Record the outstanding actual identity-reporting submission."
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:124
+msgid "Resolve or correct the open issues for this person."
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:125
+msgid "Review and document every applicable C-flag resolution."
+msgstr ""
+
+#: resources/views/shared/isir-labels.php:126
+msgid "Reassess the current source after the recorded issue decisions."
+msgstr ""
+
+#: src/Domain/Aid/ValueObject/IsirResolution.php:20
+msgid "Match an existing person before recording source follow-up."
+msgstr ""
+
+#: src/Domain/Aid/ValueObject/IsirResolution.php:34
+msgid "Source-review rules have not been reviewed for this award year."
+msgstr ""
+
+#: src/Domain/Aid/ValueObject/IsirResolution.php:166
+msgid "Choose a valid next decision for this retained issue."
+msgstr ""
+
+#: src/Domain/Aid/ValueObject/IsirResolution.php:202
+msgid "Resolve source issues and review their evidence before completing source review."
+msgstr ""
+
+#: src/Domain/Aid/Service/IsirCaseService.php:157
+msgid "Verify the changed institutional person before recording casework."
+msgstr ""
+
+#: src/Domain/Aid/Service/IsirCaseService.php:167
+msgid "Record actual case actions; future dates are not accepted."
+msgstr ""
+
+#: src/Domain/Aid/Service/IsirCaseService.php:188
+msgid "Confirm that this records an actual case action in the approved system."
+msgstr ""

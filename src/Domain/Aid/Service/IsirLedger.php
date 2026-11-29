@@ -10,6 +10,7 @@ use Domain\Aid\Repository\IsirRepository;
 use Domain\Aid\ValueObject\IsirApplicationId;
 use Domain\Aid\ValueObject\IsirSchema;
 use Domain\Aid\ValueObject\IsirVerification;
+use Domain\Aid\ValueObject\IsirResolution;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
@@ -31,7 +32,13 @@ final readonly class IsirLedger
 
     private static function reduce(array $s, string $action, array $d): array
     {
+        if (in_array($action, IsirResolution::ACTIONS, true)) {
+            return IsirResolution::apply($s, $action, $d);
+        }
         if (in_array($action, IsirVerification::ACTIONS, true)) {
+            if (isset($s['resolution'])) {
+                $s['resolution']['current_clearance'] = null;
+            }
             return IsirVerification::apply($s, $action, $d);
         }
         if ($action === 'received') {
@@ -51,6 +58,9 @@ final readonly class IsirLedger
             $s['person_uuid'] = $d['person_uuid'];
             $s['school_code'] = $d['school_code'];
             if ($d['number'] > $s['latest']) {
+                if (isset($s['resolution'])) {
+                    $s['resolution']['current_clearance'] = null;
+                }
                 $s['latest'] = $d['number'];
                 $s['disposition'] = 'pending';
                 if (isset($s['verification'])) {
@@ -58,12 +68,18 @@ final readonly class IsirLedger
                 }
             }
         } elseif ($action === 'matched') {
+            if (isset($s['resolution'])) {
+                $s['resolution']['current_clearance'] = null;
+            }
             $s['person'] = $d;
             $s['disposition'] = 'pending';
             if (isset($s['verification'])) {
                 $s['verification']['current_result'] = null;
             }
         } elseif ($action === 'unmatched') {
+            if (isset($s['resolution'])) {
+                $s['resolution']['current_clearance'] = null;
+            }
             if ($s['person'] === null) {
                 throw new CorruptHistoryException();
             }
@@ -77,8 +93,7 @@ final readonly class IsirLedger
             if (
                 ($s['person'] === null && $d['disposition'] === 'reviewed') || $latest === null ||
                 $d['transaction_uuid'] !== $latest['transaction_uuid'] ||
-                ($d['disposition'] === 'reviewed' &&
-                    IsirSchema::flagged($latest, IsirVerification::summary($s)['ready']))
+                ($d['disposition'] === 'reviewed' && !IsirResolution::summary($s)['intake_ready'])
             ) {
                 throw new CorruptHistoryException();
             }

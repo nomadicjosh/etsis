@@ -7,6 +7,7 @@ namespace Domain\Aid\Service;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Aid\ValueObject\IsirSchema;
 use Domain\Aid\ValueObject\IsirVerification;
+use Domain\Aid\ValueObject\IsirResolution;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Person\ValueObject\InstitutionalId;
@@ -136,7 +137,8 @@ final readonly class IsirService
             if ($this->ledger->load($id) !== $r) {
                 throw new ConcurrentModificationException();
             }
-            return $r + ['verification_summary' => IsirVerification::summary($r['state'])];
+            return $r + ['verification_summary' => IsirVerification::summary($r['state']),
+                'resolution_summary' => IsirResolution::summary($r['state'])];
         });
     }
 
@@ -175,8 +177,7 @@ final readonly class IsirService
         } elseif ($action === 'reviewed') {
             $latest = $r['state']['transactions'][$r['state']['latest']];
             if (
-                $choice === 'reviewed' && ($r['state']['person'] === null ||
-                IsirSchema::flagged($latest, IsirVerification::summary($r['state'])['ready']))
+                $choice === 'reviewed' && !IsirResolution::summary($r['state'])['intake_ready']
             ) {
                 throw new \InvalidArgumentException(
                     trans('Match the person and resolve flagged ISIR transactions through follow-up.'),

@@ -38,6 +38,7 @@ Assign duties deliberately. The migration adds permission definitions, with no a
 | Match a person or record a disposition | Both read duties and `sis:isir:review` |
 | Record or correct verification requests/results | Both read duties and `sis:isir:verify` |
 | Record an actual FPP identity-reporting receipt | Both read duties and `sis:isir:report` |
+| Record conflicts and source-completion reviews | Both read duties and `sis:isir:resolve` |
 
 General finance, institutional-award, student, reporting or import privileges alone do not expose ISIR records. The queue is staff-only; there is no student/payer ISIR endpoint or report source.
 
@@ -63,7 +64,7 @@ Open **Students** or **Student accounts → ISIR intake and review**. The tool a
 3. Choose **Record intake review** and select a disposition. **Intake reviewed** records completion of this intake review only. **Follow-up required** retains a case requiring additional work. **Excluded from further intake processing** records a reasoned exclusion; it does not delete the source. Follow-up and exclusion can also be recorded before a person is matched.
 4. Review and confirm the exact decision. A twenty-minute grant binds the staff account, award-year application identity, application version, source state, target person, disposition and reason. Editing the form clears its grant. Current duties, source position, target identity and expiry are checked again on confirmation and after mandatory audit.
 
-Rejected, C-flagged, action-required or missing-SAI records cannot be marked **Intake reviewed**. A verification-selected record also requires completed [verification follow-up](isir-verification.md), including applicable identity-reporting receipts, before that disposition is available. Use follow-up or exclusion while work remains. The original source flags are retained; separate federal eligibility/C-flag/reject resolutions are not implemented here. If an institutional person changes after matching, verify the matching decision again before recording an intake disposition. Drawers provide explicit returns to the record and queue; source text remains plain text.
+Rejected, action-required or missing-SAI records cannot be marked **Intake reviewed**. A verification-selected record also requires completed [verification follow-up](isir-verification.md), including applicable identity-reporting receipts. [Conflicts and C flags](isir-conflicts.md) records retained issue decisions and an explicit external review of every applicable C-flag resolution. Open issues block completion even without verification selection; resolved issues and C flags require a fresh source-completion review. Original source flags are retained. These checks cover the current intake case, not general federal eligibility or every cross-year concern. If an institutional person changes after matching, verify the matching decision again before recording an intake disposition. Drawers provide explicit returns to the record and queue; source text remains plain text.
 
 ## Corrections, duplicates and retained facts
 
@@ -75,7 +76,7 @@ The adapter deliberately drops SSNs, tax fields, tax-derived allowance/income fi
 
 The 2027–28 processing timestamp is validated against its explicit CST/CDT designation and Central Time, including daylight-saving gaps and overlaps. A date-only 2026–27 observation retains its original precision. Later source corrections that change a timestamp are distinct facts; a conflicting timestamp for the same retained transaction is refused.
 
-Each application permits up to 99 distinct source transaction numbers and 300 total source/decision events, including verification actions, with a bounded replay of 1 MiB/two seconds. Reaching a limit requires administrative review; the SIS does not truncate history or silently discard older facts. This milestone does not introduce federal packaging, eligibility/conflicting-information resolution, COD/NSLDS/SAIG exchange, loans, work-study, required federal notices, excess-aid cash payments, federal returns or institution-led production acceptance.
+Each application permits up to 99 distinct source transaction numbers and 300 total source/decision events, including verification and conflict/source-review actions, with a bounded replay of 1 MiB/two seconds. Reaching a limit requires administrative review; the SIS does not truncate history or silently discard older facts. This milestone does not introduce federal packaging, general eligibility/cross-year coordination, COD/NSLDS/SAIG exchange, loans, work-study, required federal notices, excess-aid cash payments, federal returns or institution-led production acceptance.
 
 ## Official specifications
 
