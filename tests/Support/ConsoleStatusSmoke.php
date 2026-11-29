@@ -94,6 +94,7 @@ try {
                 'check-sap-academic-years',
                 'check-sap-outcomes',
                 'check-sap-assessments',
+                'check-document-storage',
                 'check-transcript-layouts',
                 'check-attendance-costs',
                 'check-term-need',
@@ -581,6 +582,16 @@ try {
             $httpSis = $needFixture->cost->aid->g->sis;
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/TermNeedBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-document-storage') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/CampusFixture.php';
+            require_once __DIR__ . '/AdmissionCaseworkFixture.php';
+            $cloudDocuments = new \Tests\Support\AdmissionCaseworkFixture();
+            $httpSis = $cloudDocuments->campus->sis;
+            $httpUseConfiguredDocumentStorage = true;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/S3DocumentBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-transcript-layouts') {
             $kernel->bootstrap();

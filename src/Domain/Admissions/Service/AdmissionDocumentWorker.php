@@ -27,6 +27,7 @@ final readonly class AdmissionDocumentWorker
         private UnitOfWork $transactions,
         private Clock $clock,
         private AdmissionDocumentHoldService $holds,
+        private ?AdmissionDocumentArchive $archive = null,
     ) {
     }
     private function at(string $offset = ''): string
@@ -34,7 +35,7 @@ final readonly class AdmissionDocumentWorker
         $date = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
         return ($offset === '' ? $date : $date->modify($offset))->format('Y-m-d\TH:i:s.u\Z');
     }
-    /** @return array{examined:int,ready:int,rejected:int,pending:int,removed:int} */
+    /** @return array{examined:int,ready:int,rejected:int,pending:int,removed:int,archive_pending?:int} */
     public function run(int $limit = 1): array
     {
         if ($limit < 1 || $limit > 3) {
@@ -67,7 +68,7 @@ final readonly class AdmissionDocumentWorker
                     if ($this->holds->blocks($person, $application)) {
                         return ['preserved' => true];
                     }
-                    // Local unlink stays inside the canonical-person lock so a hold cannot race removal.
+                    // Storage removal stays inside the canonical-person lock so a hold cannot race it.
                     try {
                         $this->storage->remove($application, $id);
                     } catch (Throwable) {
@@ -131,6 +132,14 @@ final readonly class AdmissionDocumentWorker
                 'ready' => 'ready', 'rejected' => 'rejected',
                 'purged' => 'removed', default => 'pending'
             } : 'pending']++;
+            if ($accepted && $outcome === 'ready' && $this->archive !== null) {
+                // Cloud placement must not hold a database transaction or change the clean scan result.
+                try {
+                    $this->archive->completeStaged($application, $id);
+                } catch (Throwable) {
+                    $result['archive_pending'] = ($result['archive_pending'] ?? 0) + 1;
+                }
+            }
         }
         return $result;
     }

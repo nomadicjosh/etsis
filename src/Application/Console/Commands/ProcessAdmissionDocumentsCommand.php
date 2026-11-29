@@ -38,7 +38,8 @@ final class ProcessAdmissionDocumentsCommand extends ConsoleCommand
             return self::FAILURE;
         }
         $this->terminalRaw('Examined ' . $r['examined'] . '; ready ' . $r['ready'] . '; rejected ' . $r['rejected']
-            . '; pending ' . $r['pending'] . '; removed ' . $r['removed'] . '.');
+            . '; pending ' . $r['pending'] . '; removed ' . $r['removed']
+            . '; cloud placements pending ' . ($r['archive_pending'] ?? 0) . '.');
         return self::SUCCESS;
     }
 }

@@ -68,6 +68,10 @@ php codex sis:backup --action=init --config-file=/srv/etsis-recovery/operator/ba
 
 Existing repositories are never reinitialized automatically. Keep repository passwords recoverable outside the repository itself.
 
+## Offloaded live documents
+
+If [private document S3 storage](private-s3-documents.md) is in use, pause offload work and run the bounded encrypted cache workflow before capturing a bundle. The private document readiness guard runs with both file inventories and rejects missing or altered cloud copies. Keep all encrypted locator/placement receipts, cached ciphertext and recovery keys in the captured private application tree. Verified isolated restores can read those copies offline; do not confuse this live-file destination with the separate Restic repository below.
+
 ## Optional S3 destination
 
 Use an explicit HTTPS repository, for example `s3:https://s3.us-east-1.amazonaws.com/fictional-backups/campus-production`, and add `credentials_file` to the JSON. That separate private JSON file contains only the required AWS credential fields:

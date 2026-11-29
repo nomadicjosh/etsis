@@ -42,38 +42,41 @@ $app->delegate(
         EventStoreFixture::config($sis->connection->queryBuilder()),
     ),
 );
-$app->delegate(
-    \Domain\Admissions\Service\AdmissionDocumentStorage::class,
-    static fn() => new class implements
-        \Domain\Admissions\Service\AdmissionDocumentStorage
-    {
-        public function put(
-            \Domain\Shared\ValueObject\EntityId $application,
-            \Domain\Shared\ValueObject\EntityId $id,
-            #[\SensitiveParameter] string $bytes,
-        ): void {
-            throw new RuntimeException(
-                "This focused fixture does not upload documents.",
-            );
-        }
-        public function read(
-            \Domain\Shared\ValueObject\EntityId $application,
-            \Domain\Shared\ValueObject\EntityId $id,
-        ): string {
-            throw new RuntimeException(
-                "This focused fixture has no document artifacts.",
-            );
-        }
-        public function remove(
-            \Domain\Shared\ValueObject\EntityId $application,
-            \Domain\Shared\ValueObject\EntityId $id,
-        ): void {
-            throw new RuntimeException(
-                "This focused fixture does not dispose of documents.",
-            );
-        }
-    },
-);
+if (!($httpUseConfiguredDocumentStorage ?? false)) {
+    $app->delegate(
+        \Domain\Admissions\Service\AdmissionDocumentStorage::class,
+        static fn() => new class implements
+            \Domain\Admissions\Service\AdmissionDocumentStorage
+        {
+            public function put(
+                \Domain\Shared\ValueObject\EntityId $application,
+                \Domain\Shared\ValueObject\EntityId $id,
+                #[\SensitiveParameter] string $bytes,
+            ): void {
+                throw new RuntimeException(
+                    "This focused fixture does not upload documents.",
+                );
+            }
+            public function read(
+                \Domain\Shared\ValueObject\EntityId $application,
+                \Domain\Shared\ValueObject\EntityId $id,
+            ): string {
+                throw new RuntimeException(
+                    "This focused fixture has no document artifacts.",
+                );
+            }
+            public function remove(
+                \Domain\Shared\ValueObject\EntityId $application,
+                \Domain\Shared\ValueObject\EntityId $id,
+            ): void {
+                throw new RuntimeException(
+                    "This focused fixture does not dispose of documents.",
+                );
+            }
+        },
+    );
+}
+unset($httpUseConfiguredDocumentStorage);
 $app->router->baseMiddleware = [
     "sis.privacy",
     "sis.json",

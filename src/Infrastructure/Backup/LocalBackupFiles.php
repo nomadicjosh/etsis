@@ -14,6 +14,7 @@ final readonly class LocalBackupFiles implements BackupFiles
     public function __construct(
         private PrivateBackupPaths $paths,
         private string $workDirectory,
+        private ?\Domain\Admissions\Service\AdmissionDocumentArchive $documents = null,
     ) {
     }
 
@@ -56,6 +57,7 @@ final readonly class LocalBackupFiles implements BackupFiles
 
     public function inventory(array $includes, BackupBudget $budget): array
     {
+        $this->documents?->assertBackupReady($budget);
         $stack = array_values($includes);
         $files = [];
         $bytes = 0;

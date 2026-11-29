@@ -20,4 +20,6 @@ interface AdmissionDocumentRepository
     public function change(EntityId $id, int $version, array $values): void;
     /** @return list<array<string,mixed>> */
     public function scanCandidates(string $at, string $stale, int $limit, bool $scan = true): array;
+    /** Bounded operator inventory; includes pending disposal so offline backups retain its bytes. */
+    public function storageCandidates(?EntityId $after, int $limit): array;
 }

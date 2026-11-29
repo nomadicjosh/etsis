@@ -597,3 +597,7 @@ A verified final return of an application/transcript bank payment. The [service-
 ## Transcript layout publication
 
 A reviewed institutional presentation definition with its academic-level and official/unofficial scope, original version and journal reference. It controls appearance and section order while preserving required academic facts and copy status. Issued documents retain their original bytes after later design changes. See [Transcript layouts](transcript-layouts.md).
+
+## Encrypted document placement and offline copies
+
+A **placement receipt** identifies the exact encrypted object and version used for a private uploaded document. It is protected operational storage information, separate from an academic decision or publication version. An **offline copy** contains the same original ciphertext, checked against that receipt, so a verified backup can restore access without contacting the cloud provider. See [Private S3 documents](private-s3-documents.md).

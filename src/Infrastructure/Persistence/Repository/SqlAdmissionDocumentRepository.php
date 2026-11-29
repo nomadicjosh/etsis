@@ -80,4 +80,19 @@ final readonly class SqlAdmissionDocumentRepository implements AdmissionDocument
             $limit - count($rows)
         )];
     }
+
+    public function storageCandidates(?EntityId $after, int $limit): array
+    {
+        if ($limit < 1 || $limit > 4) {
+            throw new \InvalidArgumentException('Use a bounded document placement page.');
+        }
+        $q = $this->sql->quote(...);
+        return $this->sql->fetch(
+            'SELECT * FROM ' . $q('sis_admission_documents')
+            . ' WHERE ' . $q('status') . ' <> ?'
+            . ($after === null ? '' : ' AND ' . $q('id') . ' > ?') . ' ORDER BY ' . $q('id'),
+            $after === null ? ['purged'] : ['purged', $after->value],
+            $limit
+        );
+    }
 }

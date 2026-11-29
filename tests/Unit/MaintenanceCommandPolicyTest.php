@@ -15,6 +15,9 @@ final class MaintenanceCommandPolicyTest extends TestCase
     {
         foreach (
             ['', 'list', 'help sis:moodle:sync', 'sis:maintenance up', 'sis:history:verify --json',
+            'sis:admissions:storage --mode=cache --apply',
+            'sis:admissions:storage --mode=verify --apply',
+            'sis:admissions:storage --mode offload --help',
             'sis:history:anchor --action=compare', 'sis:backup --action=capture --quiesced',
             'sis:database:postgres --switch',
             'sis:projections:academic-dates --apply',
@@ -26,7 +29,10 @@ final class MaintenanceCommandPolicyTest extends TestCase
             self::assertTrue(MaintenanceCommandPolicy::permits(new StringInput($command)), $command);
         }
         foreach (
-            ['sis:communications:send --apply', 'sis:accounts:send-setup --apply',
+            ['sis:admissions:storage --mode=offload --apply',
+            'sis:admissions:storage --mode offload --apply',
+            'sis:admissions:stor --mode=cache --apply',
+            'sis:communications:send --apply', 'sis:accounts:send-setup --apply',
             'sis:accounts:email-verification --send --apply',
             'sis:notifications:email --apply --limit=1',
             'sis:accounts:email-verification --prune --send --apply',

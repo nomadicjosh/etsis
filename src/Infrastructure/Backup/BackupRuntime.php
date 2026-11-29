@@ -17,6 +17,7 @@ final readonly class BackupRuntime
         private MaintenanceMode $maintenance,
         private BackupHistory $history,
         private string $publicDirectory,
+        private ?\Domain\Admissions\Service\AdmissionDocumentArchive $documents = null,
     ) {
     }
 
@@ -47,6 +48,7 @@ final readonly class BackupRuntime
             new LocalBackupFiles(
                 new PrivateBackupPaths($this->publicDirectory),
                 $config->workDirectory,
+                $this->documents,
             ),
             $this->history,
             $this->maintenance,

@@ -463,6 +463,8 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Persistence\Repository\SqlAdmissionRetentionRepository::class,
             \Domain\Admissions\Service\AdmissionDocumentStorage::class =>
                 \Infrastructure\Admissions\PrivateAdmissionDocumentStorage::class,
+            \Domain\Admissions\Service\AdmissionDocumentArchive::class =>
+                \Infrastructure\Admissions\PrivateAdmissionDocumentStorage::class,
             \Domain\Admissions\Service\AdmissionDocumentScanner::class =>
                 \Infrastructure\Admissions\ClamdDocumentScanner::class,
             \Domain\Communications\Service\MailTransport::class =>
@@ -567,6 +569,7 @@ final class SisServiceProvider extends CodefyServiceProvider
                     $this->codefy->make(\Domain\Shared\EventSourcing\HistoryAnchorStorage::class),
                 ),
                 $this->codefy->publicPath(),
+                $this->codefy->make(\Domain\Admissions\Service\AdmissionDocumentArchive::class),
             );
         });
         $this->codefy->delegate(\Domain\Person\Service\PhotoPolicy::class, function () {
@@ -577,6 +580,31 @@ final class SisServiceProvider extends CodefyServiceProvider
                 $config->getConfigKey('person_photos.scanner_reviewed', false) === true,
                 (int) $config->getConfigKey('person_photos.retention_days', 0),
                 $config->getConfigKey('person_photos.gravatar_enabled', false) === true,
+            );
+        });
+        $this->codefy->delegate(\Infrastructure\Admissions\S3DocumentStores::class, function () {
+            return new \Infrastructure\Admissions\S3DocumentStores(
+                $this->codefy->configContainer->getConfigKey('admission_documents.storage', []),
+            );
+        });
+        $this->codefy->delegate(\Infrastructure\Admissions\PrivateAdmissionDocumentStorage::class, function () {
+            return new \Infrastructure\Admissions\PrivateAdmissionDocumentStorage(
+                $this->codefy->make(\Domain\Communications\Service\MessageCipher::class),
+                stores: $this->codefy->make(\Infrastructure\Admissions\S3DocumentStores::class),
+            );
+        });
+        $this->codefy->delegate(\Domain\Admissions\Service\AdmissionDocumentWorker::class, function () {
+            return new \Domain\Admissions\Service\AdmissionDocumentWorker(
+                $this->codefy->make(\Domain\Admissions\Repository\AdmissionDocumentRepository::class),
+                $this->codefy->make(\Domain\Admissions\Repository\AdmissionsRepository::class),
+                $this->codefy->make(\Domain\Admissions\Service\AdmissionDocumentStorage::class),
+                $this->codefy->make(\Domain\Admissions\Service\AdmissionDocumentScanner::class),
+                $this->codefy->make(\Domain\Admissions\Service\AdmissionDocumentPolicy::class),
+                $this->codefy->make(\Domain\Communications\Service\MessageCipher::class),
+                $this->codefy->make(\Domain\Shared\Persistence\UnitOfWork::class),
+                $this->codefy->make(\Domain\Shared\Service\Clock::class),
+                $this->codefy->make(\Domain\Admissions\Service\AdmissionDocumentHoldService::class),
+                $this->codefy->make(\Domain\Admissions\Service\AdmissionDocumentArchive::class),
             );
         });
         $this->codefy->delegate(\Domain\Admissions\Service\AdmissionDocumentPolicy::class, function () {

@@ -22,6 +22,13 @@ final class MaintenanceCommandPolicy
         if ($input->hasParameterOption(['--help', '-h'], true)) {
             return true;
         }
+        // Preparing encrypted offline copies is needed while writes/workers are paused for backup.
+        if ($input->getFirstArgument() === 'sis:admissions:storage') {
+            if (array_any(['--mode=cache', '--mode=verify'], fn($mode) => $input->hasParameterOption($mode, true))) {
+                return true;
+            }
+            return in_array($input->getParameterOption('--mode', 'verify', true), ['cache', 'verify'], true);
+        }
         return in_array($input->getFirstArgument() ?? 'list', [
             'sis:maintenance', 'sis:history:verify', 'sis:history:anchor', 'sis:backup', 'sis:access:bootstrap',
             'sis:database:postgres', 'sis:projections:account', 'sis:projections:academic-dates',
