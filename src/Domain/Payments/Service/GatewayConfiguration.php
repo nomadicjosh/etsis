@@ -113,6 +113,15 @@ final readonly class GatewayConfiguration
         if ($data['connection_id'] !== null) {
             new EntityId($data['connection_id']);
         }
+        if (isset($data['alternate_connection_id'])) {
+            new EntityId($data['alternate_connection_id']);
+            if (
+                $data['purpose'] !== 'account' || $data['connection_id'] === null
+                || $data['alternate_connection_id'] === $data['connection_id']
+            ) {
+                throw new DomainException(trans('Review the payment-method routing configuration.'));
+            }
+        }
         return $data;
     }
 
@@ -149,41 +158,105 @@ final readonly class GatewayConfiguration
         return array_intersect_key($row, array_flip(['id', 'code', 'title', 'currency', 'kind']));
     }
 
-    public function select(string $purpose, string $currency, bool $lock = false): array
+    public function choices(string $purpose, string $currency, bool $lock = false): array
     {
         $row = $this->records->route(self::routeId($purpose, $currency), $lock);
         if ($row === null || ($route = $this->route($row))['connection_id'] === null) {
             throw new DomainException('No payment connection is assigned for this purpose and currency.');
         }
-        $row = $this->records->connection(new EntityId($route['connection_id']), $lock);
-        if ($row === null || !($data = $this->connection($row))['enabled'] || $data['currency'] !== $currency) {
-            throw new DomainException('This payment connection is unavailable.');
-        }
-        if ($this->asset(new EntityId($data['asset']['id']), $currency, $lock) !== $data['asset']) {
-            throw new DomainException('Review the changed gateway asset assignment.');
-        }
         if ($purpose === 'account' && $this->ledger->book($currency) === null) {
             throw new DomainException('Publish the student ledger mapping before accepting account payments.');
         }
-        if (($data['collection'] ?? 'card') === 'ach' && $purpose !== 'account') {
-            throw new DomainException(trans('Bank debits are available only for term-account payments.'));
+        $connections = [];
+        $ids = array_values(array_filter([$route['connection_id'], $route['alternate_connection_id'] ?? null]));
+        $lockIds = $ids;
+        sort($lockIds, SORT_STRING);
+        foreach ($lockIds as $id) {
+            $row = $this->records->connection(new EntityId($id), $lock);
+            if ($row !== null) {
+                $connections[$id] = $this->connection($row);
+            }
         }
-        return $data;
+        $choices = [];
+        foreach ($ids as $id) {
+            $data = $connections[$id] ?? null;
+            if ($data === null || !$data['enabled']) {
+                continue;
+            }
+            $method = $data['collection'] ?? 'card';
+            if (
+                $data['currency'] !== $currency || isset($choices[$method])
+                || ($method === 'ach' && $purpose !== 'account')
+            ) {
+                throw new DomainException(trans('Review the payment-method routing configuration.'));
+            }
+            if ($this->asset(new EntityId($data['asset']['id']), $currency, $lock) !== $data['asset']) {
+                throw new DomainException('Review the changed gateway asset assignment.');
+            }
+            $choices[$method] = $data;
+        }
+        return $choices;
     }
 
-    public function bind(EntityId $id, array $row, string $baseUrl): array
+    public function select(
+        string $purpose,
+        string $currency,
+        bool $lock = false,
+        ?string $collection = null,
+    ): array {
+        $choices = $this->choices($purpose, $currency, $lock);
+        $selected = $collection === null ? (array_values($choices)[0] ?? null) : ($choices[$collection] ?? null);
+        return $selected ?? throw new DomainException(trans('This payment method is no longer available.'));
+    }
+
+    public function bind(EntityId $id, array $row, string $baseUrl, ?string $collection = null): array
     {
-        $connection = $this->select($row['purpose'], $row['currency'], true);
+        $connection = $this->select($row['purpose'], $row['currency'], true, $collection);
+        $route = $this->records->route(self::routeId($row['purpose'], $row['currency']), true);
         return $row + ['sealed_gateway' => $this->seal([
             'kind' => 'checkout', 'capture' => ($connection['collection'] ?? 'card') === 'ach'
                 ? 'bank_debit' : 'manual', 'base_url' => $baseUrl,
-            'payment' => self::payment($id, $row), 'connection' => $connection])];
+            'payment' => self::payment($id, $row), 'connection' => $connection,
+            ...($row['purpose'] === 'account' ? ['routing' => ['id' => $route['id'],
+                'version' => (int) $route['version']]] : [])])];
+    }
+
+    public function assertCurrent(array $record): void
+    {
+        $binding = $this->binding($record);
+        $route = $this->records->route(self::routeId($record['purpose'], $record['currency']), true);
+        if (
+            $route === null || ($binding['routing'] ?? null) !== [
+            'id' => $route['id'], 'version' => (int) $route['version'],
+            ]
+        ) {
+            throw new \Domain\Shared\Exception\ConcurrentModificationException();
+        }
+        $current = $this->select(
+            $record['purpose'],
+            $record['currency'],
+            true,
+            $binding['connection']['collection'] ?? 'card'
+        );
+        if ($current !== $binding['connection']) {
+            throw new \Domain\Shared\Exception\ConcurrentModificationException();
+        }
     }
 
     public function binding(array $row): array
     {
         $data = $this->open($row['sealed_gateway'] ?? '');
-        \Domain\Finance\ValueObject\LedgerSchema::keys($data, ['kind', 'capture', 'base_url', 'payment', 'connection']);
+        \Domain\Finance\ValueObject\LedgerSchema::keys($data, ['kind', 'capture', 'base_url', 'payment', 'connection',
+            ...(isset($data['routing']) ? ['routing'] : [])]);
+        if (isset($data['routing'])) {
+            \Domain\Finance\ValueObject\LedgerSchema::keys($data['routing'], ['id', 'version']);
+            if (
+                $data['routing']['id'] !== self::routeId($row['purpose'], $row['currency'])->value
+                || !is_int($data['routing']['version']) || $data['routing']['version'] < 1
+            ) {
+                throw new DomainException(trans('Invalid retained payment routing.'));
+            }
+        }
         if (
             ($data['kind'] ?? null) !== 'checkout'
             || !in_array($data['capture'] ?? null, ['manual', 'bank_debit'], true)

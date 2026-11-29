@@ -181,7 +181,7 @@ final class PayerPaymentsTest extends TestCase
             new ReceiptChoice(),
         );
         self::assertSame($own, $again);
-        self::assertSame(["amount_minor" => 2000], $f["checkout"]->pending($f["account"]));
+        self::assertSame(["amount_minor" => 2000, 'collection' => 'card'], $f["checkout"]->pending($f["account"]));
         self::assertSame($own, $f["checkout"]->resume($f["account"]));
         self::assertSame(2, $g->campus->worker($g->gateway)->run(2)["done"]);
     }

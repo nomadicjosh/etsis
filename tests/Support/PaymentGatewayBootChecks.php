@@ -151,10 +151,46 @@ $process->execute(['--apply' => true, '--limit' => '1']);
 if ($gatewayFixture->campus->payments->find($bankPayment)['status'] !== 'paid') {
     throw new RuntimeException('The actual provider bank worker did not post confirmed funds.');
 }
+$dualRoute = $decodeGateway($teachingPost('/sis/payment-setup/review/route/', [
+    'purpose' => 'account', 'currency' => 'USD', 'version' => 2, 'connection_id' => $accepted['id'],
+    'alternate_connection_id' => $bankConnection['id'],
+    'reason' => 'Offer fictional card and bank methods together.',
+]));
+if (($dualRoute['preview']['selected_alternate']['collection'] ?? null) !== 'ach') {
+    throw new RuntimeException('HTTP route review omitted the additional payment method.');
+}
+$decodeGateway($teachingPost('/sis/payment-setup/confirm/', [
+    'review_id' => $dualRoute['review_id'], 'review_token' => $dualRoute['review_token'],
+]));
+$root = $sis->accounts->get(new \Domain\Finance\ValueObject\AccountId($paymentAccount->value));
+$root->post(
+    \Domain\Shared\ValueObject\EntityId::generate(),
+    \Domain\Finance\Enum\EntryType::Charge,
+    new \Domain\Finance\ValueObject\Money(1000, 'USD'),
+    $sis->access->actor
+);
+$sis->saveAccount($root);
+$methods = $decodeGateway($gatewayGet('/portal/api/payments/status/?account_id=' . $paymentAccount->value));
+if ($methods['methods'] !== ['card', 'ach'] || isset($methods['selected_connection'])) {
+    throw new RuntimeException('The owner method list exposed connection details or omitted a method.');
+}
+$choice = ['payment_id' => \Domain\Shared\ValueObject\EntityId::generate()->value,
+    'account_id' => $paymentAccount->value, 'amount_minor' => 1000];
+if ($teachingPost('/portal/api/payments/checkout/', $choice)->getStatusCode() !== 422) {
+    throw new RuntimeException('The actual owner checkout silently chose a method.');
+}
+$decodeGateway($teachingPost('/portal/api/payments/checkout/', $choice + ['collection' => 'card']));
+$choiceRow = $gatewayFixture->campus->payments->find(new \Domain\Shared\ValueObject\EntityId($choice['payment_id']));
+if ($gatewayFixture->configuration->binding($choiceRow)['connection']['id'] !== $accepted['id']) {
+    throw new RuntimeException('The actual owner checkout lost its selected connection.');
+}
 $ownerBefore = $sis->access->actor;
 $sis->access->actor = $sis->user();
 $sis->student();
-if ($gatewayGet('/portal/api/payment-activity/account/' . $paymentAccount->value . '/')->getStatusCode() !== 403) {
+if (
+    $gatewayGet('/portal/api/payment-activity/account/' . $paymentAccount->value . '/')->getStatusCode() !== 403
+    || $gatewayGet('/portal/api/payments/status/?account_id=' . $paymentAccount->value)->getStatusCode() !== 403
+) {
     throw new RuntimeException('A staff duty bypassed portal payment ownership.');
 }
 $sis->access->actor = $ownerBefore;

@@ -130,6 +130,21 @@ $checkout = [
     "email_payer" => true,
     "payer_email" => "payer@example.invalid",
 ];
+$bank = $payerFixture->save('connection', array_replace($payerFixture->input, [
+    'name' => 'Fictional shared-payer bank', 'collection' => 'ach',
+]));
+$payerFixture->save('route', ['purpose' => 'account', 'currency' => 'USD', 'version' => 1,
+    'connection_id' => $payerFixture->connection->value, 'alternate_connection_id' => $bank['id']]);
+$offered = $decode($app->router->match($publicGet->withUri(new \Laminas\Diactoros\Uri(
+    'https://campus.example.invalid/payer/api/state/'
+))));
+if (
+    $offered['methods'] !== ['card', 'ach']
+    || $publicPost('/payer/api/checkout/', $checkout)->getStatusCode() !== 422
+) {
+    throw new RuntimeException('Public payer methods were incomplete or silently chosen.');
+}
+$checkout['collection'] = 'card';
 if (
     $publicPost("/payer/api/checkout/", $checkout, false)->getStatusCode() !==
     403
@@ -187,6 +202,7 @@ $ownerCheckout = $decode($teachingPost("/portal/api/payments/checkout/", [
     "account_id" => $account->value,
     "payment_id" => EntityId::generate()->value,
     "amount_minor" => 1234,
+    'collection' => 'ach',
 ]));
 $pending = $decode($app->router->match(
     $get->withUri(new \Laminas\Diactoros\Uri(
@@ -195,6 +211,7 @@ $pending = $decode($app->router->match(
 ));
 if (
     ($pending["pending"]["amount_minor"] ?? null) !== 1234
+    || ($pending['pending']['collection'] ?? null) !== 'ach'
     || $decode($teachingPost("/portal/api/payments/checkout/", [
         "account_id" => $account->value, "resume" => true,
     ])) !== $ownerCheckout

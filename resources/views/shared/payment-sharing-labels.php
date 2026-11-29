@@ -5,6 +5,14 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'method' => trans('Payment method'),
+    'method_choose' => trans('Choose a payment method'),
+    'method_card' => trans('Credit or debit card'),
+    'method_ach' => trans('ACH bank debit'),
+    'method_help' => trans('Choose one of the methods offered for this term account.'),
+    'card_help' => trans(
+        'Your card is authorized first. The server verifies the remaining account balance before capture.',
+    ),
     'bank_reserved' => trans('Bank checkout reserved · No money recorded'),
     'bank_cancelled' => trans('Bank checkout ended or debit failed · No money recorded'),
     'processing' => trans('Bank payment processing · No money recorded'),

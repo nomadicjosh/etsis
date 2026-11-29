@@ -5,6 +5,12 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'additional_connection' => trans('Additional payment method'),
+    'no_additional' => trans('No additional payment method'),
+    'methods_help' => trans(
+        'Optionally offer the other method for this term-account currency. Select distinct card and ACH '
+        . 'connections in the same live/test mode. Payers choose before checkout; earlier payments keep their method.',
+    ),
     'collection' => trans('Collection method'),
     'card' => trans('Credit and debit cards'),
     'ach' => trans('ACH bank debit · USD term accounts'),

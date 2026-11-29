@@ -32,8 +32,8 @@ The installation switch and HTTPS requirement control new checkouts. An enabled 
 ## Assign payment purposes
 
 1. Choose **Payment routing → Assign payment route** and select the purpose and currency.
-2. Select an enabled connection in that currency, or deliberately choose **No connection · Disable this payment route**.
-3. Enter a reason, review the selected merchant/mode/clearing account, and confirm. If the route or selected connection changed since review, refresh and review the current values.
+2. Select an enabled connection in that currency, or deliberately choose **No connection · Disable this payment route**. For USD term accounts, optionally offer the other method using **Additional payment method**; see [card and ACH choices](payment-method-choice.md). Both connections must have the same live/test mode, with one connection per method.
+3. Enter a reason, review each selected merchant/mode/clearing account, and confirm. If the route or either selected connection changed since review, refresh and review the current values.
 4. Configure [server authorization/capture processing](payment-capture.md#enable-server-processing). After the finance office has completed provider qualification and reconciliation procedures, the operator can deliberately enable `PORTAL_PAYMENTS_ENABLED`.
 
 Removing a route or disabling a connection prevents new checkouts through that selection. Earlier live sessions still reconcile against their retained configuration. Authentic notifications wake server verification; a browser's success/cancel return never records a payment.
@@ -62,4 +62,4 @@ If the applicable accounting period is closed or missing after capture, protecte
 
 Provider test-environment acceptance, refunds/disputes, unexpected-provider-outcome disposition, bank settlement, processing-fee accounting, recurring donations, emailed receipts and independent operational/load qualification remain explicit gates before live use. Future provider/ACH adapters require an equivalent qualified collection ceiling before enablement. The isolated checks use fictional providers, locally signed fictional events and an injected official SDK transport; they do not establish production readiness.
 
-[Hosted ACH term-account payments](ach-bank-payments.md) use a separate immutable collection method and require active merchant ACH capability. Select its bank connection deliberately for USD account routing; pending debits reserve the full amount before a URL is exposed. Original card bindings retain manual capture. Bank-return notifications additionally require the documented dispute subscriptions, and final authenticated returns retain their original receipt and source-linked reversal.
+[Hosted ACH term-account payments](ach-bank-payments.md) use a separate immutable collection method and require active merchant ACH capability. Select its bank connection deliberately for USD account routing, either alone or alongside a card connection using [method-choice routing](payment-method-choice.md); pending debits reserve the full amount before a URL is exposed. Original card bindings retain manual capture. Bank-return notifications additionally require the documented dispute subscriptions, and final authenticated returns retain their original receipt and source-linked reversal.

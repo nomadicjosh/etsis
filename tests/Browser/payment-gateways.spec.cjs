@@ -2,10 +2,12 @@ const { test, expect } = require("@playwright/test");
 const AxeBuilder = require("@axe-core/playwright").default;
 const id = (n) => String(n).padStart(26, "0");
 const drawer = (page) => page.locator("#drawer-body");
-async function fixture(page) {
+async function fixture(page, dual = false) {
     const asset = { id: id(1), code: "CLEAR", title: "Fictional clearing <script>", currency: "USD", kind: "asset" };
     const connection = { id: id(2), version: 1, name: "Fictional tuition", provider: "stripe", merchant: "acct_fictional",
         live: false, enabled: true, currency: "USD", asset };
+    const bank = { ...connection, id: id(6), collection: 'ach', name: 'Fictional bank' };
+    const connections = dual ? [connection, bank] : [connection];
     const state = { calls: [], errors: [], stale: false, deny: false, preview: null, next: false };
     page.on("pageerror", (error) => state.errors.push(error.message));
     await page.route("**/sis/**", async (route) => {
@@ -16,7 +18,7 @@ async function fixture(page) {
         if (path === "/sis/ui/metrics/") result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === "/sis/payment-setup/directory/connections/") {
             if (state.deny) return route.fulfill({ status: 403, json: { error: "Fictional access changed." } });
-            result = { items: [connection], next_after: state.next ? id(20) : null, enabled: true, test_allowed: true };
+            result = { items: connections, next_after: state.next ? id(20) : null, enabled: true, test_allowed: true };
         } else if (path === "/sis/payment-setup/directory/routes/") result = { items: [{ id: id(3), purpose: "account",
             currency: "USD", version: 1, connection_id: connection.id, selected_connection: connection }], next_after: null };
         else if (path === `/sis/payment-setup/connections/${id(2)}/`) result = connection;
@@ -28,7 +30,9 @@ async function fixture(page) {
             const { secret, webhook, ...safe } = value;
             state.preview = safe;
             result = { review_id: id(5), review_token: "fictional-proof", reason: value.reason,
-                preview: { ...safe, ...(safe.asset_id ? { asset } : {}), ...(safe.connection_id ? { selected_connection: connection } : {}) } };
+                preview: { ...safe, ...(safe.asset_id ? { asset } : {}),
+                    ...(safe.connection_id ? { selected_connection: connections.find(c => c.id === safe.connection_id) } : {}),
+                    ...(safe.alternate_connection_id ? { selected_alternate: connections.find(c => c.id === safe.alternate_connection_id) } : {}) } };
         } else if (path === "/sis/payment-setup/confirm/") {
             if (state.stale) { state.stale = false; return route.fulfill({ status: 409, json: { error: "Fictional configuration changed." } }); }
             result = { id: connection.id, status: "saved" };
@@ -127,6 +131,35 @@ test("routing review identifies the selected merchant and supports deliberate un
     await page.getByLabel("Payment connection", { exact: true }).selectOption("");
     await drawer(page).getByRole("button", { name: "Review payment setup", exact: true }).click();
     expect(state.preview.connection_id).toBeNull();
+});
+
+test('term-account routing reviews both methods and editing either selection invalidates the proof', async ({ page }) => {
+    const state = await fixture(page, true);
+    await drawer(page).getByRole('button', { name: 'Payment routing', exact: true }).click();
+    await drawer(page).getByRole('button', { name: 'Review route assignment', exact: true }).click();
+    const primary = page.getByLabel('Payment connection', { exact: true });
+    const alternate = page.getByLabel('Additional payment method', { exact: true });
+    await expect(alternate.locator(`option[value="${id(2)}"]`)).toBeDisabled();
+    await alternate.selectOption(id(6));
+    await page.getByLabel('Reason for this payment setup change').fill('Offer fictional card and bank choices.');
+    await page.setViewportSize({ width: 320, height: 950 });
+    await drawer(page).getByRole('button', { name: 'Review payment setup', exact: true }).click();
+    await expect(drawer(page).locator('dd')).toContainText(['Fictional tuition', 'Fictional bank']);
+    expect(state.preview).toMatchObject({ connection_id: id(2), alternate_connection_id: id(6) });
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await drawer(page).evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy();
+    if (process.env.ETSIS_METHOD_ROUTE_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_METHOD_ROUTE_SCREENSHOT });
+    await primary.selectOption(id(6));
+    await expect(alternate).toHaveValue('');
+    await expect(drawer(page).getByRole('button', { name: 'Confirm payment setup', exact: true })).toHaveCount(0);
+    await alternate.selectOption(id(2));
+    await drawer(page).getByRole('button', { name: 'Review payment setup', exact: true }).click();
+    expect(state.preview).toMatchObject({ connection_id: id(6), alternate_connection_id: id(2) });
+    await alternate.selectOption('');
+    await expect(drawer(page).getByRole('button', { name: 'Confirm payment setup', exact: true })).toHaveCount(0);
+    await drawer(page).getByRole('button', { name: 'Review payment setup', exact: true }).click();
+    expect(state.preview.alternate_connection_id).toBeNull();
+    expect(state.errors).toEqual([]);
 });
 
 test("unknown chart classifications are explicit reviewed decisions", async ({ page }) => {

@@ -38,7 +38,16 @@ final class FixturePaymentGateway implements PaymentGateway
         return $this->available;
     }
 
-    public function prepare(EntityId $payment, array $record): array
+    public function methods(string $purpose, string $currency): array
+    {
+        return $this->available ? ['card'] : [];
+    }
+
+    public function assertCurrent(array $record): void
+    {
+    }
+
+    public function prepare(EntityId $payment, array $record, ?string $collection = null): array
     {
         return $record;
     }

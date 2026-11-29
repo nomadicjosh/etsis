@@ -19,13 +19,17 @@ final readonly class PortalPaymentController
     public function status(ServerRequest $request): ResponseInterface
     {
         $query = $request->getQueryParams();
+        $methods = isset($query['account_id']) ? $this->payments->methods(
+            new \Domain\Shared\ValueObject\EntityId($query['account_id']),
+        ) : [];
         $pending = isset($query["account_id"])
         ? $this->payments->pending(
             new \Domain\Shared\ValueObject\EntityId($query["account_id"]),
         )
         : null;
         return new JsonResponse([
-            "enabled" => $this->payments->enabled(),
+            "enabled" => isset($query['account_id']) ? $methods !== [] : $this->payments->enabled(),
+            'methods' => $methods,
             "pending" => $pending,
             'available_minor' => isset($query['account_id']) ? $this->payments->available(
                 new \Domain\Shared\ValueObject\EntityId($query['account_id'])
@@ -53,6 +57,7 @@ final readonly class PortalPaymentController
                         ? $input->text("payer_email", 254)
                         : null,
                 ),
+                $input->optionalText('collection', 8),
             ),
         ]);
     }

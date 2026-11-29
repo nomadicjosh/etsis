@@ -2,7 +2,7 @@
 
 Institutions can configure hosted Stripe ACH bank debits for **USD student term accounts**, including their shared payer links. The workflow connects reviewed setup, protected balance reservations, delayed confirmation, bank failures, original receipts and source-linked bank returns. A pending debit does not clear a bill.
 
-Application and transcript fees retain their card workflow. This feature does not create recurring debits, store bank credentials, offer microdeposit verification or send refund instructions to Stripe. A route currently chooses one named connection per purpose and currency; offering cards and ACH as choices within the same checkout is separate routing work.
+Application and transcript fees retain their card workflow. This feature does not create recurring debits, store bank credentials, offer microdeposit verification or send refund instructions to Stripe. USD account routing can now offer [cards and ACH as explicit choices](payment-method-choice.md), using one reviewed connection for each method.
 
 ## Configure a bank connection
 
@@ -10,14 +10,14 @@ Application and transcript fees retain their card workflow. This feature does no
 2. In Stripe, enable ACH Direct Debit for the merchant and prepare its required customer notices and operational procedures. Use an isolated provider test environment before live use.
 3. Open **Student accounts → Payment gateways → Connections → Add Stripe connection**. Select **ACH bank debit · USD term accounts**, USD, the actual merchant/mode, clearing asset and credentials. Keep the new-checkout deployment switch off during qualification.
 4. Review and confirm. The server verifies merchant identity and active ACH capability. Collection method, merchant, currency and mode cannot change on a saved connection; create a separate connection for a different identity. Credentials and asset assignments retain their reviewed edit workflow.
-5. Assign that connection to **Student account · Tuition and fees / USD** in **Payment routing**. Service-fee routing refuses ACH connections. Selecting a bank connection makes new checkouts on this route use bank debits; earlier card checkouts keep their original capture contract.
+5. Assign that connection to **Student account · Tuition and fees / USD** in **Payment routing**. Service-fee routing refuses ACH connections. With a single bank connection, new checkouts use bank debits. To offer both, select a card connection and use **Additional payment method** for the bank connection, or the reverse. Earlier checkouts keep their original method and capture contract.
 6. Configure the existing [bounded server payment worker](payment-capture.md#enable-server-processing). Subscribe the installation's HTTPS `/portal/payments/webhook/` endpoint to `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.dispute.created`, `charge.dispute.closed` and `charge.dispute.funds_withdrawn`.
 
 The checked capability is a setup gate, not a completed provider payment test or institutional approval. No migration creates a connection, credential, route, policy or permission grant automatically.
 
 ## Pay and follow progress
 
-Students use **Student accounts → Pay bill**. Authorized external payers use the student's [term-bound shared link](third-party-payments.md). Choose a positive amount within the available balance and optional receipt delivery, review and continue to hosted checkout.
+Students use **Student accounts → Pay bill**. Authorized external payers use the student's [term-bound shared link](third-party-payments.md). Choose ACH when both [payment methods](payment-method-choice.md) are offered, then choose a positive amount within the available balance and optional receipt delivery, review and continue to hosted checkout.
 
 Stripe collects bank information, performs instant verification and records the customer's mandate. The SIS requests only Financial Connections' payment-method permission. It stores no bank account/routing numbers, bank sign-in credentials or reusable payment method. Each new checkout requires a new hosted authorization; the SIS never retries a debit using an earlier mandate.
 

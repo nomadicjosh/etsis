@@ -170,6 +170,15 @@ h3 { font-size: .9rem; font-weight: 650; }
 .detail-list { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 25px; }
 .detail-list dt { font-size: .75rem; color: #526a80; font-weight: 500; margin-bottom: 6px; }
 .detail-list dd { font-size: .875rem; margin: 0; overflow-wrap: anywhere; }
+.payment-setup-details { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: .55rem 1rem; }
+.payment-setup-details > dt, .payment-setup-details > dd { min-width: 0; }
+.payment-setup-details > .payment-setup-connection-heading { grid-column: 1 / -1; padding-top: .85rem; margin-top: .25rem; border-top: 1px solid #dee2e6; font-weight: 600; }
+.payment-setup-details > .payment-setup-connection-summary { grid-column: 1 / -1; }
+@media (max-width: 575.98px) {
+    .payment-setup-details { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+    .payment-setup-details > dt { margin-bottom: 0; }
+    .payment-setup-details > dd { margin-bottom: .65rem; }
+}
 .record-section { border-top: 1px solid var(--campus-line); padding-top: 23px; margin-top: 23px; }
 .record-section h3 { margin-bottom: 14px; }
 .inline-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 15px 0; }

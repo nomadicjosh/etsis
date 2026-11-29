@@ -2633,7 +2633,7 @@
                                           return;
                                       }
                                       await accountPayments.ownerPay(account, me.payment_id, termName(account.term_id),
-                                          () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(), status.pending, status.available_minor);
+                                          () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(), status.pending, status.available_minor, status.methods);
                                   },
                                   true,
                               )

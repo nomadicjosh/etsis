@@ -585,3 +585,7 @@ A documented discrepancy associated with a person and one or more affected award
 ## ACH bank debit
 
 An authorized payment collected from a US bank account. [Hosted ACH term-account payments](ach-bank-payments.md) reserve the requested amount while the provider processes it; pending money does not clear the bill. A verified bank return preserves the original receipt and records its reversal. ACH is separate from card authorization/manual capture and from a provider refund requested by the institution.
+
+### Payment-method choice
+
+The customer's selection of card or ACH for one term-account checkout. [Method-choice routing](payment-method-choice.md) offers one reviewed connection per method and retains the original selection when resuming. Both methods use the same available-balance budget, but cards use authorization/capture and ACH uses a full pending reservation with delayed confirmation.

@@ -71,7 +71,14 @@ final class PayerSchema
             "payer_email",
             "email_student",
             "email_payer",
+            ...(array_key_exists('collection', $d) ? ['collection'] : []),
         ]);
+        if (
+            array_key_exists('collection', $d) && (!in_array($d['collection'], ['card', 'ach'], true)
+            || ($d['collection'] === 'ach' && $d['currency'] !== 'USD'))
+        ) {
+            throw new \InvalidArgumentException();
+        }
         foreach (
             [
                 "payment_id",

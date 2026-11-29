@@ -19,7 +19,7 @@ async function fixture(page, portal = false) {
         else if (path === '/portal/api/me/') result = { person: { id: id(3), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
             contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [],
             accounts: [row], transcript_requests: [], news: [], payment_id: payment };
-        else if (path.endsWith('/payments/status/')) result = { enabled: true };
+        else if (path.endsWith('/payments/status/')) result = { enabled: true, methods: ['card'] };
         else if (path.includes('/payment-activity/') && path.endsWith('/retry/')) result = { status: 'queued' };
         else if (path.includes('/payment-activity/')) {
             if (state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });

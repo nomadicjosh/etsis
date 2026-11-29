@@ -20,6 +20,8 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use DomainException;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class PortalPaymentService
 {
     public function __construct(
@@ -40,6 +42,19 @@ final readonly class PortalPaymentService
     {
         $this->access->authenticatedUserId();
         return $this->gateway->enabled();
+    }
+
+    public function methods(EntityId $account): array
+    {
+        $owner = $this->access->authenticatedUserId();
+        $this->campus->requireOwnedAccount($owner, $account);
+        $root = $this->accounts->get(new \Domain\Finance\ValueObject\AccountId($account->value));
+        $methods = $this->gateway->methods('account', $root->balance()->currency);
+        $this->campus->requireOwnedAccount($owner, $account);
+        if ($this->access->authenticatedUserId()->value !== $owner->value) {
+            throw new AccessDeniedException();
+        }
+        return $methods;
     }
     public function pending(EntityId $account): ?array
     {
@@ -82,7 +97,7 @@ final readonly class PortalPaymentService
         $bank = $r !== null && $this->gateway->collection($r) === 'ach';
         return $r === null
         ? null
-        : ["amount_minor" => (int) $r["amount_minor"], ...($bank ? ['collection' => 'ach',
+        : ["amount_minor" => (int) $r["amount_minor"], 'collection' => $bank ? 'ach' : 'card', ...($bank ? [
             'state' => $root->captures()[$r['id']]['state'] ?? 'reserved',
             'can_resume' => ($root->captures()[$r['id']]['state'] ?? null) === 'reserved'
                 && ($root->captures()[$r['id']]['plan']['minor'] ?? 0) === (int) $r['amount_minor']
@@ -136,6 +151,7 @@ final readonly class PortalPaymentService
         EntityId $account,
         ?int $minor = null,
         ?ReceiptChoice $receipts = null,
+        ?string $collection = null,
     ): string {
         $user = $this->access->authenticatedUserId();
         $this->campus->requireOwnedAccount($user, $account);
@@ -145,6 +161,7 @@ final readonly class PortalPaymentService
             $user,
             $minor,
             $receipts ?? new ReceiptChoice(),
+            collection: $collection,
         );
         $url = $this->hosted->open($record);
         $this->campus->requireOwnedAccount($user, $account);
@@ -160,6 +177,7 @@ final readonly class PortalPaymentService
         #[\SensitiveParameter] string $session,
         int $minor,
         ReceiptChoice $receipts,
+        ?string $collection = null,
     ): string {
         $s = $this->links->authorized($grant);
         $account = new EntityId((string) $s["account"]->aggregateId());
@@ -171,6 +189,7 @@ final readonly class PortalPaymentService
             $receipts,
             $grant,
             hash("sha256", $session),
+            $collection,
         );
         $url = $this->hosted->open($record);
         $this->links->authorized($grant);
@@ -182,9 +201,16 @@ final readonly class PortalPaymentService
         ReceiptChoice $choices,
         ?array $grant,
         ?string $session,
+        ?string $collection,
     ): void {
+        if ($collection !== null && $collection !== $this->gateway->collection($record)) {
+            throw new DomainException(trans('Finish the earlier checkout before changing its payment method.'));
+        }
         $ctx = $this->sharing->checkout($record);
         $d = $ctx["definition"] ?? null;
+        if (isset($d['collection']) && $d['collection'] !== $this->gateway->collection($record)) {
+            throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+        }
         if ($minor !== null && (int) $record["amount_minor"] !== $minor) {
             throw new DomainException(
                 "Finish the earlier checkout before changing the payment amount.",
@@ -214,6 +240,7 @@ final readonly class PortalPaymentService
         ReceiptChoice $receipts,
         ?array $grant = null,
         ?string $session = null,
+        ?string $collection = null,
     ): array {
         if (!$this->gateway->enabled()) {
             throw new DomainException(
@@ -228,6 +255,7 @@ final readonly class PortalPaymentService
             $receipts,
             $grant,
             $session,
+            $collection,
         ): array {
             $s = $this->links->scope($account);
             $this->links->lock($s);
@@ -263,6 +291,7 @@ final readonly class PortalPaymentService
                     $receipts,
                     $grant,
                     $session,
+                    $collection,
                 );
                 if (
                     $existing["status"] !== "pending" ||
@@ -286,7 +315,7 @@ final readonly class PortalPaymentService
                 ) {
                     throw new AccessDeniedException();
                 }
-                $this->sameIntent($active, $minor, $receipts, null, null);
+                $this->sameIntent($active, $minor, $receipts, null, null, $collection);
                 return $active;
             }
             if (
@@ -298,6 +327,15 @@ final readonly class PortalPaymentService
                 );
             }
             $balance = $s["account"]->balance();
+            $methods = $this->gateway->methods('account', $balance->currency);
+            if ($collection === null && count($methods) === 1) {
+                $collection = $methods[0];
+            }
+            if ($collection === null || !in_array($collection, $methods, true)) {
+                throw new \Domain\Shared\Exception\ValidationException([[
+                    'field' => 'collection', 'message' => trans('Choose an available payment method.'),
+                ]]);
+            }
             $available = max(
                 0,
                 $balance->minor - CaptureState::held($s["account"]->captures()),
@@ -327,6 +365,7 @@ final readonly class PortalPaymentService
                 "payer_email" => $receipts->payerEmail,
                 "email_student" => $receipts->student,
                 "email_payer" => $receipts->payer,
+                'collection' => $collection,
             ];
             $reason =
                 $grant === null
@@ -358,7 +397,10 @@ final readonly class PortalPaymentService
                 "context_event_id" => $ctx["event_id"],
                 "payer_link_id" => $grant["id"] ?? null,
             ];
-            $record = $this->gateway->prepare($id, $record);
+            $record = $this->gateway->prepare($id, $record, $collection);
+            if ($this->gateway->collection(['id' => $id->value] + $record) !== $collection) {
+                throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+            }
             $this->payments->add($id, $record);
             $this->audit->record(
                 $owner,
@@ -367,6 +409,7 @@ final readonly class PortalPaymentService
                     : "payment.payer_checkout_requested",
                 $id,
             );
+            $this->gateway->assertCurrent(['id' => $id->value] + $record);
             $final = $this->links->scope($account);
             if (
                 $final["owner"]->value !== $owner->value ||

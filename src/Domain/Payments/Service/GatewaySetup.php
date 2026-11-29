@@ -104,6 +104,11 @@ final readonly class GatewaySetup
             $data['selected_connection'] = $row === null ? null
             : GatewayConfiguration::summary($this->configuration->connection($row));
         }
+        if (isset($data['alternate_connection_id'])) {
+            $row = $this->configuration->records->connection(new EntityId($data['alternate_connection_id']));
+            $data['selected_alternate'] = $row === null ? null
+            : GatewayConfiguration::summary($this->configuration->connection($row));
+        }
         return $data;
     }
 
@@ -157,6 +162,9 @@ final readonly class GatewaySetup
             $preview = GatewayConfiguration::summary($preview);
         } elseif ($kind === 'route') {
             $preview['selected_connection'] = $candidate['connection']['summary'] ?? null;
+            if (isset($candidate['alternate'])) {
+                $preview['selected_alternate'] = $candidate['alternate']['summary'];
+            }
         }
         return ['review_id' => $id->value, 'kind' => $kind, 'preview' => $preview, 'reason' => $reason,
             'review_token' => $this->proof->issue('payment-setup', 'confirm', $id, $actor, $id, $revision)];
@@ -325,11 +333,35 @@ final readonly class GatewaySetup
                 throw new DomainException('Choose an enabled connection in this currency and permitted mode.');
             }
         }
+        $alternate = null;
+        $alternateId = $i['alternate_connection_id'] ?? null;
+        if ($alternateId !== null) {
+            if ($connection === null || $i['purpose'] !== 'account' || $alternateId === $i['connection_id']) {
+                throw new InvalidArgumentException(trans(
+                    'Choose distinct card and bank connections for a term account.',
+                ));
+            }
+            $alternate = $this->configuration->records->connection(new EntityId($alternateId))
+            ?? throw new RecordNotFoundException();
+            $a = $this->configuration->connection($alternate);
+            if (
+                !$a['enabled'] || $a['currency'] !== $i['currency'] || $a['live'] !== $d['live']
+                || ($a['collection'] ?? 'card') === ($d['collection'] ?? 'card')
+                || (!$a['live'] && !$this->policy->allowTest())
+            ) {
+                throw new InvalidArgumentException(trans(
+                    'The additional connection must offer the other payment method in the same currency and mode.',
+                ));
+            }
+        }
         return ['data' => ['id' => $id->value, 'purpose' => $i['purpose'], 'currency' => $i['currency'],
-            'version' => $i['version'] + 1, 'connection_id' => $i['connection_id']],
+            'version' => $i['version'] + 1, 'connection_id' => $i['connection_id'],
+            ...($alternateId === null ? [] : ['alternate_connection_id' => $alternateId])],
             'old' => $this->fingerprint($old), 'connection' => $connection === null ? null
                 : ['id' => $connection['id'], 'hash' => $this->fingerprint($connection),
-                    'summary' => GatewayConfiguration::summary($d)]];
+                    'summary' => GatewayConfiguration::summary($d)],
+            ...($alternate === null ? [] : ['alternate' => ['id' => $alternate['id'],
+                'hash' => $this->fingerprint($alternate), 'summary' => GatewayConfiguration::summary($a)]])];
     }
 
     private function assetCandidate(array $i): array
@@ -382,7 +414,11 @@ final readonly class GatewaySetup
                 throw new DomainException('This installation does not permit test payments.');
             }
         } elseif ($kind === 'route') {
-            $this->sameConnection($c['connection']);
+            $connections = array_values(array_filter([$c['connection'], $c['alternate'] ?? null]));
+            usort($connections, static fn (array $a, array $b): int => strcmp($a['id'], $b['id']));
+            foreach ($connections as $connection) {
+                $this->sameConnection($connection);
+            }
         }
     }
 

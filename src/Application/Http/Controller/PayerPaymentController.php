@@ -127,6 +127,7 @@ final readonly class PayerPaymentController
                         ? $f->text("payer_email", 254)
                         : null,
                 ),
+                $f->optionalText('collection', 8),
             ),
         ]);
     }

@@ -23,7 +23,16 @@ window.createAccountPayments = function (ui) {
         if (ui.redirect) ui.redirect(url.href); else location.assign(url.href);
     }
     function checkoutForm(body, data, send) {
+        const methods = data.methods || [];
+        if (!methods.length) { body.append(text(L.disabled)); return; }
         const form = node("form", { class: "record-form" }), key = `account-checkout-${++serial}`, preview = node("div", { "aria-live": "polite" });
+        const method = node('select', { id: `${key}-collection`, class: 'form-select', required: true },
+            ...(methods.length > 1 ? [node('option', { value: '' }, L.method_choose)] : []),
+            ...methods.map(value => node('option', { value }, L[`method_${value}`])));
+        const methodHelp = text('');
+        const showMethod = () => { methodHelp.textContent = method.value === 'ach' ? L.bank_help : method.value === 'card' ? L.card_help : L.method_help; };
+        method.addEventListener('change', showMethod); showMethod();
+        form.append(node('div', { class: 'mb-3' }, node('label', { class: 'form-label', for: method.id }, L.method), method, methodHelp));
         const amount = node("input", { id: `${key}-amount`, class: "form-control", type: "number", inputmode: "decimal", required: true,
             min: String(10 ** -digits(data.currency)), max: String(data.available_minor / 10 ** digits(data.currency)), step: String(10 ** -digits(data.currency)),
             value: String(data.available_minor / 10 ** digits(data.currency)) });
@@ -46,13 +55,15 @@ window.createAccountPayments = function (ui) {
             task(async () => {
                 const amountMinor = parse(amount.value, data.currency); if (amountMinor > data.available_minor) throw new Error(L.amount_error);
                 const choices = { amount_minor: amountMinor, email_student: flags.email_student.checked, email_payer: flags.email_payer.checked,
-                    payer_email: flags.email_payer.checked ? email.value.trim() : null };
+                    payer_email: flags.email_payer.checked ? email.value.trim() : null, collection: method.value };
                 const seq = revision, chosen = [choices.email_student ? L.student : null, choices.email_payer ? L.payer : null].filter(Boolean);
                 const confirm = button(L.continue, async () => {
                     if (seq !== revision) return;
                     const r = await send(choices); if (body.isConnected && seq === revision) redirect(r.url);
                 }, "shield-lock");
-                preview.replaceChildren(card(L.review_title, text(money(amountMinor, data.currency)), text(chosen.length ? chosen.join(" · ") : L.no_receipts), confirm)); confirm.focus();
+                preview.replaceChildren(card(L.review_title, text(L[`method_${choices.collection}`]),
+                    text(money(amountMinor, data.currency)), text(choices.collection === 'ach' ? L.bank_help : L.card_help),
+                    text(chosen.length ? chosen.join(" · ") : L.no_receipts), confirm)); confirm.focus();
             }, review);
         });
     }
@@ -86,10 +97,11 @@ window.createAccountPayments = function (ui) {
         body.append(actions(button(r.url ? L.regenerate : L.create, () => review("regenerate"), "link-45deg"),
             ...(r.url ? [button(L.revoke, () => review("revoke"), "x-circle")] : [])), preview);
     }
-    async function ownerPay(account, payment, term, back, pending = null, available = null) {
+    async function ownerPay(account, payment, term, back, pending = null, available = null, methods = []) {
         const body = ui.open(L.payment_title); if (back) body.append(button(L.back, back, "arrow-left"));
         body.append(card(term, text(`${L.due}: ${money(Number(account.balance_minor), account.currency)}`)));
         if (pending) {
+            if (pending.collection) body.append(text(L[`method_${pending.collection}`]));
             if (pending.can_resume === false) {
                 const heading = pending.state === 'reserved' ? L.bank_reserved : L[pending.state] || L.processing;
                 body.append(card(heading, text(money(pending.amount_minor, account.currency)), text(L.payment_wait_help)));
@@ -103,7 +115,7 @@ window.createAccountPayments = function (ui) {
             return;
         }
         if (available === 0) { body.append(text(L.payment_wait_help)); return; }
-        checkoutForm(body, { currency: account.currency, available_minor: available ?? Number(account.balance_minor) }, choices => request('/portal/api/payments/checkout/', "POST", { ...choices, payment_id: payment, account_id: account.id }));
+        checkoutForm(body, { currency: account.currency, available_minor: available ?? Number(account.balance_minor), methods }, choices => request('/portal/api/payments/checkout/', "POST", { ...choices, payment_id: payment, account_id: account.id }));
     }
     function receiptCards(rows) { return (rows || []).map(r => card(L[r.role], text(L[r.status]))); }
     return { link, ownerPay, checkoutForm, receiptCards, money, button, card, text, redirect };

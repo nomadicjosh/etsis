@@ -137,6 +137,7 @@ final readonly class PayerSessionService
             "due_minor" => null,
             "available_minor" => null,
             "enabled" => false,
+            'methods' => [],
             "payment" => null,
             "receipts" => [],
             "can_start" => false,
@@ -158,6 +159,7 @@ final readonly class PayerSessionService
                 "account",
                 $root->balance()->currency,
             );
+            $result['methods'] = $this->gateway->methods('account', $root->balance()->currency);
             $result["can_start"] =
             $r === null &&
             $result["available_minor"] > 0 &&
@@ -197,12 +199,16 @@ final readonly class PayerSessionService
             $result["enabled"] &&
             in_array($status, ["paid", "cancelled", 'returned'], true);
         }
+        if ($scope !== null) {
+            $this->links->authorized($c);
+        }
         return $result;
     }
     public function checkout(
         #[\SensitiveParameter] string $cookie,
         int $minor,
         ReceiptChoice $receipts,
+        ?string $collection = null,
     ): string {
         $c = $this->claim($cookie);
         $this->links->authorized($c);
@@ -213,6 +219,7 @@ final readonly class PayerSessionService
             $c["nonce"],
             $minor,
             $receipts,
+            $collection,
         );
     }
     public function resume(#[\SensitiveParameter] string $cookie): string

@@ -3,8 +3,8 @@ const AxeBuilder = require('@axe-core/playwright').default;
 const { recordAction } = require('./support/workspace-actions.cjs');
 const id = n => String(n).padStart(26, '0');
 const token = `${id(1)}.${'a'.repeat(43)}`;
-async function publicFixture(page, currency = 'USD') {
-    const state = { calls: [], errors: [], phase: null, collection: 'card', access: true, denied: false };
+async function publicFixture(page, currency = 'USD', methods = ['card']) {
+    const state = { calls: [], errors: [], phase: null, collection: 'card', methods, access: true, denied: false };
     page.on('pageerror', e => state.errors.push(e.message));
     await page.route('**/payer/api/**', async route => {
         const req = route.request(), path = new URL(req.url()).pathname;
@@ -13,10 +13,10 @@ async function publicFixture(page, currency = 'USD') {
         if (state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional expired access.' } });
         let result = { ready: true };
         if (path.endsWith('/state/')) result = { access_active: state.access, term_label: state.access ? 'Fictional past term' : null, currency,
-            due_minor: state.access ? 12345 : null, available_minor: 12345, enabled: true, can_start: !state.phase && state.access,
+            due_minor: state.access ? 12345 : null, available_minor: 12345, enabled: true, methods: state.methods, can_start: !state.phase && state.access,
             can_next: state.phase === 'paid' && state.access, can_resume: state.phase === 'open' && state.access, payment: state.phase ? { state: state.phase, collection: state.collection, authorized_minor: 3456, received_minor: state.phase === 'paid' ? 3456 : 0,
                 can_verify: state.phase !== 'paid' } : null, receipts: state.phase === 'paid' ? [{ role: 'payer', status: 'queued' }] : [] };
-        else if (path.endsWith('/checkout/')) { state.phase = 'open'; result = { url: 'https://checkout.stripe.com/c/pay/fictional-payer' }; }
+        else if (path.endsWith('/checkout/')) { state.phase = 'open'; state.collection = data.collection || state.collection; result = { url: 'https://checkout.stripe.com/c/pay/fictional-payer' }; }
         else if (path.endsWith('/verify/')) { state.phase = 'paid'; result = { status: 'queued' }; }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' } });
     });
@@ -36,6 +36,41 @@ test('a shared link is exchanged and stripped from history before a partial host
     const sent = state.calls.find(c => c.path.endsWith('/checkout/'));
     expect(sent.data).toMatchObject({ amount_minor: 3456, email_student: false, email_payer: true, payer_email: 'payer@example.invalid' });
     expect(sent.csrf).toBe('fictional-test-token'); expect(referer).toBeUndefined(); expect(state.errors).toEqual([]);
+});
+test('shared payers explicitly review one offered method and changing it clears the earlier review', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 950 });
+    const state = await publicFixture(page, 'USD', ['card', 'ach']);
+    const method = page.getByLabel('Payment method', { exact: true });
+    await expect(method).toHaveValue('');
+    await page.getByRole('button', { name: 'Review payment', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Continue to secure checkout', exact: true })).toHaveCount(0);
+    await expect(method).toBeFocused();
+    await method.selectOption('card');
+    await page.getByRole('button', { name: 'Review payment', exact: true }).click();
+    await expect(page.locator('#payer-content')).toContainText('Your card is authorized first.');
+    await method.selectOption('ach');
+    await expect(page.getByRole('button', { name: 'Continue to secure checkout', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review payment', exact: true }).click();
+    await expect(page.locator('#payer-content')).toContainText('Bank payments can take several business days.');
+    await expect(page.getByRole('button', { name: 'Continue to secure checkout', exact: true })).toBeFocused();
+    expect((await new AxeBuilder({ page }).include('#payer-main').withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('body').evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy();
+    if (process.env.ETSIS_METHOD_PAYER_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_METHOD_PAYER_SCREENSHOT, fullPage: true });
+    await page.route('https://checkout.stripe.com/**', route => route.fulfill({ body: '<h1>Fictional bank checkout</h1>', contentType: 'text/html' }));
+    await page.getByRole('button', { name: 'Continue to secure checkout', exact: true }).click();
+    await expect(page).toHaveURL('https://checkout.stripe.com/c/pay/fictional-payer');
+    const sent = state.calls.find(c => c.path.endsWith('/checkout/'));
+    expect(sent.data).toMatchObject({ amount_minor: 12345, collection: 'ach' });
+    expect(sent.csrf).toBe('fictional-test-token');
+    expect(state.errors).toEqual([]);
+});
+test('a payer cannot start another checkout when no offered method remains', async ({ page }) => {
+    const state = await publicFixture(page);
+    state.methods = [];
+    await page.getByRole('button', { name: 'Refresh payment status', exact: true }).click();
+    await expect(page.getByLabel('Payment method', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Payment amount', { exact: true })).toHaveCount(0);
+    expect(state.calls.some(c => c.path.endsWith('/checkout/'))).toBe(false);
 });
 test('shared bank payments show delayed processing and actual return states accessibly', async ({ page }) => {
     const state = await publicFixture(page); state.collection = 'ach';
@@ -58,7 +93,7 @@ test('owner checkout respects a pending bank debit and the remaining unreserved 
         let result = { items: [], next_after: null };
         if (path === '/portal/api/me/') result = { payment_id: id(4), person: { id: id(2), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
             contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [], accounts: [{ id: id(1), term_id: id(3), balance_minor: 12345, currency: 'USD' }], transcript_requests: [], news: [] };
-        else if (path.endsWith('/payments/status/')) result = { enabled: true, pending, available_minor: available };
+        else if (path.endsWith('/payments/status/')) result = { enabled: true, methods: ['card'], pending, available_minor: available };
         await route.fulfill({ json: result });
     });
     await page.goto('/portal/student/accounts/');
@@ -139,17 +174,18 @@ test('students choose a partial amount and receipt options before hosted checkou
         calls.push({ path, data }); let result = { items: [], next_after: null };
         if (path === '/portal/api/me/') result = { payment_id: id(4), person: { id: id(2), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
             contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [], accounts: [{ id: id(1), term_id: id(3), balance_minor: 12345, currency: 'USD' }], transcript_requests: [], news: [] };
-        else if (path.endsWith('/payments/status/')) result = { enabled: true };
+        else if (path.endsWith('/payments/status/')) result = { enabled: true, methods: ['card', 'ach'] };
         else if (path.endsWith('/payments/checkout/')) result = { url: 'https://checkout.stripe.com/c/pay/fictional-student' };
         await route.fulfill({ json: result });
     });
     await page.route('https://checkout.stripe.com/**', route => route.fulfill({ body: '<h1>Fictional provider</h1>', contentType: 'text/html' }));
     await page.goto('/portal/student/accounts/'); await page.getByRole('button', { name: 'Pay bill', exact: true }).click();
+    await page.getByLabel('Payment method', { exact: true }).selectOption('card');
     await page.getByLabel('Payment amount', { exact: true }).fill('12.34'); await page.getByLabel('Email a receipt to the student', { exact: true }).check();
     await page.getByRole('button', { name: 'Review payment', exact: true }).click();
     await page.getByRole('button', { name: 'Continue to secure checkout', exact: true }).click();
     await expect(page).toHaveURL('https://checkout.stripe.com/c/pay/fictional-student');
-    expect(calls.find(c => c.path.endsWith('/payments/checkout/')).data).toMatchObject({ account_id: id(1), amount_minor: 1234, email_student: true, email_payer: false }); expect(errors).toEqual([]);
+    expect(calls.find(c => c.path.endsWith('/payments/checkout/')).data).toMatchObject({ account_id: id(1), amount_minor: 1234, email_student: true, email_payer: false, collection: 'card' }); expect(errors).toEqual([]);
 });
 test('staff reviews receipt resending and editing the reason removes the confirmation', async ({ page }) => {
     const errors = [], calls = []; page.on('pageerror', e => errors.push(e.message));
@@ -196,7 +232,7 @@ test('the owner resumes an original partial checkout instead of replacing its am
         calls.push({ path, data }); let result = { items: [], next_after: null };
         if (path === '/portal/api/me/') result = { payment_id: id(4), person: { id: id(2), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
             contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [], accounts: [{ id: id(1), term_id: id(3), balance_minor: 12345, currency: 'USD' }], transcript_requests: [], news: [] };
-        else if (path.endsWith('/payments/status/')) result = { enabled: true, pending: { amount_minor: 1234 } };
+        else if (path.endsWith('/payments/status/')) result = { enabled: true, methods: ['card'], pending: { amount_minor: 1234 } };
         else if (path.endsWith('/payments/checkout/')) result = { url: 'https://checkout.stripe.com/c/pay/fictional-student' };
         await route.fulfill({ json: result });
     });

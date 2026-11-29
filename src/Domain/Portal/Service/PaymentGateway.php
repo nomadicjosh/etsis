@@ -11,8 +11,14 @@ interface PaymentGateway
 {
     public function enabled(string $purpose = 'account', ?string $currency = null): bool;
 
+    /** Public method codes only; no connection identities or credentials. */
+    public function methods(string $purpose, string $currency): array;
+
     /** Freeze the selected connection before creating a provider session. */
-    public function prepare(EntityId $payment, array $record): array;
+    public function prepare(EntityId $payment, array $record, ?string $collection = null): array;
+
+    /** Final fresh-checkout fence inside the caller's transaction. Never use on historical reconciliation. */
+    public function assertCurrent(array $record): void;
 
     /** Remove an API credential once its session is known; retain signing and financial evidence. */
     public function checkpoint(array $record): ?string;

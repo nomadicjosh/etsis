@@ -35,8 +35,7 @@ final readonly class ConfiguredPaymentGateway implements PaymentGateway
         }
         try {
             if ($currency !== null) {
-                $c = $this->configuration->select($purpose, $currency);
-                return $c['live'] || $this->policy->allowTest();
+                return $this->methods($purpose, $currency) !== [];
             }
             // Status is informational; actual checkout always resolves its exact purpose/currency route.
             foreach ($this->configuration->records->routes() as $row) {
@@ -50,14 +49,39 @@ final readonly class ConfiguredPaymentGateway implements PaymentGateway
         }
     }
 
-    public function prepare(EntityId $payment, array $record): array
+    public function methods(string $purpose, string $currency): array
     {
-        if (!$this->enabled($record['purpose'], $record['currency'])) {
+        if (!$this->policy->enabled()) {
+            return [];
+        }
+        try {
+            return array_keys(array_filter(
+                $this->configuration->choices($purpose, $currency),
+                fn (array $c): bool => $c['live'] || $this->policy->allowTest()
+            ));
+        } catch (DomainException | InvalidArgumentException) {
+            return [];
+        }
+    }
+
+    public function prepare(EntityId $payment, array $record, ?string $collection = null): array
+    {
+        $methods = $this->methods($record['purpose'], $record['currency']);
+        if ($collection === null && count($methods) > 1) {
+            throw new DomainException(trans('Choose a payment method before starting checkout.'));
+        }
+        if ($methods === [] || ($collection !== null && !in_array($collection, $methods, true))) {
             throw new DomainException('Online payments are not configured for this purpose and currency.');
         }
-        $row = $this->configuration->bind($payment, $record, $this->policy->baseUrl());
+        $row = $this->configuration->bind($payment, $record, $this->policy->baseUrl(), $collection);
         $this->admit($this->configuration->binding(['id' => $payment->value] + $row));
         return $row;
+    }
+
+    public function assertCurrent(array $record): void
+    {
+        $this->admit($this->configuration->binding($record));
+        $this->configuration->assertCurrent($record);
     }
 
     public function checkout(EntityId $payment, Money $amount, int $expiresAt, string $purpose = 'account'): array

@@ -121,7 +121,7 @@ final class PaymentGatewayFixture
         return $this->setup->confirm(new EntityId($review['review_id']), $review['review_token']);
     }
 
-    public function charged(): array
+    public function charged(?\Domain\Audit\Repository\AuditTrail $audit = null): array
     {
         $s = $this->sis;
         $student = $s->student();
@@ -142,7 +142,7 @@ final class PaymentGatewayFixture
             $s->access,
             $this->gateway,
             $s->transactions,
-            $s->audit,
+            $audit ?? $s->audit,
             $s->clock,
             $hosted,
             $s->payerLinks(),

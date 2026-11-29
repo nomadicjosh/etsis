@@ -57,6 +57,7 @@ final readonly class SisPaymentGatewayController
                 'secret' => $f->search('secret', 512), 'webhook' => $f->search('webhook', 512)],
             'route' => ['purpose' => $f->text('purpose', 16), 'currency' => $f->text('currency', 3),
                 'connection_id' => $f->requiredNullableId('connection_id')?->value,
+                'alternate_connection_id' => $f->optionalId('alternate_connection_id')?->value,
                 'version' => $f->integer('version', 0)],
             'asset' => ['code' => $f->text('code', 80), 'title' => $f->text('title'),
                 'currency' => $f->text('currency', 3)],

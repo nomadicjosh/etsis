@@ -11091,3 +11091,71 @@ msgstr "This allocation exceeds the remaining signed amounts in the manual journ
 #: src/Domain/Payments/Service/StatementAccountingSources.php:137
 msgid "Finish allocating the whole manual journal before certification."
 msgstr "Finish allocating the whole manual journal before certification."
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:8
+msgid "Additional payment method"
+msgstr "Additional payment method"
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:9
+msgid "No additional payment method"
+msgstr "No additional payment method"
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:11
+msgid ""
+"Optionally offer the other method for this term-account currency. Select "
+"distinct card and ACH connections in the same live/test mode. Payers choose "
+"before checkout; earlier payments keep their method."
+msgstr "Optionally offer the other method for this term-account currency. Select distinct card and ACH connections in the same live/test mode. Payers choose before checkout; earlier payments keep their method."
+
+#: resources/views/shared/payment-sharing-labels.php:9
+msgid "Choose a payment method"
+msgstr "Choose a payment method"
+
+#: resources/views/shared/payment-sharing-labels.php:10
+msgid "Credit or debit card"
+msgstr "Credit or debit card"
+
+#: resources/views/shared/payment-sharing-labels.php:12
+msgid "Choose one of the methods offered for this term account."
+msgstr "Choose one of the methods offered for this term account."
+
+#: resources/views/shared/payment-sharing-labels.php:14
+msgid ""
+"Your card is authorized first. The server verifies the remaining account "
+"balance before capture."
+msgstr "Your card is authorized first. The server verifies the remaining account balance before capture."
+
+#: src/Domain/Payments/Service/GatewayConfiguration.php:122
+#: src/Domain/Payments/Service/GatewayConfiguration.php:191
+msgid "Review the payment-method routing configuration."
+msgstr "Review the payment-method routing configuration."
+
+#: src/Domain/Payments/Service/GatewayConfiguration.php:209
+msgid "This payment method is no longer available."
+msgstr "This payment method is no longer available."
+
+#: src/Domain/Payments/Service/GatewayConfiguration.php:257
+msgid "Invalid retained payment routing."
+msgstr "Invalid retained payment routing."
+
+#: src/Domain/Payments/Service/GatewaySetup.php:341
+msgid "Choose distinct card and bank connections for a term account."
+msgstr "Choose distinct card and bank connections for a term account."
+
+#: src/Domain/Payments/Service/GatewaySetup.php:353
+msgid ""
+"The additional connection must offer the other payment method in the same "
+"currency and mode."
+msgstr "The additional connection must offer the other payment method in the same currency and mode."
+
+#: src/Domain/Portal/Service/PortalPaymentService.php:207
+msgid "Finish the earlier checkout before changing its payment method."
+msgstr "Finish the earlier checkout before changing its payment method."
+
+#: src/Domain/Portal/Service/PortalPaymentService.php:336
+msgid "Choose an available payment method."
+msgstr "Choose an available payment method."
+
+#: src/Infrastructure/Payments/ConfiguredPaymentGateway.php:71
+msgid "Choose a payment method before starting checkout."
+msgstr "Choose a payment method before starting checkout."

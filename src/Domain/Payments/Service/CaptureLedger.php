@@ -47,6 +47,7 @@ final readonly class CaptureLedger
 
     public function states(array $record): array
     {
+        $this->assertMethod($record);
         $this->gateway->receipt($record) ?? throw new DomainException('A retained gateway receipt is required.');
         return $record['purpose'] === 'account'
         ? $this->accounts->get(new AccountId($record['account_id']))->captures()
@@ -65,6 +66,7 @@ final readonly class CaptureLedger
             $id = new EntityId($record['id']);
             $this->payments->lock($id);
             $current = $this->payments->find($id) ?? throw new DomainException('Unknown payment.');
+            $this->assertMethod($current);
             $this->gateway->receipt($current) ?? throw new DomainException('Missing retained gateway assignment.');
             foreach (
                 [
@@ -262,6 +264,7 @@ final readonly class CaptureLedger
     {
         $now = $this->payments->find(new EntityId($record['id'])) ?? throw new DomainException('Unknown payment.');
         $this->gateway->receipt($now);
+        $this->assertMethod($now);
         foreach (
             [
                 'account_id', 'fee_id', 'purpose', 'owner_user_id', 'amount_minor', 'currency',
@@ -271,6 +274,17 @@ final readonly class CaptureLedger
             if (($record[$key] ?? null) !== ($now[$key] ?? null)) {
                 throw new DomainException('The payment routing changed.');
             }
+        }
+    }
+
+    private function assertMethod(array $record): void
+    {
+        $context = $this->sharing->checkout($record);
+        if (
+            isset($context['definition']['collection'])
+            && $context['definition']['collection'] !== $this->gateway->collection($record)
+        ) {
+            throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
         }
     }
 }

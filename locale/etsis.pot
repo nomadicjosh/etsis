@@ -18979,3 +18979,71 @@ msgstr ""
 #: src/Domain/Payments/Service/StatementAccountingSources.php:137
 msgid "Finish allocating the whole manual journal before certification."
 msgstr ""
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:8
+msgid "Additional payment method"
+msgstr ""
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:9
+msgid "No additional payment method"
+msgstr ""
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:11
+msgid ""
+"Optionally offer the other method for this term-account currency. Select "
+"distinct card and ACH connections in the same live/test mode. Payers choose "
+"before checkout; earlier payments keep their method."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:9
+msgid "Choose a payment method"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:10
+msgid "Credit or debit card"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:12
+msgid "Choose one of the methods offered for this term account."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:14
+msgid ""
+"Your card is authorized first. The server verifies the remaining account "
+"balance before capture."
+msgstr ""
+
+#: src/Domain/Payments/Service/GatewayConfiguration.php:122
+#: src/Domain/Payments/Service/GatewayConfiguration.php:191
+msgid "Review the payment-method routing configuration."
+msgstr ""
+
+#: src/Domain/Payments/Service/GatewayConfiguration.php:209
+msgid "This payment method is no longer available."
+msgstr ""
+
+#: src/Domain/Payments/Service/GatewayConfiguration.php:257
+msgid "Invalid retained payment routing."
+msgstr ""
+
+#: src/Domain/Payments/Service/GatewaySetup.php:341
+msgid "Choose distinct card and bank connections for a term account."
+msgstr ""
+
+#: src/Domain/Payments/Service/GatewaySetup.php:353
+msgid ""
+"The additional connection must offer the other payment method in the same "
+"currency and mode."
+msgstr ""
+
+#: src/Domain/Portal/Service/PortalPaymentService.php:207
+msgid "Finish the earlier checkout before changing its payment method."
+msgstr ""
+
+#: src/Domain/Portal/Service/PortalPaymentService.php:336
+msgid "Choose an available payment method."
+msgstr ""
+
+#: src/Infrastructure/Payments/ConfiguredPaymentGateway.php:71
+msgid "Choose a payment method before starting checkout."
+msgstr ""

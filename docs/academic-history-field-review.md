@@ -297,3 +297,11 @@ claims and original money; source-bound head checks, expected versions, mandator
 source fences remain atomic with settlement decisions. Whole-statement snapshots retain optional
 shared allocation version/hash and refuse incomplete journals; later releases/replacements require
 review. No new event family, migration, alternate journal, report or historical backfill is added.
+
+[Card and ACH method-choice routing](payment-method-choice.md) now records the actual selected method
+in new existing payment_checkout events. Earlier absent values and hashes remain unchanged; encrypted
+checkout bindings retain original connection and optional route revision without backfill. Fresh
+staging verifies the route and selected source after required audit, while resumes/reconciliation
+keep the original contract. Card capture and full ACH reservations share one protected balance.
+Setup choices remain reviewed encrypted CRUD; no event family, migration, parallel journal, report
+or notification category is introduced.
