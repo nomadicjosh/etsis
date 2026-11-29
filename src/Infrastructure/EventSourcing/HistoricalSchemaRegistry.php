@@ -61,6 +61,10 @@ final readonly class HistoricalSchemaRegistry
                 'type' => 'sap_assessment', 'root' => \Domain\Aid\SapAssessment::class,
                 'fields' => \Domain\Aid\SapAssessment::FIELDS,
             ],
+            \Domain\Transcript\Event\TranscriptDesignWasPublished::class => [
+                'type' => 'transcript_design', 'root' => \Domain\Transcript\TranscriptDesignPublication::class,
+                'fields' => \Domain\Transcript\TranscriptDesignPublication::FIELDS,
+            ],
             \Domain\Aid\Event\AttendanceBudgetWasRecorded::class => [
                 'type' => 'attendance_budget', 'root' => \Domain\Aid\AttendanceBudget::class,
                 'fields' => \Domain\Aid\AttendanceBudget::FIELDS,
@@ -789,6 +793,8 @@ final readonly class HistoricalSchemaRegistry
                 \Domain\Aid\SapOutcome::validate($payload),
                 \Domain\Aid\Event\SapAssessmentWasRecorded::class =>
                 \Domain\Aid\SapAssessment::validate($payload),
+                \Domain\Transcript\Event\TranscriptDesignWasPublished::class =>
+                \Domain\Transcript\TranscriptDesignPublication::validate($payload),
                 \Domain\Aid\Event\AttendanceBudgetWasRecorded::class =>
                 \Domain\Aid\AttendanceBudget::validate($payload),
                 \Domain\Aid\Event\AidFundWasPublished::class => \Domain\Aid\AidFund::validate($payload),
@@ -1396,6 +1402,7 @@ final readonly class HistoricalSchemaRegistry
                     in_array($class, [
                     \Domain\Aid\Event\SapOutcomeWasRecorded::class,
                     \Domain\Aid\Event\SapAssessmentWasRecorded::class,
+                    \Domain\Transcript\Event\TranscriptDesignWasPublished::class,
                     \Domain\Aid\Event\AttendanceBudgetWasRecorded::class,
                     \Domain\Aid\Event\AidFundWasPublished::class,
                     \Domain\Aid\Event\AidPackageWasRecorded::class,
@@ -2288,6 +2295,7 @@ final readonly class HistoricalSchemaRegistry
             \Domain\Graduation\GraduationCase::class => 'graduation',
             \Domain\Aid\SapOutcome::class => 'sap_outcome',
             \Domain\Aid\SapAssessment::class => 'sap_assessment',
+            \Domain\Transcript\TranscriptDesignPublication::class => 'transcript_design',
             \Domain\Aid\AttendanceBudget::class => 'attendance_budget',
             \Domain\Aid\AidFund::class => 'aid_fund',
             \Domain\Aid\AidPackage::class => 'aid_package',
@@ -2372,6 +2380,7 @@ final readonly class HistoricalSchemaRegistry
         $aggregateId = match ($type) {
             'sap_outcome' => new \Domain\Aid\ValueObject\SapOutcomeId($id),
             'sap_assessment' => new \Domain\Aid\ValueObject\SapAssessmentId($id),
+            'transcript_design' => new \Domain\Transcript\ValueObject\TranscriptDesignId($id),
             'attendance_budget' => new \Domain\Aid\ValueObject\AttendanceBudgetId($id),
             'aid_fund' => new \Domain\Aid\ValueObject\AidFundId($id),
             'aid_package' => new \Domain\Aid\ValueObject\AidPackageId($id),

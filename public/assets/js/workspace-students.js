@@ -1,6 +1,7 @@
 /* Connected student activity, programs and registration. No private browser storage. */
 window.createWorkspaceStudents = function (ui) {
     "use strict";
+    const transcriptCopies = window.createTranscriptCopies({ node: ui.node, request: ui.request, labels: ui.transcriptDesignLabels });
     const {
         node,
         request,
@@ -800,6 +801,8 @@ window.createWorkspaceStudents = function (ui) {
                     );
                     transcript.append(
                         button("Back to student", back),
+                        transcriptCopies(id, false, "/sis"),
+                        transcriptCopies(id, true, "/sis"),
                         grid(
                             ["Course", "Title", "Academic term", "Grade", "Action"],
                             (response.rows || response.credits || []).map(

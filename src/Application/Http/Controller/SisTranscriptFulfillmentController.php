@@ -21,6 +21,47 @@ final readonly class SisTranscriptFulfillmentController
     ) {
     }
 
+    public function unofficialChoices(ServerRequest $request, string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->unofficialChoices(new EntityId($id), $this->ceu($request)));
+    }
+
+    private function ceu(ServerRequest $request): bool
+    {
+        $purpose = (new FormInput($request->getQueryParams()))->optionalText('purpose', 30) ?? 'academic';
+        if (!in_array($purpose, ['academic', 'continuing_education'], true)) {
+            throw new \InvalidArgumentException(
+                \Codefy\Framework\Helpers\trans('Choose an academic or CEU transcript.'),
+            );
+        }
+        return $purpose === 'continuing_education';
+    }
+
+    public function unofficial(ServerRequest $request, string $id): ResponseInterface
+    {
+        $f = new FormInput($request->getQueryParams());
+        $format = $f->optionalText('format', 4) ?? 'html';
+        if (!in_array($format, ['html', 'pdf'], true)) {
+            throw new \InvalidArgumentException(\Codefy\Framework\Helpers\trans('Choose HTML or PDF.'));
+        }
+        $bytes = $this->service->unofficial(
+            new EntityId($id),
+            $this->ceu($request),
+            $f->optionalText('layout_code', 40),
+            $format === 'pdf'
+        );
+        if ($format === 'html') {
+            return new HtmlResponse($bytes, 200, ['Content-Security-Policy' =>
+                "sandbox; default-src 'none'; style-src 'unsafe-inline'; "
+                . "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"]);
+        }
+        $response = new Response('php://memory', 200, ['Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="unofficial-transcript.pdf"']);
+        $response->getBody()->write($bytes);
+        $response->getBody()->rewind();
+        return $response;
+    }
+
     public function current(string $id): ResponseInterface
     {
         return new JsonResponse($this->service->current(new EntityId($id)));

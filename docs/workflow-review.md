@@ -1540,3 +1540,7 @@ Use [Shared term-account payment links and email receipts](third-party-payments.
 ## Reconcile processor items and bank payouts
 
 Use [Processor reconciliation](processor-reconciliation.md) from Student accounts, General ledger or Chart of accounts. Inspect an exact supported Stripe item, select classified accounts, match a payout's bank entry, review the actual debit/credit lines and confirm. Original student/service-fee receipts retain their gross amounts and clearing sources. Canonical source identities prevent duplicate active recognition; reasoned offsets, replacement and original-journal navigation preserve earlier decisions. Bulk statement ingestion/matching and actual provider/institutional acceptance remain open.
+
+### Design institutional transcript layouts
+
+See [Transcript layouts](transcript-layouts.md) for reviewed institution-managed design/import/export, official and unofficial copies, retained academic-level applicability, defaults and retirement. Use Transcript requests → Transcript layouts; students and staff can also print/download their authorized unofficial academic or CEU records. Issued documents keep their original presentation and bytes.

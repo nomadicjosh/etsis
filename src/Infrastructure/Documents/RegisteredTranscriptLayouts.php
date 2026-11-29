@@ -22,13 +22,22 @@ final readonly class RegisteredTranscriptLayouts implements TranscriptLayoutCata
         'modern-a4' => ['Modern · A4', 'a4'],
     ];
 
-    public function __construct(private string $defaultCode = 'classic-letter')
-    {
+    public function __construct(
+        private string $defaultCode = 'classic-letter',
+        private ?\Domain\Transcript\Service\TranscriptDesignLedger $designs = null
+    ) {
     }
 
     public function get(?string $code = null): TranscriptLayout
     {
         $code ??= $this->defaultCode;
+        if (str_starts_with($code, 'institution-') && $this->designs !== null) {
+            $row = $this->designs->records->byCode($code);
+            $record = $row === null ? null : $this->designs->load(new \Domain\Shared\ValueObject\EntityId($row['id']));
+            if ($record !== null && $record['definition']['active']) {
+                return self::designed($record);
+            }
+        }
         $definition = self::LAYOUTS[$code] ?? throw new ValidationException([
             ['field' => 'layout_code', 'message' => 'Choose an available transcript layout.'],
         ]);
@@ -49,8 +58,42 @@ final readonly class RegisteredTranscriptLayouts implements TranscriptLayoutCata
         ), $purpose);
     }
 
+    public static function designed(array $record): TranscriptLayout
+    {
+        $d = $record['definition'];
+        $design = array_intersect_key($record, array_flip(['id', 'version', 'event_id', 'definition']));
+        $template = hash_file(
+            'sha256',
+            dirname(__DIR__, 3) . '/resources/views/backend/designed-transcript-document.phtml'
+        );
+        $renderer = hash_file('sha256', __DIR__ . '/ProtectedTranscriptRenderer.php');
+        if ($template === false || $renderer === false) {
+            throw new \RuntimeException('Transcript layout resources are unavailable.');
+        }
+        return new TranscriptLayout($d['code'], $d['label'], $d['paper'], hash(
+            'sha256',
+            json_encode([$design, $template, $renderer], JSON_THROW_ON_ERROR)
+        ), $d['purpose'], $design);
+    }
+
     public function available(): array
     {
-        return array_map($this->get(...), array_keys(self::LAYOUTS));
+        $layouts = array_map($this->get(...), array_keys(self::LAYOUTS));
+        if ($this->designs !== null) {
+            $rows = $this->designs->records->active();
+            if (count($rows) > 64) {
+                throw new \Domain\Shared\EventSourcing\HistoryReadLimitException();
+            }
+            $budget = new \Domain\Shared\EventSourcing\HistoryReadBudget(
+                maximumEvents: 6000,
+                maximumBytes: 8388608,
+                maximumMilliseconds: 3000
+            );
+            foreach ($rows as $row) {
+                $record = $this->designs->load(new \Domain\Shared\ValueObject\EntityId($row['id']), $budget);
+                $layouts[] = self::designed($record);
+            }
+        }
+        return $layouts;
     }
 }

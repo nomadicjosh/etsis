@@ -89,7 +89,7 @@ final readonly class TranscriptFulfillmentService
             return $context + [
                 'layouts' => array_map(
                     static fn(TranscriptLayout $layout): array => $layout->describe(),
-                    $this->layouts->available()
+                    (new TranscriptPresentation($this->layouts))->choices($context['layout_scope'], true, true)
                 ),
                 "revision" => $revision,
                 "operation_id" => $operation->value,
@@ -731,6 +731,55 @@ final readonly class TranscriptFulfillmentService
         }
     }
 
+    private function unofficialActor(EntityId $student, ?EntityId $expected = null): EntityId
+    {
+        $s = $this->admissions->student($student);
+        $person = $this->admissions->person($s->personId);
+        $actor = $this->access->requireOwnerOrPermission($person->ownerUserId, 'sis:student:read');
+        if ($expected !== null && $actor->value !== $expected->value) {
+            throw new AccessDeniedException();
+        }
+        return $actor;
+    }
+
+    public function unofficialChoices(EntityId $student, bool $ceu = false): array
+    {
+        $actor = $this->unofficialActor($student);
+        $snapshot = $this->snapshot($student, continuingEducation: $ceu, includeLevel: true);
+        $presentations = new TranscriptPresentation($this->layouts);
+        $items = $presentations->choices($snapshot, false);
+        $default = $presentations->select($snapshot, false)->code;
+        $this->unofficialActor($student, $actor);
+        return ['default' => $default, 'items' => array_map(static fn (TranscriptLayout $l): array =>
+            ['code' => $l->code, 'label' => $l->label, 'paper' => $l->paper], $items)];
+    }
+
+    public function unofficial(EntityId $student, bool $ceu, ?string $code = null, bool $pdf = false): string
+    {
+        $actor = $this->unofficialActor($student);
+        $snapshot = $this->snapshot($student, continuingEducation: $ceu, includeLevel: true);
+        $layout = (new TranscriptPresentation($this->layouts))->select($snapshot, false, $code);
+        unset($snapshot['academic_level']);
+        $document = $snapshot + ['copy' => 'unofficial', 'preview' => false,
+            'presentation' => $layout->describe(), 'issued_at' => $this->clock->now()->format(DATE_ATOM)];
+        $html = $this->renderedHtml($document);
+        $bytes = $pdf ? $this->renderer->pdf($document) : $html;
+        if ($pdf && (strlen($bytes) > 10 * 1024 * 1024 || !str_starts_with($bytes, '%PDF-'))) {
+            throw new ValidationException([['field' => 'document',
+                'message' => 'The unofficial PDF is unavailable or exceeds its size limit.']]);
+        }
+        $this->audit->record($actor, 'transcript.unofficial_viewed', $student);
+        $this->unofficialActor($student, $actor);
+        $now = $this->snapshot($student, continuingEducation: $ceu, includeLevel: true);
+        $fresh = (new TranscriptPresentation($this->layouts))->select($now, false, $code);
+        unset($now['academic_level']);
+        if ($snapshot !== $now || $layout->describe() !== $fresh->describe()) {
+            throw new ConcurrentModificationException('The transcript changed. Open the current record again.');
+        }
+        $this->unofficialActor($student, $actor);
+        return $bytes;
+    }
+
     /** @return array<string, mixed> */
     private function context(EntityId $request, ?string $layoutCode = null): array
     {
@@ -744,6 +793,14 @@ final readonly class TranscriptFulfillmentService
                 ],
             ]);
         }
+        $snapshot = $this->snapshot(
+            new EntityId($record['student_id']),
+            continuingEducation: $this->layouts->get($layoutCode)->purpose === 'continuing_education',
+            includeLevel: true
+        );
+        $scope = ['purpose' => $snapshot['purpose'] ?? 'academic', 'academic_level' => $snapshot['academic_level']];
+        unset($snapshot['academic_level']);
+        $layout = (new TranscriptPresentation($this->layouts))->select($scope, true, $layoutCode);
         return [
             "request_id" => $request->value,
             "request_version" => (int) $record["version"],
@@ -751,11 +808,9 @@ final readonly class TranscriptFulfillmentService
             "person_id" => $this->admissions->student(new EntityId($record["student_id"]))->personId->value,
             "delivery" => $record["delivery"],
             "recipient_revision" => hash("sha256", $record["encrypted_recipient"]),
-            "snapshot" => $this->snapshot(
-                new EntityId($record["student_id"]),
-                continuingEducation: $this->layouts->get($layoutCode)->purpose === 'continuing_education'
-            ),
-            'layout' => $this->layouts->get($layoutCode)->describe(),
+            'snapshot' => $snapshot,
+            'layout' => $layout->describe(),
+            'layout_scope' => $scope,
             'release_policy' => $this->releasePolicies->current()->describe(),
         ];
     }
@@ -768,6 +823,7 @@ final readonly class TranscriptFulfillmentService
         ?array $standingDefinitions = null,
         bool $continuingEducation = false,
         ?TranscriptStandingPresentation $standingPresentation = null,
+        bool $includeLevel = false,
     ): array {
         if ($continuingEducation) {
             $includeStanding = false;
@@ -1012,7 +1068,8 @@ final readonly class TranscriptFulfillmentService
                 "completed_milli" => $earned,
                 "gpa_milli" => $gpaCredits === 0 ? null : intdiv($points * 1000, $gpaCredits),
             ],
-        ] + ($standing === null ? [] : ['standing' => $standing])
+        ] + ($includeLevel ? ['academic_level' => $label['classifications']['academic_level'] ?? null] : [])
+        + ($standing === null ? [] : ['standing' => $standing])
         + ($credentials === [] ? [] : ['credentials' => $credentials]);
     }
 

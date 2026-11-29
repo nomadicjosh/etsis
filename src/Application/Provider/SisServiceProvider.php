@@ -375,6 +375,8 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Persistence\Repository\SqlFinancialReviewRepository::class,
             \Domain\Transcript\Repository\TranscriptReleasePolicyRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlTranscriptReleasePolicyRepository::class,
+            \Domain\Transcript\Repository\TranscriptDesignRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlTranscriptDesignRepository::class,
             \Domain\Transcript\Repository\TranscriptRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlTranscriptRepository::class,
             \Domain\Transcript\Repository\TranscriptArtifactRepository::class =>
@@ -594,6 +596,7 @@ final class SisServiceProvider extends CodefyServiceProvider
         $this->codefy->delegate(\Domain\Transcript\Service\TranscriptLayoutCatalog::class, function () {
             return new \Infrastructure\Documents\RegisteredTranscriptLayouts(
                 $this->codefy->configContainer->string('transcript.default_layout', 'classic-letter'),
+                $this->codefy->make(\Domain\Transcript\Service\TranscriptDesignLedger::class),
             );
         });
         $this->codefy->delegate(\Domain\Student\ValueObject\HiatusPolicy::class, function () {

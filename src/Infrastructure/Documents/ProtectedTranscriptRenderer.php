@@ -54,6 +54,10 @@ final readonly class ProtectedTranscriptRenderer implements TranscriptDocumentRe
                 dirname(__DIR__, 3) . '/resources/views/backend/' .
                     ($ceu ? 'ceu-transcript-document.phtml' : 'transcript-document.phtml'),
             );
+            if ($layout->design !== null) {
+                $transcriptDocument = dirname(__DIR__, 3)
+                . '/resources/views/backend/designed-transcript-document.phtml';
+            }
             require $transcriptDocument;
             return (string) ob_get_contents();
         } finally {
@@ -69,6 +73,9 @@ final readonly class ProtectedTranscriptRenderer implements TranscriptDocumentRe
         : $this->layouts->get();
         if (($document['purpose'] ?? 'academic') !== $retained->purpose) {
             throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+        }
+        if (!empty($document['design_preview']) && !empty($document['preview']) && $retained->design !== null) {
+            return $retained;
         }
         if ($retained->describe() !== $this->layouts->get($retained->code)->describe()) {
             throw new \Domain\Shared\Exception\ConcurrentModificationException(

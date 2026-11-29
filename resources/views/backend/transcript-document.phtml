@@ -48,6 +48,9 @@ use function Codefy\Framework\Helpers\trans_html;
         ? "transcript-modern"
         : "transcript-classic" ?>">
         <main>
+            <?php if (($document['copy'] ?? 'official') === 'unofficial'): ?>
+                <p class="preview-note"><?= trans_html('Unofficial copy — not an official transcript.') ?></p>
+            <?php endif; ?>
             <?php if ($document["preview"]): ?>
                 <p class="preview-note">Preview only. This transcript has not been prepared or issued.</p>
             <?php endif; ?>
@@ -60,7 +63,9 @@ use function Codefy\Framework\Helpers\trans_html;
                 ) ?></p>
                 <h2><?= $document["preview"]
                     ? "Academic transcript preview — not issued"
-                    : "Official academic transcript" ?></h2>
+                    : (($document['copy'] ?? 'official') === 'unofficial'
+                        ? trans_html('Unofficial academic transcript')
+                        : trans_html('Official academic transcript')) ?></h2>
             </header>
             <dl>
                 <dt>Student</dt>

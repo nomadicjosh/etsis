@@ -289,8 +289,9 @@ final class TranscriptIdentityProgramTest extends TestCase
         self::assertSame("closed", $snapshot["program_verification"]["status"]);
         self::assertSame($selected->id->value, $snapshot["program_verification"]["assignment_id"]);
         self::assertSame($events, $f->sql->rows("sis_history_events"));
+        self::assertGreaterThan(0, $f->primaryProgramLedger()->verify($f->admissions->student($id)));
         $this->expectException(CorruptHistoryException::class);
-        $f->primaryProgramLedger()->verify($f->admissions->student($id));
+        $f->programStatusLedger()->primaryAssignment($f->admissions->student($id));
     }
 
     public function testProgramHistoryRechecksAuthorityAfterTheRequiredAudit(): void

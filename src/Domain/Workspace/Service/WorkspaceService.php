@@ -149,6 +149,7 @@ final readonly class WorkspaceService
         "admin:edit:user",
         "sis:transcript:manage",
         "sis:transcript:policy",
+        "sis:transcript:layouts",
         "vihzhuo:manage",
         "sis:website:forms:read",
         "sis:website:forms:integrations",

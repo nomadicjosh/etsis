@@ -1,0 +1,409 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans;
+use function Codefy\Framework\Helpers\trans_html;
+
+$d = $layout->design["definition"];
+$s = $d["style"];
+$font = match ($s["font"]) {
+    "serif" => "DejaVu Serif",
+    "mono" => "DejaVu Sans Mono",
+    default => "DejaVu Sans",
+};
+$unofficial = ($document["copy"] ?? "official") === "unofficial";
+$programCode = $document["program"]["code"];
+$programTitle = $document["program"]["title"];
+$ceu = $layout->purpose === "continuing_education";
+?>
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="Content-Security-Policy" 
+            content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title><?= trans_html("Transcript") ?></title>
+        <style>
+            @page { margin: <?= $s['margin'] ?>mm; size: <?= $layout->paper === 'a4' ? 'A4' : 'letter' ?>; }
+            body { margin: 0; color: #172b40; background: #fff;
+                font: <?= $s['size'] ?>px/1.5 "<?= $font ?>", sans-serif; }
+            main { max-width: 72rem; margin: auto; }
+            h1 { font-size: 24px; margin-bottom: 0; }
+            h2 { font-size: 17px; color: <?= $s["accent"] ?>; }
+            .issuer { text-align: <?= $s[
+                "alignment"
+            ] ?>; border-bottom: 3px solid <?= $s["accent"] ?>; }
+            p, dd, td, th, footer { overflow-wrap: anywhere; }
+            .plain { white-space: pre-wrap; }
+            .status { border: 2px solid #526170; padding: 10px; font-weight: bold; }
+            .scroll { overflow-x: auto; }
+            :focus-visible { outline: 3px solid <?= $s[
+                "accent"
+            ] ?>; outline-offset: 3px; }
+            table { border-collapse: collapse; width: 100%; margin-top: 16px; }
+            caption { text-align: left; font-weight: bold; }
+            thead { display: table-header-group; }
+            th, td { text-align: left; border-bottom: 1px solid #aab5bf; padding: <?= $s[
+                "density"
+            ] === "compact"
+                ? 4
+                : 8 ?>px; }
+            th { background: #edf1f4; }
+            tr { page-break-inside: avoid; }
+            dt { font-weight: bold; }
+            dd { margin: 0 0 8px; }
+            footer { margin-top: 20px; }
+            @media screen and (max-width: 600px) { body { padding: 14px; font-size: 14px; } }
+        </style>
+    </head>
+    <body>
+        <main>
+            <p class="status"><?= $unofficial
+                ? trans_html("Unofficial copy — not an official transcript.")
+                : trans_html("Official transcript") ?></p>
+            <?php if (!empty($document["preview"])): ?>
+                <p class="status"><?= trans_html(
+                    "Preview only. This transcript has not been prepared or issued.",
+                ) ?></p>
+            <?php endif; ?>
+            <header class="issuer">
+                <h1><?= $escape($document["issuer"]["name"]) ?></h1>
+                <p class="plain"><?= $escape(
+                    $document["issuer"]["address"],
+                ) ?></p>
+                <h2><?= $ceu
+                    ? trans_html("Continuing education transcript")
+                    : trans_html("Academic transcript") ?></h2>
+                <?php if ($d["heading"] !== ""): ?>
+                    <p><?= $escape($d["heading"]) ?></p>
+                <?php endif; ?>
+            </header>
+            <?php foreach ($d["sections"] as $section): ?>
+                <?php if ($section === "identity"): ?>
+            <dl>
+                <dt><?= trans_html("Student") ?></dt>
+                <dd><?= $escape($document["student"]["name"]) ?></dd>
+                <dt><?= trans_html("Institutional ID") ?></dt>
+                <dd><?= $escape(
+                    $document["student"]["institutional_id"],
+                ) ?></dd>
+                <dt><?= trans_html("Primary program at preparation") ?></dt>
+                <dd><?= $escape($programCode) ?> — <?= $escape($programTitle) ?></dd>
+                <dt><?= trans_html("Catalog year") ?></dt>
+                <dd><?= $escape(
+                    $document["catalog"]["year_code"] ??
+                        trans("Catalog needs review"),
+                ) ?></dd>
+            </dl>
+            <?php if (
+                ($document["academic_verification"]["status"] ?? null) ===
+                "history_gaps"
+            ): ?>
+                <p><?= trans_html(
+                    "Some earlier academic history was not recorded. Current-state observations are "
+                    . "identified; missing earlier decisions remain unknown.",
+                ) ?></p>
+            <?php endif; ?>
+            <?php if (
+                !empty(
+                    $document["identity_verification"][
+                        "earlier_history_unknown"
+                    ]
+                )
+            ): ?>
+                <p><?= trans_html(
+                    "Earlier name and ID history was not fully recorded; this document preserves the "
+                    . "reviewed profile.",
+                ) ?></p>
+            <?php endif; ?>
+            <?php if (
+                ($document["program_verification"]["status"] ?? null) ===
+                "closed"
+            ): ?>
+                <p><?= trans_html(
+                    "The primary program pursuit was closed at preparation.",
+                ) ?></p>
+            <?php endif; ?>
+                <?php elseif ($section === "credentials" && !$ceu): ?>
+            <?php if (!empty($document["credentials"])): ?>
+                <section aria-labelledby="credentials-title">
+                    <h2 id="credentials-title"><?= trans_html(
+                        "Conferred credentials",
+                    ) ?></h2>
+                    <?php foreach ($document["credentials"] as $credential): ?>
+                        <dl>
+                            <dt><?= $escape(
+                                $credential["proposal"]["title"],
+                            ) ?></dt>
+                            <dd>
+                                <?= $escape(
+                                    $credential["proposal"]["awarded_on"],
+                                ) ?> ·
+                                <?= $escape($credential["term"]["code"]) ?> ·
+                                <?= $escape($credential["program"]["title"]) ?>
+                            </dd>
+                            <?php if (
+                                $credential["proposal"]["honors"] !== ""
+                            ): ?>
+                                <dt><?= trans_html("Honors") ?></dt>
+                                <dd><?= $escape(
+                                    $credential["proposal"]["honors"],
+                                ) ?></dd>
+                            <?php endif; ?>
+                            <?php foreach ($credential["components"] as $component): ?>
+                                <dt><?= $escape($component["code"]) ?></dt>
+                                <dd><?= $escape($component["title"]) ?></dd>
+                            <?php endforeach; ?>
+                        </dl>
+                    <?php endforeach; ?>
+                </section>
+            <?php endif; ?>
+                <?php elseif ($section === "standing" && !$ceu): ?>
+            <?php if (isset($document["standing"])): ?>
+                <section class="academic-standing" aria-labelledby="standing-title">
+                    <h2 id="standing-title"><?= trans_html(
+                        "Recorded academic standing",
+                    ) ?></h2>
+                    <p>
+                        <?= trans_html(
+                            "Standing under the primary program pursuit at preparation, with recorded periods "
+                            . "starting on or before",
+                        ) ?>
+                        <?= $escape($document["standing"]["through"]) ?>.
+                        <?= trans_html("Earlier unrecorded standing is not inferred.") ?>
+                    </p>
+                    <?php $currentStanding =
+                        ($document["standing"]["presentation"]["periods"] ??
+                            "through_cutoff") ===
+                        "effective_at_cutoff"; ?>
+                    <?php if ($currentStanding): ?>
+                        <p>
+                            <?= trans_html(
+                                "Only the recorded standing effective at the preparation cutoff is included.",
+                            ) ?>
+                        </p>
+                    <?php endif; ?>
+                    <?php if (!empty($document["standing"]["filtered"])): ?>
+                        <p><?= trans_html(
+                            "This document includes institution-selected standing definitions.",
+                        ) ?></p>
+                    <?php endif; ?>
+                    <?php if ($document["standing"]["periods"] === []): ?>
+                        <?php if ($currentStanding): ?>
+                            <?php if (
+                                !empty($document["standing"]["filtered"])
+                            ): ?>
+                                <p><?= trans_html(
+                                    "No selected academic standing is included for this date.",
+                                ) ?></p>
+                            <?php else: ?>
+                                <p><?= trans_html(
+                                    "No standing is recorded for this date.",
+                                ) ?></p>
+                            <?php endif; ?>
+                        <?php elseif (
+                            !empty($document["standing"]["filtered"])
+                        ): ?>
+                            <p><?= trans_html(
+                                "No selected academic standing is included through this date.",
+                            ) ?></p>
+                        <?php else: ?>
+                            <p><?= trans_html(
+                                "No standing is recorded through this date.",
+                            ) ?></p>
+                        <?php endif; ?>
+                    <?php else: ?>
+                        <ul>
+                            <?php foreach ($document["standing"]["periods"] as $period): ?>
+                                <li>
+                                    <strong><?= $escape(
+                                        $period["code"],
+                                    ) ?> · <?= $escape(
+                                        $period["title"],
+                                    ) ?></strong>
+                                    <?php if (
+                                        $document["standing"]["presentation"][
+                                            "show_dates"
+                                        ] ?? true
+                                    ): ?>
+                                        — <?= $escape(
+                                            $period["starts_on"],
+                                        ) ?> <?= trans_html("through") ?>
+                                        <?= $escape(
+                                            $period["ends_on"] ??
+                                                "No end recorded",
+                                        ) ?>.
+                                    <?php endif; ?>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php endif; ?>
+                </section>
+            <?php endif; ?>
+                <?php elseif ($section === "coursework"): ?>
+                    <?php if ($ceu): ?>
+            <div class="scroll" tabindex="0" role="region" aria-label="<?= trans_html(
+                "Earned CEUs",
+            ) ?>">
+                <table>
+                    <caption><?= trans_html(
+                        "Recorded continuing education awards",
+                    ) ?></caption>
+                    <thead>
+                        <tr>
+                            <th scope="col"><?= trans_html("Term") ?></th>
+                            <th scope="col"><?= trans_html("Course") ?></th>
+                            <th scope="col"><?= trans_html("Title") ?></th>
+                            <th scope="col"><?= trans_html(
+                                "Completion date",
+                            ) ?></th>
+                            <th scope="col"><?= trans_html(
+                                "Earned CEUs",
+                            ) ?></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($document["credits"] as $row): ?>
+                            <tr>
+                                <td><?= $escape($row["term_code"]) ?></td>
+                                <td><?= $escape($row["course_code"]) ?></td>
+                                <td><?= $escape($row["course_title"]) ?></td>
+                                <td><?= $escape(
+                                    $row["earned_ceus"]["completed_on"],
+                                ) ?></td>
+                                <td><?= $credits(
+                                    $row["earned_ceus"]["earned_milli"],
+                                ) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php if ($document["credits"] === []): ?>
+                <p><?= trans_html(
+                    "No earned CEU awards are recorded for this transcript.",
+                ) ?></p>
+            <?php endif; ?>
+                    <?php else: ?>
+            <div class="scroll" tabindex="0" role="region" aria-label="<?= trans_html("Academic credit history") ?>">
+                <table>
+                    <caption><?= trans_html(
+                        "Academic credit history; dropped enrollments are omitted",
+                    ) ?></caption>
+                    <thead>
+                        <tr>
+                            <th scope="col"><?= trans_html("Term") ?></th>
+                            <th scope="col"><?= trans_html("Course") ?></th>
+                            <th scope="col"><?= trans_html("Title") ?></th>
+                            <th scope="col"><?= trans_html("Type") ?></th>
+                            <th scope="col"><?= trans_html("Attempted") ?></th>
+                            <th scope="col"><?= trans_html("Earned") ?></th>
+                            <th scope="col"><?= trans_html("Grade") ?></th>
+                            <th scope="col"><?= trans_html(
+                                "Academic dates",
+                            ) ?></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($document["credits"] as $row): ?>
+                            <tr>
+                                <td><?= $escape($row["term_code"]) ?></td>
+                                <td><?= $escape($row["course_code"]) ?></td>
+                                <td><?= $escape($row["course_title"]) ?></td>
+                                <td><?= $escape($row["credit_type"]) ?></td>
+                                <td><?= $credits(
+                                    $row["attempted_milli"],
+                                ) ?></td>
+                                <td><?= $credits(
+                                    $row["completed_milli"],
+                                ) ?></td>
+                                <td><?= $escape(
+                                    $row["grade_code"] ??
+                                        trans("In progress"),
+                                ) ?></td>
+                                <td>
+                                    <div>
+                                        <?= trans_html("Source period:") ?>
+                                        <?= $escape(
+                                            $row["academic_on"] ??
+                                                (!empty(
+                                                    $row["section_version_id"]
+                                                )
+                                                    ? trans(
+                                                        trans(
+                                                            "Retained by offering",
+                                                        ),
+                                                    )
+                                                    : trans("Unknown")),
+                                        ) ?>
+                                    </div>
+                                    <div>
+                                        <?= trans_html("Completion:") ?>
+                                        <?= $escape($row["completed_on"] ?? trans("Not recorded")) ?>
+                                    </div>
+                                    <?php if (
+                                        isset($row["history_recorded"]) &&
+                                        !$row["history_recorded"]
+                                    ): ?>
+                                        <div><?= trans_html(
+                                            "Observed current facts; earlier decisions unknown.",
+                                        ) ?></div>
+                                    <?php elseif (
+                                        !empty($row["earlier_history_unknown"])
+                                    ): ?>
+                                        <div><?= trans_html(
+                                            "Some earlier decisions are unknown.",
+                                        ) ?></div>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+                    <?php endif; ?>
+                <?php elseif ($section === "totals"): ?>
+                    <?php if ($ceu): ?>
+            <dl>
+                <dt><?= trans_html("Total earned CEUs") ?></dt>
+                <dd><?= $credits(
+                    $document["totals"]["earned_ceu_milli"],
+                ) ?></dd>
+            </dl>
+            <p><?= trans_html(
+                "This transcript records continuing education units only. CEUs are " .
+                    "separate from academic credits and GPA.",
+            ) ?></p>
+                    <?php else: ?>
+            <dl>
+                <dt><?= trans_html("Total attempted credits") ?></dt>
+                <dd><?= $credits($document["totals"]["attempted_milli"]) ?></dd>
+                <dt><?= trans_html("Total earned credits") ?></dt>
+                <dd><?= $credits($document["totals"]["completed_milli"]) ?></dd>
+                <dt><?= trans_html("Cumulative GPA") ?></dt>
+                <dd><?= $document["totals"]["gpa_milli"] === null
+                    ? trans("Not yet available")
+                    : $credits($document["totals"]["gpa_milli"]) ?></dd>
+            </dl>
+                    <?php endif; ?>
+                <?php elseif ($section === "notes" && $d["notes"] !== ""): ?>
+                    <p class="plain"><?= $escape($d["notes"]) ?></p>
+                <?php endif; ?>
+            <?php endforeach; ?>
+            <footer>
+                <p class="plain"><?= $escape($d["footer"]) ?></p>
+                <p><?= trans_html("Document reference") ?>: <?= $escape(
+                    $document["document_id"] ?? trans("Preview"),
+) ?></p>
+                <p><?= trans_html("Prepared") ?>: <?= $escape(
+                    $document["issued_at"] ?? trans("Preview"),
+) ?></p>
+                <p><?= $escape($layout->label) ?> · <?= $layout->design[
+     "version"
+ ] ?></p>
+            </footer>
+        </main>
+    </body>
+</html>

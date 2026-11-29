@@ -1,0 +1,178 @@
+/* Institution-controlled presentation. Drafts remain in this drawer's memory. */
+window.createTranscriptDesigner = function (ui) {
+    'use strict';
+    const { node, request, task, openDrawer, labels: l } = ui;
+    const base = '/sis/transcript-layouts/';
+    const clone = value => JSON.parse(JSON.stringify(value));
+    const action = (label, fn, glyph = 'arrow-right', style = 'btn-outline-primary') => node('button', {
+        type: 'button', class: `btn ${style} text-start text-break mw-100`, onclick: event => task(fn, event.currentTarget),
+    }, node('i', { class: `bi bi-${glyph} me-2`, 'aria-hidden': 'true' }), label);
+    const message = () => node('p', { role: 'status', class: 'form-text' });
+    async function list(after = null) {
+        const page = await request(`${base}${after ? `?after=${encodeURIComponent(after)}` : ''}`);
+        const body = openDrawer(l.title);
+        body.append(node('p', { class: 'form-text' }, l.intro), action(l.create, () => edit(null, page.defaults), 'plus-lg'));
+        if (!page.items.length) body.append(node('p', { class: 'my-3' }, l.empty));
+        page.items.forEach(item => body.append(node('section', { class: 'record-section bg-white border rounded-3 p-3 my-3' },
+            node('h3', { class: 'h5' }, item.definition.label),
+            node('p', { class: 'form-text' }, `${item.definition.code} · ${l[item.definition.purpose]} · ${l[item.definition.copies]} · ${item.definition.active ? l.active : l.retired}`),
+            action(l.open, () => record(item.id)))));
+        if (page.next) body.append(action(l.more, () => list(page.next), 'chevron-right'));
+    }
+    async function record(id) {
+        const r = await request(`${base}${id}/`);
+        const body = openDrawer(r.definition.label);
+        body.append(action(l.back, () => list(), 'arrow-left'),
+            node('p', { class: 'form-text' }, `${r.definition.code} · ${l.version} ${r.version}`),
+            action(l.revise, () => edit(r, r.definition), 'pencil-square'),
+            node('h3', { class: 'h5 mt-4' }, l.history));
+        [...r.history].reverse().forEach(v => body.append(node('section', { class: 'record-section bg-white border rounded-3 p-3 mb-3' },
+            node('strong', {}, `${l.version} ${v.version} · ${v.definition.label}`),
+            node('p', { class: 'form-text' }, v.recorded_at), node('p', {}, v.reason),
+            action(l.export, () => download(v.definition), 'download'))));
+    }
+    function download(d) {
+        const blob = new Blob([JSON.stringify(d, null, 4)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = node('a', { href: url, download: `${d.code}.json` });
+        document.body.append(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    async function edit(record, initial) {
+        const d = clone(initial); let reviewed = null;
+        const body = openDrawer(record ? l.revise : l.create);
+        const status = message(), form = node('form', { class: 'mt-3' });
+        const preview = node('div', { class: 'mt-3' });
+        const publish = action(l.publish, async () => {
+            if (!reviewed) return;
+            const p = reviewed.proposal;
+            const saved = await request(`${base}confirm/`, 'POST', { ...p, operation_id: reviewed.operation_id, review_token: reviewed.review_token });
+            if (body.isConnected) await openRecord(saved.id);
+        }, 'check2-circle', 'btn-primary');
+        publish.disabled = true;
+        function invalidate() {
+            reviewed = null; publish.disabled = true; preview.replaceChildren(); status.textContent = l.unsaved;
+        }
+        body.append(action(record ? l.back_record : l.back, () => record ? openRecord(record.id) : list(), 'arrow-left'));
+        const fields = node('div', { class: 'row g-3' });
+        function field(key, label, type = 'text', options = null, parent = fields, source = d) {
+            const id = `transcript-design-${key}`;
+            const control = node(options ? 'select' : type === 'textarea' ? 'textarea' : 'input', {
+                id, class: options ? 'form-select' : type === 'checkbox' ? 'form-check-input' : 'form-control',
+                ...(options || type === 'textarea' ? {} : { type }),
+            });
+            if (options) options.forEach(([value, title]) => control.append(node('option', { value }, title)));
+            if (type === 'checkbox') control.checked = source[key]; else control.value = source[key];
+            if (['code', 'label'].includes(key)) control.required = true;
+            if (key === 'code' && record) control.disabled = true;
+            if (key === 'code') { control.maxLength = 39; control.pattern = 'institution-[a-z0-9][a-z0-9-]{0,26}'; }
+            if (['label', 'heading', 'notes', 'footer'].includes(key)) control.maxLength = { label: 80, heading: 120, notes: 2000, footer: 1000 }[key];
+            control.addEventListener('input', () => {
+                source[key] = type === 'checkbox' ? control.checked : type === 'number' || ['size', 'margin'].includes(key) ? Number(control.value) : control.value;
+                invalidate();
+            });
+            const wrap = type === 'checkbox'
+                ? node('div', { class: 'col-12 col-md-6' }, node('div', { class: 'form-check' }, control, node('label', { for: id, class: 'form-check-label' }, label)))
+                : node('div', { class: type === 'textarea' ? 'col-12' : 'col-12 col-md-6' }, node('label', { for: id, class: 'form-label' }, label), control);
+            parent.append(wrap); return control;
+        }
+        const basics = node('section', { class: 'record-section bg-white border rounded-3 p-3' }, node('h3', { class: 'h5' }, l.scope), fields);
+        field('code', l.code); field('label', l.label);
+        field('purpose', l.purpose, 'select', [['academic', l.academic], ['continuing_education', l.continuing_education]]);
+        field('copies', l.copies, 'select', ['both', 'official', 'unofficial'].map(k => [k, l[k]]));
+        field('paper', l.paper, 'select', [['letter', l.letter], ['a4', l.a4]]);
+        field('active', l.active, 'checkbox'); field('default', l.default, 'checkbox');
+        basics.append(node('p', { class: 'form-text mt-3' }, l.scope_hint));
+        const selected = node('div', { class: 'd-flex flex-wrap gap-2 my-3' });
+        function selection() {
+            selected.replaceChildren(...d.levels.map(level => action(`${level.code} · ${l.remove}`, () => {
+                d.levels = d.levels.filter(v => v.id !== level.id); selection(); invalidate();
+            }, 'x-lg')));
+        }
+        const levelList = node('div', { class: 'd-flex flex-wrap gap-2 my-2' });
+        const search = node('input', { id: 'transcript-level-search', type: 'search', class: 'form-control', maxlength: 80 });
+        const lookup = async (after = null) => {
+            const p = await request(`${base}levels/?search=${encodeURIComponent(search.value)}${after ? `&after=${encodeURIComponent(after)}` : ''}`);
+            if (!body.isConnected) return;
+            if (!after) levelList.replaceChildren();
+            p.items.filter(v => v.active).forEach(v => {
+                const b = action(`${v.code} · ${v.title}`, () => {
+                    if (!d.levels.some(level => level.id === v.id) && d.levels.length < 32) {
+                        d.levels.push({ id: v.id, code: v.code, title: v.title }); selection(); invalidate();
+                    }
+                }, 'plus-lg'); levelList.append(b);
+            });
+            if (p.next) levelList.append(action(l.more, async () => { await lookup(p.next); }, 'chevron-right'));
+        };
+        basics.append(node('label', { for: search.id, class: 'form-label mt-3' }, l.levels), search,
+            action(l.search, () => lookup(), 'search'), selected, levelList);
+        selection();
+        const style = node('div', { class: 'row g-3' });
+        field('font', l.font, 'select', [['sans', l.sans], ['serif', l.serif], ['mono', l.mono]], style, d.style);
+        field('size', l.size, 'select', [10, 11, 12, 13, 14].map(v => [v, String(v)]), style, d.style);
+        field('accent', l.accent, 'color', null, style, d.style);
+        field('alignment', l.alignment, 'select', [['left', l.left], ['center', l.center]], style, d.style);
+        field('density', l.density, 'select', [['compact', l.compact], ['comfortable', l.comfortable]], style, d.style);
+        field('margin', l.margin, 'select', [12, 15, 18, 22].map(v => [v, `${v} mm`]), style, d.style);
+        const presentation = node('section', { class: 'record-section bg-white border rounded-3 p-3 mt-3' }, node('h3', { class: 'h5' }, l.presentation), style);
+        field('heading', l.heading, 'text', null, style); field('notes', l.notes, 'textarea', null, style); field('footer', l.footer, 'textarea', null, style);
+        const order = node('ol', { class: 'list-unstyled' });
+        function move(from, to) {
+            if (from === to || to < 0 || to >= d.sections.length) return;
+            const [v] = d.sections.splice(from, 1); d.sections.splice(to, 0, v); reorder(); invalidate();
+            order.children[to]?.querySelector('button:not([disabled])')?.focus();
+        }
+        function reorder() {
+            order.replaceChildren(...d.sections.map((section, index) => {
+                const row = node('li', { class: 'record-section bg-white border rounded-3 p-3 d-flex flex-wrap align-items-center gap-2 mb-2', draggable: true },
+                    node('i', { class: 'bi bi-grip-vertical', 'aria-hidden': 'true' }), node('span', { class: 'me-auto' }, l[section]));
+                const up = action(`${l.up}: ${l[section]}`, () => move(index, index - 1), 'arrow-up');
+                const down = action(`${l.down}: ${l[section]}`, () => move(index, index + 1), 'arrow-down');
+                up.disabled = index === 0; down.disabled = index === d.sections.length - 1;
+                row.append(up, down);
+                row.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', section); e.dataTransfer.effectAllowed = 'move'; });
+                row.addEventListener('dragover', e => e.preventDefault());
+                row.addEventListener('drop', e => { e.preventDefault(); const from = d.sections.indexOf(e.dataTransfer.getData('text/plain')); if (from >= 0) move(from, index); });
+                return row;
+            }));
+        }
+        reorder();
+        presentation.append(node('h4', { class: 'h6 mt-3' }, l.sections), node('p', { class: 'form-text' }, l.order_hint), order);
+        const reason = node('input', { id: 'transcript-design-reason', class: 'form-control', required: true, maxlength: 1000 });
+        reason.addEventListener('input', invalidate);
+        form.append(basics, presentation, node('label', { for: reason.id, class: 'form-label mt-3' }, l.reason), reason);
+        form.addEventListener('submit', event => event.preventDefault());
+        const review = action(l.review, async () => {
+            if (!form.reportValidity()) return;
+            const input = { id: record?.id ?? null, version: record?.version ?? 0, definition: clone(d), reason: reason.value.trim() };
+            const signature = JSON.stringify(input);
+            const r = await request(`${base}review/`, 'POST', input);
+            if (!body.isConnected || signature !== JSON.stringify({ ...input, definition: d, reason: reason.value.trim() })) return;
+            reviewed = r; publish.disabled = false; status.textContent = l.reviewed;
+            const frame = node('iframe', { title: l.preview, sandbox: '', class: 'w-100 border rounded', style: 'height: 32rem', srcdoc: r.preview_html });
+            preview.replaceChildren(node('h3', { class: 'h5' }, l.preview), frame);
+        }, 'eye');
+        const file = node('input', { id: 'transcript-design-import', type: 'file', class: 'form-control', accept: '.json,application/json' });
+        file.addEventListener('change', () => task(async () => {
+            const f = file.files[0]; if (!f) return;
+            if (f.size > 32768) throw new Error(l.invalid_import);
+            let parsed; try { parsed = JSON.parse(await f.text()); } catch { throw new Error(l.invalid_import); }
+            const keys = ['code', 'label', 'purpose', 'paper', 'copies', 'levels', 'active', 'default', 'heading', 'notes', 'footer', 'sections', 'style'];
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length !== keys.length || keys.some(k => !Object.hasOwn(parsed, k))
+                || !parsed.style || typeof parsed.style !== 'object' || Array.isArray(parsed.style) || Object.keys(parsed.style).length !== 6
+                || ['font', 'size', 'accent', 'alignment', 'density', 'margin'].some(k => !Object.hasOwn(parsed.style, k))
+                || !Array.isArray(parsed.sections) || parsed.sections.length !== 6 || new Set(parsed.sections).size !== 6
+                || ['identity', 'credentials', 'standing', 'coursework', 'totals', 'notes'].some(k => !parsed.sections.includes(k))
+                || !Array.isArray(parsed.levels) || parsed.levels.length > 32 || parsed.levels.some(v => !v || typeof v.id !== 'string' || typeof v.code !== 'string' || typeof v.title !== 'string')
+                || ['code', 'label', 'purpose', 'paper', 'copies', 'heading', 'notes', 'footer'].some(k => typeof parsed[k] !== 'string')
+                || typeof parsed.active !== 'boolean' || typeof parsed.default !== 'boolean') throw new Error(l.invalid_import);
+            await edit(null, parsed);
+        }, file));
+        const transfer = node('section', { class: 'record-section bg-white border rounded-3 p-3 mt-3' }, node('h3', { class: 'h5' }, l.transfer),
+            node('p', { class: 'form-text' }, l.import_hint), node('label', { for: file.id, class: 'form-label' }, l.import), file,
+            action(l.export, () => download(d), 'download'));
+        body.append(form, status, preview, node('div', { class: 'd-flex flex-wrap gap-2 mt-3' }, review, publish), transfer);
+    }
+    const openRecord = id => record(id);
+    return { list };
+};

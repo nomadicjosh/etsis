@@ -593,3 +593,7 @@ The customer's selection of card or ACH for one term-account checkout. [Method-c
 ### Service-fee bank return
 
 A verified final return of an application/transcript bank payment. The [service-fee ACH workflow](ach-service-fees.md#verified-returns-and-recovery) records the original payment and a separate return, updates the net payments and remaining balance and preserves any earlier accepted application/request. It is distinct from a staff-recorded completed refund and does not automatically initiate replacement collection.
+
+## Transcript layout publication
+
+A reviewed institutional presentation definition with its academic-level and official/unofficial scope, original version and journal reference. It controls appearance and section order while preserving required academic facts and copy status. Issued documents retain their original bytes after later design changes. See [Transcript layouts](transcript-layouts.md).

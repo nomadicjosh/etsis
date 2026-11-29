@@ -2325,6 +2325,8 @@
         task(checkSchedule);
     }
 
+    const transcriptCopies = window.createTranscriptCopies({ node: el, request, labels: config.transcript_design_labels });
+
     function transcripts(container) {
         if (!me.students.length) {
             container.append(
@@ -2352,6 +2354,7 @@
                         ceuLabels.ceu_transcript || 'Continuing education transcript'),
                         ...(result.items.length ? [] : [el('p', { role: 'status' }, ceuLabels.ceu_empty
                             || 'No earned CEU awards are recorded for this transcript.')]),
+                        transcriptCopies(student.id, true),
                         el('p', { class: 'campus-muted mt-3' }, ceuLabels.ceu_record_help
                             || 'For personal reference. Request an official CEU transcript from the records office.'));
                 })),
@@ -2389,9 +2392,7 @@
                                     { class: 'campus-muted mt-3' },
                                     'For personal reference. Official transcripts are issued by the registrar.',
                                 ),
-                                button('Print this record', () =>
-                                    window.print(),
-                                ),
+                                transcriptCopies(student.id),
                             );
                         },
                     ),

@@ -19141,3 +19141,366 @@ msgstr ""
 #: src/Infrastructure/Payments/StripeGatewayClient.php:72
 msgid "Bank debits require a USD checkout."
 msgstr ""
+
+msgid "A4"
+msgstr ""
+
+msgid "Academic"
+msgstr ""
+
+msgid "Academic credit history"
+msgstr ""
+
+msgid "Academic credit history; dropped enrollments are omitted"
+msgstr ""
+
+msgid "Academic dates"
+msgstr ""
+
+msgid "Academic levels"
+msgstr ""
+
+msgid "Academic transcript"
+msgstr ""
+
+msgid "Accent color"
+msgstr ""
+
+msgid "Additional heading"
+msgstr ""
+
+msgid "Applicability"
+msgstr ""
+
+msgid "Attempted"
+msgstr ""
+
+msgid "Available for new documents"
+msgstr ""
+
+msgid "Back to layouts"
+msgstr ""
+
+msgid "Catalog needs review"
+msgstr ""
+
+msgid "Catalog year"
+msgstr ""
+
+msgid "Center"
+msgstr ""
+
+msgid "Choose HTML or PDF."
+msgstr ""
+
+msgid "Choose a complete JSON transcript definition no larger than 32 KiB."
+msgstr ""
+
+msgid "Choose a complete academic level."
+msgstr ""
+
+msgid "Choose a complete transcript layout and its applicability."
+msgstr ""
+
+msgid "Choose an unofficial layout"
+msgstr ""
+
+msgid "Choose complete transcript typography."
+msgstr ""
+
+msgid "Choose nonoverlapping default transcript layouts."
+msgstr ""
+
+msgid "Comfortable"
+msgstr ""
+
+msgid "Compact"
+msgstr ""
+
+msgid "Completion:"
+msgstr ""
+
+msgid "Configure an applicable default transcript layout."
+msgstr ""
+
+msgid "Continuing education"
+msgstr ""
+
+msgid "Copy type"
+msgstr ""
+
+msgid "Coursework"
+msgstr ""
+
+msgid "Create a layout"
+msgstr ""
+
+msgid "Definitions contain presentation settings only. Imports create a new draft; use a unique institution- code. PHP, HTML templates, CSS files and images cannot be uploaded here. Publication validates all settings."
+msgstr ""
+
+msgid "Design and publish institutional transcript presentation. Issued documents keep their original content and appearance."
+msgstr ""
+
+msgid "Document reference"
+msgstr ""
+
+msgid "Download PDF"
+msgstr ""
+
+msgid "Draft changed. Review again before publishing."
+msgstr ""
+
+msgid "Drag sections or use the move buttons. Identity, coursework, totals and copy status remain protected. CEU documents exclude academic credits, GPA and credentials."
+msgstr ""
+
+msgid "Earlier name and ID history was not fully recorded; this document preserves the reviewed profile."
+msgstr ""
+
+msgid "Earlier unrecorded standing is not inferred."
+msgstr ""
+
+msgid "Earned"
+msgstr ""
+
+msgid "Explanatory notes"
+msgstr ""
+
+msgid "Export JSON definition"
+msgstr ""
+
+msgid "Fictional transcript preview"
+msgstr ""
+
+msgid "Footer text"
+msgstr ""
+
+msgid "Give a plain text publication reason of up to 1,000 characters."
+msgstr ""
+
+msgid "Grade"
+msgstr ""
+
+msgid "Header alignment"
+msgstr ""
+
+msgid "Import JSON definition"
+msgstr ""
+
+msgid "Import and export"
+msgstr ""
+
+msgid "In progress"
+msgstr ""
+
+msgid "Keep every required transcript section exactly once."
+msgstr ""
+
+msgid "Keep retained academic levels when retiring a layout."
+msgstr ""
+
+msgid "Layout code (institution- prefix)"
+msgstr ""
+
+msgid "Layout name"
+msgstr ""
+
+msgid "Layouts are unavailable. Reopen this record to try again."
+msgstr ""
+
+msgid "Left"
+msgstr ""
+
+msgid "Letter"
+msgstr ""
+
+msgid "Loading available layouts…"
+msgstr ""
+
+msgid "Monospace"
+msgstr ""
+
+msgid "No institutional transcript layouts have been published. Built-in layouts remain available."
+msgstr ""
+
+msgid "No selected academic levels means all levels. A level-specific default takes priority over a general default. Levels come from the retained program definition; unknown levels require a general layout."
+msgstr ""
+
+msgid "No standing is recorded through this date."
+msgstr ""
+
+msgid "Not yet available"
+msgstr ""
+
+msgid "Observed current facts; earlier decisions unknown."
+msgstr ""
+
+msgid "Official"
+msgstr ""
+
+msgid "Official academic transcript"
+msgstr ""
+
+msgid "Official and unofficial"
+msgstr ""
+
+msgid "Official transcript"
+msgstr ""
+
+msgid "Open layout"
+msgstr ""
+
+msgid "Page margin"
+msgstr ""
+
+msgid "Paper size"
+msgstr ""
+
+msgid "Presentation"
+msgstr ""
+
+msgid "Preview"
+msgstr ""
+
+msgid "Preview only. This transcript has not been prepared or issued."
+msgstr ""
+
+msgid "Primary program at preparation"
+msgstr ""
+
+msgid "Print or download"
+msgstr ""
+
+msgid "Print or download CEU record"
+msgstr ""
+
+msgid "Provide the complete retained transcript layout."
+msgstr ""
+
+msgid "Provide the exact retained transcript design."
+msgstr ""
+
+msgid "Publication history"
+msgstr ""
+
+msgid "Publication reason"
+msgstr ""
+
+msgid "Publish reviewed layout"
+msgstr ""
+
+msgid "Reload the selected academic levels."
+msgstr ""
+
+msgid "Resolve overlapping default transcript layouts."
+msgstr ""
+
+msgid "Retained by offering"
+msgstr ""
+
+msgid "Retire a transcript layout before adding another."
+msgstr ""
+
+msgid "Review layout"
+msgstr ""
+
+msgid "Review the fictional preview, then publish these exact settings."
+msgstr ""
+
+msgid "Revise layout"
+msgstr ""
+
+msgid "Sans serif"
+msgstr ""
+
+msgid "Section order"
+msgstr ""
+
+msgid "Serif"
+msgstr ""
+
+msgid "Some earlier academic history was not recorded. Current-state observations are identified; missing earlier decisions remain unknown."
+msgstr ""
+
+msgid "Some earlier decisions are unknown."
+msgstr ""
+
+msgid "Source period:"
+msgstr ""
+
+msgid "Standing under the primary program pursuit at preparation, with recorded periods starting on or before"
+msgstr ""
+
+msgid "Student and program"
+msgstr ""
+
+msgid "Supply a complete transcript layout."
+msgstr ""
+
+msgid "Table spacing"
+msgstr ""
+
+msgid "Text size"
+msgstr ""
+
+msgid "The primary program pursuit was closed at preparation."
+msgstr ""
+
+msgid "Total attempted credits"
+msgstr ""
+
+msgid "Total earned credits"
+msgstr ""
+
+msgid "Totals"
+msgstr ""
+
+msgid "Transcript layouts"
+msgstr ""
+
+msgid "Transcript record"
+msgstr ""
+
+msgid "Type"
+msgstr ""
+
+msgid "Typeface"
+msgstr ""
+
+msgid "Unknown"
+msgstr ""
+
+msgid "Unofficial"
+msgstr ""
+
+msgid "Unofficial academic transcript"
+msgstr ""
+
+msgid "Unofficial copies are for personal reference. Request an official transcript through the registrar."
+msgstr ""
+
+msgid "Unofficial copy — not an official transcript."
+msgstr ""
+
+msgid "Use a registered transcript layout and paper size."
+msgstr ""
+
+msgid "Use a single line layout name."
+msgstr ""
+
+msgid "Use as a default"
+msgstr ""
+
+msgid "Use bounded plain text for the transcript layout."
+msgstr ""
+
+msgid "Use readable typography and an accent with 4.5:1 contrast on white."
+msgstr ""
+
+msgid "Version"
+msgstr ""
+
+msgid "View printable copy"
+msgstr ""
+
+msgid "through"
+msgstr ""

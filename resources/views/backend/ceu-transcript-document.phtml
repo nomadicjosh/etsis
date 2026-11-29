@@ -33,6 +33,9 @@ use function Codefy\Framework\Helpers\trans_html;
     </head>
     <body>
         <main>
+            <?php if (($document['copy'] ?? 'official') === 'unofficial'): ?>
+                <p class="preview-note"><?= trans_html('Unofficial copy — not an official transcript.') ?></p>
+            <?php endif; ?>
             <header class="issuer">
                 <h1><?= $escape($document['issuer']['name']) ?></h1>
                 <p class="address"><?= $escape($document['issuer']['address']) ?></p>

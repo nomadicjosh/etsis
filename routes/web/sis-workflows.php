@@ -717,6 +717,16 @@ return static function (Psr7Router $router): void {
             "publish",
         ])
         ->name("sis.catalog.offering.publish");
+    $designer = \Application\Http\Controller\TranscriptDesignController::class;
+    $router->get('/sis/transcript-layouts/', [$designer, 'page']);
+    $router->get('/sis/transcript-layouts/levels/', [$designer, 'levels']);
+    $router->post('/sis/transcript-layouts/review/', [$designer, 'review']);
+    $router->post('/sis/transcript-layouts/confirm/', [$designer, 'confirm']);
+    $router->get('/sis/transcript-layouts/{id}/', [$designer, 'show']);
+    $router->get('/sis/students/{id}/transcript/layouts/', [
+        SisTranscriptFulfillmentController::class, 'unofficialChoices',
+    ]);
+    $router->get('/sis/students/{id}/transcript/view/', [SisTranscriptFulfillmentController::class, 'unofficial']);
     $router
         ->map(["GET"], "/sis/transcript-requests/{id}/fulfillment/", [
             SisTranscriptFulfillmentController::class,

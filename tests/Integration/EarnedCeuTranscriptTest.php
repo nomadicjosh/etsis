@@ -77,6 +77,7 @@ final class EarnedCeuTranscriptTest extends TestCase
                 $s->clock,
             ),
             $s->graduationReader(),
+            $s->feeClearance(),
         );
         $f->confirm($f->review());
         $unofficial = new \Domain\Transfer\Service\TransferService(

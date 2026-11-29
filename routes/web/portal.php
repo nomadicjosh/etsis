@@ -98,6 +98,9 @@ return static function (Psr7Router $router): void {
         ->name('portal.standing-updates.read');
     $router->post('/portal/api/standing-updates/{id}/delete/', [$standingUpdates, 'delete'])
         ->name('portal.standing-updates.delete');
+    $transcriptDocuments = \Application\Http\Controller\SisTranscriptFulfillmentController::class;
+    $router->get('/portal/api/students/{id}/transcript/layouts/', [$transcriptDocuments, 'unofficialChoices']);
+    $router->get('/portal/api/students/{id}/transcript/view/', [$transcriptDocuments, 'unofficial']);
     $transcriptUpdates = \Application\Http\Controller\TranscriptUpdatesController::class;
     $router->get('/portal/api/transcript-updates/', [$transcriptUpdates, 'page'])
         ->name('portal.transcript-updates');

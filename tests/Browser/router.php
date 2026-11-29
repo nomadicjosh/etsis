@@ -47,7 +47,9 @@ if ($path === '/payer/') {
     header('Cache-Control: private, no-store');
     header('Referrer-Policy: no-referrer');
     $loader = new \Qubus\View\Native\NativeLoader(['framework' => $root . '/resources/views']);
-    echo $loader->render('framework::frontend/payer', ['csrfMarkup' => '<input type="hidden" name="csrf_token" value="fictional-test-token">']);
+    echo $loader->render('framework::frontend/payer', [
+        'csrfMarkup' => '<input type="hidden" name="csrf_token" value="fictional-test-token">',
+    ]);
     return;
 }
 
@@ -179,6 +181,18 @@ if ($path === '/portal/api/events/') {
         'framework::frontend/portal/components/event-calendar',
         publicEventsFixture($_GET)
     )], JSON_THROW_ON_ERROR);
+    return;
+}
+
+if ($path === '/fixture/transcript-design/') {
+    $d = array_replace(
+        \Domain\Transcript\ValueObject\TranscriptDesign::defaults(),
+        ['code' => 'institution-arts', 'label' => 'Arts transcript'],
+    );
+    header('Cache-Control: private, no-store');
+    echo new \Infrastructure\Documents\ProtectedTranscriptRenderer()->html(
+        \Domain\Transcript\Service\TranscriptDesignPreview::document($d),
+    );
     return;
 }
 
