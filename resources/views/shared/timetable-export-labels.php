@@ -5,6 +5,7 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'online' => require __DIR__ . '/online-meeting-labels.php',
     'title' => trans_html('Take your class timetable with you'),
     'download' => trans_html('Download class calendar (.ics)'),
     'scope' => trans_html(

@@ -351,6 +351,7 @@
     const serviceFees = window.createServiceFees({ activity: (kind, id, back) => paymentActivity.open(kind, id, back), node, request, task, openDrawer, buildForm, formData, notify, labels: config.service_fee_labels });
     const peopleStudio = window.createWorkspacePeople({ admissionProgramLabels: config.admission_program_labels, admissionEntryLabels: config.admission_entry_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, documentHoldLabels: config.document_hold_labels, documentRetentionLabels: config.document_retention_labels, closeDrawer: () => drawer.hide(), node, request, task, openDrawer, buildForm, formData, notify, can, openPerson, badge, recordSummary, actionMenu, historyPanel, messageRecord: operations.messageRecord, flow: operations.flow, loginUrl: config.login_url || '/login/' });
     const teachingStudio = window.createWorkspaceTeaching({ categoryRuleLabels: config.coursework_category_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, ceuLabels: config.ceu_labels, actionMenu, node, request, requestFile, task, can, recordSummary, buildForm, formData, openDrawer, openRecord, table, badge, flow: operations.flow });
+    const onlineMeetings = window.createOnlineMeetings({ node, request, task, openDrawer, icon, can, labels: config.online_meeting_labels });
     const schedulingStudio = window.createWorkspaceScheduling({ historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, openCalendar: () => { drawer.hide(); return navigate('calendar', current !== 'calendar'); }, node, request, task, can, recordSummary, actionMenu, showAudit: (dataset, id) => operations.audit(dataset, { id }), openDrawer, buildForm, formData, notify, table, badge, financeReviews: () => financeReviewStudio, flow: operations.flow, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve(),
         composeAnnouncement: (preset, back) => createRecord('campaigns', preset, { back,
             explanation: 'Review this copy of the published invitation and dates before saving. Later event changes are not copied into this message. Saving creates an encrypted draft; choose recipients and confirm delivery in Communications.' }) });
@@ -683,6 +684,8 @@
         }
         if (family === 'employees' && can('sis:hr:manage') && can('sis:hr:time-policy')) tools.append(tool('Time review policy', () => timeReviewPolicy.open(), 'Institutional time review policy', 'sliders'));
         if (family === 'employees' && can('sis:hr:manage')) tools.append(tool('HR setup', () => hrSetup.library(), 'HR setup', 'gear'));
+        if (['bookings', 'rooms', 'buildings', 'sections'].includes(section) && can('sis:scheduling:manage') && can('sis:scheduling:online'))
+            tools.append(tool(config.online_meeting_labels.connections, () => onlineMeetings.connections(), config.online_meeting_labels.connections, 'camera-video'));
         if (section === 'campaigns' && can('sis:communications:manage')) tools.append(tool('Message templates', () => operations.campaignTemplates(), 'My message templates', 'chat-square-text'));
         if (['reports', 'sharedreports'].includes(section)) {
             const requests = [
@@ -1345,6 +1348,9 @@
                 if (can('sis:admissions:manage')) actions.append(node('button', { class: 'btn btn-primary', type: 'button', onclick: () => task(() => startApplication(person.id.value, `${person.givenName} ${person.familyName}`)) }, 'Start application'));
                 if (can('sis:person:manage') && can('sis:communications:manage')) extra.push({ label: 'Message person', icon: 'envelope',
                     run: () => operations.messageRecord('person', id, () => openPerson(id), body) });
+                if (person.ownerUserId && can('sis:person:manage') && can('sis:scheduling:manage') && can('sis:scheduling:online'))
+                    extra.push({ label: config.online_meeting_labels.host_links, icon: 'camera-video',
+                        run: () => onlineMeetings.hosts(person.id.value, () => openPerson(id)) });
                 if (can('sis:isir:read') && can('sis:student:read')) extra.push({ label: config.isir_labels.coordination_title,
                     icon: 'collection', run: () => isirIntake.conflicts(person.id.value, () => openPerson(person.id.value)) });
                 if (person.ownerUserId && can('admin:edit:user')) extra.push({ label: 'Manage sign-in account', icon: 'key', run: () => peopleStudio.account(person) });
@@ -1484,6 +1490,10 @@
         if (section === 'sections' && can('sis:scheduling:manage') && can('sis:catalog:manage'))
             actions.append(node('button', { type: 'button', class: 'btn btn-outline-primary',
                 onclick: () => task(() => schedulingStudio.meetingPlan(row.id)) }, 'Meeting plan'));
+        if (section === 'sections' && can('sis:scheduling:manage') && can('sis:scheduling:online'))
+            actions.append(node('button', { type: 'button', class: 'btn btn-outline-primary',
+                onclick: () => task(() => onlineMeetings.section(row.id, () => openRecord(section, row, origin))) },
+                icon('camera-video'), node('span', { class: 'ms-2' }, config.online_meeting_labels.title)));
         if (['students', 'programs', 'terms'].includes(section) && can('sis:finance:read') && can('sis:student:read')
             && can('sis:finance:post') && can('sis:finance:ledger')) actions.append(node('button', {
                 type: 'button', class: 'btn btn-outline-primary', onclick: () => task(() => tuition.assignment(

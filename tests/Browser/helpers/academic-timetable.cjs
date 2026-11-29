@@ -1,8 +1,8 @@
 'use strict';
 const { expect } = require('@playwright/test');
 const id = n => String(n).padStart(26, '0');
-async function fixture(page, { empty = false, theme = 'campus-harbor', overlaps = false } = {}) {
-    const state = { calls: [], errors: [], delay: false, release: null, exportMode: 'success', exportArrive: null, exportRelease: null };
+async function fixture(page, { empty = false, theme = 'campus-harbor', overlaps = false, online = false } = {}) {
+    const state = { calls: [], shellCalls: [], errors: [], delay: false, release: null, exportMode: 'success', exportArrive: null, exportRelease: null };
     const term = { id: id(1), code: '26/FA', starts_on: '2026-08-03', ends_on: '2026-12-18' };
     const other = { id: id(2), code: '27/SP', starts_on: '2027-01-04', ends_on: '2027-05-19' };
     const result = data => {
@@ -19,7 +19,7 @@ async function fixture(page, { empty = false, theme = 'campus-harbor', overlaps 
         const items = data.term_id === term.id && ['2026-08-01', '2026-08-10'].includes(from)
             ? Array.from({ length: 21 }, (_, n) => ({ id: id(100 + n), section_id: id(4), section_code: 'MATH.101.26FA.A',
                 course_code: 'MATH.101', title: 'Fictional <img src=x onerror=alert(1)> course', status: 'published',
-                learning: true, teaching: true, starts_at: overlaps ? '2026-08-10T10:30:00-07:00' : '2026-08-10T10:00:00-07:00',
+                learning: true, teaching: true, online_meeting: online && n === 0, starts_at: overlaps ? '2026-08-10T10:30:00-07:00' : '2026-08-10T10:00:00-07:00',
                 ends_at: overlaps ? '2026-08-10T11:30:00-07:00' : '2026-08-10T11:00:00-07:00', overlap_count: overlaps ? 1 : 0,
                 room_code: n % 2 ? 'LIB.101' : null, room_name: n % 2 ? 'Fictional lecture room' : null,
                 building_code: n % 2 ? 'LIB' : null, building_name: n % 2 ? 'Fictional library' : null })) : [];
@@ -54,7 +54,13 @@ async function fixture(page, { empty = false, theme = 'campus-harbor', overlaps 
         const path = new URL(route.request().url()).pathname;
         const raw = route.request().postData();
         const data = raw ? JSON.parse(new URLSearchParams(raw).get('_workspace_json')) : null;
-        state.calls.push({ path, data, csrf: route.request().headers()['x-csrf-token'] });
+        // The global notification bell refreshes independently of timetable interactions.
+        // Keep only these known shell reads outside the timetable's no-extra-read assertions.
+        const shell = new Set(['/portal/api/admissions-updates/', '/portal/api/academic-updates/',
+            '/portal/api/transcript-updates/', '/portal/api/standing-updates/', '/portal/api/registration-updates/',
+            '/portal/api/advising-updates/', '/portal/api/notification-preferences/', '/portal/api/enrollment-updates/',
+            '/portal/api/announcements/', '/portal/api/registration-open/']);
+        (shell.has(path) ? state.shellCalls : state.calls).push({ path, data, csrf: route.request().headers()['x-csrf-token'] });
         let response = {};
         if (path.endsWith('/context/')) response = { today: '2026-08-10', timezone: 'America/Los_Angeles',
             terms: empty ? [] : [term, other], recommended_term: empty ? null : term, next_after: null };
@@ -62,6 +68,9 @@ async function fixture(page, { empty = false, theme = 'campus-harbor', overlaps 
             from: '2026-08-10', through: '2026-08-16', view: 'week', previous: '2026-08-03', next: '2026-08-17',
             timezone: 'America/Los_Angeles', include_cancelled: false, items: [], days: [],
         };
+        else if (path.endsWith('/join/')) response = { state: state.joinState || 'available', opens_at: '2026-08-10T16:45:00Z',
+            launch: state.joinMode === 'bbb' && state.joinState !== 'early',
+            join_url: state.joinState === 'early' || state.joinMode === 'bbb' ? null : 'https://meet.google.com/abc-defg-hij' };
         else if (path.endsWith('/terms/')) response = { items: data.search === '27' ? [other] : [term, other], next_after: null };
         else if (path.endsWith('/export/')) {
             if (state.exportMode === 'denied') return route.fulfill({ status: 403, json: { error: 'PRIVATE error' } });

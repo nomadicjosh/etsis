@@ -165,6 +165,36 @@ window.createAcademicTimetable = function (ui) {
         const location = item => node('div', {}, node('span', { class: 'd-block' }, item.room_code
             ? `${item.room_code} · ${item.room_name}` : 'Online · No room'),
             node('span', { class: 'small' }, [item.building_code, item.building_name].filter(Boolean).join(' · ')));
+        function onlineMeeting(item) {
+            const t = labels?.online;
+            if (!t || !item.online_meeting) return null;
+            const status = node('div', { class: 'small mt-2', role: 'status' });
+            const check = button(t.join, async () => {
+                const selected = current.term.id;
+                const result = await request(`${base}join/`, 'POST', { term_id: selected, occurrence_id: item.id });
+                if (!status.isConnected || selected !== current.term.id) return;
+                status.replaceChildren();
+                if (result.state === 'available') {
+                    if (result.launch === true) {
+                        const token = document.querySelector('#campus-csrf input');
+                        if (!token?.value || !token.name) { status.textContent = t.bbb_reload; return; }
+                        const form = node('form', { method: 'post', action: '/portal/timetable/launch/', target: '_blank', rel: 'noopener noreferrer' },
+                            node('input', { type: 'hidden', name: token.name, value: token.value }),
+                            node('input', { type: 'hidden', name: 'term_id', value: selected }),
+                            node('input', { type: 'hidden', name: 'occurrence_id', value: item.id }),
+                            node('button', { type: 'submit', class: 'btn campus-button' }, t.join_open));
+                        status.append(node('p', {}, t.bbb_join_privacy), form);
+                        return;
+                    }
+                    // Only the two fixed provider URL forms can become a navigable link.
+                    if (!/^https:\/\/(?:(?:[a-z0-9-]+\.)?zoom\.us\/j\/[1-9][0-9]{8,10}(?:\?[^\s#]*)?|meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3})$/.test(result.join_url || '')) return;
+                    status.append(node('p', {}, t.join_help), node('a', { href: result.join_url, target: '_blank',
+                        rel: 'noopener noreferrer', referrerpolicy: 'no-referrer', class: 'btn campus-button' }, t.join_open));
+                } else status.textContent = result.state === 'early'
+                    ? t.join_early.replace('{time}', clock(result.opens_at)) : t[result.state === 'ended' ? 'join_ended' : 'join_pending'];
+            });
+            return node('div', { class: 'mt-2' }, check, status);
+        }
         function overlapSummary() {
             const counts = current.overlaps;
             const section = node('section', { class: 'academic-overlap-summary mb-4', 'aria-label': 'Schedule overlap review' });
@@ -263,7 +293,7 @@ window.createAcademicTimetable = function (ui) {
                 .map(item => ({ ...byId.get(item.id), ...item }));
             const listing = entries.length ? table(['Class', 'Role', 'Starts', 'Ends', 'Location', 'Overlap review'],
                 entries.slice(dailyPage * 20, (dailyPage + 1) * 20).map(item => [
-                    classLabel(item),
+                    node('div', {}, classLabel(item), onlineMeeting(item)),
                     role(item), item.continues_before ? 'Continues from an earlier day' : clock(item.starts_at),
                     item.continues_after ? 'Continues into the next day' : clock(item.ends_at),
                     location(item), item.overlap_count ? node('button', { type: 'button', class: 'btn campus-button-outline',

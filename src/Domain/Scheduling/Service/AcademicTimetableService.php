@@ -26,6 +26,7 @@ final readonly class AcademicTimetableService
         private PublishedSectionMeetingPlanReader $plans,
         private StudentAccess $access,
         private Clock $clock,
+        private ?\Domain\Scheduling\Repository\OnlineMeetingRepository $onlineMeetings = null,
     ) {
     }
 
@@ -130,6 +131,13 @@ final readonly class AcademicTimetableService
             }
         }
         usort($rows, static fn(array $a, array $b): int => [$a['starts_at'], $a['id']] <=> [$b['starts_at'], $b['id']]);
+        if (!$calendar && $this->onlineMeetings !== null) {
+            $markers = array_flip($this->onlineMeetings->markers(array_column($rows, 'id')));
+            foreach ($rows as &$row) {
+                $row['online_meeting'] = isset($markers[$row['id']]);
+            }
+            unset($row);
+        }
         $overlaps = new TimetableOverlapReview($period, $rows);
         $result = $period->summarize($overlaps->items, ['published']);
         foreach ($result['days'] as &$day) {

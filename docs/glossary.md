@@ -605,3 +605,7 @@ A **placement receipt** identifies the exact encrypted object and version used f
 ## Browser operation receipt
 
 A private encrypted record of an explicitly reviewed server maintenance or integrity operation. It keeps the original account, purpose and bounded outcome so a retry cannot repeat a maintenance change. An uncertain result requires inspection. It is separate from academic history and does not contain command output. See [Operations console](operations-console.md).
+
+## Online class meeting connections and reconciliation
+
+An **online meeting connection** is an institution-managed Zoom, Google Workspace or BigBlueButton configuration with encrypted credentials. A person's **host link** maps that instructor to an explicitly reviewed Zoom/Google provider user. BigBlueButton uses the assigned SIS instructor directly, without a separate provider account link. Its **preparation lead** schedules temporary-room creation shortly before class (default 60 minutes). See [BigBlueButton class meetings](bigbluebutton-class-meetings.md). A booked occurrence's **host binding** captures that link for the section's retained instructor. A **meeting intent** records local work for one booked class occurrence; booking approval permits background creation. An **uncertain creation** means the provider may have accepted a request without returning a confirmed receipt. **Reconciliation** verifies an existing meeting or records reasoned staff verification of absence before any deliberate retry. See [Online class meetings](online-class-meetings.md).

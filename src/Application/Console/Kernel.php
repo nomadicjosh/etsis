@@ -79,6 +79,7 @@ final class Kernel extends ConsoleKernel
             $schedule->command('sis:payments:receipts --apply --limit=1')->everyMinute()->onlyOneInstance();
             $schedule->command('sis:notifications:email --apply --limit=1')->everyMinute()->onlyOneInstance();
         }
+        $schedule->command('sis:meetings:sync --apply')->everyMinute()->onlyOneInstance();
         $schedule->command('sis:admissions:documents --apply --limit=1')->everyMinute()->onlyOneInstance();
         $schedule->command('sis:reports:prune --apply --limit=50')->hourly()->onlyOneInstance();
         $schedule->command('sis:payments:process --apply --limit=1')->everyMinute()->onlyOneInstance();

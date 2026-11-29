@@ -172,6 +172,7 @@ return [
     | requested. Feel free to add your own console commands.
     */
     "commands" => [
+        \Application\Console\Commands\OnlineMeetingsCommand::class,
         \Application\Console\Commands\MaintenanceCommand::class,
         \Application\Console\Commands\ConvertPostgresCommand::class,
         \Application\Console\Commands\VerifyHistoryCommand::class,

@@ -11826,3 +11826,440 @@ msgstr "Record the maintenance purpose without student details, credentials or p
 #: resources/views/backend/workspace/index.phtml:676
 msgid "Review maintenance and integrity work before running it on the server."
 msgstr "Review maintenance and integrity work before running it on the server."
+
+#: src/Domain/Scheduling/Service/OnlineMeetingReconciliation.php:96
+msgid "Check the provider account and confirm that no meeting was created."
+msgstr "Check the provider account and confirm that no meeting was created."
+
+#: src/Domain/Scheduling/Service/OnlineMeetingReconciliation.php:110
+msgid "A meeting exists. Reconcile that meeting instead of retrying."
+msgstr "A meeting exists. Reconcile that meeting instead of retrying."
+
+#: src/Domain/Scheduling/Service/OnlineMeetingReconciliation.php:122
+msgid "Resolve the uncertain outcome before retrying creation."
+msgstr "Resolve the uncertain outcome before retrying creation."
+
+#: src/Domain/Scheduling/Service/OnlineMeetingReconciliation.php:173
+msgid "Provide a bounded reason and provider reference."
+msgstr "Provide a bounded reason and provider reference."
+
+#: src/Domain/Scheduling/Service/OnlineMeetingData.php:41
+msgid "The online meeting record exceeds its bound."
+msgstr "The online meeting record exceeds its bound."
+
+#: src/Domain/Scheduling/Service/OnlineMeetingData.php:72
+msgid "This protected online meeting record needs review."
+msgstr "This protected online meeting record needs review."
+
+#: src/Domain/Scheduling/Service/OnlineMeetingConnections.php:134
+msgid "Use valid connection details and a reason."
+msgstr "Use valid connection details and a reason."
+
+#: src/Domain/Scheduling/Service/OnlineMeetingConnections.php:203
+msgid "Create another named connection for a different provider account."
+msgstr "Create another named connection for a different provider account."
+
+#: src/Domain/Scheduling/Service/OnlineMeetingPolicies.php:115
+msgid "Select an online meeting connection."
+msgstr "Select an online meeting connection."
+
+#: src/Domain/Scheduling/Service/OnlineMeetingPolicies.php:123
+msgid "Enable this connection before using it for new meetings."
+msgstr "Enable this connection before using it for new meetings."
+
+#: src/Domain/Scheduling/Service/OnlineMeetingException.php:13
+msgid "Online meeting service is unavailable."
+msgstr "Online meeting service is unavailable."
+
+#: src/Infrastructure/Conferencing/MeetingGateways.php:122
+msgid "Use complete, valid provider credentials; saved secrets can be left blank."
+msgstr "Use complete, valid provider credentials; saved secrets can be left blank."
+
+#: src/Infrastructure/Operations/LocalOnlineMeetingLocks.php:31
+msgid "Online meeting operation storage is unavailable."
+msgstr "Online meeting operation storage is unavailable."
+
+#: src/Infrastructure/Operations/LocalOnlineMeetingLocks.php:41
+msgid "Online meeting operation storage needs review."
+msgstr "Online meeting operation storage needs review."
+
+#: src/Infrastructure/Operations/LocalOnlineMeetingLocks.php:54
+msgid "Online meeting operation lock is unavailable."
+msgstr "Online meeting operation lock is unavailable."
+
+#: src/Infrastructure/Operations/LocalOnlineMeetingLocks.php:62
+msgid "Another online meeting operation is running."
+msgstr "Another online meeting operation is running."
+
+#: src/Application/Http/Controller/OnlineMeetingsController.php:40
+msgid "The provider could not verify this operation. Review the connection and meeting reference."
+msgstr "The provider could not verify this operation. Review the connection and meeting reference."
+
+#: src/Application/Http/Controller/OnlineMeetingsController.php:74
+msgid "Use bounded provider credentials."
+msgstr "Use bounded provider credentials."
+
+#: resources/views/shared/online-meeting-labels.php:8
+msgid "Refresh meeting status"
+msgstr "Refresh meeting status"
+
+#: resources/views/shared/online-meeting-labels.php:9
+msgid "Online class meetings"
+msgstr "Online class meetings"
+
+#: resources/views/shared/online-meeting-labels.php:10
+msgid "Zoom & Google Meet connections"
+msgstr "Zoom & Google Meet connections"
+
+#: resources/views/shared/online-meeting-labels.php:12
+msgid "Back to connections"
+msgstr "Back to connections"
+
+#: resources/views/shared/online-meeting-labels.php:14
+msgid "Back to meetings"
+msgstr "Back to meetings"
+
+#: resources/views/shared/online-meeting-labels.php:16
+msgid "Add up to eight named provider connections. Authorized staff can edit these settings here without changing server configuration."
+msgstr "Add up to eight named provider connections. Authorized staff can edit these settings here without changing server configuration."
+
+#: resources/views/shared/online-meeting-labels.php:20
+msgid "Credentials are encrypted. Saved credentials are never displayed; leave a credential field blank to keep its current value. Disabling a connection stops new meeting creation while preserving cancellation access."
+msgstr "Credentials are encrypted. Saved credentials are never displayed; leave a credential field blank to keep its current value. Disabling a connection stops new meeting creation while preserving cancellation access."
+
+#: resources/views/shared/online-meeting-labels.php:25
+msgid "No online meeting connections have been configured."
+msgstr "No online meeting connections have been configured."
+
+#: resources/views/shared/online-meeting-labels.php:27
+msgid "Add a connection"
+msgstr "Add a connection"
+
+#: resources/views/shared/online-meeting-labels.php:31
+msgid "Zoom"
+msgstr "Zoom"
+
+#: resources/views/shared/online-meeting-labels.php:32
+msgid "Google Meet"
+msgstr "Google Meet"
+
+#: resources/views/shared/online-meeting-labels.php:33
+msgid "Enabled"
+msgstr "Enabled"
+
+#: resources/views/shared/online-meeting-labels.php:34
+msgid "Disabled"
+msgstr "Disabled"
+
+#: resources/views/shared/online-meeting-labels.php:35
+msgid "Enable new meeting creation"
+msgstr "Enable new meeting creation"
+
+#: resources/views/shared/online-meeting-labels.php:37
+msgid "Open private join links this many minutes before class"
+msgstr "Open private join links this many minutes before class"
+
+#: resources/views/shared/online-meeting-labels.php:39
+msgid "Zoom account ID"
+msgstr "Zoom account ID"
+
+#: resources/views/shared/online-meeting-labels.php:40
+msgid "Zoom client ID"
+msgstr "Zoom client ID"
+
+#: resources/views/shared/online-meeting-labels.php:41
+msgid "Zoom client secret"
+msgstr "Zoom client secret"
+
+#: resources/views/shared/online-meeting-labels.php:42
+msgid "Google Workspace domain"
+msgstr "Google Workspace domain"
+
+#: resources/views/shared/online-meeting-labels.php:43
+msgid "Service-account JSON key"
+msgstr "Service-account JSON key"
+
+#: resources/views/shared/online-meeting-labels.php:45
+msgid "Choose a service-account JSON key file of 16 KiB or less. Leave it unselected to keep the saved key."
+msgstr "Choose a service-account JSON key file of 16 KiB or less. Leave it unselected to keep the saved key."
+
+#: resources/views/shared/online-meeting-labels.php:49
+msgid "Use a Zoom Server-to-Server OAuth application with user read and meeting read, create and delete scopes for licensed hosts in this account."
+msgstr "Use a Zoom Server-to-Server OAuth application with user read and meeting read, create and delete scopes for licensed hosts in this account."
+
+#: resources/views/shared/online-meeting-labels.php:53
+msgid "Use a Google Workspace service account with domain-wide delegation for Calendar events and calendar-list read access. Each section must name its delegated faculty host."
+msgstr "Use a Google Workspace service account with domain-wide delegation for Calendar events and calendar-list read access. Each section must name its delegated faculty host."
+
+#: resources/views/shared/online-meeting-labels.php:56
+msgid "Reason for this change"
+msgstr "Reason for this change"
+
+#: resources/views/shared/online-meeting-labels.php:57
+msgid "Save connection"
+msgstr "Save connection"
+
+#: resources/views/shared/online-meeting-labels.php:58
+msgid "Assigned instructor"
+msgstr "Assigned instructor"
+
+#: resources/views/shared/online-meeting-labels.php:61
+msgid "Review the provider and instructor host before planning class meetings. New bookings receive background work; approval permits creation. Existing bookings are not backfilled, and published timetable times remain authoritative."
+msgstr "Review the provider and instructor host before planning class meetings. New bookings receive background work; approval permits creation. Existing bookings are not backfilled, and published timetable times remain authoritative."
+
+#: resources/views/shared/online-meeting-labels.php:65
+msgid "Section meeting policy"
+msgstr "Section meeting policy"
+
+#: resources/views/shared/online-meeting-labels.php:66
+msgid "Create online meetings for new class bookings"
+msgstr "Create online meetings for new class bookings"
+
+#: resources/views/shared/online-meeting-labels.php:67
+msgid "Connection"
+msgstr "Connection"
+
+#: resources/views/shared/online-meeting-labels.php:68
+msgid "Choose a connection"
+msgstr "Choose a connection"
+
+#: resources/views/shared/online-meeting-labels.php:69
+msgid "Instructor provider account"
+msgstr "Instructor provider account"
+
+#: resources/views/shared/online-meeting-labels.php:71
+msgid "Zoom: host user ID or email. Google Meet: primary Calendar email in the configured Workspace domain. Confirm that this account belongs to the assigned instructor."
+msgstr "Zoom: host user ID or email. Google Meet: primary Calendar email in the configured Workspace domain. Confirm that this account belongs to the assigned instructor."
+
+#: resources/views/shared/online-meeting-labels.php:74
+msgid "Review settings"
+msgstr "Review settings"
+
+#: resources/views/shared/online-meeting-labels.php:75
+msgid "Reviewed change"
+msgstr "Reviewed change"
+
+#: resources/views/shared/online-meeting-labels.php:76
+msgid "Confirm reviewed change"
+msgstr "Confirm reviewed change"
+
+#: resources/views/shared/online-meeting-labels.php:77
+msgid "Meeting processing"
+msgstr "Meeting processing"
+
+#: resources/views/shared/online-meeting-labels.php:78
+msgid "No meeting requests for this section."
+msgstr "No meeting requests for this section."
+
+#: resources/views/shared/online-meeting-labels.php:80
+msgid "This meeting needs review. Verify provider access and the original class session before taking action."
+msgstr "This meeting needs review. Verify provider access and the original class session before taking action."
+
+#: resources/views/shared/online-meeting-labels.php:83
+msgid "Reconcile meeting"
+msgstr "Reconcile meeting"
+
+#: resources/views/shared/online-meeting-labels.php:84
+msgid "Meeting request pages"
+msgstr "Meeting request pages"
+
+#: resources/views/shared/online-meeting-labels.php:85
+msgid "Previous meetings"
+msgstr "Previous meetings"
+
+#: resources/views/shared/online-meeting-labels.php:86
+msgid "Next meetings"
+msgstr "Next meetings"
+
+#: resources/views/shared/online-meeting-labels.php:88
+msgid "Match the provider meeting to this exact class session before adopting it. An interrupted creation is never automatically repeated. For a retry after an uncertain result, check the provider account for this topic and time and explicitly confirm that no meeting exists."
+msgstr "Match the provider meeting to this exact class session before adopting it. An interrupted creation is never automatically repeated. For a retry after an uncertain result, check the provider account for this topic and time and explicitly confirm that no meeting exists."
+
+#: resources/views/shared/online-meeting-labels.php:92
+msgid "No provider reference was confirmed."
+msgstr "No provider reference was confirmed."
+
+#: resources/views/shared/online-meeting-labels.php:93
+msgid "Adopt the verified existing meeting"
+msgstr "Adopt the verified existing meeting"
+
+#: resources/views/shared/online-meeting-labels.php:94
+msgid "Confirm no provider meeting was created"
+msgstr "Confirm no provider meeting was created"
+
+#: resources/views/shared/online-meeting-labels.php:95
+msgid "Retry creation after review"
+msgstr "Retry creation after review"
+
+#: resources/views/shared/online-meeting-labels.php:96
+msgid "Recovery action"
+msgstr "Recovery action"
+
+#: resources/views/shared/online-meeting-labels.php:97
+msgid "Provider meeting reference"
+msgstr "Provider meeting reference"
+
+#: resources/views/shared/online-meeting-labels.php:99
+msgid "I checked the provider account and confirmed that no meeting was created."
+msgstr "I checked the provider account and confirmed that no meeting was created."
+
+#: resources/views/shared/online-meeting-labels.php:101
+msgid "Awaiting booking approval"
+msgstr "Awaiting booking approval"
+
+#: resources/views/shared/online-meeting-labels.php:102
+msgid "Queued on the server"
+msgstr "Queued on the server"
+
+#: resources/views/shared/online-meeting-labels.php:103
+msgid "Checking host access"
+msgstr "Checking host access"
+
+#: resources/views/shared/online-meeting-labels.php:104
+msgid "Creation started"
+msgstr "Creation started"
+
+#: resources/views/shared/online-meeting-labels.php:106
+msgid "Waiting for Google Meet to become available"
+msgstr "Waiting for Google Meet to become available"
+
+#: resources/views/shared/online-meeting-labels.php:108
+msgid "Meeting ready"
+msgstr "Meeting ready"
+
+#: resources/views/shared/online-meeting-labels.php:109
+msgid "Setup or authority needs review"
+msgstr "Setup or authority needs review"
+
+#: resources/views/shared/online-meeting-labels.php:110
+msgid "Operation needs review"
+msgstr "Operation needs review"
+
+#: resources/views/shared/online-meeting-labels.php:112
+msgid "Creation outcome uncertain; check the provider"
+msgstr "Creation outcome uncertain; check the provider"
+
+#: resources/views/shared/online-meeting-labels.php:114
+msgid "Cancellation pending"
+msgstr "Cancellation pending"
+
+#: resources/views/shared/online-meeting-labels.php:115
+msgid "Meeting removed or confirmed absent"
+msgstr "Meeting removed or confirmed absent"
+
+#: resources/views/shared/online-meeting-labels.php:116
+msgid "Online meeting"
+msgstr "Online meeting"
+
+#: resources/views/shared/online-meeting-labels.php:117
+msgid "Open meeting"
+msgstr "Open meeting"
+
+#: resources/views/shared/online-meeting-labels.php:118
+msgid "The meeting link opens at {time}."
+msgstr "The meeting link opens at {time}."
+
+#: resources/views/shared/online-meeting-labels.php:119
+msgid "This class session has ended."
+msgstr "This class session has ended."
+
+#: resources/views/shared/online-meeting-labels.php:121
+msgid "The online meeting is not ready. Check again or contact your instructor."
+msgstr "The online meeting is not ready. Check again or contact your instructor."
+
+#: resources/views/shared/online-meeting-labels.php:124
+msgid "This private link is for your class session. Your provider may require sign-in or host admission."
+msgstr "This private link is for your class session. Your provider may require sign-in or host admission."
+
+#: resources/views/shared/online-meeting-labels.php:8
+msgid "Online meeting host links"
+msgstr "Online meeting host links"
+
+#: resources/views/shared/online-meeting-labels.php:10
+msgid "Link this instructor to their existing provider account once. Their sections reuse this link; shared application credentials stay in institutional connection settings."
+msgstr "Link this instructor to their existing provider account once. Their sections reuse this link; shared application credentials stay in institutional connection settings."
+
+#: resources/views/shared/online-meeting-labels.php:13
+msgid "Link this person to their sign-in account before configuring meeting hosts."
+msgstr "Link this person to their sign-in account before configuring meeting hosts."
+
+#: resources/views/shared/online-meeting-labels.php:14
+msgid "Use this host for new class meetings"
+msgstr "Use this host for new class meetings"
+
+#: resources/views/shared/online-meeting-labels.php:15
+msgid "Assigned instructor host"
+msgstr "Assigned instructor host"
+
+#: resources/views/shared/online-meeting-labels.php:17
+msgid "This instructor has no active host link for this connection. Configure it on their person record first."
+msgstr "This instructor has no active host link for this connection. Configure it on their person record first."
+
+#: resources/views/shared/online-meeting-labels.php:20
+msgid "Manage instructor host links"
+msgstr "Manage instructor host links"
+
+#: src/Domain/Scheduling/Service/OnlineMeetingHosts.php:148
+msgid "Use a linked person account and a reason for this host link."
+msgstr "Use a linked person account and a reason for this host link."
+
+#: src/Domain/Scheduling/Service/OnlineMeetingPlanner.php:73
+msgid "Link the assigned instructor to this provider on their person record before planning online meetings."
+msgstr "Link the assigned instructor to this provider on their person record before planning online meetings."
+
+#: src/Infrastructure/Persistence/Repository/SqlOnlineMeetingRepository.php:39
+msgid "Review the instructor meeting host inventory."
+msgstr "Review the instructor meeting host inventory."
+
+#: src/Infrastructure/Persistence/Repository/SqlOnlineMeetingRepository.php:63
+msgid "This provider host is already linked. Reuse its connection or disable the earlier link first."
+msgstr "This provider host is already linked. Reuse its connection or disable the earlier link first."
+
+
+msgid "BigBlueButton"
+msgstr "BigBlueButton"
+
+msgid "BigBlueButton server URL"
+msgstr "BigBlueButton server URL"
+
+msgid "Verified public server address"
+msgstr "Verified public server address"
+
+msgid "Enter the public IPv4 or IPv6 address provided by your BigBlueButton server administrator."
+msgstr "Enter the public IPv4 or IPv6 address provided by your BigBlueButton server administrator."
+
+msgid "BigBlueButton shared secret"
+msgstr "BigBlueButton shared secret"
+
+msgid "Prepare rooms before class (minutes)"
+msgstr "Prepare rooms before class (minutes)"
+
+msgid "Default: 60 minutes. Choose 15 to 1,440 minutes, at least as early as the join window. This applies to new bookings."
+msgstr "Default: 60 minutes. Choose 15 to 1,440 minutes, at least as early as the join window. This applies to new bookings."
+
+msgid "Connect your institutional BigBlueButton server. Empty rooms are temporary, so the server prepares each room shortly before class. Recording is disabled."
+msgstr "Connect your institutional BigBlueButton server. Empty rooms are temporary, so the server prepares each room shortly before class. Recording is disabled."
+
+msgid "BigBlueButton uses the assigned instructor's SIS identity. No separate BigBlueButton user or provider host link is required."
+msgstr "BigBlueButton uses the assigned instructor's SIS identity. No separate BigBlueButton user or provider host link is required."
+
+msgid "Uses the assigned SIS instructor"
+msgstr "Uses the assigned SIS instructor"
+
+msgid "Opening this meeting shares your display name and a session-specific identifier with the institution's BigBlueButton server. Students enter as viewers and may wait for the instructor to admit them."
+msgstr "Opening this meeting shares your display name and a session-specific identifier with the institution's BigBlueButton server. Students enter as viewers and may wait for the instructor to admit them."
+
+msgid "Reload your timetable before opening the meeting."
+msgstr "Reload your timetable before opening the meeting."
+
+msgid "Online meeting connections"
+msgstr "Online meeting connections"
+
+msgid "The meeting is unavailable. Return to your timetable and contact your instructor."
+msgstr "The meeting is unavailable. Return to your timetable and contact your instructor."
+
+msgid "Prepare the room at least as early as its join window."
+msgstr "Prepare the room at least as early as its join window."
+
+msgid "BigBlueButton uses the assigned instructor's SIS identity."
+msgstr "BigBlueButton uses the assigned instructor's SIS identity."

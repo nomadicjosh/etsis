@@ -96,6 +96,7 @@ try {
                 'check-sap-assessments',
                 'check-document-storage',
                 'check-operations-console',
+                'check-online-meetings',
                 'check-transcript-layouts',
                 'check-attendance-costs',
                 'check-term-need',
@@ -593,6 +594,14 @@ try {
             $httpUseConfiguredDocumentStorage = true;
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/S3DocumentBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-online-meetings') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/OnlineMeetingsFixture.php';
+            $onlineFixture = new \Tests\Support\OnlineMeetingsFixture();
+            $httpSis = $onlineFixture->school->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/OnlineMeetingsBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-operations-console') {
             $kernel->bootstrap();

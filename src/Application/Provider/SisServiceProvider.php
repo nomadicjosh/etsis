@@ -526,6 +526,12 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Persistence\Repository\SqlGradeCertificationRoster::class,
             \Domain\Gradebook\Repository\GradebookRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlGradebookRepository::class,
+            \Domain\Scheduling\Repository\OnlineMeetingRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlOnlineMeetingRepository::class,
+            \Domain\Scheduling\Service\OnlineMeetingGateways::class =>
+                \Infrastructure\Conferencing\MeetingGateways::class,
+            \Domain\Scheduling\Service\OnlineMeetingLocks::class =>
+                \Infrastructure\Operations\LocalOnlineMeetingLocks::class,
             \Domain\Scheduling\Repository\BookingRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlBookingRepository::class,
             \Domain\HumanResources\Repository\TimeRepository::class =>
@@ -534,6 +540,32 @@ final class SisServiceProvider extends CodefyServiceProvider
         foreach ($bindings as $port => $adapter) {
             $this->codefy->alias($port, $adapter);
         }
+        $this->codefy->delegate(\Infrastructure\Conferencing\MeetingGateways::class, static fn() =>
+            new \Infrastructure\Conferencing\MeetingGateways());
+        $this->codefy->delegate(\Infrastructure\Operations\LocalOnlineMeetingLocks::class, static fn() =>
+            new \Infrastructure\Operations\LocalOnlineMeetingLocks(
+                \Codefy\Framework\Helpers\storage_path('framework/online-meeting-locks'),
+            ));
+        $this->codefy->delegate(\Domain\Scheduling\Service\BookingService::class, fn() =>
+            new \Domain\Scheduling\Service\BookingService(
+                $this->codefy->make(\Domain\Scheduling\Repository\BookingRepository::class),
+                $this->codefy->make(\Domain\Shared\Security\StudentAccess::class),
+                $this->codefy->make(\Domain\Shared\Persistence\UnitOfWork::class),
+                $this->codefy->make(\Domain\Audit\Repository\AuditTrail::class),
+                $this->codefy->make(\Domain\Scheduling\Repository\RoomRepository::class),
+                $this->codefy->make(\Domain\Shared\Service\Clock::class),
+                $this->codefy->make(\Domain\Scheduling\Repository\BookingCategoryRepository::class),
+                $this->codefy->make(\Domain\Scheduling\Repository\BookingSectionRepository::class),
+                $this->codefy->make(\Domain\Scheduling\Service\OnlineMeetingPlanner::class),
+            ));
+        $this->codefy->delegate(\Domain\Scheduling\Service\AcademicTimetableService::class, fn() =>
+            new \Domain\Scheduling\Service\AcademicTimetableService(
+                $this->codefy->make(\Domain\Scheduling\Repository\AcademicTimetableRepository::class),
+                $this->codefy->make(\Domain\Registration\Service\PublishedSectionMeetingPlanReader::class),
+                $this->codefy->make(\Domain\Shared\Security\StudentAccess::class),
+                $this->codefy->make(\Domain\Shared\Service\Clock::class),
+                $this->codefy->make(\Domain\Scheduling\Repository\OnlineMeetingRepository::class),
+            ));
         $this->codefy->delegate(
             \Infrastructure\Payments\StripeGatewayClient::class,
             static fn() => new \Infrastructure\Payments\StripeGatewayClient()

@@ -21,6 +21,17 @@ use Application\Http\Controller\AdmissionDocumentController as Documents;
 use Qubus\Routing\Psr7Router;
 
 return static function (Psr7Router $router): void {
+    $online = \Application\Http\Controller\OnlineMeetingsController::class;
+    $router->get('/sis/people/{id}/online-meeting-hosts/', [$online, 'hosts']);
+    $router->post('/sis/people/{id}/online-meeting-hosts/review/', [$online, 'reviewHost']);
+    $router->post('/sis/people/{id}/online-meeting-hosts/confirm/', [$online, 'confirmHost']);
+    $router->get('/sis/online-meetings/connections/', [$online, 'connections']);
+    $router->post('/sis/online-meetings/connections/', [$online, 'saveConnection']);
+    $router->get('/sis/online-meetings/sections/{id}/', [$online, 'section']);
+    $router->post('/sis/online-meetings/sections/{id}/review/', [$online, 'reviewPolicy']);
+    $router->post('/sis/online-meetings/sections/{id}/confirm/', [$online, 'confirmPolicy']);
+    $router->post('/sis/online-meetings/jobs/{id}/review/', [$online, 'reviewResolution']);
+    $router->post('/sis/online-meetings/jobs/{id}/confirm/', [$online, 'confirmResolution']);
     $photos = \Application\Http\Controller\PersonPhotoController::class;
     $router
         ->post('/sis/people/{id}/photo/discard/', [$photos, 'discard'])

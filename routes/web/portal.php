@@ -262,6 +262,14 @@ return static function (Psr7Router $router): void {
     $router->post('/portal/api/booking-updates/page/', [$bookingUpdates, 'page'])->name('portal.bookings.page');
     $router->get('/portal/api/booking-updates/{id}/', [$bookingUpdates, 'detail'])->name('portal.bookings.detail');
     $router->post('/portal/api/booking-updates/{id}/read/', [$bookingUpdates, 'read'])->name('portal.bookings.read');
+    $router->post(
+        '/portal/timetable/launch/',
+        [\Application\Http\Controller\OnlineMeetingsController::class, 'launch']
+    )->name('portal.timetable.launch');
+    $router->post(
+        '/portal/api/timetable/join/',
+        [\Application\Http\Controller\OnlineMeetingsController::class, 'join']
+    );
     $timetable = \Application\Http\Controller\PortalTimetableController::class;
     $router->map(['GET'], '/portal/api/timetable/context/', [$timetable, 'context'])->name('portal.timetable.context');
     $router->map(['POST'], '/portal/api/timetable/terms/', [$timetable, 'terms'])->name('portal.timetable.terms');

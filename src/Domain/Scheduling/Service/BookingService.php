@@ -37,6 +37,7 @@ final readonly class BookingService
         private Clock $clock,
         private BookingCategoryRepository $categories,
         private BookingSectionRepository $sections,
+        private ?OnlineMeetingPlanner $onlineMeetings = null,
     ) {
     }
 
@@ -66,6 +67,7 @@ final readonly class BookingService
             );
             $this->repository->add($booking);
             $this->audit->record($actor, 'booking.requested', $booking->id);
+            $this->onlineMeetings?->planned($booking, $actor);
             $this->actor($actor);
             if ($section !== null || $room === null) {
                 $this->manager($actor);
@@ -169,6 +171,7 @@ final readonly class BookingService
             );
             $this->repository->add($booking);
             $this->audit->record($actor, 'booking.requested', $booking->id);
+            $this->onlineMeetings?->planned($booking, $actor);
             $this->manager($actor);
             return $booking;
         });
@@ -410,6 +413,7 @@ final readonly class BookingService
             $this->repository->save($approved, $booking->version);
             $this->audit->record($actor, 'booking.approved', $id);
             $this->repository->recordUpdate($approved, $actor, BookingUpdateKind::Approved, $this->clock->now());
+            $this->onlineMeetings?->changed($approved);
             $this->manager($actor);
 
             return $approved;
@@ -434,6 +438,7 @@ final readonly class BookingService
             $this->repository->save($cancelled, $latest->version);
             $this->audit->record($actor, 'booking.cancelled', $booking->id);
             $this->repository->recordUpdate($cancelled, $actor, BookingUpdateKind::Cancelled, $this->clock->now());
+            $this->onlineMeetings?->changed($cancelled);
             $this->actor($actor);
             $this->access->requireOwnerOrPermission($latest->ownerUserId, 'sis:scheduling:manage');
         });
@@ -469,6 +474,7 @@ final readonly class BookingService
             $changed = $latest->cancelOccurrence($occurrence, $actor, $this->clock->now());
             $this->repository->cancelOccurrence($changed, $occurrence, $latest->version);
             $this->audit->record($actor, 'booking.occurrence_cancelled', $latest->id);
+            $this->onlineMeetings?->changed($changed);
             $this->repository->recordUpdate(
                 $changed,
                 $actor,
@@ -594,6 +600,8 @@ final readonly class BookingService
             $this->repository->replaceOccurrence($changed, $occurrence, $replacement, $current->version);
             $this->audit->record($actor, 'booking.occurrence_rescheduled', $current->id);
             $this->audit->record($actor, 'booking.replacement_created', $replacement->id);
+            $this->onlineMeetings?->changed($changed);
+            $this->onlineMeetings?->planned($replacement, $actor);
             $this->repository->recordUpdate(
                 $changed,
                 $actor,

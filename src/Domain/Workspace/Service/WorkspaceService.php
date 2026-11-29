@@ -102,6 +102,7 @@ final readonly class WorkspaceService
         "sis:gradebook:amend",
         "sis:academic-work:scope",
         "sis:scheduling:manage",
+        "sis:scheduling:online",
         "sis:gradebook:calculation-policy:publish",
         "sis:hr:time-policy",
         "sis:hr:time-exception",

@@ -320,3 +320,7 @@ and return observations precede source-linked journals. Accepted applications/re
 clearance references, receipts and independent refunds remain facts. Current private source/owner
 checks, expected versions, required audit and final route fences remain; no schema, event family,
 parallel journal, report, notification category or historical backfill is added.
+
+## Optional online meeting operations
+
+[Zoom, Google Meet and BigBlueButton connections](online-class-meetings.md) are encrypted integration configuration. Section host policies and per-occurrence provider delivery/removal receipts stay in audited operational CRUD. Booking changes stage their local intent atomically; provider calls run outside transactions. Protected published offerings and meeting plans continue to supply authoritative instructor, course and timetable facts. No provider URL or operational state becomes an academic publication, and no raw journal, event family, student payload queue or historical backfill is added.

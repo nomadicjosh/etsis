@@ -125,6 +125,8 @@ The staff workspace brings campus metrics, student intake, admissions, and revie
 
 ## Setup documentation
 
+[Online class meetings](docs/online-class-meetings.md) covers editable encrypted Zoom, Google Meet and [BigBlueButton](docs/bigbluebutton-class-meetings.md) connections, reviewed section hosts, bounded server processing, cancellation/reconciliation and private timetable joining. Provider settings are managed in the workspace.
+
 [Profile photos](docs/profile-photos.md) covers personal and institution-managed photos, private cropping/camera capture, optional consented Gravatar, reviewed background photo imports and retention setup.
 
 The [application form studio](docs/application-submission-history.md#application-form-studio) supports a searchable, paged library, institution-defined academic levels and program overrides, responsive containers with one to three columns, sortable field cards, radio choices, question limits, conditional questions, previews and reviewed publication.

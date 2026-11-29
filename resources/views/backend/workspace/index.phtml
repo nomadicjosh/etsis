@@ -73,6 +73,7 @@ foreach ($navigation as $group => $items) {
 }
 $client = [
     'console_available' => $consoleAvailable ?? false,
+    'online_meeting_labels' => require dirname(__DIR__, 2) . '/shared/online-meeting-labels.php',
     'console_labels' => require __DIR__ . '/operations-console-labels.php',
     "section" => $section,
     "permissions" => $permissions,
@@ -221,6 +222,7 @@ $client = [
         <script defer src="/assets/js/section-program-eligibility.js"></script>
         <script defer src="/assets/js/grade-certification.js"></script>
         <script defer src="/assets/js/workspace-teaching.js"></script>
+        <script defer src="/assets/js/workspace-online-meetings.js"></script>
         <script defer src="/assets/js/workspace-scheduling.js"></script>
         <script id="time-primary-labels" type="application/json"><?= json_encode(
             require dirname(__DIR__, 2) . '/shared/time-primary-labels.php',
