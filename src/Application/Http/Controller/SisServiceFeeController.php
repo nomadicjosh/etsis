@@ -80,11 +80,14 @@ final readonly class SisServiceFeeController
     }
     public function ownerShow(string $fee): ResponseInterface
     {
-        return new JsonResponse($this->fees->show(new EntityId($fee), "owner"));
+        return new JsonResponse($this->checkout->status(new EntityId($fee)));
     }
-    public function checkout(string $fee): ResponseInterface
+    public function checkout(ServerRequest $request, string $fee): ResponseInterface
     {
-        return new JsonResponse($this->checkout->checkout(new EntityId($fee)));
+        return new JsonResponse($this->checkout->checkout(
+            new EntityId($fee),
+            FormInput::from($request)->optionalText('collection', 8)
+        ));
     }
     public function history(
         ServerRequest $request,

@@ -2,15 +2,15 @@
 
 Institutions can configure hosted Stripe ACH bank debits for **USD student term accounts**, including their shared payer links. The workflow connects reviewed setup, protected balance reservations, delayed confirmation, bank failures, original receipts and source-linked bank returns. A pending debit does not clear a bill.
 
-Application and transcript fees retain their card workflow. This feature does not create recurring debits, store bank credentials, offer microdeposit verification or send refund instructions to Stripe. USD account routing can now offer [cards and ACH as explicit choices](payment-method-choice.md), using one reviewed connection for each method.
+[Application and official-transcript ACH](ach-service-fees.md) now uses the same bank connections through separate fee-clearance workflows. This feature does not create recurring debits, store bank credentials, offer microdeposit verification or send refund instructions to Stripe. USD account routing can now offer [cards and ACH as explicit choices](payment-method-choice.md), using one reviewed connection for each method.
 
 ## Configure a bank connection
 
 1. Complete [student ledger mapping and accounting periods](student-ledger-accounting.md) and [gateway clearing-account setup](payment-gateways.md).
 2. In Stripe, enable ACH Direct Debit for the merchant and prepare its required customer notices and operational procedures. Use an isolated provider test environment before live use.
-3. Open **Student accounts → Payment gateways → Connections → Add Stripe connection**. Select **ACH bank debit · USD term accounts**, USD, the actual merchant/mode, clearing asset and credentials. Keep the new-checkout deployment switch off during qualification.
+3. Open **Student accounts → Payment gateways → Connections → Add Stripe connection**. Select **ACH bank debit · USD payments**, USD, the actual merchant/mode, clearing asset and credentials. Keep the new-checkout deployment switch off during qualification.
 4. Review and confirm. The server verifies merchant identity and active ACH capability. Collection method, merchant, currency and mode cannot change on a saved connection; create a separate connection for a different identity. Credentials and asset assignments retain their reviewed edit workflow.
-5. Assign that connection to **Student account · Tuition and fees / USD** in **Payment routing**. Service-fee routing refuses ACH connections. With a single bank connection, new checkouts use bank debits. To offer both, select a card connection and use **Additional payment method** for the bank connection, or the reverse. Earlier checkouts keep their original method and capture contract.
+5. Assign that connection to **Student account · Tuition and fees / USD** in **Payment routing**. Application/transcript bank routing is described in the [service-fee ACH guide](ach-service-fees.md). With a single bank connection, new checkouts use bank debits. To offer both, select a card connection and use **Additional payment method** for the bank connection, or the reverse. Earlier checkouts keep their original method and capture contract.
 6. Configure the existing [bounded server payment worker](payment-capture.md#enable-server-processing). Subscribe the installation's HTTPS `/portal/payments/webhook/` endpoint to `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.dispute.created`, `charge.dispute.closed` and `charge.dispute.funds_withdrawn`.
 
 The checked capability is a setup gate, not a completed provider payment test or institutional approval. No migration creates a connection, credential, route, policy or permission grant automatically.

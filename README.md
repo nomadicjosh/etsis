@@ -198,7 +198,7 @@ Download the [connector 0.7.0-alpha ZIP](dist/moodle/local_etsis-0.7.0-alpha.zip
 
 [Payment connections and clearing accounts](docs/payment-gateways.md) covers reviewed named Stripe connections, purpose/currency routing and retained checkout assignments. [Balance-limited online payments](docs/payment-capture.md) explains server-controlled partial capture, protected reservations, payment activity and reconciliation; live provider acceptance and settlement remain separate gates.
 
-[Card and ACH choices](docs/payment-method-choice.md) explains how to offer both methods for a USD term account, review the customer's choice and resume its original checkout while sharing one available-balance budget.
+[Card and ACH choices](docs/payment-method-choice.md) explains how to offer both methods for a USD term account, review the customer's choice and resume its original checkout while sharing one available-balance budget. [ACH application/transcript fees](docs/ach-service-fees.md) extends bank collection to prospect and official-request fee gates, with delayed clearance and preserved original acceptance after returns.
 
 [Shared term-account payment links and email receipts](docs/third-party-payments.md) covers owner-authorized recurring use of one past/current/future term link, partial payments, minimal payer access, server-delivered receipts and reasoned resend review. Links remain usable after term end while money is owed.
 

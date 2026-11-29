@@ -368,7 +368,8 @@ final class PaymentCaptureTest extends TestCase
             $s->access,
             $s->transactions,
             $s->audit,
-            $s->clock
+            $s->clock,
+            $s->feeLedger(),
         );
         $checkout->checkout($fee);
         $f->client->onPerform = static function (): never {

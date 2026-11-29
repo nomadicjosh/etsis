@@ -87,7 +87,7 @@ final class FeeSchema
                 break;
             case 'capture_progress':
                 \Domain\Payments\ValueObject\CaptureState::progress($d);
-                if ($d['state'] === 'paid') {
+                if (in_array($d['state'], ['paid', 'returned'], true)) {
                     throw new CorruptHistoryException();
                 }
                 break;
@@ -160,6 +160,17 @@ final class FeeSchema
                 new EntityId($d["payment_id"]);
                 self::amount($d["minor"]);
                 self::text($d["reference"], 120);
+                break;
+            case 'bank_return':
+                self::keys($d, ['payment_id', 'minor', 'session', 'intent']);
+                self::amount($d['minor']);
+                \Domain\Payments\ValueObject\CaptureState::progress([
+                    'payment_id' => $d['payment_id'], 'state' => 'returned',
+                    'received_minor' => $d['minor'], 'intent' => $d['intent'],
+                ]);
+                if (!is_string($d['session']) || preg_match('/^cs_[A-Za-z0-9_]{1,180}$/D', $d['session']) !== 1) {
+                    throw new CorruptHistoryException();
+                }
                 break;
             default:
                 throw new CorruptHistoryException();

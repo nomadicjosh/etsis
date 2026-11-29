@@ -1,6 +1,6 @@
 # Card and ACH choices for a term account
 
-Institutions can offer **Credit or debit card** and **ACH bank debit** together for a USD student term account. Students and authorized shared payers choose one before starting hosted checkout. Application and official-transcript fees retain their card workflow.
+Institutions can offer **Credit or debit card** and **ACH bank debit** together for a USD student term account. Students and authorized shared payers choose one before starting hosted checkout. [Application and official-transcript fees](ach-service-fees.md) now also offer card/ACH choices through their own fee gate.
 
 ## Offer both methods
 
@@ -26,6 +26,6 @@ These separate contracts follow Stripe's [manual-capture limitations](https://do
 
 Customer method lists contain only `card` and/or `ach`. Merchant identifiers, connection IDs, credentials, provider bodies and bank details stay out of those responses and browser storage. Existing owner/link authorization, current staff setup and ledger duties, CSRF, private/no-store responses and access-loss handling apply.
 
-New checkout events retain their actual selected method in the existing protected `payment_checkout` stream in `sis_history_events`. Encrypted operational bindings retain the exact connection and route revision. Final source checks protect new staging; later reconciliation uses the original retained contract. Earlier events and bindings without these fields remain unchanged and receive no inferred historical choice. This adds no schema, event family, parallel journal, report or notification category.
+New term-account checkout events retain their actual selected method in the existing protected `payment_checkout` stream in `sis_history_events`. Encrypted operational bindings retain the exact connection and route revision. Final source checks protect new staging; later reconciliation uses the original retained contract. Earlier events and bindings without these fields remain unchanged and receive no inferred historical choice. This adds no schema, event family, parallel journal, report or notification category.
 
-Application/transcript ACH, external refund/cancellation tools, other providers, recurring debits, independent provider/bank/institutional acceptance and wider load qualification remain separate roadmap work. Automated checks use fictional providers and do not enable real collection or establish production readiness.
+External refund/cancellation tools, other providers, recurring debits, independent provider/bank/institutional acceptance and wider load qualification remain separate roadmap work. Automated checks use fictional providers and do not enable real collection or establish production readiness.

@@ -68,8 +68,8 @@ final readonly class StripeGatewayClient implements GatewayClient
         }
         $client = $this->client($c['secret']);
         $bank = $binding['capture'] === 'bank_debit';
-        if ($bank && ($purpose !== 'account' || $amount->currency !== 'USD')) {
-            throw new DomainException(trans('Bank debits require a USD term-account checkout.'));
+        if ($bank && $amount->currency !== 'USD') {
+            throw new DomainException(trans('Bank debits require a USD checkout.'));
         }
         try {
             $session = $client->checkout->sessions->create([

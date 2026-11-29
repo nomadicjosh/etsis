@@ -326,9 +326,6 @@ final readonly class GatewaySetup
                 ?? throw new RecordNotFoundException());
         if ($connection !== null) {
             $d = $this->configuration->connection($connection);
-            if (($d['collection'] ?? 'card') === 'ach' && $i['purpose'] !== 'account') {
-                throw new InvalidArgumentException(trans('Bank debits are available only for term-account payments.'));
-            }
             if (!$d['enabled'] || $d['currency'] !== $i['currency'] || (!$d['live'] && !$this->policy->allowTest())) {
                 throw new DomainException('Choose an enabled connection in this currency and permitted mode.');
             }
@@ -336,9 +333,9 @@ final readonly class GatewaySetup
         $alternate = null;
         $alternateId = $i['alternate_connection_id'] ?? null;
         if ($alternateId !== null) {
-            if ($connection === null || $i['purpose'] !== 'account' || $alternateId === $i['connection_id']) {
+            if ($connection === null || $alternateId === $i['connection_id']) {
                 throw new InvalidArgumentException(trans(
-                    'Choose distinct card and bank connections for a term account.',
+                    'Choose distinct card and bank connections for this payment route.',
                 ));
             }
             $alternate = $this->configuration->records->connection(new EntityId($alternateId))

@@ -6,6 +6,7 @@ namespace Domain\ServiceFee\Service;
 
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Payments\ValueObject\CaptureState;
 use Domain\Portal\Repository\PaymentRepository;
 use Domain\Portal\Service\HostedCheckout;
 use Domain\Portal\Service\PaymentGateway;
@@ -32,9 +33,62 @@ final readonly class ServiceFeeCheckout
         private UnitOfWork $transactions,
         private AuditTrail $audit,
         private Clock $clock,
+        private ServiceFeeLedger $ledger,
     ) {
     }
-    public function checkout(EntityId $fee): array
+
+    public function status(EntityId $fee): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $data = $this->fees->show($fee, 'owner');
+        $root = $this->ledger->load($fee);
+        $pending = $this->payments->activeFee($fee, $this->clock->now()->getTimestamp() + 60);
+        if ($pending === null) {
+            foreach ($root->captures() as $id => $capture) {
+                if (
+                    !in_array($capture['state'], ['paid', 'cancelled', 'returned'], true)
+                ) {
+                    $pending = $this->payments->find(new EntityId($id))
+                    ?? throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+                    break;
+                }
+            }
+        }
+        $summary = null;
+        if ($pending !== null) {
+            if (
+                $pending['fee_id'] !== $fee->value || $pending['owner_user_id'] !== $actor->value
+                || $pending['purpose'] !== $data['purpose'] || $pending['account_id'] !== null
+            ) {
+                throw new AccessDeniedException();
+            }
+            $method = $this->gateway->collection($pending);
+            $capture = $root->captures()[$pending['id']] ?? null;
+            $summary = ['collection' => $method, 'state' => $capture['state'] ?? 'open',
+                'amount_minor' => (int) $pending['amount_minor'],
+                'can_resume' => (int) $pending['expires_at'] > $this->clock->now()->getTimestamp() + 60
+                    && ($method !== 'ach' || $capture === null
+                        || ($capture['state'] === 'reserved'
+                            && $capture['plan']['minor'] === (int) $pending['amount_minor']))];
+        }
+        $methods = $this->gateway->methods($data['purpose'], $data['policy']['currency']);
+        if ($summary !== null) {
+            $summary['can_resume'] = $summary['can_resume'] && $methods !== [];
+        }
+        $latest = $this->fees->show($fee, 'owner');
+        if ($latest['version'] !== $root->playhead()) {
+            throw new \Domain\Shared\Exception\ConcurrentModificationException(trans(
+                'This fee changed. Refresh its payment status.',
+            ));
+        }
+        if ($this->access->authenticatedUserId()->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        return $latest + ['methods' => $methods, 'pending' => $summary,
+            'available_minor' => max(0, $root->due() - CaptureState::held($root->captures()))];
+    }
+
+    public function checkout(EntityId $fee, ?string $collection = null): array
     {
         $actor = $this->access->authenticatedUserId();
         $data = $this->fees->show($fee, "owner");
@@ -54,11 +108,13 @@ final readonly class ServiceFeeCheckout
         $record = $this->transactions->run(function () use (
             $fee,
             $actor,
+            $collection,
         ): array {
             $r =
                 $this->records->find($fee) ?? throw new AccessDeniedException();
             $this->admissions->lockPerson(new EntityId($r["person_id"]));
             $current = $this->fees->show($fee, "owner");
+            $root = $this->ledger->load($fee);
             if (
                 $this->access->authenticatedUserId()->value !== $actor->value ||
                 $current["applied_to"] !== null ||
@@ -86,6 +142,19 @@ final readonly class ServiceFeeCheckout
                     throw new AccessDeniedException();
                 }
                 if (
+                    $collection !== null && $collection !== $this->gateway->collection($active)
+                ) {
+                    throw new ValidationException([['field' => 'collection',
+                        'message' => trans('Resume the original fee checkout with its retained payment method.')]]);
+                }
+                if ($this->gateway->collection($active) === 'ach') {
+                    $state = $root->captures()[$active['id']]['state'] ?? null;
+                    if ($state !== null && $state !== 'reserved') {
+                        self::waiting();
+                    }
+                    return $active;
+                }
+                if (
                     (int) $active["amount_minor"] ===
                         $current["policy"]["minor"] - $current["net_minor"] &&
                     $active["currency"] === $current["policy"]["currency"]
@@ -93,6 +162,19 @@ final readonly class ServiceFeeCheckout
                     return $active;
                 }
                 $this->payments->expire(new EntityId($active["id"]));
+            }
+            foreach ($root->captures() as $capture) {
+                if (
+                    !in_array($capture['state'], ['paid', 'cancelled', 'returned'], true)
+                ) {
+                    self::waiting();
+                }
+            }
+            $methods = $this->gateway->methods($current['purpose'], $current['policy']['currency']);
+            $collection ??= count($methods) === 1 ? $methods[0] : null;
+            if ($collection === null || !in_array($collection, $methods, true)) {
+                throw new ValidationException([['field' => 'collection',
+                    'message' => trans('Choose an available payment method.')]]);
             }
             $id = EntityId::generate();
             $row = [
@@ -107,9 +189,10 @@ final readonly class ServiceFeeCheckout
                 "status" => "pending",
                 "expires_at" => $this->clock->now()->getTimestamp() + 3600,
             ];
-            $row = $this->gateway->prepare($id, $row);
+            $row = $this->gateway->prepare($id, $row, $collection);
             $this->payments->add($id, $row);
             $this->audit->record($actor, "service_fee.checkout_requested", $id);
+            $this->gateway->assertCurrent(['id' => $id->value] + $row);
             if (
                 $this->fees->show($fee, "owner")["version"] !==
                 $current["version"]
@@ -129,5 +212,12 @@ final readonly class ServiceFeeCheckout
             "url" => $current["cleared"] ? null : $url,
             "cleared" => $current["cleared"],
         ];
+    }
+
+    private static function waiting(): never
+    {
+        throw new ValidationException([['field' => 'payment', 'message' => trans(
+            'A payment is being verified. Check Payment activity before starting another fee checkout.',
+        )]]);
     }
 }

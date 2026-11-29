@@ -234,7 +234,7 @@ window.createWorkspacePaymentGateways = function (ui) {
         const body = surface(L.assign_route), form = node("form", { class: "card card-body bg-white border" });
         body.append(button(L.back, back, "arrow-left"), card(`${L[saved.purpose]} · ${saved.currency}`, text(L.route_help)));
         const select = field(form, "connection_id", L.connection, "", "select", [["", L.unassigned]], false);
-        const alternate = saved.purpose === 'account' && saved.currency === 'USD'
+        const alternate = saved.currency === 'USD'
             ? field(form, 'alternate_connection_id', L.additional_connection, '', 'select', [['', L.no_additional]], false) : null;
         if (alternate) form.append(text(L.methods_help));
         const known = new Map();
@@ -267,7 +267,7 @@ window.createWorkspacePaymentGateways = function (ui) {
         async function choices(after = null) {
             const data = await call(body, `/sis/payment-setup/directory/connections/${after ? `?after=${encodeURIComponent(after)}` : ""}`);
             if (!body.isConnected) return;
-            for (const c of data.items.filter((c) => c.enabled && c.currency === saved.currency && (saved.purpose === "account" || c.collection !== "ach"))) {
+            for (const c of data.items.filter((c) => c.enabled && c.currency === saved.currency)) {
                 remember(c);
             }
 

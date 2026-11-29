@@ -64,7 +64,7 @@ test('ACH connection setup has exact branded review, USD validation and narrow-s
     await page.getByLabel('Currency', { exact: true }).fill('USD');
     await page.setViewportSize({ width: 320, height: 900 });
     await drawer(page).getByRole('button', { name: 'Review payment setup', exact: true }).click();
-    await expect(drawer(page)).toContainText('ACH bank debit · USD term accounts');
+    await expect(drawer(page)).toContainText('ACH bank debit · USD payments');
     expect(state.preview.collection).toBe('ach');
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();

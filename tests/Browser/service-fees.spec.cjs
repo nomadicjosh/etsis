@@ -6,17 +6,20 @@ const id = n => String(n).padStart(26, '0');
 const person = id(3), student = id(4), feeId = id(5);
 const program = '01K00000000000000000000001', term = '01K00000000000000000000002';
 async function fixture(page, purpose = 'application') {
-    const state = { calls: [], errors: [], cleared: false, waived: false, used: false };
+    const state = { calls: [], errors: [], cleared: false, waived: false, used: false, methods: ['card'], pending: null, denied: false, bankReturns: [] };
     const policy = { revision: 1, minor: 2500, currency: 'USD', waivers: true };
     const fee = () => ({ required: true, fee_id: feeId, purpose, labels: { title: 'Fictional <b>program</b>', term: purpose === 'application' ? '26/FA' : '' },
         target: purpose === 'application' ? { program_id: program, term_id: term } : { student_id: student }, policy,
         cleared: state.cleared, waived: state.waived, net_minor: state.cleared && !state.waived ? 2500 : 0,
-        applied_to: state.used ? id(6) : null, version: state.cleared ? 2 : 1, payments: [], refunds: [] });
+        applied_to: state.used ? id(6) : null, version: state.cleared ? 2 : 1, payments: [], refunds: [], bank_returns: state.bankReturns, methods: state.methods, pending: state.pending, available_minor: state.pending ? 0 : 2500 });
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route(/\/(sis|portal\/api)\//, async route => {
         const r = route.request(), path = new URL(r.url()).pathname;
         const data = r.postData() ? JSON.parse(new URLSearchParams(r.postData()).get('_workspace_json') || '{}') : {};
         state.calls.push({ path, data, csrf: r.headers()['x-csrf-token'] });
+        if (state.denied && path.startsWith(`/portal/api/service-fees/${feeId}/`)) {
+            return route.fulfill({ status: 403, json: { error: 'Fictional fee access changed.' } });
+        }
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path.startsWith('/sis/ui/data/')) {
@@ -96,7 +99,7 @@ test('application fee clears before questions and uses the retained fee as submi
     const state = await fixture(page);
     await page.goto(`/portal/apply/?program=${program}&term=${term}`);
     await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Pay securely', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review payment', exact: true })).toBeVisible();
     await expect(page.getByLabel('Fictional plans', { exact: false })).toHaveCount(0);
     await page.setViewportSize({ width: 320, height: 900 }); await accessible(page);
     state.cleared = true;
@@ -119,7 +122,7 @@ test('applicant returns from payment activity to the same pending application fe
     await expect(body).toContainText('Capture reserved');
     await body.getByRole('button', { name: 'Back to record', exact: true }).click();
     await expect(page.locator('#campus-dialog')).not.toBeVisible();
-    await expect(gate.getByRole('button', { name: 'Pay securely', exact: true })).toBeVisible();
+    await expect(gate.getByRole('button', { name: 'Review payment', exact: true })).toBeVisible();
     await expect(gate).toContainText('Fictional <b>program</b>');
     expect(state.calls.filter(c => c.path.endsWith('/service-fees/prepare/'))).toHaveLength(1);
     expect(state.errors).toEqual([]);
@@ -160,7 +163,7 @@ test('official request waits for confirmed payment while unofficial transcripts 
     const state = await fixture(page, 'transcript');
     await page.goto('/portal/student/transcripts/');
     await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Pay securely', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review payment', exact: true })).toBeVisible();
     expect(state.calls.filter(c => c.path === '/portal/api/transcripts/')).toHaveLength(0);
     await expect(page.getByRole('button', { name: /View unofficial record/ })).toBeVisible();
     state.cleared = true;
@@ -170,13 +173,111 @@ test('official request waits for confirmed payment while unofficial transcripts 
     expect(state.errors).toEqual([]);
 });
 
+test('applicants explicitly review ACH before checkout and changing method invalidates that review', async ({ page }) => {
+    const state = await fixture(page); state.methods = ['card', 'ach'];
+    await page.goto(`/portal/apply/?program=${program}&term=${term}`);
+    await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
+    const method = page.getByLabel('Payment method', { exact: true });
+    await expect(method).toHaveValue('');
+    await page.getByRole('button', { name: 'Review payment', exact: true }).click();
+    await expect(method).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Pay securely', exact: true })).toHaveCount(0);
+    await method.selectOption('card');
+    await page.getByRole('button', { name: 'Review payment', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Pay securely', exact: true })).toBeVisible();
+    await method.selectOption('ach');
+    await expect(page.getByRole('button', { name: 'Pay securely', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review payment', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Pay securely', exact: true })).toBeFocused();
+    await expect(page.getByRole('region', { name: 'Payment required', exact: true })).toContainText('This fee stays unpaid until the server verifies receipt.');
+    await page.setViewportSize({ width: 320, height: 950 }); await accessible(page);
+    await page.getByRole('button', { name: 'Pay securely', exact: true }).focus();
+    if (process.env.ETSIS_FEE_BANK_SCREENSHOT) await page.getByRole('region', { name: 'Payment required', exact: true }).screenshot({ path: process.env.ETSIS_FEE_BANK_SCREENSHOT });
+    await page.setViewportSize({ width: 640, height: 1000 });
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await accessible(page);
+    expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(feeId);
+    await page.route('https://checkout.stripe.com/**', route => route.fulfill({ body: '<h1>Fictional bank checkout</h1>', contentType: 'text/html' }));
+    await page.getByRole('button', { name: 'Pay securely', exact: true }).click();
+    await expect(page).toHaveURL('https://checkout.stripe.com/c/pay/fictional');
+    expect(state.calls.find(c => c.path.endsWith('/checkout/'))).toMatchObject({ data: { collection: 'ach' }, csrf: 'fictional-test-token' });
+    expect(state.errors).toEqual([]);
+});
+
+test('pending transcript bank payments offer status and clear only after server receipt', async ({ page }) => {
+    const state = await fixture(page, 'transcript'); state.methods = ['card', 'ach'];
+    state.pending = { collection: 'ach', state: 'processing', amount_minor: 2500, can_resume: false };
+    await page.goto('/portal/student/transcripts/');
+    await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Payment required', exact: true })).toContainText('A payment is being verified.');
+    await expect(page.getByLabel('Payment method', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Resume original checkout', exact: true })).toHaveCount(0);
+    expect(state.calls.filter(c => c.path.endsWith('/checkout/') || c.path === '/portal/api/transcripts/')).toHaveLength(0);
+    state.cleared = true; state.pending = null;
+    await page.getByRole('button', { name: 'Refresh payment status', exact: true }).click();
+    await expect.poll(() => state.used).toBe(true);
+    expect(state.calls.filter(c => c.path === '/portal/api/transcripts/')).toHaveLength(1);
+    expect(state.errors).toEqual([]);
+});
+
+test('an earlier card fee session resumes its original choice when only ACH is now offered', async ({ page }) => {
+    const state = await fixture(page); state.methods = ['ach'];
+    state.pending = { collection: 'card', state: 'open', amount_minor: 2500, can_resume: true };
+    await page.goto(`/portal/apply/?program=${program}&term=${term}`);
+    await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
+    await expect(page.getByLabel('Payment method', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Payment required', exact: true })).toContainText('Credit or debit card');
+    await page.route('https://checkout.stripe.com/**', route => route.fulfill({ body: '<h1>Fictional earlier checkout</h1>', contentType: 'text/html' }));
+    await page.getByRole('button', { name: 'Resume original checkout', exact: true }).click();
+    await expect(page).toHaveURL('https://checkout.stripe.com/c/pay/fictional');
+    expect(state.calls.find(c => c.path.endsWith('/checkout/')).data).toEqual({});
+    expect(state.errors).toEqual([]);
+});
+
+test('access loss removes a fee review and prevents an earlier confirmation from remaining actionable', async ({ page }) => {
+    const state = await fixture(page);
+    await page.goto(`/portal/apply/?program=${program}&term=${term}`);
+    await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
+    await page.getByRole('button', { name: 'Review payment', exact: true }).click();
+    state.denied = true;
+    await page.getByRole('button', { name: 'Refresh payment status', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Payment required', exact: true })).toContainText('Your access to this fee changed.');
+    await expect(page.getByRole('button', { name: 'Pay securely', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Payment method', { exact: true })).toHaveCount(0);
+    expect(state.calls.filter(c => c.path.endsWith('/checkout/'))).toHaveLength(0);
+});
+
+test('a late checkout response cannot redirect after fee access was lost', async ({ page }) => {
+    const state = await fixture(page);
+    let release, pending = false;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route(`**/portal/api/service-fees/${feeId}/checkout/`, async route => {
+        pending = true; await held;
+        await route.fulfill({ json: { url: 'https://checkout.stripe.com/c/pay/fictional-late', cleared: false } });
+    });
+    await page.goto(`/portal/apply/?program=${program}&term=${term}`);
+    await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
+    await page.getByRole('button', { name: 'Review payment', exact: true }).click();
+    await page.getByRole('button', { name: 'Pay securely', exact: true }).click();
+    await expect.poll(() => pending).toBe(true);
+    state.denied = true;
+    await page.getByRole('button', { name: 'Refresh payment status', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Payment required', exact: true })).toContainText('Your access to this fee changed.');
+    const completed = page.waitForResponse(response => response.url().endsWith(`/service-fees/${feeId}/checkout/`));
+    release(); await (await completed).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    await expect(page).toHaveURL(/\/portal\/apply\//);
+    await expect(page.getByRole('button', { name: 'Pay securely', exact: true })).toHaveCount(0);
+    expect(state.errors).toEqual([]);
+});
+
 test('a paid quote resumes the selected application after returning to the page', async ({ page }) => {
     const state = await fixture(page); state.cleared = true;
     await page.goto('/portal/apply/');
     await page.getByRole('button', { name: 'Resume application', exact: true }).click();
     await expect(page.getByLabel('Fictional plans', { exact: false })).toBeVisible();
     await expect(page.getByLabel('Choose your academic program', { exact: true })).toHaveValue(program);
-    await expect(page.getByRole('button', { name: 'Pay securely', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Review payment', exact: true })).toHaveCount(0);
     expect(state.calls.filter(c => c.path.endsWith('/checkout/'))).toHaveLength(0);
     expect(state.errors).toEqual([]);
 });

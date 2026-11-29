@@ -184,12 +184,14 @@ $choiceRow = $gatewayFixture->campus->payments->find(new \Domain\Shared\ValueObj
 if ($gatewayFixture->configuration->binding($choiceRow)['connection']['id'] !== $accepted['id']) {
     throw new RuntimeException('The actual owner checkout lost its selected connection.');
 }
+require __DIR__ . '/BankServiceFeesBootChecks.php';
 $ownerBefore = $sis->access->actor;
 $sis->access->actor = $sis->user();
 $sis->student();
 if (
     $gatewayGet('/portal/api/payment-activity/account/' . $paymentAccount->value . '/')->getStatusCode() !== 403
     || $gatewayGet('/portal/api/payments/status/?account_id=' . $paymentAccount->value)->getStatusCode() !== 403
+    || $gatewayGet($feeBase)->getStatusCode() !== 403
 ) {
     throw new RuntimeException('A staff duty bypassed portal payment ownership.');
 }

@@ -80,14 +80,13 @@ final class PaymentMethodsTest extends TestCase
         self::assertCount(1, array_filter($f->g->client->calls, static fn (array $c): bool => $c[0] === 'checkout'));
     }
 
-    public function testRouteReviewsPinBothConnectionsAndRejectDuplicateMethodsAndServiceFeeAlternatives(): void
+    public function testRouteReviewsPinBothConnectionsAndRejectDuplicateMethods(): void
     {
         $f = new PaymentMethodsFixture();
         foreach (
             [
             ['connection_id' => null, 'alternate_connection_id' => $f->bank->value],
             ['alternate_connection_id' => $f->g->connection->value],
-            ['purpose' => 'application', 'version' => 1],
             ] as $change
         ) {
             try {

@@ -54,7 +54,8 @@ final readonly class ServiceFeeProvider
             "minor" => $confirmation["minor"],
             "currency" => $record["currency"],
             "channel" => "provider",
-            "method" => "card",
+            "method" => ($root->captures()[$payment->value]['plan']['collection'] ?? null) === 'ach'
+                ? 'bank_transfer' : 'card',
             "reference" => null,
             "session" => $confirmation["session"],
         ];
@@ -111,5 +112,34 @@ final readonly class ServiceFeeProvider
                 $reason,
             ),
         );
+    }
+
+    public function returned(array $record, array $capture): void
+    {
+        $fee = new EntityId($record['fee_id']);
+        $root = $this->ledger->load($fee);
+        $s = $root->state();
+        if (
+            $record['purpose'] !== $s['assessment']['purpose'] || $record['account_id'] !== null
+            || $record['owner_user_id'] !== $s['assessment']['owner_id']
+            || $record['currency'] !== $s['assessment']['policy']['currency']
+            || ($root->captures()[$record['id']] ?? null) !== $capture
+            || $capture['state'] !== 'return_pending' || ($capture['plan']['collection'] ?? null) !== 'ach'
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $operation = PublishedGradeId::forVersion(new EntityId($record['id']), 'service.fee.bank_return');
+        $actor = new EntityId($record['owner_user_id']);
+        $this->audit->record($actor, 'service_fee.bank_returned', $fee);
+        $this->ledger->record($fee, $operation, 'bank_return', [
+            'payment_id' => $record['id'], 'minor' => $capture['received_minor'],
+            'session' => $record['session_id'], 'intent' => $capture['intent'],
+        ], $root->playhead(), new EventContext(
+            $actor,
+            $this->clock->now(),
+            $operation,
+            new EntityId($s['decision_id']),
+            'Authenticated final bank return of the original service-fee receipt; original acceptance remains separate.'
+        ));
     }
 }

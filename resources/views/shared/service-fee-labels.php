@@ -5,6 +5,27 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'method_choose' => trans('Choose a payment method'),
+    'method_card' => trans('Credit or debit card'),
+    'method_ach' => trans('ACH bank debit'),
+    'method_help' => trans('Choose one of the methods offered for this fee.'),
+    'review_payment' => trans('Review payment'),
+    'review_checkout' => trans('Review fee payment'),
+    'card_help' => trans('Your card is authorized first. The server verifies the remaining fee before capture.'),
+    'bank_help' => trans(
+        'Bank payments can take several business days. This fee stays unpaid until the server verifies receipt. '
+        . 'Pending debits reserve the amount and cannot be started again.',
+    ),
+    'resume_checkout' => trans('Resume original checkout'),
+    'waiting_payment' => trans('A payment is being verified. Open Payment activity for its current state.'),
+    'bank_returns' => trans('Verified bank returns'),
+    'bank_return' => trans('Verified bank payment return'),
+    'return_help' => trans(
+        'A bank payment was returned. The original payment, earlier refunds and accepted request remain recorded. '
+        . 'Contact the institution to resolve the remaining fee.',
+    ),
+    'unavailable' => trans('Online payment is currently unavailable for this fee.'),
+    'denied' => trans('Your access to this fee changed. Reopen it after signing in again.'),
     'payment_activity' => trans('Payment activity'),
     'accounting_retained' => trans('Automatic journals use the accounting setup retained by this quote.'),
     'accounting_unmapped' => trans(

@@ -589,3 +589,7 @@ An authorized payment collected from a US bank account. [Hosted ACH term-account
 ### Payment-method choice
 
 The customer's selection of card or ACH for one term-account checkout. [Method-choice routing](payment-method-choice.md) offers one reviewed connection per method and retains the original selection when resuming. Both methods use the same available-balance budget, but cards use authorization/capture and ACH uses a full pending reservation with delayed confirmation.
+
+### Service-fee bank return
+
+A verified final return of an application/transcript bank payment. The [service-fee ACH workflow](ach-service-fees.md#verified-returns-and-recovery) records the original payment and a separate return, updates the net payments and remaining balance and preserves any earlier accepted application/request. It is distinct from a staff-recorded completed refund and does not automatically initiate replacement collection.

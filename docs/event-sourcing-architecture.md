@@ -511,3 +511,12 @@ staging verifies the route and selected source after required audit, while resum
 keep the original contract. Card capture and full ACH reservations share one protected balance.
 Setup choices remain reviewed encrypted CRUD; no event family, migration, parallel journal, report
 or notification category is introduced.
+
+[ACH application and transcript fees](ach-service-fees.md) now extend existing service_fee
+reservation/progress and receipt decisions with genuine bank collection and a separate bank_return
+action. Actual returns alone introduce bank_returns state; earlier absent fields, hashes and card
+methods remain unchanged. Full reservations precede URL admission, received money precedes posting,
+and return observations precede source-linked journals. Accepted applications/requests, original
+clearance references, receipts and independent refunds remain facts. Current private source/owner
+checks, expected versions, required audit and final route fences remain; no schema, event family,
+parallel journal, report, notification category or historical backfill is added.

@@ -255,7 +255,8 @@ final class RetainedGatewayPaymentsTest extends TestCase
             $s->access,
             $s->transactions,
             $s->audit,
-            $s->clock
+            $s->clock,
+            $s->feeLedger(),
         );
         $result = $checkout->checkout($fee);
         self::assertFalse($result['cleared']);

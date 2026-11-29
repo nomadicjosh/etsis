@@ -116,7 +116,7 @@ final readonly class GatewayConfiguration
         if (isset($data['alternate_connection_id'])) {
             new EntityId($data['alternate_connection_id']);
             if (
-                $data['purpose'] !== 'account' || $data['connection_id'] === null
+                $data['connection_id'] === null
                 || $data['alternate_connection_id'] === $data['connection_id']
             ) {
                 throw new DomainException(trans('Review the payment-method routing configuration.'));
@@ -186,7 +186,6 @@ final readonly class GatewayConfiguration
             $method = $data['collection'] ?? 'card';
             if (
                 $data['currency'] !== $currency || isset($choices[$method])
-                || ($method === 'ach' && $purpose !== 'account')
             ) {
                 throw new DomainException(trans('Review the payment-method routing configuration.'));
             }
@@ -217,8 +216,7 @@ final readonly class GatewayConfiguration
             'kind' => 'checkout', 'capture' => ($connection['collection'] ?? 'card') === 'ach'
                 ? 'bank_debit' : 'manual', 'base_url' => $baseUrl,
             'payment' => self::payment($id, $row), 'connection' => $connection,
-            ...($row['purpose'] === 'account' ? ['routing' => ['id' => $route['id'],
-                'version' => (int) $route['version']]] : [])])];
+            'routing' => ['id' => $route['id'], 'version' => (int) $route['version']]])];
     }
 
     public function assertCurrent(array $record): void
@@ -261,7 +259,7 @@ final readonly class GatewayConfiguration
             ($data['kind'] ?? null) !== 'checkout'
             || !in_array($data['capture'] ?? null, ['manual', 'bank_debit'], true)
             || (($data['capture'] === 'bank_debit') !== (($data['connection']['collection'] ?? 'card') === 'ach'))
-            || ($data['capture'] === 'bank_debit' && ($row['purpose'] !== 'account' || $row['currency'] !== 'USD'))
+            || ($data['capture'] === 'bank_debit' && $row['currency'] !== 'USD')
             || ($data['payment'] ?? null) !== self::payment(new EntityId($row['id']), $row)
         ) {
             throw new DomainException('Checkout does not match its retained payment configuration.');

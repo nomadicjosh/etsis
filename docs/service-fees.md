@@ -15,7 +15,7 @@ Finance can separately enable [service-fee accounting](service-fee-accounting.md
 ## Applicant workflow
 
 1. Sign in, select the academic program and entry term, and continue to the application. Complete any required email verification first.
-2. If a fee applies, review the quote and choose **Pay securely**. The institution’s configured hosted Stripe checkout collects payment details.
+2. If a fee applies, read the quote, choose an offered payment method, and choose **Review payment**. Check its amount and timing, then choose **Pay securely**. The institution’s configured hosted Stripe checkout collects payment details.
 3. Return to Applications and select **Resume application**, or choose the same program and term again. The quote and payment status come from the server. Use **Refresh payment status** if confirmation is still pending.
 4. Once payment or an authorized waiver clears the fee, complete and review the application answers, then submit.
 
@@ -49,10 +49,12 @@ Staff can review bounded decision history and recorded reasons. Owners receive t
 
 ## Payment setup and recovery
 
+[ACH fee payments](ach-service-fees.md) now support USD application/transcript purposes, alone or beside cards. Full pending reservations, delayed verified posting, original-session resumes and source-linked bank returns share the existing fee history. Pending money never clears the fee; a later return preserves accepted applications/requests and original receipts.
+
 Hosted payment uses the existing [portal payment configuration](campus-portal.md#optional-bill-payment): an explicitly assigned named connection for each fee purpose/currency, matching live/test mode, HTTPS application URL and authenticated webhook. [Connection setup](payment-gateways.md) retains the merchant and clearing assignment; mapped fee receipts debit that original clearing asset and use their quote’s recognition policy. Automated settlement and processor-fee ingestion remain separate work. Application checkout returns to Applications; transcript checkout returns to Transcripts. No live settlement was exercised by the isolated tests.
 
 If online payment is unavailable, the quote remains pending and directs the owner to the institution. Authorized staff can record an actual external receipt or an allowed waiver, subject to any protected capture reservation. A provider timeout leaves recoverable work with the same idempotency identity. Expired attempts can be replaced, but local expiry cannot release an uncertain reservation. New and earlier attempts share the same protected outstanding-balance budget; duplicate notifications cannot post money twice. **Payment activity** beside the fee and in its detail drawer shows progress and lets an authorized owner or staff member request server verification. See [Balance-limited online payments](payment-capture.md) for worker setup, holds, cancellation and reconciliation.
 
-The authoritative financial decisions are `service_fee` streams in the existing protected event journal: assessment, capture reservation/progress, actual receipt, waiver, application to an accepted service, and completed refund. Routing/hash/version rows are support projections. Policies remain audited CRUD. Source verification, person locks, the shared finance lock, expected versions, operation receipts, required audits and shared transactions protect the fee and its consuming application/request together. No earlier fees or payments are inferred from existing records. There is no new report source or second event table.
+The authoritative financial decisions are `service_fee` streams in the existing protected event journal: assessment, capture reservation/progress, actual receipt, waiver, application to an accepted service, completed refund, and separately authenticated bank return. Routing/hash/version rows are support projections. Policies remain audited CRUD. Source verification, person locks, the shared finance lock, expected versions, operation receipts, required audits and shared transactions protect the fee and its consuming application/request together. No earlier fees or payments are inferred from existing records. There is no new report source or second event table.
 
 This milestone covers optional per-request fees and retained financial clearance. Automated provider refunds/disputes, institution-wide settlement reconciliation and further charge-adjustment operations remain later finance operations work.

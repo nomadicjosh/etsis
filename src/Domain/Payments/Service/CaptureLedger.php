@@ -128,8 +128,8 @@ final readonly class CaptureLedger
     /** Reserve the entire debit before exposing its hosted URL; ACH has no partial manual capture. */
     public function reserveBank(array $record): array
     {
-        if ($this->gateway->collection($record) !== 'ach' || $record['purpose'] !== 'account') {
-            throw new DomainException(trans('A bank reservation requires a retained account checkout.'));
+        if ($this->gateway->collection($record) !== 'ach') {
+            throw new DomainException(trans('A bank reservation requires a retained bank checkout.'));
         }
         return $this->withTarget($record, function ($root, array $r): array {
             $old = $root->captures()[$r['id']] ?? null;
@@ -139,15 +139,28 @@ final readonly class CaptureLedger
                 }
                 return $old;
             }
-            $available = max(0, $root->balance()->minor - CaptureState::held($root->captures()));
+            $balance = $r['purpose'] === 'account' ? $root->balance()->minor : $root->due();
+            $available = max(0, $balance - CaptureState::held($root->captures()));
             $plan = ['payment_id' => $r['id'], 'session' => $r['session_id'], 'intent' => null,
                 'authorized_minor' => (int) $r['amount_minor'],
                 'minor' => $r['status'] === 'pending' && $available >= (int) $r['amount_minor']
+                    && ($r['purpose'] === 'account' || $root->state()['applied_to'] === null)
                     ? (int) $r['amount_minor'] : 0,
                 'currency' => $r['currency'], 'owner_id' => $r['owner_user_id'],
                 'receipt' => $this->gateway->receipt($r)->values(), 'collection' => 'ach'];
-            $root->reserveCapture($plan, $this->sharing->reference($r));
-            $this->accounts->save($root, $this->context($r, 'reserve'));
+            if ($r['purpose'] === 'account') {
+                $root->reserveCapture($plan, $this->sharing->reference($r));
+                $this->accounts->save($root, $this->context($r, 'reserve'));
+            } else {
+                $root = $this->fees->record(
+                    new EntityId($r['fee_id']),
+                    $this->operation($r, 'reserve'),
+                    'capture_reserve',
+                    $plan,
+                    $root->playhead(),
+                    $this->context($r, 'reserve', $root->state()['decision_id'])
+                );
+            }
             $this->audit->record(new EntityId($r['owner_user_id']), 'payment.bank_reserved', new EntityId($r['id']));
             $this->checkRouting($r);
             return $root->captures()[$r['id']];
@@ -178,6 +191,9 @@ final readonly class CaptureLedger
             if ($r['purpose'] === 'account') {
                 $root->captureProgress($progress);
                 $this->accounts->save($root, $this->context($r, $state, observed: $received));
+            } elseif ($state === 'returned') {
+                $this->feeProvider->returned($r, $old);
+                $root = $this->fees->load(new EntityId($r['fee_id']));
             } else {
                 $root = $this->fees->record(
                     new EntityId($r['fee_id']),

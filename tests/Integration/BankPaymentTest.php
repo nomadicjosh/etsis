@@ -211,17 +211,13 @@ final class BankPaymentTest extends TestCase
         self::assertSame('pi_test_' . $id->value, $f->campus->payments->find($id)['provider_intent']);
     }
 
-    public function testBankConnectionsRequireCapabilityUsdAndAccountOnlyRoutingAndRejectForeignSignatures(): void
+    public function testBankConnectionsRequireCapabilityAndUsdRoutingAndRejectForeignSignatures(): void
     {
         [$f, , $checkout, $confirmation] = $this->fixture();
         foreach (['application', 'transcript'] as $purpose) {
-            try {
-                $f->save('route', ['purpose' => $purpose, 'currency' => 'USD', 'version' => 0,
-                    'connection_id' => $f->connection->value]);
-                self::fail('A service fee used an unqualified bank route.');
-            } catch (\InvalidArgumentException) {
-                self::assertFalse($f->gateway->enabled($purpose, 'USD'));
-            }
+            $f->save('route', ['purpose' => $purpose, 'currency' => 'USD', 'version' => 0,
+                'connection_id' => $f->connection->value]);
+            self::assertTrue($f->gateway->enabled($purpose, 'USD'));
         }
         foreach (
             [['currency' => 'EUR'], ['id' => $f->connection->value, 'version' => 1,

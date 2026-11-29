@@ -120,4 +120,21 @@ final class StripeBankDebitTest extends TestCase
         $this->expectException(\DomainException::class);
         $client->inspect($binding, $session['id']);
     }
+
+    public function testApplicationAndTranscriptBankCheckoutsRetainTheirPurposeAndReturnDestination(): void
+    {
+        $destinations = ['application' => '/portal/apply/', 'transcript' => '/portal/student/transcripts/'];
+        foreach ($destinations as $purpose => $return) {
+            [$binding, $session] = $this->fixture();
+            $binding['payment']['purpose'] = $purpose;
+            $requests = $disputes = [];
+            $client = $this->client($session, $requests, $disputes);
+            $client->checkout($binding, 'https://campus.example.invalid');
+            $params = $requests[0]['params'];
+            self::assertSame(['us_bank_account'], $params['payment_method_types']);
+            self::assertSame('automatic', $params['payment_intent_data']['capture_method']);
+            self::assertStringStartsWith('https://campus.example.invalid' . $return, $params['success_url']);
+            self::assertSame($binding['payment']['id'], $params['client_reference_id']);
+        }
+    }
 }

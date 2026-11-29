@@ -11159,3 +11159,97 @@ msgstr "Choose an available payment method."
 #: src/Infrastructure/Payments/ConfiguredPaymentGateway.php:71
 msgid "Choose a payment method before starting checkout."
 msgstr "Choose a payment method before starting checkout."
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:11
+msgid ""
+"Optionally offer the other method for this purpose and currency. Select "
+"distinct card and ACH connections in the same live/test mode. Payers choose "
+"before checkout; earlier payments keep their method."
+msgstr "Optionally offer the other method for this purpose and currency. Select distinct card and ACH connections in the same live/test mode. Payers choose before checkout; earlier payments keep their method."
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:16
+msgid "ACH bank debit · USD payments"
+msgstr "ACH bank debit · USD payments"
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:19
+msgid ""
+"Choose a separate ACH connection for USD payments. Stripe must have active "
+"ACH capability. Bank details, verification and authorization stay in hosted "
+"checkout. Pending debits reserve the account balance until the provider "
+"confirms success or failure."
+msgstr "Choose a separate ACH connection for USD payments. Stripe must have active ACH capability. Bank details, verification and authorization stay in hosted checkout. Pending debits reserve the account balance until the provider confirms success or failure."
+
+#: resources/views/shared/service-fee-labels.php:11
+msgid "Choose one of the methods offered for this fee."
+msgstr "Choose one of the methods offered for this fee."
+
+#: resources/views/shared/service-fee-labels.php:13
+msgid "Review fee payment"
+msgstr "Review fee payment"
+
+#: resources/views/shared/service-fee-labels.php:14
+msgid ""
+"Your card is authorized first. The server verifies the remaining fee before "
+"capture."
+msgstr "Your card is authorized first. The server verifies the remaining fee before capture."
+
+#: resources/views/shared/service-fee-labels.php:16
+msgid ""
+"Bank payments can take several business days. This fee stays unpaid until "
+"the server verifies receipt. Pending debits reserve the amount and cannot be "
+"started again."
+msgstr "Bank payments can take several business days. This fee stays unpaid until the server verifies receipt. Pending debits reserve the amount and cannot be started again."
+
+#: resources/views/shared/service-fee-labels.php:20
+msgid ""
+"A payment is being verified. Open Payment activity for its current state."
+msgstr "A payment is being verified. Open Payment activity for its current state."
+
+#: resources/views/shared/service-fee-labels.php:21
+msgid "Verified bank returns"
+msgstr "Verified bank returns"
+
+#: resources/views/shared/service-fee-labels.php:22
+msgid "Verified bank payment return"
+msgstr "Verified bank payment return"
+
+#: resources/views/shared/service-fee-labels.php:24
+msgid ""
+"A bank payment was returned. The original payment, earlier refunds and "
+"accepted request remain recorded. Contact the institution to resolve the "
+"remaining fee."
+msgstr "A bank payment was returned. The original payment, earlier refunds and accepted request remain recorded. Contact the institution to resolve the remaining fee."
+
+#: resources/views/shared/service-fee-labels.php:27
+msgid "Online payment is currently unavailable for this fee."
+msgstr "Online payment is currently unavailable for this fee."
+
+#: resources/views/shared/service-fee-labels.php:28
+msgid "Your access to this fee changed. Reopen it after signing in again."
+msgstr "Your access to this fee changed. Reopen it after signing in again."
+
+#: src/Domain/Payments/Service/CaptureLedger.php:132
+msgid "A bank reservation requires a retained bank checkout."
+msgstr "A bank reservation requires a retained bank checkout."
+
+#: src/Domain/Payments/Service/GatewaySetup.php:338
+msgid "Choose distinct card and bank connections for this payment route."
+msgstr "Choose distinct card and bank connections for this payment route."
+
+#: src/Domain/ServiceFee/Service/ServiceFeeCheckout.php:81
+msgid "This fee changed. Refresh its payment status."
+msgstr "This fee changed. Refresh its payment status."
+
+#: src/Domain/ServiceFee/Service/ServiceFeeCheckout.php:148
+msgid "Resume the original fee checkout with its retained payment method."
+msgstr "Resume the original fee checkout with its retained payment method."
+
+#: src/Domain/ServiceFee/Service/ServiceFeeCheckout.php:220
+msgid ""
+"A payment is being verified. Check Payment activity before starting another "
+"fee checkout."
+msgstr "A payment is being verified. Check Payment activity before starting another fee checkout."
+
+#: src/Infrastructure/Payments/StripeGatewayClient.php:72
+msgid "Bank debits require a USD checkout."
+msgstr "Bank debits require a USD checkout."

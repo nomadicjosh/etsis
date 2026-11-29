@@ -2,6 +2,8 @@
 window.createServiceFees = function (ui) {
     "use strict";
     const { node, request, task, labels: l } = ui;
+    const gates = new WeakMap();
+    let serial = 0;
     const button = (label, run, glyph = 'arrow-right') => node('button', { type: 'button',
         class: 'btn btn-outline-primary d-inline-flex align-items-center gap-2', onclick: event => task(run, event.currentTarget) },
         node('i', { class: `bi bi-${glyph}`, 'aria-hidden': 'true' }), node('span', {}, label));
@@ -16,30 +18,94 @@ window.createServiceFees = function (ui) {
         const list = node('dl', { class: 'row mb-0' });
         for (const [label, value] of [[l.quoted, money(data.policy.minor, data.policy.currency)],
             [l.paid, money(data.net_minor, data.policy.currency)],
-            [l.remaining, money(data.waived || data.applied_to ? 0 : Math.max(0, data.policy.minor - data.net_minor), data.policy.currency)]]) {
+            [l.remaining, money(data.waived || (data.applied_to && !data.bank_returns?.length) ? 0 : Math.max(0, data.policy.minor - data.net_minor), data.policy.currency)]]) {
             list.append(node('dt', { class: 'col-sm-5' }, label), node('dd', { class: 'col-sm-7' }, value));
         }
         box.append(list, node('p', { class: 'mb-0 fw-semibold' }, data.applied_to ? l.used : data.waived ? l.waived : data.cleared ? l.cleared : l.due));
+        if (data.bank_returns?.length) box.append(node('p', { class: 'alert alert-warning mt-3 mb-0' }, l.return_help));
         if (data.net_minor > data.policy.minor) box.append(node('p', { class: 'alert alert-warning mt-3' }, l.overpaid));
         return box;
     }
     async function ownerGate(host, data, onClear) {
-        host.replaceChildren();
-        host.removeAttribute('role'); host.removeAttribute('aria-label');
+        const generation = Symbol(); gates.set(host, generation);
+        const current = () => host.isConnected && gates.get(host) === generation;
+        const owned = async (...args) => {
+            try { return await request(...args); }
+            catch (error) {
+                if (current() && [401, 403].includes(error.status)) {
+                    gates.set(host, Symbol());
+                    host.replaceChildren(node('p', { role: 'status', class: 'alert alert-warning' }, l.denied));
+                }
+                throw error;
+            }
+        };
+        host.replaceChildren(); host.removeAttribute('role'); host.removeAttribute('aria-label');
+        if (data.required && !Object.hasOwn(data, 'methods')) {
+            data = await owned(`/portal/api/service-fees/${data.fee_id}/`);
+            if (!current()) return;
+        }
         if (!data.required || data.cleared) { await onClear(data); return; }
         host.setAttribute('role', 'region'); host.setAttribute('aria-label', l.due);
         if (ui.activity) host.append(button(l.payment_activity, () => ui.activity('fee', data.fee_id), 'credit-card'));
-        host.append(summary(data), node('p', {}, l.checkout_help), node('p', {}, l.contact));
-        host.append(node('div', { class: 'd-flex flex-wrap gap-2' },
-            button(l.pay, async () => {
-                const result = await request(`/portal/api/service-fees/${data.fee_id}/checkout/`, 'POST', {});
-                if (!host.isConnected) return;
-                if (result.cleared) return ownerGate(host, await request(`/portal/api/service-fees/${data.fee_id}/`), onClear);
-                const url = new URL(result.url);
-                if (url.protocol !== 'https:' || url.hostname !== 'checkout.stripe.com' || url.username || url.password) throw new Error(l.contact);
-                location.assign(url.href);
-            }, 'credit-card'),
-            button(l.refresh, async () => ownerGate(host, await request(`/portal/api/service-fees/${data.fee_id}/`), onClear), 'arrow-clockwise')));
+        host.append(summary(data), node('p', {}, l.checkout_help), node('p', { class: 'form-text' }, l.contact));
+        const refresh = button(l.refresh, async () => {
+            const fresh = await owned(`/portal/api/service-fees/${data.fee_id}/`);
+            if (current()) await ownerGate(host, fresh, onClear);
+        }, 'arrow-clockwise');
+        const send = async choices => {
+            const result = await owned(`/portal/api/service-fees/${data.fee_id}/checkout/`, 'POST', choices);
+            if (!current()) return null;
+            if (result.cleared) {
+                const fresh = await owned(`/portal/api/service-fees/${data.fee_id}/`);
+                if (current()) await ownerGate(host, fresh, onClear);
+                return null;
+            }
+            const url = new URL(result.url);
+            if (url.protocol !== 'https:' || url.hostname !== 'checkout.stripe.com' || url.username || url.password) throw new Error(l.contact);
+            return url.href;
+        };
+        if (data.pending) {
+            host.append(node('section', { class: 'card card-body bg-white mb-3' },
+                node('h4', { class: 'h6' }, l[`method_${data.pending.collection}`]),
+                node('p', {}, money(data.pending.amount_minor, data.policy.currency)),
+                node('p', { class: 'mb-0' }, l.waiting_payment)));
+            if (data.pending.can_resume && !data.applied_to) host.append(button(l.resume_checkout, async () => {
+                const url = await send({}); if (url && current()) location.assign(url);
+            }, 'arrow-repeat'));
+            host.append(refresh); return;
+        }
+        const methods = data.methods || [];
+        if (data.applied_to || !methods.length) { host.append(node('p', {}, l.unavailable), refresh); return; }
+        const key = `service-fee-checkout-${++serial}`;
+        const form = node('form', { class: 'card card-body bg-white border mb-3' });
+        const select = node('select', { class: 'form-select', id: `${key}-method`, required: true },
+            ...(methods.length > 1 ? [node('option', { value: '' }, l.method_choose)] : []),
+            ...methods.map(value => node('option', { value }, l[`method_${value}`])));
+        const help = node('p', { class: 'form-text', id: `${key}-help` });
+        select.setAttribute('aria-describedby', help.id);
+        const explain = () => { help.textContent = select.value === 'ach' ? l.bank_help : select.value === 'card' ? l.card_help : l.method_help; };
+        select.addEventListener('change', explain); explain();
+        const review = node('button', { class: 'btn btn-outline-primary align-self-start d-inline-flex align-items-center gap-2', type: 'submit' },
+            node('i', { class: 'bi bi-eye', 'aria-hidden': 'true' }), node('span', {}, l.review_payment));
+        form.append(node('label', { class: 'form-label', for: select.id }, l.method), select, help, review);
+        const preview = node('div', { 'aria-live': 'polite' }); let revision = 0;
+        const clear = () => { revision++; preview.replaceChildren(); };
+        form.addEventListener('input', clear); form.addEventListener('change', clear);
+        form.addEventListener('submit', event => {
+            event.preventDefault(); if (!form.reportValidity()) return;
+            const at = revision, collection = select.value;
+            const confirm = button(l.pay, async () => {
+                if (at !== revision) return;
+                const url = await send({ collection });
+                if (url && current() && at === revision) location.assign(url);
+            }, 'shield-lock');
+            preview.replaceChildren(node('section', { class: 'card card-body bg-white border mb-3' },
+                node('h4', { class: 'h6' }, l.review_checkout), node('p', {}, l[`method_${collection}`]),
+                node('p', {}, money(data.available_minor ?? data.policy.minor - data.net_minor, data.policy.currency)),
+                node('p', {}, collection === 'ach' ? l.bank_help : l.card_help), confirm));
+            confirm.focus();
+        });
+        host.append(form, preview, refresh);
     }
     async function ownerList(host, purpose, resume, after = null) {
         const page = await request('/portal/api/service-fees/page/', 'POST', { after });
@@ -135,14 +201,14 @@ window.createServiceFees = function (ui) {
         if (data.accounting) host.append(node('p', { class: 'form-text' }, l[`accounting_${data.accounting}`]));
         if (ui.activity) host.append(button(l.payment_activity, () => ui.activity('fee', id, () => detail(id, back, recordBack, backLabel)), 'credit-card'));
         const actions = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' });
-        if (!data.cleared && !data.applied_to) actions.append(button(l.payment, () => decision(data, 'payment', back, {}, recordBack, backLabel), 'cash-coin'));
+        if (!data.cleared && (!data.applied_to || data.bank_returns?.length)) actions.append(button(l.payment, () => decision(data, 'payment', back, {}, recordBack, backLabel), 'cash-coin'));
         if (!data.cleared && !data.applied_to && data.policy.waivers) actions.append(button(l.waive, () => decision(data, 'waive', back, {}, recordBack, backLabel), 'shield-check'));
-        if (data.payments.some(p => p.minor > data.refunds.filter(r => r.payment_id === p.payment_id).reduce((n, r) => n + r.minor, 0))) {
+        if (data.payments.some(p => !data.bank_returns?.some(r => r.payment_id === p.payment_id) && p.minor > data.refunds.filter(r => r.payment_id === p.payment_id).reduce((n, r) => n + r.minor, 0))) {
             actions.append(button(l.refund, () => decision(data, 'refund', back, {}, recordBack, backLabel), 'arrow-return-left'));
         }
         host.append(actions);
-        for (const key of ['payments', 'refunds']) {
-            if (!data[key].length) continue;
+        for (const key of ['payments', 'refunds', 'bank_returns']) {
+            if (!data[key]?.length) continue;
             const section = node('section', { class: 'bg-white border rounded p-3 mb-3' }, node('h3', { class: 'h5' }, l[key]));
             for (const item of data[key]) section.append(node('p', {}, `${money(item.minor, data.policy.currency)}${item.method ? ` · ${l[item.method] || item.method}` : ''}${item.reference ? ` · ${item.reference}` : ''}`));
             host.append(section);

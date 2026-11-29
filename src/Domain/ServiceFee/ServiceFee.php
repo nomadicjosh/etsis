@@ -18,6 +18,7 @@ final class ServiceFee extends EventSourcedAggregate
     private ?string $previous = null;
     private array $payments = [];
     private array $refunds = [];
+    private array $bankReturns = [];
     private bool $waived = false;
     private ?string $applied = null;
     private ?array $appliedReference = null;
@@ -78,6 +79,9 @@ final class ServiceFee extends EventSourcedAggregate
             if ($this->assessment === null) {
                 throw new CorruptHistoryException();
             }
+            if ($this->pendingReturn() && !in_array($p['action'], ['capture_progress', 'bank_return'], true)) {
+                throw new \Domain\Payments\Exception\CapturePendingException();
+            }
             if ($p['action'] === 'capture_reserve') {
                 $this->captureStates = \Domain\Payments\ValueObject\CaptureState::reserve(
                     $this->captureStates,
@@ -105,9 +109,11 @@ final class ServiceFee extends EventSourcedAggregate
                 }
                 if (isset($this->captureStates[$d['payment_id']]) && $d['channel'] === 'provider') {
                     $capture = $this->captureStates[$d['payment_id']];
+                    $method = ($capture['plan']['collection'] ?? null) === 'ach' ? 'bank_transfer' : 'card';
                     if (
                         $capture['state'] !== 'received' || $d['minor'] !== $capture['received_minor']
                         || $d['session'] !== $capture['plan']['session']
+                        || $d['method'] !== $method
                     ) {
                         throw new CorruptHistoryException();
                     }
@@ -147,6 +153,25 @@ final class ServiceFee extends EventSourcedAggregate
                     "waived" => $this->waived,
                     "version" => $e->playhead(),
                 ];
+            } elseif ($p['action'] === 'bank_return') {
+                $capture = $this->captureStates[$d['payment_id']] ?? throw new CorruptHistoryException();
+                $payment = $this->payments[$d['payment_id']] ?? throw new CorruptHistoryException();
+                if (
+                    isset($this->bankReturns[$d['payment_id']]) || ($capture['plan']['collection'] ?? null) !== 'ach'
+                    || $capture['state'] !== 'return_pending' || $capture['received_minor'] !== $d['minor']
+                    || $capture['plan']['session'] !== $d['session'] || $capture['intent'] !== $d['intent']
+                    || $payment['minor'] !== $d['minor'] || $payment['channel'] !== 'provider'
+                    || $payment['session'] !== $d['session']
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $this->bankReturns[$d['payment_id']] = $d;
+                $this->captureStates = \Domain\Payments\ValueObject\CaptureState::advance(
+                    $this->captureStates,
+                    ['payment_id' => $d['payment_id'], 'state' => 'returned',
+                    'received_minor' => $d['minor'],
+                    'intent' => $d['intent']]
+                );
             } else {
                 $payment =
                 $this->payments[$d["payment_id"]] ??
@@ -157,7 +182,7 @@ final class ServiceFee extends EventSourcedAggregate
                         $already += $refund["minor"];
                     }
                 }
-                if ($already > $payment["minor"] - $d["minor"]) {
+                if (isset($this->bankReturns[$d['payment_id']]) || $already > $payment["minor"] - $d["minor"]) {
                     throw new CorruptHistoryException();
                 }
                 $this->refunds[$p["operation_id"]] = $d;
@@ -182,16 +207,24 @@ final class ServiceFee extends EventSourcedAggregate
         \Domain\Payments\ValueObject\CaptureState::assertBudget($this->captureStates, $this->due());
     }
 
+    public function pendingReturn(): bool
+    {
+        return array_any(
+            $this->captureStates,
+            static fn (array $capture): bool => in_array($capture['state'], ['return_pending', 'return_review'], true)
+        );
+    }
+
     public function cleared(): bool
     {
-        return $this->assessment !== null &&
+        return $this->assessment !== null && !$this->pendingReturn() &&
         ($this->waived ||
         $this->net() >= $this->assessment["policy"]["minor"]);
     }
     public function net(): int
     {
         return array_sum(array_column($this->payments, "minor")) -
-        array_sum(array_column($this->refunds, "minor"));
+        array_sum(array_column($this->refunds, "minor")) - array_sum(array_column($this->bankReturns, 'minor'));
     }
     public function state(): array
     {
@@ -206,7 +239,8 @@ final class ServiceFee extends EventSourcedAggregate
             "cleared" => $this->cleared(),
             "net_minor" => $this->net(),
             "version" => $this->playhead(),
-        ] + ($this->captureStates === [] ? [] : ['captures' => $this->captureStates]);
+        ] + ($this->captureStates === [] ? [] : ['captures' => $this->captureStates])
+        + ($this->bankReturns === [] ? [] : ['bank_returns' => $this->bankReturns]);
     }
     public function receipt(string $operation): ?array
     {

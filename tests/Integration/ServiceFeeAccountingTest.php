@@ -212,7 +212,8 @@ final class ServiceFeeAccountingTest extends TestCase
             $s->access,
             $s->transactions,
             $s->audit,
-            $s->clock
+            $s->clock,
+            $s->feeLedger(),
         );
         $checkout->checkout($fee);
         $g->save('connection', array_replace($g->input, ['id' => $g->connection->value, 'version' => 1,
@@ -331,7 +332,8 @@ final class ServiceFeeAccountingTest extends TestCase
             $s->access,
             $s->transactions,
             $s->audit,
-            $s->clock
+            $s->clock,
+            $s->feeLedger(),
         );
         $checkout->checkout($fee);
         $g->client->onPerform = static function () use ($s): void {

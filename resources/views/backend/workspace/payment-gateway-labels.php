@@ -8,15 +8,15 @@ return [
     'additional_connection' => trans('Additional payment method'),
     'no_additional' => trans('No additional payment method'),
     'methods_help' => trans(
-        'Optionally offer the other method for this term-account currency. Select distinct card and ACH '
+        'Optionally offer the other method for this purpose and currency. Select distinct card and ACH '
         . 'connections in the same live/test mode. Payers choose before checkout; earlier payments keep their method.',
     ),
     'collection' => trans('Collection method'),
     'card' => trans('Credit and debit cards'),
-    'ach' => trans('ACH bank debit · USD term accounts'),
+    'ach' => trans('ACH bank debit · USD payments'),
     'ach_usd' => trans('Use USD for an ACH bank-debit connection.'),
     'ach_help' => trans(
-        'Choose a separate ACH connection for USD term-account payments. Stripe must have active ACH capability. '
+        'Choose a separate ACH connection for USD payments. Stripe must have active ACH capability. '
         . 'Bank details, verification and authorization stay in hosted checkout. '
         . 'Pending debits reserve the account balance until the provider confirms success or failure.'
     ),

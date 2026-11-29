@@ -223,6 +223,9 @@ final readonly class ServiceFeeService
                 "cleared" => $s["cleared"],
                 "waived" => $s["waived"],
                 "net_minor" => $s["net_minor"],
+                'bank_returns' => array_map(static fn (array $r): array => [
+                    'payment_id' => $r['payment_id'], 'minor' => $r['minor'],
+                ], array_values($s['bank_returns'] ?? [])),
                 "applied_to" => $s["applied_to"],
                 "version" => $root->playhead(),
                 'accounting' => $channel === 'staff'

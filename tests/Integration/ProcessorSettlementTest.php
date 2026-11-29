@@ -389,7 +389,8 @@ final class ProcessorSettlementTest extends TestCase
             $s->access,
             $s->transactions,
             $s->audit,
-            $s->clock
+            $s->clock,
+            $s->feeLedger(),
         );
         $checkout->checkout($fee);
         self::assertSame(1, $g->campus->worker($g->gateway)->run()['done']);

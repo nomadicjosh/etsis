@@ -90,6 +90,7 @@ final class ServiceFeesTest extends TestCase
             $f->transactions,
             $f->audit,
             $f->clock,
+            $f->feeLedger(),
         );
     }
     public function testDefaultRequiresNoFeeAndChangesDoNotBackfillHistoricalRequests(): void

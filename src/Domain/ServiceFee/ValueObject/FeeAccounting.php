@@ -58,13 +58,13 @@ final class FeeAccounting
     {
         $a = $after['assessment'];
         $map = $a['accounting']['definition'] ?? null;
-        if ($map === null || !in_array($p['action'], ['payment', 'refund', 'apply'], true)) {
+        if ($map === null || !in_array($p['action'], ['payment', 'refund', 'bank_return', 'apply'], true)) {
             return [];
         }
         $d = $p['details'];
         $income = self::income($after) - self::income($before);
         $cash = match ($p['action']) {
-            'payment' => $d['minor'], 'refund' => -$d['minor'], default => 0,
+            'payment' => $d['minor'], 'refund', 'bank_return' => -$d['minor'], default => 0,
         };
         $parts = [];
         if ($cash !== 0) {
