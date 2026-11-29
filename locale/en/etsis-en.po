@@ -8768,3 +8768,234 @@ msgstr "Enter valid attendance budget text within the field limit."
 #: src/Domain/Aid/ValueObject/AttendanceCosts.php:36
 msgid "Enter a valid attendance budget date."
 msgstr "Enter a valid attendance budget date."
+
+msgid "A SAP evaluation cannot have a future review date."
+msgstr "A SAP evaluation cannot have a future review date."
+
+msgid "A void must retain the original SAP facts and cannot void an already voided assessment."
+msgstr "A void must retain the original SAP facts and cannot void an already voided assessment."
+
+msgid "Additional measurements needed"
+msgstr "Additional measurements needed"
+
+msgid "Applicable SAP publication"
+msgstr "Applicable SAP publication"
+
+msgid "Approved written policy reference"
+msgstr "Approved written policy reference"
+
+msgid "Assess documented cumulative GPA, completion pace and maximum timeframe using the published institutional policy."
+msgstr "Assess documented cumulative GPA, completion pace and maximum timeframe using the published institutional policy."
+
+msgid "At least annually"
+msgstr "At least annually"
+
+msgid "Available for new assessments"
+msgstr "Available for new assessments"
+
+msgid "Back to SAP assessments"
+msgstr "Back to SAP assessments"
+
+msgid "Back to assessment"
+msgstr "Back to assessment"
+
+msgid "Back to degree progress"
+msgstr "Back to degree progress"
+
+msgid "Back to policy"
+msgstr "Back to policy"
+
+msgid "Back to student"
+msgstr "Back to student"
+
+msgid "Choose a current available policy for this pursuit, or retain its original policy when correcting."
+msgstr "Choose a current available policy for this pursuit, or retain its original policy when correcting."
+
+msgid "Choose a supported credit-based SAP policy scope."
+msgstr "Choose a supported credit-based SAP policy scope."
+
+msgid "Choose an option"
+msgstr "Choose an option"
+
+msgid "Complete cumulative review reference"
+msgstr "Complete cumulative review reference"
+
+msgid "Completed review period"
+msgstr "Completed review period"
+
+msgid "Completion pace standard"
+msgstr "Completion pace standard"
+
+msgid "Confirm SAP record"
+msgstr "Confirm SAP record"
+
+msgid "Confirm a complete cumulative review; completed credits cannot exceed attempted credits."
+msgstr "Confirm a complete cumulative review; completed credits cannot exceed attempted credits."
+
+msgid "Correct SAP assessment"
+msgstr "Correct SAP assessment"
+
+msgid "Credit unit"
+msgstr "Credit unit"
+
+msgid "Credits still required to finish"
+msgstr "Credits still required to finish"
+
+msgid "Cumulative GPA"
+msgstr "Cumulative GPA"
+
+msgid "Cumulative attempted credits"
+msgstr "Cumulative attempted credits"
+
+msgid "Cumulative completed credits"
+msgstr "Cumulative completed credits"
+
+msgid "Evaluate the completed review period using the retained SAP standards."
+msgstr "Evaluate the completed review period using the retained SAP standards."
+
+msgid "Evaluation date"
+msgstr "Evaluation date"
+
+msgid "Evaluation frequency"
+msgstr "Evaluation frequency"
+
+msgid "Every payment period"
+msgstr "Every payment period"
+
+msgid "GPA standard"
+msgstr "GPA standard"
+
+msgid "Graduate"
+msgstr "Graduate"
+
+msgid "I reviewed all applicable enrollment periods and applied the written policy to transfers, repeats, withdrawals, incompletes and other coursework."
+msgstr "I reviewed all applicable enrollment periods and applied the written policy to transfers, repeats, withdrawals, incompletes and other coursework."
+
+msgid "Insufficient measurement"
+msgstr "Insufficient measurement"
+
+msgid "Keep the SAP record scope fixed; create a separate record for a different scope."
+msgstr "Keep the SAP record scope fixed; create a separate record for a different scope."
+
+msgid "Maximum timeframe denominator (for example, 2)"
+msgstr "Maximum timeframe denominator (for example, 2)"
+
+msgid "Maximum timeframe multiplier"
+msgstr "Maximum timeframe multiplier"
+
+msgid "Maximum timeframe numerator (for example, 3)"
+msgstr "Maximum timeframe numerator (for example, 3)"
+
+msgid "Maximum timeframe standard"
+msgstr "Maximum timeframe standard"
+
+msgid "Measured standards met"
+msgstr "Measured standards met"
+
+msgid "Measured standards not met"
+msgstr "Measured standards not met"
+
+msgid "Met"
+msgstr "Met"
+
+msgid "Minimum completion pace"
+msgstr "Minimum completion pace"
+
+msgid "Minimum cumulative GPA"
+msgstr "Minimum cumulative GPA"
+
+msgid "No SAP records in this view."
+msgstr "No SAP records in this view."
+
+msgid "Not met"
+msgstr "Not met"
+
+msgid "Pace cannot exceed 100%; undergraduate maximum timeframe cannot exceed 150%."
+msgstr "Pace cannot exceed 100%; undergraduate maximum timeframe cannot exceed 150%."
+
+msgid "Pace denominator (for example, 3)"
+msgstr "Pace denominator (for example, 3)"
+
+msgid "Pace numerator (for example, 2)"
+msgstr "Pace numerator (for example, 2)"
+
+msgid "Program level"
+msgstr "Program level"
+
+msgid "Program pursuit"
+msgstr "Program pursuit"
+
+msgid "Provide SAP text within the stated limit; exclude private documents."
+msgstr "Provide SAP text within the stated limit; exclude private documents."
+
+msgid "Publish SAP policy"
+msgstr "Publish SAP policy"
+
+msgid "Published program length (credits)"
+msgstr "Published program length (credits)"
+
+msgid "Quarter credits"
+msgstr "Quarter credits"
+
+msgid "Record SAP assessment"
+msgstr "Record SAP assessment"
+
+msgid "Record a void only against an existing SAP assessment."
+msgstr "Record a void only against an existing SAP assessment."
+
+msgid "Replace voided assessment"
+msgstr "Replace voided assessment"
+
+msgid "Retained SAP revisions"
+msgstr "Retained SAP revisions"
+
+msgid "Retained policy publication"
+msgstr "Retained policy publication"
+
+msgid "Review SAP assessment"
+msgstr "Review SAP assessment"
+
+msgid "Review your recorded progress assessments. Contact the financial aid office about aid eligibility and next steps."
+msgstr "Review your recorded progress assessments. Contact the financial aid office about aid eligibility and next steps."
+
+msgid "Revise SAP policy"
+msgstr "Revise SAP policy"
+
+msgid "SAP policies"
+msgstr "SAP policies"
+
+msgid "SAP policy name"
+msgstr "SAP policy name"
+
+msgid "Satisfactory academic progress"
+msgstr "Satisfactory academic progress"
+
+msgid "Semester credits"
+msgstr "Semester credits"
+
+msgid "This SAP information is no longer available to your account."
+msgstr "This SAP information is no longer available to your account."
+
+msgid "Undergraduate"
+msgstr "Undergraduate"
+
+msgid "Use a complete cumulative review under the selected written policy, including applicable transfer work and periods without aid. Keep sensitive documents in the approved system; enter only a non-sensitive reference."
+msgstr "Use a complete cumulative review under the selected written policy, including applicable transfer work and periods without aid. Keep sensitive documents in the approved system; enter only a non-sensitive reference."
+
+msgid "Use a valid SAP review date."
+msgstr "Use a valid SAP review date."
+
+msgid "Use a whole number within the stated SAP limits."
+msgstr "Use a whole number within the stated SAP limits."
+
+msgid "Use no more than three decimal places."
+msgstr "Use no more than three decimal places."
+
+msgid "View SAP record"
+msgstr "View SAP record"
+
+msgid "Void mistaken assessment"
+msgstr "Void mistaken assessment"
+
+msgid "Voided assessment"
+msgstr "Voided assessment"

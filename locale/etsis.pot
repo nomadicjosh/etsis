@@ -16677,3 +16677,225 @@ msgstr ""
 #: src/Domain/Aid/ValueObject/AttendanceCosts.php:36
 msgid "Enter a valid attendance budget date."
 msgstr ""
+
+msgid "A SAP evaluation cannot have a future review date."
+msgstr ""
+
+msgid "A void must retain the original SAP facts and cannot void an already voided assessment."
+msgstr ""
+
+msgid "Additional measurements needed"
+msgstr ""
+
+msgid "Applicable SAP publication"
+msgstr ""
+
+msgid "Approved written policy reference"
+msgstr ""
+
+msgid "Assess documented cumulative GPA, completion pace and maximum timeframe using the published institutional policy."
+msgstr ""
+
+msgid "At least annually"
+msgstr ""
+
+msgid "Available for new assessments"
+msgstr ""
+
+msgid "Back to SAP assessments"
+msgstr ""
+
+msgid "Back to assessment"
+msgstr ""
+
+msgid "Back to degree progress"
+msgstr ""
+
+msgid "Back to student"
+msgstr ""
+
+msgid "Choose a current available policy for this pursuit, or retain its original policy when correcting."
+msgstr ""
+
+msgid "Choose a supported credit-based SAP policy scope."
+msgstr ""
+
+msgid "Complete cumulative review reference"
+msgstr ""
+
+msgid "Completed review period"
+msgstr ""
+
+msgid "Completion pace standard"
+msgstr ""
+
+msgid "Confirm SAP record"
+msgstr ""
+
+msgid "Confirm a complete cumulative review; completed credits cannot exceed attempted credits."
+msgstr ""
+
+msgid "Correct SAP assessment"
+msgstr ""
+
+msgid "Credit unit"
+msgstr ""
+
+msgid "Credits still required to finish"
+msgstr ""
+
+msgid "Cumulative attempted credits"
+msgstr ""
+
+msgid "Cumulative completed credits"
+msgstr ""
+
+msgid "Evaluate the completed review period using the retained SAP standards."
+msgstr ""
+
+msgid "Evaluation date"
+msgstr ""
+
+msgid "Evaluation frequency"
+msgstr ""
+
+msgid "Every payment period"
+msgstr ""
+
+msgid "GPA standard"
+msgstr ""
+
+msgid "Graduate"
+msgstr ""
+
+msgid "I reviewed all applicable enrollment periods and applied the written policy to transfers, repeats, withdrawals, incompletes and other coursework."
+msgstr ""
+
+msgid "Insufficient measurement"
+msgstr ""
+
+msgid "Keep the SAP record scope fixed; create a separate record for a different scope."
+msgstr ""
+
+msgid "Maximum timeframe denominator (for example, 2)"
+msgstr ""
+
+msgid "Maximum timeframe multiplier"
+msgstr ""
+
+msgid "Maximum timeframe numerator (for example, 3)"
+msgstr ""
+
+msgid "Maximum timeframe standard"
+msgstr ""
+
+msgid "Measured standards met"
+msgstr ""
+
+msgid "Measured standards not met"
+msgstr ""
+
+msgid "Met"
+msgstr ""
+
+msgid "Minimum completion pace"
+msgstr ""
+
+msgid "Minimum cumulative GPA"
+msgstr ""
+
+msgid "No SAP records in this view."
+msgstr ""
+
+msgid "Not met"
+msgstr ""
+
+msgid "Pace cannot exceed 100%; undergraduate maximum timeframe cannot exceed 150%."
+msgstr ""
+
+msgid "Pace denominator (for example, 3)"
+msgstr ""
+
+msgid "Pace numerator (for example, 2)"
+msgstr ""
+
+msgid "Program level"
+msgstr ""
+
+msgid "Program pursuit"
+msgstr ""
+
+msgid "Provide SAP text within the stated limit; exclude private documents."
+msgstr ""
+
+msgid "Publish SAP policy"
+msgstr ""
+
+msgid "Published program length (credits)"
+msgstr ""
+
+msgid "Quarter credits"
+msgstr ""
+
+msgid "Record SAP assessment"
+msgstr ""
+
+msgid "Record a void only against an existing SAP assessment."
+msgstr ""
+
+msgid "Replace voided assessment"
+msgstr ""
+
+msgid "Retained SAP revisions"
+msgstr ""
+
+msgid "Retained policy publication"
+msgstr ""
+
+msgid "Review SAP assessment"
+msgstr ""
+
+msgid "Review your recorded progress assessments. Contact the financial aid office about aid eligibility and next steps."
+msgstr ""
+
+msgid "Revise SAP policy"
+msgstr ""
+
+msgid "SAP policies"
+msgstr ""
+
+msgid "SAP policy name"
+msgstr ""
+
+msgid "Satisfactory academic progress"
+msgstr ""
+
+msgid "Semester credits"
+msgstr ""
+
+msgid "This SAP information is no longer available to your account."
+msgstr ""
+
+msgid "Undergraduate"
+msgstr ""
+
+msgid "Use a complete cumulative review under the selected written policy, including applicable transfer work and periods without aid. Keep sensitive documents in the approved system; enter only a non-sensitive reference."
+msgstr ""
+
+msgid "Use a valid SAP review date."
+msgstr ""
+
+msgid "Use a whole number within the stated SAP limits."
+msgstr ""
+
+msgid "Use no more than three decimal places."
+msgstr ""
+
+msgid "View SAP record"
+msgstr ""
+
+msgid "Void mistaken assessment"
+msgstr ""
+
+msgid "Voided assessment"
+msgstr ""

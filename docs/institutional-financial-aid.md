@@ -75,3 +75,7 @@ The [SBCTC institutional accounting manual](https://www.sbctc.edu/colleges-staff
 [ISIR intake and staff review](isir-intake.md) now documents the separate award-year private server-inbox workflow, with verified 2026–27 and 2027–28 layouts, explicit non-FTI field selection, shared background processing, deliberate existing-person matching, correction lineage and retained intake dispositions. It does not connect imported data to grant eligibility or authorize federal awards or disbursements.
 
 [Cost-of-attendance planning](cost-of-attendance.md) now provides published standard term budgets and retained student estimates/adjustments, with private owner views. These estimates do not determine federal eligibility, change billed charges or authorize an aid offer or disbursement. Qualified annual/program-specific budgets and federal packaging remain separate work.
+
+## Document SAP standards and measurements
+
+[Published SAP policies and documented assessments](satisfactory-academic-progress.md) provide reviewed cumulative GPA, exact completion pace and completion-within-timeframe comparisons for a specific pursuit and completed period. Corrections, voids and replacements preserve original evidence and standards; private owner views omit staff references/reasons. The measurements require a complete institutional review and are not inferred from degree progress. Warning, appeals/plans, required notices and general federal eligibility remain separate gates; institutional grant acceptance/disbursement is unchanged.

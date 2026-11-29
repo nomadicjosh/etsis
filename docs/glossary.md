@@ -523,3 +523,7 @@ An **FPS C flag** indicates an eligibility concern identified by federal process
 ### Aid award year
 
 An **aid award year** identifies a financial-aid application cycle, such as 2027–28. It is distinct from the current calendar year and the institution's academic terms. ISIR intake selects the award-year start explicitly (`2027` for 2027–28), and source observations, matching and intake decisions remain separate for each year. See [award-year intake](isir-intake.md#set-up-restricted-server-intake).
+
+### Satisfactory academic progress (SAP)
+
+**SAP** is the financial-aid progress review under the institution's written policy, including qualitative performance, completion pace and maximum timeframe. It is separate from academic standing and degree progress. An etSIS [documented SAP assessment](satisfactory-academic-progress.md) compares retained measurements with a published policy; a passing numeric result does not authorize aid or an appeal decision.

@@ -25,6 +25,7 @@ final class EventClassMap
     {
         return [
             \Domain\Tuition\Event\TuitionScheduleWasPublished::class,
+            \Domain\Aid\Event\SapAssessmentWasRecorded::class,
             \Domain\Aid\Event\AttendanceBudgetWasRecorded::class,
             \Domain\Aid\Event\AidFundWasPublished::class,
             \Domain\Aid\Event\AidPackageWasRecorded::class,

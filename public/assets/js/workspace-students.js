@@ -769,6 +769,8 @@ window.createWorkspaceStudents = function (ui) {
         });
         body.append(actions);
         const extra = [];
+        if (can('sis:aid:sap:read') && can('sis:student:read'))
+            extra.push(button(ui.sapLabels.title, () => ui.sapAssessments().list(id, back)));
         if (can('sis:student:read')) extra.push(button(ui.ceuLabels?.earned_records || 'Earned CEU records',
             () => window.createEarnedCeus({ node, request, task, openDrawer, labels: ui.ceuLabels }).records(id, back)));
 

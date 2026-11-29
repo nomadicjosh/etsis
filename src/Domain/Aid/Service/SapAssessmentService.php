@@ -1,0 +1,421 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Domain\Aid\Service;
+
+use Domain\Access\Repository\AccessRepository;
+use Domain\Admissions\Repository\AdmissionsRepository;
+use Domain\Aid\ValueObject\SapRules;
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Finance\ValueObject\LedgerSchema;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Persistence\UnitOfWork;
+use Domain\Shared\Security\StudentAccess;
+use Domain\Shared\Service\Clock;
+use Domain\Shared\Service\ReviewProof;
+use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Repository\StudentRecordRepository;
+use Domain\Student\Service\StudentProgramStatusLedger;
+
+use function Codefy\Framework\Helpers\trans;
+
+/** A documented assessment of institutional standards. No federal eligibility or award authorization. */
+final readonly class SapAssessmentService
+{
+    public const string READ = 'sis:aid:sap:read';
+    public const string MANAGE = 'sis:aid:sap:manage';
+    public const string EVALUATE = 'sis:aid:sap:evaluate';
+
+    public function __construct(
+        private SapAssessmentLedger $ledger,
+        private AdmissionsRepository $people,
+        private StudentRecordRepository $students,
+        private StudentProgramStatusLedger $programs,
+        private StudentAccess $access,
+        private AccessRepository $roles,
+        private UnitOfWork $transactions,
+        private AuditTrail $audit,
+        private Clock $clock,
+        private ReviewProof $proof,
+    ) {
+    }
+    private function actor(string $mode, ?string $duty = null, ?EntityId $expected = null): EntityId
+    {
+        $actor = $this->access->authenticatedUserId();
+        if ($mode === 'staff') {
+            foreach (array_unique([self::READ, 'sis:student:read', ...($duty === null ? [] : [$duty])]) as $p) {
+                if (
+                    $this->access->requirePermission($p)->value !== $actor->value ||
+                     !$this->roles->allows(
+                         $actor->value,
+                         $p
+                     )
+                ) {
+                    throw new AccessDeniedException();
+                }
+            }
+        } elseif ($mode !== 'owner' || $duty !== null) {
+            throw new AccessDeniedException();
+        }
+        if ($expected !== null && $expected->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        return $actor;
+    }
+    private function scope(EntityId $student, string $mode, EntityId $actor): array
+    {
+        $s = $this->people->student($student);
+        $p = $this->people->person($s->personId);
+        if ($p->ownerUserId === null || ($mode === 'owner' && $p->ownerUserId->value !== $actor->value)) {
+            throw new AccessDeniedException();
+        }
+        return ['student_id' => $student->value, 'person_id' => $p->id->value,
+            'owner_id' => $p->ownerUserId->value, 'identity' => [$p->identityVersion,
+                 $p->institutionalId->value, $p->givenName,
+                 $p->familyName]];
+    }
+    private function sources(?EntityId $id, ?EntityId $student, array $input, EntityId $actor): array
+    {
+        if ($student === null) {
+            LedgerSchema::keys($input, ['program_id', ...SapRules::POLICY]);
+            $program = $this->students->program(new EntityId($input['program_id']));
+            $old = $id === null ? null : $this->ledger->load($id);
+            $d = ['kind' => 'policy', 'program' => $old['definition']['program'] ?? $program] +
+            array_intersect_key($input, array_flip(SapRules::POLICY));
+            if ($d['program']['id'] !== $program['id']) {
+                throw new ConcurrentModificationException();
+            }
+            return [$d, LedgerSchema::hash($program)];
+        }
+        LedgerSchema::keys($input, ['pursuit_id', 'term_id',
+             'policy_id', 'policy_version', 'voided', ...SapRules::MEASURES]);
+        $scope = $this->scope($student, 'staff', $actor);
+        $a = $this->students->assignment(new EntityId($input['pursuit_id']));
+        if ($a->studentId->value !== $student->value) {
+            throw new AccessDeniedException();
+        }
+        $version = $this->programs->verify($a, new HistoryReadBudget());
+        $target = SapAssessmentLedger::studentId($a->id, new EntityId($input['term_id']));
+        $old = $this->ledger->load($target);
+        if ($old !== null && $old['definition']['kind'] !== 'student') {
+            throw new ConcurrentModificationException();
+        }
+        $p = $this->ledger->load(new EntityId($input['policy_id'])) ?? throw new RecordNotFoundException();
+        $publication = $p['history'][$input['policy_version'] - 1] ?? throw new RecordNotFoundException();
+        $policy = $publication['definition'];
+        $retained = $old !== null && $old['definition']['policy']['id'] === $p['id'] &&
+        $old['definition']['policy']['version'] === $input['policy_version'];
+        if (
+            $policy['kind'] !== 'policy' || $policy['program']['id'] !== $a->programId->value ||
+            (!$retained && (!$p['definition']['active'] || $input['policy_version'] !== $p['version']))
+        ) {
+            throw new \InvalidArgumentException(trans(
+                'Choose a current available policy for this pursuit, or retain its ' .
+                'original policy when correcting.'
+            ));
+        }
+        $term = $old['definition']['term'] ?? $this->ledger->records->term(new EntityId($input['term_id']));
+        $m = array_intersect_key($input, array_flip(SapRules::MEASURES));
+        if (!is_string($m['evaluated_on']) || $m['evaluated_on'] > $this->clock->now()->format('Y-m-d')) {
+            throw new \InvalidArgumentException(trans('A SAP evaluation cannot have a future review date.'));
+        }
+        $d = ['kind' => 'student', 'name' => $policy['name'], 'program' => $policy['program'],
+            'student_id' => $student->value, 'person_id' => $scope['person_id'], 'pursuit_id' => $a->id->value,
+            'term' => $term, 'policy' => ['id' => $p['id'], 'version' => $publication['version'],
+                'event_id' => $publication['event_id'], 'definition' => $policy],
+            'measures' => $m, 'voided' => $input['voided'],
+                 'result' => SapRules::calculate(
+                     $policy,
+                     $m,
+                     $input['voided']
+                 )];
+        return [$d, LedgerSchema::hash([$scope, $a->programId->value, $a->status, $version, $publication,
+            $p['version'], $term, $this->ledger->records->term(new EntityId($input['term_id']))])];
+    }
+    private function proposal(
+        ?EntityId $id,
+        int $version,
+        ?EntityId $student,
+        array $input,
+        string $reason,
+        EntityId $op
+    ): array {
+        SapRules::text($reason, 1000, multiline: true);
+        [$d, $basis] = $this->sources(
+            $id,
+            $student,
+            $input,
+            $this->actor('staff', $student === null ? self::MANAGE : self::EVALUATE)
+        );
+        SapRules::validate($d);
+        $target = $student === null ? ($id ?? $op) : SapAssessmentLedger::studentId(
+            new EntityId($d['pursuit_id']),
+            new EntityId($d['term']['id'])
+        );
+        if ($id !== null && $id->value !== $target->value) {
+            throw new ConcurrentModificationException();
+        }
+        $old = $this->ledger->load($target);
+        if (($old['version'] ?? 0) !== $version || $version >= 64) {
+            throw new ConcurrentModificationException();
+        }
+        SapRules::transition($old['definition'] ?? null, $d);
+        return ['id' => $target->value, 'version' => $version, 'definition' => $d, 'reason' => $reason,
+            'basis_hash' => $basis, 'input_hash' => LedgerSchema::hash($input)];
+    }
+    public function review(?EntityId $id, int $version, ?EntityId $student, array $input, string $reason): array
+    {
+        $actor = $this->actor('staff', $student === null ? self::MANAGE : self::EVALUATE);
+        return $this->transactions->run(function () use ($id, $version, $student, $input, $reason, $actor): array {
+            $op = EntityId::generate();
+            $p = $this->proposal($id, $version, $student, $input, $reason, $op);
+            $target = new EntityId($p['id']);
+            $this->audit->record($actor, 'sap_assessment.reviewed', $target);
+            $this->actor('staff', $student === null ? self::MANAGE : self::EVALUATE, $actor);
+            if (
+                LedgerSchema::hash($p) !== LedgerSchema::hash($this->proposal(
+                    $id,
+                    $version,
+                    $student,
+                    $input,
+                    $reason,
+                    $op
+                ))
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            return ['proposal' => $p, 'operation_id' => $op->value, 'review_token' => $this->proof->issue(
+                'sap_assessment',
+                $p['definition']['kind'],
+                $target,
+                $actor,
+                $op,
+                LedgerSchema::hash($p)
+            )];
+        });
+    }
+    public function confirm(
+        EntityId $id,
+        int $version,
+        ?EntityId $student,
+        array $input,
+        string $reason,
+        EntityId $op,
+        string $token
+    ): array {
+        $actor = $this->actor('staff', $student === null ? self::MANAGE : self::EVALUATE);
+        return $this->transactions->run(function () use (
+            $id,
+            $version,
+            $student,
+            $input,
+            $reason,
+            $op,
+            $token,
+            $actor
+): array {
+            $this->roles->lock();
+            $scope = $student === null ? null : $this->scope($student, 'staff', $actor);
+            if ($scope !== null) {
+                $this->people->lockPerson(new EntityId($scope['person_id']));
+                $this->students->lock($student);
+            }
+            $current = $this->ledger->load($id);
+            foreach ($current['history'] ?? [] as $old) {
+                if ($old['operation_id'] !== $op->value) {
+                    continue;
+                }
+                $d = $old['definition'];
+                if (
+                    $old['version'] !== $version + 1 || $old['actor_id'] !== $actor->value ||
+                    $old['reason'] !== $reason || $old['input_hash'] !== LedgerSchema::hash($input) ||
+                    ($student === null ? $d['kind'] !== 'policy' :
+                        ($d['kind'] !== 'student' || $d['student_id'] !== $student->value ||
+                             $d['person_id'] !== $scope['person_id']))
+                ) {
+                    throw new AccessDeniedException();
+                }
+                $p = ['id' => $id->value, 'version' => $version, 'definition' => $d, 'reason' => $reason,
+                    'basis_hash' => $old['basis_hash'], 'input_hash' => $old['input_hash']];
+                $this->proof->validate(
+                    $token,
+                    'sap_assessment',
+                    $d['kind'],
+                    $id,
+                    $actor,
+                    $op,
+                    LedgerSchema::hash($p),
+                    true
+                );
+                return ['id' => $id->value, 'version' => $old['version'], 'event_id' => $old['event_id']];
+            }
+            if ($student !== null) {
+                $this->ledger->records->lockTerm(new EntityId($input['term_id']));
+            }
+            $p = $this->proposal($id, $version, $student, $input, $reason, $op);
+            $kind = $p['definition']['kind'];
+            $this->proof->validate($token, 'sap_assessment', $kind, $id, $actor, $op, LedgerSchema::hash($p));
+            $saved = $this->ledger->record(
+                $id,
+                $p['definition'],
+                $version,
+                $p['basis_hash'],
+                $p['input_hash'],
+                new EventContext($actor, $this->clock->now(), $op, reason: $reason)
+            );
+            $this->audit->record($actor, 'sap_assessment.recorded', $id);
+            $this->actor('staff', $student === null ? self::MANAGE : self::EVALUATE, $actor);
+            $this->proof->validate($token, 'sap_assessment', $kind, $id, $actor, $op, LedgerSchema::hash($p));
+            [$d, $basis] = $this->sources($id, $student, $input, $actor);
+            if (
+                LedgerSchema::hash($d) !== LedgerSchema::hash($p['definition']) ||
+                $this->ledger->load($id)['version'] !== $saved['version'] ||
+                $basis !== $p['basis_hash']
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            if ($student !== null && $scope !== $this->scope($student, 'staff', $actor)) {
+                throw new ConcurrentModificationException();
+            }
+            return $saved;
+        });
+    }
+    private function authorizedRecord(
+        EntityId $id,
+        string $mode,
+        EntityId $actor,
+        ?HistoryReadBudget $budget = null
+    ): array {
+        $budget ??= new HistoryReadBudget(maximumEvents: 2048, maximumBytes: 4194304, maximumMilliseconds: 2000);
+        $r = $this->ledger->load($id, $budget) ?? throw new RecordNotFoundException();
+        $d = $r['definition'];
+        if ($d['kind'] === 'student') {
+            $scope = $this->scope(new EntityId($d['student_id']), $mode, $actor);
+            $a = $this->students->assignment(new EntityId($d['pursuit_id']));
+            $this->programs->verify($a, $budget ?? new HistoryReadBudget());
+            if (
+                $a->studentId->value !== $scope['student_id'] || $d['person_id'] !== $scope['person_id'] ||
+                $a->programId->value !== $d['program']['id']
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $policies = [];
+            foreach ($r['history'] as $h) {
+                $source = $h['definition']['policy'];
+                $policy = $policies[$source['id']] ??= $this->ledger->load(new EntityId($source['id']), $budget);
+                $pub = $policy['history'][$source['version'] - 1] ?? throw new CorruptHistoryException();
+                if ($pub['event_id'] !== $source['event_id'] || $pub['definition'] !== $source['definition']) {
+                    throw new CorruptHistoryException();
+                }
+            }
+        } elseif ($mode === 'owner') {
+            throw new AccessDeniedException();
+        }
+        return $r;
+    }
+    private function output(array $r, string $mode): array
+    {
+        if ($mode === 'staff') {
+            return $r;
+        }
+        $history = array_map(static function (array $h): array {
+            $d = $h['definition'];
+            $policy = $d['policy']['definition'];
+            unset($policy['policy_reference'], $policy['active'], $policy['program']);
+            $m = $d['measures'];
+            unset($m['evidence_reference'], $m['complete_review']);
+            return ['version' => $h['version'], 'recorded_at' => $h['recorded_at'], 'name' => $d['name'],
+                'program' => $d['program'], 'term' => $d['term'], 'measures' => $m, 'result' => $d['result'],
+                'standards' => $policy, 'voided' => $d['voided']];
+        }, $r['history']);
+        return ['id' => $r['id'], 'current' => $history[count($history) - 1], 'history' => $history];
+    }
+    public function show(EntityId $id, string $mode = 'staff'): array
+    {
+        $actor = $this->actor($mode);
+        return $this->transactions->run(function () use ($id, $mode, $actor): array {
+            $r = $this->authorizedRecord($id, $mode, $actor);
+            $this->audit->record($actor, 'sap_assessment.read', $id);
+            $this->actor($mode, expected: $actor);
+            if ($r !== $this->authorizedRecord($id, $mode, $actor)) {
+                throw new ConcurrentModificationException();
+            }
+            return $this->output($r, $mode);
+        });
+    }
+    public function index(?EntityId $student = null, ?EntityId $after = null, string $mode = 'staff'): array
+    {
+        $actor = $this->actor($mode);
+        if ($mode === 'owner' && $student === null) {
+            throw new AccessDeniedException();
+        }
+        return $this->transactions->run(function () use ($student, $after, $mode, $actor): array {
+            $scope = $student === null ? null : $this->scope($student, $mode, $actor);
+            $rows = $this->ledger->records->page($student, $after);
+            $budget = new HistoryReadBudget(maximumEvents: 5120, maximumBytes: 4194304, maximumMilliseconds: 3000);
+            $items = [];
+            foreach (array_slice($rows, 0, 20) as $row) {
+                $r = $this->authorizedRecord(new EntityId($row['id']), $mode, $actor, $budget);
+                $d = $r['definition'];
+                if ($student === null ? $d['kind'] !== 'policy' : $d['student_id'] !== $student->value) {
+                    throw new CorruptHistoryException();
+                }
+                $items[] = $this->output($r, $mode);
+            }
+            $this->audit->record($actor, 'sap_assessment.list_read', $student ?? $actor);
+            $this->actor($mode, expected: $actor);
+            if (
+                $rows !== $this->ledger->records->page($student, $after) ||
+                ($student !== null && $scope !== $this->scope($student, $mode, $actor))
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            foreach ($items as $item) {
+                if (
+                    $item !== $this->output($this->authorizedRecord(
+                        new EntityId($item['id']),
+                        $mode,
+                        $actor,
+                        $budget
+                    ), $mode)
+                ) {
+                    throw new ConcurrentModificationException();
+                }
+            }
+            return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+        });
+    }
+    public function choices(string $kind, ?EntityId $student = null, ?EntityId $after = null): array
+    {
+        $actor = $this->actor('staff');
+        return $this->transactions->run(function () use ($kind, $student, $after, $actor): array {
+            $scope = $student === null ? null : $this->scope($student, 'staff', $actor);
+            $rows = $this->ledger->records->choices($kind, $student, $after);
+            $items = array_slice($rows, 0, 20);
+            if ($kind === 'pursuits') {
+                $budget = new HistoryReadBudget(maximumEvents: 2560, maximumBytes: 4194304, maximumMilliseconds: 2000);
+                foreach ($items as &$item) {
+                    $a = $this->students->assignment(new EntityId($item['id']));
+                    $this->programs->verify($a, $budget);
+                    $item['program'] = $this->students->program($a->programId);
+                }
+                unset($item);
+            }
+            $this->audit->record($actor, 'sap_assessment.choices_read', $student ?? $actor);
+            $this->actor('staff', expected: $actor);
+            if (
+                $rows !== $this->ledger->records->choices($kind, $student, $after) ||
+                ($student !== null && $scope !== $this->scope($student, 'staff', $actor))
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+        });
+    }
+}

@@ -1469,6 +1469,12 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/sis/isir/{id}/review/', [$isir, 'review'])->name('sis.isir.review');
     $router->map(['POST'], '/sis/isir/{id}/confirm/', [$isir, 'confirm'])->name('sis.isir.confirm');
     $aid = \Application\Http\Controller\AidController::class;
+    $sap = \Application\Http\Controller\SapAssessmentController::class;
+    $router->map(['GET'], '/sis/sap-assessments/', [$sap, 'index'])->name('sis.sap_assessments');
+    $router->map(['GET'], '/sis/sap-assessments/choices/', [$sap, 'choices'])->name('sis.sap_assessments.choices');
+    $router->map(['POST'], '/sis/sap-assessments/review/', [$sap, 'review'])->name('sis.sap_assessments.review');
+    $router->map(['POST'], '/sis/sap-assessments/confirm/', [$sap, 'confirm'])->name('sis.sap_assessments.confirm');
+    $router->map(['GET'], '/sis/sap-assessments/{id}/', [$sap, 'show'])->name('sis.sap_assessments.show');
     $costs = \Application\Http\Controller\AttendanceBudgetController::class;
     $router->map(['GET'], '/sis/attendance-budgets/', [$costs, 'index'])->name('sis.attendance_budgets');
     $router->map(['GET'], '/sis/attendance-budgets/terms/', [$costs, 'terms'])->name('sis.attendance_budgets.terms');
