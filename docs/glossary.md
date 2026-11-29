@@ -547,3 +547,7 @@ A published program-wide set of inclusive review-period-end windows, each retain
 ### SAP progression band
 
 Published cumulative attempted- or completed-credit thresholds that change the applicable minimum cumulative GPA and completion pace. The base standards apply below the first boundary. Credit bands do not establish academic years. See [progression standards](sap-policy-schedules-and-progression.md#publish-progression-standards).
+
+### Statement accounting certification
+
+An attributed complete-payout accounting review that retains every supported inventory entry, its accepted reconciliation/journal and the bank payout match. It preserves earlier facts through reopening and does not post money or certify an entire provider account. See [statement certification](statement-accounting-certification.md).

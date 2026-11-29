@@ -5,6 +5,39 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'close_retained' => trans('View retained certification'),
+    'close_current' => trans('Back to current certification'),
+    'close_historical' => trans(
+        'Viewing an earlier accounting certification. Review the latest status before taking action.'
+    ),
+    'close_source_revision' => trans('Retained reconciliation revision'),
+    'close_proposed' => trans('Proposed statement accounting decision'),
+    'close_title' => trans('Statement accounting certification'),
+    'close_open' => trans('View statement certification'),
+    'close_certify' => trans('Certify complete statement accounting'),
+    'close_reopen' => trans('Reopen statement accounting review'),
+    'close_none' => trans('No statement accounting certification has been recorded.'),
+    'close_certified' => trans('Complete statement accounting certified'),
+    'close_reopened' => trans('Accounting review reopened'),
+    'close_stale' => trans('Accounting sources changed. Review and reopen this certification before certifying again.'),
+    'close_help' => trans(
+        'Certification verifies every supported inventory entry, its accepted ' .
+        'reconciliation and journal, and the matched bank payout. It preserves the ' .
+        'original review and posts no money. It does not certify a complete provider ' .
+        'account statement.'
+    ),
+    'close_attest' => trans(
+        'I reviewed the entire payout inventory, its accounting sources and the ' .
+        'actual bank match, including possible earlier manual entries.'
+    ),
+    'close_history' => trans('Retained accounting certifications and reopenings'),
+    'close_back' => trans('Back to statement certification'),
+    'close_back_statement' => trans('Back to working statement'),
+    'close_reason' => trans('Private certification or reopening reason'),
+    'close_review' => trans('Review statement accounting decision'),
+    'close_confirm' => trans('Confirm statement accounting decision'),
+    'close_count' => trans('Entries in the complete review'),
+    'close_checked' => trans('Accounting checked on'),
     "statements" => trans("Automatic payout statements"),
     "statement_connection" => trans("Statement payment connection"),
     "statement_help" => trans(

@@ -582,6 +582,11 @@ try {
                 static fn() => $settlementFixture->g->campus->cipher
             );
             require __DIR__ . '/ProcessorStatementBootChecks.php';
+            $sourceCorrection = $settlementFixture->service->reviewCorrection(
+                \Domain\Payments\ValueObject\SettlementSchema::id($settlementFixture->source), 1,
+                '2026-08-10', 'Fictional reset for independent HTTP acceptance.'
+            );
+            $settlementFixture->service->confirm($sourceCorrection['review_token']);
             require __DIR__ . '/SettlementBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-payer-payments') {

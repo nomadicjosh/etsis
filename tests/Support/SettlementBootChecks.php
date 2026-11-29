@@ -85,7 +85,7 @@ if (
 }
 $c = $decode(
     $teachingPost("/sis/settlements/" . $accepted["id"] . "/correct/", [
-        "version" => 1,
+        "version" => $record["version"],
         "posted_on" => "2026-08-10",
         "reason" => "Fictional reviewed HTTP settlement offset.",
     ]),

@@ -76,6 +76,10 @@ final readonly class HistoricalSchemaRegistry
                 'type' => 'aid_package', 'root' => \Domain\Aid\AidPackage::class,
                 'fields' => \Domain\Aid\AidPackage::FIELDS,
             ],
+            \Domain\Payments\Event\StatementCertificationWasRecorded::class => [
+                'type' => 'statement_certification', 'root' => \Domain\Payments\StatementCertification::class,
+                'fields' => \Domain\Payments\StatementCertification::FIELDS,
+            ],
             \Domain\Payments\Event\ProcessorSettlementWasRecorded::class => [
                 'type' => 'processor_settlement', 'root' => \Domain\Payments\ProcessorSettlement::class,
                 'fields' => \Domain\Payments\ProcessorSettlement::FIELDS,
@@ -786,6 +790,8 @@ final readonly class HistoricalSchemaRegistry
                 \Domain\Aid\Event\AidFundWasPublished::class => \Domain\Aid\AidFund::validate($payload),
                 \Domain\Aid\Event\IsirActionWasRecorded::class => \Domain\Aid\IsirApplication::validate($payload),
                 \Domain\Aid\Event\AidPackageWasRecorded::class => \Domain\Aid\AidPackage::validate($payload),
+                \Domain\Payments\Event\StatementCertificationWasRecorded::class =>
+                \Domain\Payments\StatementCertification::validate($payload),
                 \Domain\Payments\Event\ProcessorSettlementWasRecorded::class =>
                 \Domain\Payments\ProcessorSettlement::validate($payload),
                 \Domain\Payments\Event\PayerLinkWasRecorded::class => \Domain\Payments\PayerLink::validate($payload),
@@ -1377,6 +1383,7 @@ final readonly class HistoricalSchemaRegistry
                     \Domain\Aid\Event\AidPackageWasRecorded::class,
                     \Domain\Aid\Event\IsirActionWasRecorded::class,
                     \Domain\Payments\Event\ProcessorSettlementWasRecorded::class,
+                    \Domain\Payments\Event\StatementCertificationWasRecorded::class,
                     \Domain\Payments\Event\PayerLinkWasRecorded::class,
                     \Domain\Payments\Event\PaymentCheckoutWasStarted::class,
                     \Domain\Tuition\Event\PaymentPlanRequestWasRecorded::class,
@@ -2267,6 +2274,7 @@ final readonly class HistoricalSchemaRegistry
             \Domain\Aid\AidPackage::class => 'aid_package',
             \Domain\Aid\IsirApplication::class => 'isir_application',
             \Domain\Payments\ProcessorSettlement::class => 'processor_settlement',
+            \Domain\Payments\StatementCertification::class => 'statement_certification',
             \Domain\Payments\PayerLink::class => 'payer_link',
             \Domain\Payments\PaymentCheckout::class => 'payment_checkout',
             \Domain\Tuition\PaymentPlanRequest::class => 'payment_plan_request',
@@ -2349,6 +2357,7 @@ final readonly class HistoricalSchemaRegistry
             'aid_package' => new \Domain\Aid\ValueObject\AidPackageId($id),
             'isir_application' => new \Domain\Aid\ValueObject\IsirApplicationId($id),
             'processor_settlement' => new \Domain\Payments\ValueObject\ProcessorSettlementId($id),
+            'statement_certification' => new \Domain\Payments\ValueObject\StatementCertificationId($id),
             'payer_link' => new \Domain\Payments\ValueObject\PayerLinkId($id),
             'payment_checkout' => new \Domain\Payments\ValueObject\PaymentCheckoutId($id),
             'payment_plan_request' => new \Domain\Tuition\ValueObject\PaymentPlanRequestId($id),

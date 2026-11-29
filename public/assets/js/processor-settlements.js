@@ -169,6 +169,7 @@ window.createProcessorSettlements = function (ui) {
         if (!body.isConnected) return;
         const d = r.definition;
         body.append(text(d.action === "correct" ? L.corrected : L.reconcile), sourceDetails(d.source), definitionDetails(d, r.lines), card(L.reason, text(r.reason)));
+        if (r.statement_close_id) body.append(button(L.close_open, () => certification(r.statement_close_id, () => record(id, back)), 'clipboard-check'));
         if (d.journal_id) body.append(button(L.journal, () => ui.openRecord("journals", { id: d.journal_id, currency: d.source.currency },
             { backLabel: L.back_record, back: () => record(id, back) }), "journal-text"));
         if (r.history?.length > 1) {
@@ -234,6 +235,7 @@ window.createProcessorSettlements = function (ui) {
         text(L[`statement_job_${r.job.state}`] || L.statement_job_attention)),
         controls(button(L.statement_refresh, () => statement(id, back, offset), 'arrow-clockwise')));
         if (r.phase === 'complete') {
+            if (r.close_id) body.append(button(L.close_open, () => certification(r.close_id, () => statement(id, back, offset), r), 'clipboard-check'));
             body.append(card(L.statement_totals, text(`${L.net}: ${money(r.net_minor, r.payout.currency)}`),
                 text(`${L.statement_payout_total}: ${money(r.payout.amount_minor, r.payout.currency)}`), text(L.statement_match_help)));
             const entry = (title, match, reference, kind, row = null) => card(title,
@@ -265,6 +267,69 @@ window.createProcessorSettlements = function (ui) {
             panel.append(controls(cancel, confirm)); body.append(panel); cancel.focus();
         }, 'trash');
         body.append(remove);
+    }
+    function closeSummary(r, proposed = false) {
+        return card(proposed ? L.close_proposed : r.action === 'certify' ? L.close_certified : L.close_reopened,
+            text(r.payout.payout_id), text(`${L.currency}: ${r.payout.currency}`),
+            text(`${L.statement_payout_total}: ${money(r.payout.amount_minor, r.payout.currency)}`),
+            text(`${L.close_count}: ${r.row_count}`), ...(r.checked_on ? [text(`${L.close_checked}: ${r.checked_on}`)] : []));
+    }
+    async function certification(id, back, working = null, offset = 0, revision = null) {
+        const body = surface(L.close_title), again = () => certification(id, back, working, offset, revision);
+        body.append(button(working ? L.close_back_statement : L.back_record, back, 'arrow-left'), text(L.close_help));
+        const r = await call(body, `/sis/statement-certifications/${encodeURIComponent(id)}/?offset=${offset}${revision === null ? "" : `&revision=${revision}`}`);
+        if (!body.isConnected) return;
+        const selected = r.selected || r.current;
+        if (r.is_latest === false) body.append(node('p', { class: 'alert alert-info', role: 'status' }, L.close_historical),
+            button(L.close_current, () => certification(id, back, working), 'arrow-left'));
+        if (selected) {
+            body.append(closeSummary(selected));
+            if (selected.action === 'certify' && !r.source_current) body.append(node('p', { class: 'alert alert-warning', role: 'status' }, L.close_stale));
+            if (r.bank_id) body.append(button(L.statement_bank, () => record(r.bank_id, again), 'bank'));
+            for (const item of r.items) body.append(card(item.row.transaction_id,
+                text(money(item.row.net_minor, item.row.currency)), text(`${L.close_source_revision}: ${item.settlement_version}`),
+                button(L.view, () => record(item.settlement_id, again), 'journal-check')));
+        } else body.append(text(L.close_none));
+        if (offset > 0) body.append(button(L.statement_previous, () => certification(id, back, working, offset - 20, revision), 'chevron-left'));
+        if (r.next_offset !== null) body.append(button(L.more, () => certification(id, back, working, r.next_offset, revision), 'chevron-right'));
+        if (r.is_latest !== false && (r.current?.action === 'certify' || working)) body.append(button(r.current?.action === 'certify' ? L.close_reopen : L.close_certify,
+            () => closeDecision(id, r, working, again), 'clipboard-check'));
+        const history = node('details', { class: 'card card-body bg-white border mt-3' },
+            node('summary', { class: 'fw-semibold' }, L.close_history));
+        for (const h of [...r.history].reverse()) history.append(closeSummary(h), text(`${h.version} · ${h.recorded_at}`), text(h.reason),
+            ...(h.action === 'certify' && h.version !== r.selected_version ? [button(`${L.close_retained} ${h.version}`,
+                () => certification(id, back, working, 0, h.version), 'clock-history')] : []));
+        body.append(history);
+    }
+    function closeDecision(id, record, working, back) {
+        const action = record.current?.action === 'certify' ? 'reopen' : 'certify';
+        const body = surface(action === 'certify' ? L.close_certify : L.close_reopen);
+        const form = node('form', { class: 'card card-body bg-white border' });
+        body.append(button(L.close_back, back, 'arrow-left'), text(L.close_help), form);
+        const reason = field(form, 'reason', L.close_reason, '', 'textarea'); reason.maxLength = 1000;
+        const key = `statement-close-${++serial}`, attested = node('input', { id: key, type: 'checkbox', required: true, class: 'form-check-input' });
+        form.append(node('div', { class: 'form-check mb-3' }, attested, node('label', { for: key, class: 'form-check-label' }, L.close_attest)));
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.close_review);
+        const panel = node('div', { class: 'mt-3', 'aria-live': 'polite' }); form.append(submit); body.append(panel);
+        let generation = 0;
+        const clear = () => { ++generation; panel.replaceChildren(); };
+        form.addEventListener('input', clear); form.addEventListener('change', clear);
+        form.addEventListener('submit', e => { e.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const data = { id, version: record.version, action, statement_id: action === 'certify' ? working.id : null,
+                    statement_version: action === 'certify' ? working.version : null, reason: reason.value, attested: attested.checked };
+                const n = ++generation; panel.replaceChildren();
+                const r = await call(body, '/sis/statement-certifications/review/', 'POST', data);
+                if (!body.isConnected || n !== generation) return;
+                panel.append(closeSummary(r.proposal, true), text(reason.value), button(L.close_confirm, async () => {
+                    if (n !== generation) return;
+                    try {
+                        await call(body, '/sis/statement-certifications/confirm/', 'POST', { ...data, operation_id: r.operation_id, review_token: r.review_token });
+                        if (body.isConnected) await back();
+                    } catch (error) { clear(); throw error; }
+                }, 'check2-circle'));
+            }, submit);
+        });
     }
     return { open, record };
 };

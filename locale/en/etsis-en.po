@@ -9860,3 +9860,96 @@ msgstr "Use nonnegative values with at most three decimal places."
 
 msgid "View program SAP schedule"
 msgstr "View program SAP schedule"
+
+msgid "A required statement journal is missing or reversed. Review its accounting first."
+msgstr "A required statement journal is missing or reversed. Review its accounting first."
+
+msgid "Accounting checked on"
+msgstr "Accounting checked on"
+
+msgid "Accounting review reopened"
+msgstr "Accounting review reopened"
+
+msgid "Accounting sources changed. Review and reopen this certification before certifying again."
+msgstr "Accounting sources changed. Review and reopen this certification before certifying again."
+
+msgid "Back to statement certification"
+msgstr "Back to statement certification"
+
+msgid "Back to working statement"
+msgstr "Back to working statement"
+
+msgid "Certification verifies every supported inventory entry, its accepted reconciliation and journal, and the matched bank payout. It preserves the original review and posts no money. It does not certify a complete provider account statement."
+msgstr "Certification verifies every supported inventory entry, its accepted reconciliation and journal, and the matched bank payout. It preserves the original review and posts no money. It does not certify a complete provider account statement."
+
+msgid "Certify complete statement accounting"
+msgstr "Certify complete statement accounting"
+
+msgid "Complete statement accounting certified"
+msgstr "Complete statement accounting certified"
+
+msgid "Confirm statement accounting decision"
+msgstr "Confirm statement accounting decision"
+
+msgid "Confirm the complete accounting review before continuing."
+msgstr "Confirm the complete accounting review before continuing."
+
+msgid "Entries in the complete review"
+msgstr "Entries in the complete review"
+
+msgid "Every statement entry must have one exact supported accounting source."
+msgstr "Every statement entry must have one exact supported accounting source."
+
+msgid "I reviewed the entire payout inventory, its accounting sources and the actual bank match, including possible earlier manual entries."
+msgstr "I reviewed the entire payout inventory, its accounting sources and the actual bank match, including possible earlier manual entries."
+
+msgid "No statement accounting certification has been recorded."
+msgstr "No statement accounting certification has been recorded."
+
+msgid "Private certification or reopening reason"
+msgstr "Private certification or reopening reason"
+
+msgid "Proposed statement accounting decision"
+msgstr "Proposed statement accounting decision"
+
+msgid "Provide a concise private accounting review reason."
+msgstr "Provide a concise private accounting review reason."
+
+msgid "Reopen statement accounting review"
+msgstr "Reopen statement accounting review"
+
+msgid "Resolve every statement entry and the bank payout before certifying accounting."
+msgstr "Resolve every statement entry and the bank payout before certifying accounting."
+
+msgid "Retained accounting certifications and reopenings"
+msgstr "Retained accounting certifications and reopenings"
+
+msgid "Review statement accounting decision"
+msgstr "Review statement accounting decision"
+
+msgid "Statement accounting certification"
+msgstr "Statement accounting certification"
+
+msgid "The complete statement and bank payout amounts must agree."
+msgstr "The complete statement and bank payout amounts must agree."
+
+msgid "Use a complete bounded statement for accounting certification."
+msgstr "Use a complete bounded statement for accounting certification."
+
+msgid "Use the completed current statement inventory."
+msgstr "Use the completed current statement inventory."
+
+msgid "View statement certification"
+msgstr "View statement certification"
+
+msgid "Back to current certification"
+msgstr "Back to current certification"
+
+msgid "Retained reconciliation revision"
+msgstr "Retained reconciliation revision"
+
+msgid "View retained certification"
+msgstr "View retained certification"
+
+msgid "Viewing an earlier accounting certification. Review the latest status before taking action."
+msgstr "Viewing an earlier accounting certification. Review the latest status before taking action."

@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { workspaceTool, chooseAction } = require('./support/workspace-actions.cjs');
 const id = n => String(n).padStart(26, '0');
-async function fixture(page, kind = 'payment_fee') {
+async function fixture(page, kind = 'payment_fee', certifiable = false) {
     const asset = { id: id(1), code: 'CLEAR', title: 'Fictional clearing', kind: 'asset', currency: 'USD' };
     const expense = { id: id(2), code: 'COST', title: 'Fictional cost', kind: 'expense', currency: 'USD' };
     const bank = { id: id(3), code: 'BANK', title: 'Fictional bank', kind: 'asset', currency: 'USD' };
@@ -10,7 +10,7 @@ async function fixture(page, kind = 'payment_fee') {
         fee_minor: 300, net_minor: 9700, payout_minor: 0, created_on: '2026-08-10', available_on: '2026-08-12' };
     if (kind === 'payout') Object.assign(source, { gross_minor: -9700, fee_minor: 0, net_minor: -9700, payout_minor: 9700 });
     const state = { calls: [], errors: [], source, asset, expense, bank, stale: false, denied: false, saved: false, late: false, version: 1,
-        statement: false, complete: false, stopped: false };
+        close: null, closeHistory: [], closeVersion: 0, sourceCurrent: true, statement: false, complete: false, stopped: false };
     page.on('pageerror', e => state.errors.push(e.message));
     const lines = d => d.source.kind === 'payout' ? [{ account_id: bank.id, minor: 9700 }, { account_id: asset.id, minor: -9700 }]
         : [{ account_id: expense.id, minor: d.action === 'correct' ? -300 : 300 }, { account_id: asset.id, minor: d.action === 'correct' ? 300 : -300 }];
@@ -18,18 +18,34 @@ async function fixture(page, kind = 'payment_fee') {
         const req = route.request(), u = new URL(req.url()), path = u.pathname;
         const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : {};
         state.calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
-        if ((path.startsWith('/sis/settlements/') || path.startsWith('/sis/processor-statements/')) && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
+        if ((path.startsWith('/sis/settlements/') || path.startsWith('/sis/processor-statements/') || path.startsWith('/sis/statement-certifications/')) && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
         let result = { items: [], next_after: null };
         if (path === '/sis/processor-statements/start/') { state.statement = true; result = { id: id(30), job: { id: id(31), state: 'queued' } }; }
         else if (path === '/sis/processor-statements/') result = { items: state.statement ? [{ id: id(30), payout_id: 'po_fictional', phase: state.complete ? 'complete' : 'collecting' }] : [], next_after: null };
         else if (path === `/sis/processor-statements/${id(30)}/remove/`) { state.statement = false; result = { removed: true }; }
         else if (path === `/sis/imports/jobs/${id(31)}/cancel/`) { state.stopped = true; result = { id: id(31), state: 'cancelled' }; }
         else if (path === `/sis/processor-statements/${id(30)}/`) result = { id: id(30), version: 3, connection_id: id(10), payout_id: 'po_fictional',
-            phase: state.complete ? 'complete' : 'collecting', row_count: state.complete ? 2 : 0, checked: state.complete ? 2 : 0,
+            phase: state.complete ? 'complete' : 'collecting', close_id: id(40), row_count: state.complete ? (certifiable ? 1 : 2) : 0, checked: state.complete ? (certifiable ? 1 : 2) : 0,
             net_minor: 9700, payout: { currency: 'USD', amount_minor: 9700 }, bank_match: { state: 'unmatched', id: null }, next_offset: null,
             job: { id: id(31), state: state.stopped ? 'cancelled' : state.complete ? 'completed' : 'queued' },
             items: state.complete ? [{ ...source, transaction_id: 'txn_fictional', type: 'charge', match: { state: 'unmatched', id: null } },
                 { ...source, transaction_id: 'txn_refund', type: 'refund', match: { state: 'unsupported', id: null } }] : [] };
+        else if (path === '/sis/statement-certifications/review/') {
+            state.closePreview = { action: data.action, payout: { currency: 'USD', payout_id: 'po_fictional', amount_minor: 9700 },
+                row_count: data.action === 'certify' ? 1 : 0, checked_on: data.action === 'certify' ? '2026-08-12' : null };
+            result = { proposal: state.closePreview, operation_id: id(41), review_token: 'fictional-statement-close-proof' };
+        } else if (path === '/sis/statement-certifications/confirm/') {
+            if (state.stale) { state.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional source changed.' } }); }
+            state.close = state.closePreview; ++state.closeVersion;
+            state.closeHistory.push({ ...state.close, version: state.closeVersion, reason: 'Fictional retained certification reason.', recorded_at: '2026-08-12' });
+            result = { id: id(40), version: state.closeVersion };
+        } else if (path === `/sis/statement-certifications/${id(40)}/`) {
+            const revision = Number(u.searchParams.get('revision') || state.closeVersion);
+            result = { id: id(40), version: state.closeVersion, current: state.close,
+                selected: state.closeHistory.find(h => h.version === revision) || null,
+                selected_version: revision, is_latest: revision === state.closeVersion,
+                source_current: state.sourceCurrent, history: state.closeHistory, items: [], bank_id: null, next_offset: null };
+        }
         else if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/settlements/connections/') result = { items: [{ id: id(10), name: 'Fictional tuition', currency: 'USD', live: false, asset }], next_after: null };
         else if (path === '/sis/settlements/accounts/') result = { items: u.searchParams.get('kind') === 'expense' ? [expense] : [asset, bank], next_after: null };
@@ -169,4 +185,64 @@ test('offset review and access-loss handling use the same protected record flow'
     await page.getByRole('button', { name: 'Confirm reconciliation', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Reconciliation access is unavailable.');
     await expect(page.getByRole('button', { name: 'Confirm reconciliation', exact: true })).toHaveCount(0); expect(state.errors).toEqual([]);
+});
+
+async function closeDraft(page) {
+    await page.getByLabel('Private certification or reopening reason', { exact: true }).fill('Fictional reviewed whole-statement accounting.');
+    await page.getByLabel('I reviewed the entire payout inventory', { exact: false }).check();
+}
+async function openClose(page) {
+    const state = await fixture(page, 'payment_fee', true); await queueStatement(page); state.complete = true;
+    await page.getByRole('button', { name: 'Refresh statement and matches', exact: true }).click();
+    await page.getByRole('button', { name: 'View statement certification', exact: true }).click();
+    await page.getByRole('button', { name: 'Certify complete statement accounting', exact: true }).click();
+    await closeDraft(page); return state;
+}
+test('staff certifies whole accounting, sees changed sources and reopens with contextual return', async ({ page }) => {
+    const state = await openClose(page);
+    await page.getByRole('button', { name: 'Review statement accounting decision', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm statement accounting decision', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Complete statement accounting certified', exact: true }).first()).toBeVisible();
+    state.sourceCurrent = false;
+    await page.getByRole('button', { name: 'Back to working statement', exact: true }).click();
+    await page.getByRole('button', { name: 'View statement certification', exact: true }).click();
+    await expect(page.getByText('Accounting sources changed.', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Reopen statement accounting review', exact: true }).click();
+    await closeDraft(page);
+    await page.getByRole('button', { name: 'Review statement accounting decision', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm statement accounting decision', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Accounting review reopened', exact: true }).first()).toBeVisible();
+    await page.getByText('Retained accounting certifications and reopenings', { exact: true }).click();
+    await page.getByRole('button', { name: 'View retained certification 1', exact: true }).click();
+    await expect(page.getByText('Viewing an earlier accounting certification.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reopen statement accounting review', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Back to current certification', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Accounting review reopened', exact: true }).first()).toBeVisible();
+    const calls = state.calls.filter(c => c.path === '/sis/statement-certifications/confirm/');
+    expect(calls[0].data.statement_id).toBe(id(30)); expect(calls[0].csrf).toBeTruthy();
+    expect(calls[1].data.statement_id).toBeNull(); expect(state.errors).toEqual([]);
+});
+test('certification drafts invalidate, preserve stale input and clear after access loss', async ({ page }) => {
+    const state = await openClose(page);
+    await page.getByRole('button', { name: 'Review statement accounting decision', exact: true }).click();
+    await page.getByLabel('Private certification or reopening reason', { exact: true }).fill('Fictional changed certification.');
+    await expect(page.getByRole('button', { name: 'Confirm statement accounting decision', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review statement accounting decision', exact: true }).click(); state.stale = true;
+    await page.getByRole('button', { name: 'Confirm statement accounting decision', exact: true }).click();
+    await expect(page.getByLabel('Private certification or reopening reason', { exact: true })).toHaveValue('Fictional changed certification.');
+    await expect(page.getByRole('button', { name: 'Confirm statement accounting decision', exact: true })).toHaveCount(0);
+    state.denied = true;
+    await page.getByRole('button', { name: 'Review statement accounting decision', exact: true }).click();
+    await expect(page.getByLabel('Private certification or reopening reason', { exact: true })).toHaveCount(0);
+    expect(state.errors).toEqual([]);
+});
+test('complete accounting review reflows and supports keyboard review on narrow screens', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 850 }); const state = await openClose(page);
+    const review = page.getByRole('button', { name: 'Review statement accounting decision', exact: true });
+    await review.focus(); await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Confirm statement accounting decision', exact: true })).toBeVisible();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.ETSIS_CLOSE_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_CLOSE_SCREENSHOT });
+    expect(state.errors).toEqual([]);
 });

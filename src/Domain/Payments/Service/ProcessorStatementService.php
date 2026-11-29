@@ -188,64 +188,7 @@ final readonly class ProcessorStatementService
 
     private function match(array $row, array $payout, bool $bank = false): array
     {
-        if (
-            !$bank &&
-            ($row["converted"] ||
-                !in_array(
-                    $row["type"],
-                    ["charge", "stripe_fee", "stripe_fx_fee", "tax_fee"],
-                    true,
-                ))
-        ) {
-            return ["state" => "unsupported", "id" => null];
-        }
-        $id = SettlementSchema::id(
-            array_replace($payout, [
-                "transaction_id" => $row["transaction_id"],
-            ]),
-        );
-        $record = $this->settlements->load($id);
-        if ($record === null) {
-            return ["state" => "unmatched", "id" => null];
-        }
-        if ($record["definition"]["action"] !== "reconcile") {
-            return ["state" => "offset", "id" => $id->value];
-        }
-        $s = $record["definition"]["source"];
-        $same =
-        $s["merchant"] === $payout["merchant"] &&
-        $s["live"] === $payout["live"] &&
-        $s["provider"] === "stripe";
-        if ($bank) {
-            $same =
-            $same &&
-            $s["kind"] === "payout" &&
-            $s["payout_id"] === $payout["payout_id"] &&
-            $s["payout_minor"] === $payout["amount_minor"] &&
-            $s["currency"] === $payout["currency"];
-        } else {
-            foreach (
-                [
-                    "source_id",
-                    "transaction_id",
-                    "currency",
-                    "gross_minor",
-                    "fee_minor",
-                    "net_minor",
-                    "created_on",
-                    "available_on",
-                ] as $key
-            ) {
-                $same = $same && $s[$key] === $row[$key];
-            }
-            $same =
-            $same &&
-            $s["kind"] ===
-            ($row["type"] === "charge"
-            ? "payment_fee"
-            : "provider_fee");
-        }
-        return ["state" => $same ? "matched" : "different", "id" => $id->value];
+        return StatementAccountingSources::match($this->settlements, $row, $payout, $bank);
     }
 
     public function show(EntityId $id, int $offset = 0): array
@@ -275,6 +218,8 @@ final readonly class ProcessorStatementService
                         true,
                     )
                     : null,
+            "close_id" => $p["payout"] === null ? null :
+                \Domain\Payments\ValueObject\StatementCloseRules::id($p["payout"])->value,
             "job" => $this->imports->status(new EntityId($p["job_id"])),
         ];
         $this->actor($actor);

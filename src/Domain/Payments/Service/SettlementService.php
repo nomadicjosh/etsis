@@ -194,6 +194,8 @@ final readonly class SettlementService
     {
         $actor = $this->actor();
         $result = $this->settlements->load($id) ?? throw new DomainException();
+        $result['statement_close_id'] = $result['definition']['source']['kind'] === 'payout'
+        ? \Domain\Payments\ValueObject\StatementCloseRules::id($result['definition']['source'])->value : null;
         $result["history"] = $this->settlements->history($id);
         if (count($result["history"]) !== $result["version"]) {
             throw new ConcurrentModificationException();

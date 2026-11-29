@@ -1505,6 +1505,13 @@ return static function (Psr7Router $router): void {
     $router->map(['GET'], '/sis/aid/packages/{id}/', [$aid, 'show'])->name('sis.aid.show');
     $router->map(['POST'], '/sis/aid/packages/{id}/review/', [$aid, 'review'])->name('sis.aid.review');
     $router->map(['POST'], '/sis/aid/confirm/', [$aid, 'confirm'])->name('sis.aid.confirm');
+    $certifications = \Application\Http\Controller\StatementCertificationController::class;
+    $router->map(['POST'], '/sis/statement-certifications/review/', [$certifications, 'review'])
+        ->name('sis.statement_certifications.review');
+    $router->map(['POST'], '/sis/statement-certifications/confirm/', [$certifications, 'confirm'])
+        ->name('sis.statement_certifications.confirm');
+    $router->map(['GET'], '/sis/statement-certifications/{id}/', [$certifications, 'show'])
+        ->name('sis.statement_certifications.show');
     $statements = \Application\Http\Controller\ProcessorStatementController::class;
     $router->map(['GET'], '/sis/processor-statements/', [$statements, 'directory'])
         ->name('sis.processor-statements.directory');

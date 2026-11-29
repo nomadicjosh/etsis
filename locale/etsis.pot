@@ -17748,3 +17748,96 @@ msgstr ""
 
 msgid "View program SAP schedule"
 msgstr ""
+
+msgid "A required statement journal is missing or reversed. Review its accounting first."
+msgstr ""
+
+msgid "Accounting checked on"
+msgstr ""
+
+msgid "Accounting review reopened"
+msgstr ""
+
+msgid "Accounting sources changed. Review and reopen this certification before certifying again."
+msgstr ""
+
+msgid "Back to statement certification"
+msgstr ""
+
+msgid "Back to working statement"
+msgstr ""
+
+msgid "Certification verifies every supported inventory entry, its accepted reconciliation and journal, and the matched bank payout. It preserves the original review and posts no money. It does not certify a complete provider account statement."
+msgstr ""
+
+msgid "Certify complete statement accounting"
+msgstr ""
+
+msgid "Complete statement accounting certified"
+msgstr ""
+
+msgid "Confirm statement accounting decision"
+msgstr ""
+
+msgid "Confirm the complete accounting review before continuing."
+msgstr ""
+
+msgid "Entries in the complete review"
+msgstr ""
+
+msgid "Every statement entry must have one exact supported accounting source."
+msgstr ""
+
+msgid "I reviewed the entire payout inventory, its accounting sources and the actual bank match, including possible earlier manual entries."
+msgstr ""
+
+msgid "No statement accounting certification has been recorded."
+msgstr ""
+
+msgid "Private certification or reopening reason"
+msgstr ""
+
+msgid "Proposed statement accounting decision"
+msgstr ""
+
+msgid "Provide a concise private accounting review reason."
+msgstr ""
+
+msgid "Reopen statement accounting review"
+msgstr ""
+
+msgid "Resolve every statement entry and the bank payout before certifying accounting."
+msgstr ""
+
+msgid "Retained accounting certifications and reopenings"
+msgstr ""
+
+msgid "Review statement accounting decision"
+msgstr ""
+
+msgid "Statement accounting certification"
+msgstr ""
+
+msgid "The complete statement and bank payout amounts must agree."
+msgstr ""
+
+msgid "Use a complete bounded statement for accounting certification."
+msgstr ""
+
+msgid "Use the completed current statement inventory."
+msgstr ""
+
+msgid "View statement certification"
+msgstr ""
+
+msgid "Back to current certification"
+msgstr ""
+
+msgid "Retained reconciliation revision"
+msgstr ""
+
+msgid "View retained certification"
+msgstr ""
+
+msgid "Viewing an earlier accounting certification. Review the latest status before taking action."
+msgstr ""

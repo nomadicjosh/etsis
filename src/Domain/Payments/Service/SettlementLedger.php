@@ -74,9 +74,9 @@ final readonly class SettlementLedger
         ];
     }
 
-    public function history(EntityId $id): array
+    public function history(EntityId $id, ?\Domain\Shared\EventSourcing\HistoryReadBudget $budget = null): array
     {
-        $budget = new \Domain\Shared\EventSourcing\HistoryReadBudget(
+        $budget ??= new \Domain\Shared\EventSourcing\HistoryReadBudget(
             maximumEvents: 64,
             maximumBytes: 1048576,
             maximumMilliseconds: 1500,
