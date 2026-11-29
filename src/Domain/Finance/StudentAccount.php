@@ -169,6 +169,9 @@ final class StudentAccount extends EventSourcedAggregate
     {
         $old = $this->captureStates[$progress['payment_id']] ?? throw new DomainException('Unknown capture.');
         if ($old['state'] === $progress['state'] && $old['received_minor'] === $progress['received_minor']) {
+            if (isset($progress['intent']) && ($old['intent'] ?? null) !== $progress['intent']) {
+                throw new DomainException(trans('The bank payment intent changed.'));
+            }
             return;
         }
         \Domain\Payments\ValueObject\CaptureState::advance($this->captureStates, $progress);
@@ -186,6 +189,8 @@ final class StudentAccount extends EventSourcedAggregate
                 new EntityId($plan['owner_id']),
                 gatewayReceipt: new \Domain\Finance\ValueObject\GatewayReceipt($plan['receipt'])
             );
+        } elseif ($progress['state'] === 'returned') {
+            $this->reverse(new EntityId($old['plan']['payment_id']), new EntityId($old['plan']['owner_id']));
         }
     }
 
@@ -193,16 +198,28 @@ final class StudentAccount extends EventSourcedAggregate
     {
         \Domain\Payments\ValueObject\CaptureState::assertBudget($this->captureStates, $this->balance->minor);
         foreach ($this->captureStates as $id => $state) {
-            if ($state['state'] !== 'paid') {
+            if (!in_array($state['state'], ['paid', 'returned', 'return_review', 'return_pending'], true)) {
                 continue;
             }
             $entry = $this->operations[$id] ?? null;
             if (
                 $entry === null || $entry['type'] !== 'payment' || $entry['minor'] !== $state['received_minor']
                 || ($this->gatewayReceipts[$id] ?? null)?->values() !== $state['plan']['receipt']
+                || ($state['state'] === 'returned' && !isset($this->reversedOperations[$id]))
             ) {
                 throw new DomainException('The capture completion is missing its exact financial receipt.');
             }
+        }
+    }
+
+    /** Do not use a receipt's apparent credit while its verified bank return awaits financial posting. */
+    private function assertBankReturnsPosted(?EntityId $reversal = null): void
+    {
+        if ($reversal !== null && ($this->captureStates[$reversal->value]['state'] ?? null) === 'returned') {
+            return;
+        }
+        if (array_any($this->captureStates, static fn(array $s): bool => $s['state'] === 'return_pending')) {
+            throw new \Domain\Payments\Exception\CapturePendingException();
         }
     }
 
@@ -431,6 +448,7 @@ final class StudentAccount extends EventSourcedAggregate
 
     public function postingBalance(EntryType $type, Money $amount, ?RefundAllocation $allocation = null): Money
     {
+        $this->assertBankReturnsPosted();
         if ($type === EntryType::ChargeCredit) {
             throw new DomainException("A charge credit requires its original charge and a reviewed instruction.");
         }
@@ -664,6 +682,7 @@ final class StudentAccount extends EventSourcedAggregate
 
     public function reversalBalance(EntityId $operation, bool $aidReturn = false): Money
     {
+        $this->assertBankReturnsPosted($operation);
         if (isset($this->aidReceipts[$operation->value]) && !$aidReturn) {
             throw new DomainException(trans(
                 'Return institutional aid through its original package.'
@@ -776,6 +795,7 @@ final class StudentAccount extends EventSourcedAggregate
 
     public function creditBalance(EntityId $source, Money $amount): Money
     {
+        $this->assertBankReturnsPosted();
         if (!$this->canCreditCharge($source)) {
             throw new ValidationException([
                 [
@@ -937,6 +957,7 @@ final class StudentAccount extends EventSourcedAggregate
 
     public function correctedBalance(EntityId $source, Money $amount, ?RefundAllocation $allocation): Money
     {
+        $this->assertBankReturnsPosted();
         if (!$this->canCorrectAmount($source)) {
             throw new ValidationException([
                 [

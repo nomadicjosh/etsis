@@ -8,6 +8,7 @@ interface GatewayClient
 {
     /** Return only the authenticated merchant identifier; never retain an upstream response. */
     public function merchant(#[\SensitiveParameter] string $secret): string;
+    public function bankReady(#[\SensitiveParameter] string $secret): bool;
     /** @return array{session:string,url:string} */
     public function checkout(#[\SensitiveParameter] array $binding, string $baseUrl): array;
     public function inspect(#[\SensitiveParameter] array $binding, string $session): array;

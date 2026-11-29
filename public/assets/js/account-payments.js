@@ -86,10 +86,15 @@ window.createAccountPayments = function (ui) {
         body.append(actions(button(r.url ? L.regenerate : L.create, () => review("regenerate"), "link-45deg"),
             ...(r.url ? [button(L.revoke, () => review("revoke"), "x-circle")] : [])), preview);
     }
-    async function ownerPay(account, payment, term, back, pending = null) {
+    async function ownerPay(account, payment, term, back, pending = null, available = null) {
         const body = ui.open(L.payment_title); if (back) body.append(button(L.back, back, "arrow-left"));
         body.append(card(term, text(`${L.due}: ${money(Number(account.balance_minor), account.currency)}`)));
         if (pending) {
+            if (pending.can_resume === false) {
+                const heading = pending.state === 'reserved' ? L.bank_reserved : L[pending.state] || L.processing;
+                body.append(card(heading, text(money(pending.amount_minor, account.currency)), text(L.payment_wait_help)));
+                return;
+            }
             body.append(card(L.resume, text(money(pending.amount_minor, account.currency)), text(L.resume_help),
                 button(L.continue, async () => {
                     const r = await request('/portal/api/payments/checkout/', "POST", { account_id: account.id, resume: true });
@@ -97,7 +102,8 @@ window.createAccountPayments = function (ui) {
                 }, "shield-lock")));
             return;
         }
-        checkoutForm(body, { currency: account.currency, available_minor: Number(account.balance_minor) }, choices => request('/portal/api/payments/checkout/', "POST", { ...choices, payment_id: payment, account_id: account.id }));
+        if (available === 0) { body.append(text(L.payment_wait_help)); return; }
+        checkoutForm(body, { currency: account.currency, available_minor: available ?? Number(account.balance_minor) }, choices => request('/portal/api/payments/checkout/', "POST", { ...choices, payment_id: payment, account_id: account.id }));
     }
     function receiptCards(rows) { return (rows || []).map(r => card(L[r.role], text(L[r.status]))); }
     return { link, ownerPay, checkoutForm, receiptCards, money, button, card, text, redirect };

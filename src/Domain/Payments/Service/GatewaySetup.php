@@ -21,6 +21,8 @@ use Domain\Payments\Exception\GatewaySetupException;
 use DomainException;
 use InvalidArgumentException;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Reviewed operational configuration. Credentials are never returned in a browser review token. */
 final readonly class GatewaySetup
 {
@@ -264,6 +266,13 @@ final readonly class GatewaySetup
         }
         $currency = $i['currency'];
         new Money(0, $currency);
+        $collection = $i['collection'] ?? $previous['collection'] ?? 'card';
+        if (!in_array($collection, ['card', 'ach'], true) || ($collection === 'ach' && $currency !== 'USD')) {
+            throw new InvalidArgumentException(trans('Choose cards, or ACH bank debits in USD.'));
+        }
+        if ($previous !== null && ($previous['collection'] ?? 'card') !== $collection) {
+            throw new InvalidArgumentException(trans('Create a separate connection to change its collection method.'));
+        }
         $secret = $i['secret'] === '' ? ($previous['secret'] ?? '') : $i['secret'];
         $webhook = $i['webhook'] === '' ? ($previous['webhook'] ?? '') : $i['webhook'];
         try {
@@ -273,6 +282,11 @@ final readonly class GatewaySetup
         }
         $merchant = $previous !== null && $secret === $previous['secret']
         ? $previous['merchant'] : $this->client->merchant($secret);
+        if ($collection === 'ach' && $i['enabled'] && !$this->client->bankReady($secret)) {
+            throw new DomainException(trans(
+                'Enable ACH debit capability on this Stripe merchant before enabling bank payments.'
+            ));
+        }
         if (
             $previous !== null && ($previous['merchant'] !== $merchant || $previous['live'] !== $i['live']
             || $previous['currency'] !== $currency)
@@ -287,7 +301,8 @@ final readonly class GatewaySetup
         $data = ['id' => $old['id'] ?? EntityId::generate()->value, 'version' => $i['version'] + 1,
             'name' => $name, 'provider' => 'stripe', 'merchant' => $merchant, 'live' => $i['live'],
             'currency' => $currency, 'enabled' => $i['enabled'], 'asset' => $asset,
-            'secret' => $secret, 'webhook' => $webhook];
+            'secret' => $secret, 'webhook' => $webhook,
+            ...($collection === 'ach' ? ['collection' => 'ach'] : [])];
         return ['data' => $data, 'old' => $this->fingerprint($old), 'asset' => $asset];
     }
 
@@ -303,6 +318,9 @@ final readonly class GatewaySetup
                 ?? throw new RecordNotFoundException());
         if ($connection !== null) {
             $d = $this->configuration->connection($connection);
+            if (($d['collection'] ?? 'card') === 'ach' && $i['purpose'] !== 'account') {
+                throw new InvalidArgumentException(trans('Bank debits are available only for term-account payments.'));
+            }
             if (!$d['enabled'] || $d['currency'] !== $i['currency'] || (!$d['live'] && !$this->policy->allowTest())) {
                 throw new DomainException('Choose an enabled connection in this currency and permitted mode.');
             }

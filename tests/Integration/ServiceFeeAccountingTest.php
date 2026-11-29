@@ -205,7 +205,8 @@ final class ServiceFeeAccountingTest extends TestCase
                 $g->gateway,
                 $g->campus->cipher,
                 $s->transactions,
-                $s->clock
+                $s->clock,
+                $g->campus->captureLedger($g->gateway)
             ),
             $s->admissions,
             $s->access,
@@ -323,7 +324,8 @@ final class ServiceFeeAccountingTest extends TestCase
                 $g->gateway,
                 $g->campus->cipher,
                 $s->transactions,
-                $s->clock
+                $s->clock,
+                $g->campus->captureLedger($g->gateway)
             ),
             $s->admissions,
             $s->access,

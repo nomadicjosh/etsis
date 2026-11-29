@@ -5,6 +5,15 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'collection' => trans('Collection method'),
+    'card' => trans('Credit and debit cards'),
+    'ach' => trans('ACH bank debit · USD term accounts'),
+    'ach_usd' => trans('Use USD for an ACH bank-debit connection.'),
+    'ach_help' => trans(
+        'Choose a separate ACH connection for USD term-account payments. Stripe must have active ACH capability. '
+        . 'Bank details, verification and authorization stay in hosted checkout. '
+        . 'Pending debits reserve the account balance until the provider confirms success or failure.'
+    ),
     'title' => trans('Payment gateways'),
     'kicker' => trans('Student accounts · Payment setup'),
     'intro' => trans(
@@ -72,7 +81,7 @@ return [
     'edit' => trans('Edit connection'),
     'more_actions' => trans('More connection actions'),
     'connection_help' => trans(
-        'Use a separate connection for each merchant, currency and live/test mode. Changing ' .
+        'Use a separate connection for each merchant, currency, collection method and live/test mode. Changing ' .
         'credentials or the clearing account affects future checkouts after review.'
     ),
     'choose_asset' => trans('Choose a classified asset account'),
@@ -85,7 +94,12 @@ return [
     ),
     'webhook_help' => trans(
         'Configure the Stripe endpoint at /portal/payments/webhook/ for ' .
-        'checkout.session.completed and checkout.session.async_payment_succeeded.'
+        'checkout.session.completed, checkout.session.async_payment_succeeded, ' .
+        'checkout.session.async_payment_failed and checkout.session.expired.'
+    ),
+    'bank_webhook_help' => trans(
+        'For ACH returns, also subscribe to charge.dispute.created, charge.dispute.closed ' .
+        'and charge.dispute.funds_withdrawn.'
     ),
     'route_help' => trans(
         'Select a connection for this purpose and currency. Removing an assignment stops new ' .

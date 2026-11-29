@@ -16,6 +16,8 @@ use DomainException;
 use InvalidArgumentException;
 use Throwable;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class ConfiguredPaymentGateway implements PaymentGateway
 {
     public function __construct(
@@ -111,6 +113,11 @@ final readonly class ConfiguredPaymentGateway implements PaymentGateway
         return $this->client->inspect($this->operationalBinding($record), $record['session_id']);
     }
 
+    public function collection(array $record): string
+    {
+        return $this->configuration->binding($record)['capture'] === 'bank_debit' ? 'ach' : 'card';
+    }
+
     public function perform(array $record, array $plan): void
     {
         $this->client->perform($this->operationalBinding($record), $plan);
@@ -134,22 +141,49 @@ final readonly class ConfiguredPaymentGateway implements PaymentGateway
                 throw new InvalidArgumentException();
             }
             $hint = json_decode($body, true, 24, JSON_THROW_ON_ERROR);
+            $type = $hint['type'] ?? null;
             if (
-                !in_array(
-                    $hint['type'] ?? null,
-                    ['checkout.session.completed', 'checkout.session.async_payment_succeeded',
-                    'checkout.session.expired'],
-                    true
-                )
+                in_array($type, ['charge.dispute.created', 'charge.dispute.closed',
+                'charge.dispute.funds_withdrawn'], true)
+            ) {
+                $intent = $hint['data']['object']['payment_intent'] ?? '';
+                if (!is_string($intent)) {
+                    throw new InvalidArgumentException();
+                }
+                $rows = $this->payments->forIntent($intent);
+                if (count($rows) > 2) {
+                    throw new InvalidArgumentException();
+                }
+                foreach ($rows as $row) {
+                    try {
+                        return $this->verifyRecord($body, $signature, $row);
+                    } catch (InvalidArgumentException) {
+                        // Only a signature from this retained merchant/mode can select its candidate.
+                    }
+                }
+                throw new InvalidArgumentException();
+            }
+            if (
+                !in_array($type, ['checkout.session.completed', 'checkout.session.async_payment_succeeded',
+                'checkout.session.async_payment_failed', 'checkout.session.expired'], true)
             ) {
                 return null;
             }
             $id = new EntityId($hint['data']['object']['client_reference_id'] ?? '');
             $row = $this->payments->find($id) ?? throw new InvalidArgumentException();
-            $binding = $this->configuration->binding($row);
+            return $this->verifyRecord($body, $signature, $row);
         } catch (Throwable) {
             throw new InvalidArgumentException('Invalid payment notification.');
         }
+    }
+
+    private function verifyRecord(
+        #[\SensitiveParameter] string $body,
+        #[\SensitiveParameter] string $signature,
+        #[\SensitiveParameter] array $row
+    ): ?array {
+        $id = new EntityId($row['id']);
+        $binding = $this->configuration->binding($row);
         $c = $binding['connection'];
         if (!$c['live'] && !$this->policy->allowTest()) {
             throw new InvalidArgumentException('Test payments cannot post in this installation.');
@@ -183,6 +217,13 @@ final readonly class ConfiguredPaymentGateway implements PaymentGateway
         }
         if ($confirmation === null) {
             return null;
+        }
+        if (isset($confirmation['intent'])) {
+            if ($binding['capture'] !== 'bank_debit' || ($row['provider_intent'] ?? null) !== $confirmation['intent']) {
+                throw new InvalidArgumentException(trans('The bank return does not match its checkout.'));
+            }
+            return ['payment' => $id->value, 'session' => $row['session_id'],
+                'minor' => (int) $row['amount_minor'], 'currency' => $row['currency']];
         }
         if (
             $confirmation['payment'] !== $id->value || $confirmation['connection_id'] !== $c['id']

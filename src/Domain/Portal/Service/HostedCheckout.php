@@ -23,6 +23,7 @@ final readonly class HostedCheckout
         private MessageCipher $cipher,
         private UnitOfWork $transactions,
         private Clock $clock,
+        private \Domain\Payments\Service\CaptureLedger $captures,
     ) {
     }
     public function open(array $record): string
@@ -30,6 +31,7 @@ final readonly class HostedCheckout
         $id = new EntityId($record["id"]);
         if (!empty($record["encrypted_url"])) {
             $this->transactions->run(fn() => $this->payments->wake($id, $this->clock->now()->getTimestamp()));
+            $this->admitBank($record);
             return $this->cipher->open($record["encrypted_url"]);
         }
         if (
@@ -62,6 +64,19 @@ final readonly class HostedCheckout
             );
             $this->payments->wake($id, $this->clock->now()->getTimestamp());
         });
+        $this->admitBank($this->payments->find($id) ?? throw new \DomainException(trans('Unknown attached checkout.')));
         return $session["url"];
+    }
+
+    private function admitBank(array $record): void
+    {
+        if ($this->gateway->collection($record) === 'ach') {
+            $state = $this->captures->reserveBank($record);
+            if ($state['state'] !== 'reserved' || $state['plan']['minor'] !== (int) $record['amount_minor']) {
+                throw new \DomainException(trans(
+                    'This bank checkout cannot collect its original amount. Review payment activity.'
+                ));
+            }
+        }
     }
 }

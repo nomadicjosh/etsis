@@ -10674,3 +10674,175 @@ msgstr "Complete the current ISIR intake and person review first."
 #: src/Domain/Aid/Service/AttendanceBudgetService.php:159
 msgid "Explicitly retain or withdraw the current financial-need review."
 msgstr "Explicitly retain or withdraw the current financial-need review."
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:8
+msgid "Collection method"
+msgstr "Collection method"
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:9
+msgid "Credit and debit cards"
+msgstr "Credit and debit cards"
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:10
+msgid "ACH bank debit · USD term accounts"
+msgstr "ACH bank debit · USD term accounts"
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:11
+msgid "Use USD for an ACH bank-debit connection."
+msgstr "Use USD for an ACH bank-debit connection."
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:13
+msgid "Choose a separate ACH connection for USD term-account payments. Stripe must have active ACH capability. Bank details, verification and authorization stay in hosted checkout. Pending debits reserve the account balance until the provider confirms success or failure."
+msgstr "Choose a separate ACH connection for USD term-account payments. Stripe must have active ACH capability. Bank details, verification and authorization stay in hosted checkout. Pending debits reserve the account balance until the provider confirms success or failure."
+
+#: resources/views/shared/payment-activity-labels.php:8
+msgid "ACH bank debit"
+msgstr "ACH bank debit"
+
+#: resources/views/shared/payment-activity-labels.php:9
+#: resources/views/shared/payment-sharing-labels.php:8
+msgid "Bank checkout reserved · No money recorded"
+msgstr "Bank checkout reserved · No money recorded"
+
+#: resources/views/shared/payment-activity-labels.php:10
+#: resources/views/shared/payment-sharing-labels.php:9
+msgid "Bank checkout ended or debit failed · No money recorded"
+msgstr "Bank checkout ended or debit failed · No money recorded"
+
+#: resources/views/shared/payment-activity-labels.php:11
+#: resources/views/shared/payment-sharing-labels.php:10
+msgid "Bank payment processing · No money recorded"
+msgstr "Bank payment processing · No money recorded"
+
+#: resources/views/shared/payment-activity-labels.php:12
+#: resources/views/shared/payment-sharing-labels.php:11
+msgid "Bank payment returned · Original receipt reversed"
+msgstr "Bank payment returned · Original receipt reversed"
+
+#: resources/views/shared/payment-activity-labels.php:13
+#: resources/views/shared/payment-sharing-labels.php:12
+msgid "Bank return verified · Awaiting reversal posting"
+msgstr "Bank return verified · Awaiting reversal posting"
+
+#: resources/views/shared/payment-activity-labels.php:14
+#: resources/views/shared/payment-sharing-labels.php:13
+msgid "Bank-return reconciliation required"
+msgstr "Bank-return reconciliation required"
+
+#: resources/views/shared/payment-activity-labels.php:16
+msgid "Bank payments can take several business days. A pending debit does not clear the bill. A verified bank return preserves the original receipt and records its reversal."
+msgstr "Bank payments can take several business days. A pending debit does not clear the bill. A verified bank return preserves the original receipt and records its reversal."
+
+#: resources/views/shared/payment-activity-labels.php:22
+msgid "Online payments are recorded only after server verification. Cards use authorization and capture; bank debits reserve the amount while processing."
+msgstr "Online payments are recorded only after server verification. Cards use authorization and capture; bank debits reserve the amount while processing."
+
+#: resources/views/shared/payment-sharing-labels.php:15
+msgid "Bank payments can take several business days. Pending debits reserve this amount until verified. A bank return preserves and reverses the original payment."
+msgstr "Bank payments can take several business days. Pending debits reserve this amount until verified. A bank return preserves and reverses the original payment."
+
+#: resources/views/shared/payment-sharing-labels.php:19
+msgid "A payment is being verified. Check Payment activity before starting another payment."
+msgstr "A payment is being verified. Check Payment activity before starting another payment."
+
+#: resources/views/shared/payment-sharing-labels.php:85
+msgid "Payment details are entered on the secure provider page. Bank payments can take several business days; the SIS records a payment only after server verification."
+msgstr "Payment details are entered on the secure provider page. Bank payments can take several business days; the SIS records a payment only after server verification."
+
+#: src/Domain/Finance/StudentAccount.php:173
+#: src/Domain/Payments/Service/CaptureLedger.php:170
+msgid "The bank payment intent changed."
+msgstr "The bank payment intent changed."
+
+#: src/Domain/Payments/Service/CaptureLedger.php:130
+msgid "A bank reservation requires a retained account checkout."
+msgstr "A bank reservation requires a retained account checkout."
+
+#: src/Domain/Payments/Service/CaptureLedger.php:136
+msgid "The bank checkout changed."
+msgstr "The bank checkout changed."
+
+#: src/Domain/Payments/Service/GatewayConfiguration.php:82
+msgid "ACH connections require USD."
+msgstr "ACH connections require USD."
+
+#: src/Domain/Payments/Service/GatewayConfiguration.php:169
+#: src/Domain/Payments/Service/GatewaySetup.php:322
+msgid "Bank debits are available only for term-account payments."
+msgstr "Bank debits are available only for term-account payments."
+
+#: src/Domain/Payments/Service/GatewaySetup.php:271
+msgid "Choose cards, or ACH bank debits in USD."
+msgstr "Choose cards, or ACH bank debits in USD."
+
+#: src/Domain/Payments/Service/GatewaySetup.php:274
+msgid "Create a separate connection to change its collection method."
+msgstr "Create a separate connection to change its collection method."
+
+#: src/Domain/Payments/Service/GatewaySetup.php:287
+msgid "Enable ACH debit capability on this Stripe merchant before enabling bank payments."
+msgstr "Enable ACH debit capability on this Stripe merchant before enabling bank payments."
+
+#: src/Domain/Payments/Service/PaymentReceiptService.php:181
+msgid "This payment was subsequently returned by the bank. Review the current account for its reversal status."
+msgstr "This payment was subsequently returned by the bank. Review the current account for its reversal status."
+
+#: src/Domain/Payments/ValueObject/CaptureState.php:71
+msgid "Invalid retained bank payment intent."
+msgstr "Invalid retained bank payment intent."
+
+#: src/Domain/Portal/Service/HostedCheckout.php:67
+msgid "Unknown attached checkout."
+msgstr "Unknown attached checkout."
+
+#: src/Domain/Portal/Service/HostedCheckout.php:77
+msgid "This bank checkout cannot collect its original amount. Review payment activity."
+msgstr "This bank checkout cannot collect its original amount. Review payment activity."
+
+#: src/Infrastructure/Payments/ConfiguredPaymentGateway.php:220
+msgid "The bank return does not match its checkout."
+msgstr "The bank return does not match its checkout."
+
+#: src/Infrastructure/Payments/StripeBankDebit.php:21
+msgid "The bank payment method does not match its checkout."
+msgstr "The bank payment method does not match its checkout."
+
+#: src/Infrastructure/Payments/StripeBankDebit.php:43
+msgid "The bank receipt could not be authenticated."
+msgstr "The bank receipt could not be authenticated."
+
+#: src/Infrastructure/Payments/StripeGatewayClient.php:72
+msgid "Bank debits require a USD term-account checkout."
+msgstr "Bank debits require a USD term-account checkout."
+
+#: src/Infrastructure/Payments/StripeGatewayClient.php:179
+msgid "Bank-return verification is temporarily unavailable."
+msgstr "Bank-return verification is temporarily unavailable."
+
+#: src/Infrastructure/Payments/StripeGatewayClient.php:197
+msgid "Bank debits must never use a card capture command."
+msgstr "Bank debits must never use a card capture command."
+
+#: src/Infrastructure/Payments/StripeGatewayClient.php:254
+msgid "Invalid bank-return notification."
+msgstr "Invalid bank-return notification."
+
+#: src/Infrastructure/Persistence/Repository/SqlPaymentRepository.php:35
+msgid "Unknown checkout."
+msgstr "Unknown checkout."
+
+#: src/Infrastructure/Persistence/Repository/SqlPaymentRepository.php:40
+msgid "The retained bank intent changed."
+msgstr "The retained bank intent changed."
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:84
+msgid "Use a separate connection for each merchant, currency, collection method and live/test mode. Changing credentials or the clearing account affects future checkouts after review."
+msgstr "Use a separate connection for each merchant, currency, collection method and live/test mode. Changing credentials or the clearing account affects future checkouts after review."
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:96
+msgid "Configure the Stripe endpoint at /portal/payments/webhook/ for checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed and checkout.session.expired."
+msgstr "Configure the Stripe endpoint at /portal/payments/webhook/ for checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed and checkout.session.expired."
+
+#: resources/views/backend/workspace/payment-gateway-labels.php:101
+msgid "For ACH returns, also subscribe to charge.dispute.created, charge.dispute.closed and charge.dispute.funds_withdrawn."
+msgstr "For ACH returns, also subscribe to charge.dispute.created, charge.dispute.closed and charge.dispute.funds_withdrawn."

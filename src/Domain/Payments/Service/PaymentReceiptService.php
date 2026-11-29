@@ -86,7 +86,7 @@ final readonly class PaymentReceiptService
         $entry = $root->entry(new EntityId($r["id"]));
         if (
             $r["status"] !== "paid" ||
-            ($capture["state"] ?? null) !== "paid" ||
+            !in_array($capture["state"] ?? null, ['paid', 'returned', 'return_review', 'return_pending'], true) ||
             $entry === null ||
             $entry["type"] !== "payment" ||
             $entry["minor"] !== $capture["received_minor"] ||
@@ -100,6 +100,7 @@ final readonly class PaymentReceiptService
             "context" => $ctx,
             "minor" => $entry["minor"],
             "currency" => $entry["currency"],
+            'returned' => in_array($capture['state'], ['returned', 'return_pending'], true),
         ];
     }
     /** Internal: authorized activity readers expose only delivery states, never recipients or body text. */
@@ -176,7 +177,10 @@ final readonly class PaymentReceiptService
                 "\n\n" .
                 trans(
                     "This receipt records the original payment. It is not a current account statement.",
-                ),
+                ) . ($v['returned'] ? "\n\n" . trans(
+                    'This payment was subsequently returned by the bank. '
+                    . 'Review the current account for its reversal status.'
+                ) : ''),
         ];
     }
     private function staff(): EntityId

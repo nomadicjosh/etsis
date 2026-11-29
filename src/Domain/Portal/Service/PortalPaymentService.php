@@ -49,10 +49,27 @@ final readonly class PortalPaymentService
             $account,
             $this->clock->now()->getTimestamp() + 60,
         );
+        $root = $this->accounts->get(new \Domain\Finance\ValueObject\AccountId($account->value));
+        if ($r === null) {
+            foreach ($root->captures() as $id => $capture) {
+                if (
+                    ($capture['plan']['collection'] ?? null) !== 'ach'
+                    || in_array($capture['state'], ['paid', 'cancelled', 'returned'], true)
+                ) {
+                    continue;
+                }
+                $candidate = $this->payments->find(new EntityId($id))
+                ?? throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+                if (($candidate['payer_link_id'] ?? null) === null && $candidate['owner_user_id'] === $owner->value) {
+                    $r = $candidate;
+                    break;
+                }
+            }
+        }
         if ($r !== null) {
             if (
                 $r["owner_user_id"] !== $owner->value ||
-                $r["purpose"] !== "account"
+                $r["purpose"] !== "account" || $r['account_id'] !== $account->value || $r['fee_id'] !== null
             ) {
                 throw new AccessDeniedException();
             }
@@ -62,9 +79,30 @@ final readonly class PortalPaymentService
         if ($this->access->authenticatedUserId()->value !== $owner->value) {
             throw new AccessDeniedException();
         }
+        $bank = $r !== null && $this->gateway->collection($r) === 'ach';
         return $r === null
         ? null
-        : ["amount_minor" => (int) $r["amount_minor"]];
+        : ["amount_minor" => (int) $r["amount_minor"], ...($bank ? ['collection' => 'ach',
+            'state' => $root->captures()[$r['id']]['state'] ?? 'reserved',
+            'can_resume' => ($root->captures()[$r['id']]['state'] ?? null) === 'reserved'
+                && ($root->captures()[$r['id']]['plan']['minor'] ?? 0) === (int) $r['amount_minor']
+                && (int) $r['expires_at'] > $this->clock->now()->getTimestamp() + 60] : [])];
+    }
+
+    public function available(EntityId $account): int
+    {
+        $owner = $this->access->authenticatedUserId();
+        return $this->transactions->run(function () use ($account, $owner): int {
+            $this->campus->requireOwnedAccount($owner, $account);
+            $root = $this->accounts->get(new \Domain\Finance\ValueObject\AccountId($account->value));
+            $minor = max(0, $root->balance()->minor - CaptureState::held($root->captures()));
+            $this->audit->record($owner, 'payment.availability_read', $account);
+            $this->campus->requireOwnedAccount($owner, $account);
+            if ($this->access->authenticatedUserId()->value !== $owner->value) {
+                throw new AccessDeniedException();
+            }
+            return $minor;
+        });
     }
     public function resume(EntityId $account): string
     {

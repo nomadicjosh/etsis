@@ -83,6 +83,7 @@ final class ServiceFeesTest extends TestCase
                 $c->cipher,
                 $f->transactions,
                 $f->clock,
+                $c->captureLedger(),
             ),
             $f->admissions,
             $f->access,

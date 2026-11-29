@@ -60,6 +60,9 @@ final readonly class CaptureWorker
     private function process(array $r): string
     {
         $state = $this->ledger->states($r)[$r['id']] ?? null;
+        if ($this->gateway->collection($r) === 'ach') {
+            return $this->bank($r, $state);
+        }
         if ($state !== null && $state['state'] === 'received') {
             $this->ledger->complete($r);
             return 'done';
@@ -125,10 +128,72 @@ final readonly class CaptureWorker
             $o['session'] !== $r['session_id'] || $o['currency'] !== $r['currency']
             || $o['authorized_minor'] !== (int) $r['amount_minor']
             || !is_int($o['received_minor']) || $o['received_minor'] < 0
-            || !in_array($o['state'], ['open', 'processing', 'authorized', 'paid', 'cancelled', 'review'], true)
-            || ($state !== null && $o['intent'] !== $state['plan']['intent'])
+            || !in_array($o['state'], ['open', 'processing', 'authorized', 'paid', 'cancelled', 'review',
+                'returned', 'return_review'], true)
+            || ($state !== null && ($state['plan']['collection'] ?? null) === 'ach'
+                ? (isset($state['intent']) && $o['intent'] !== $state['intent'])
+                : ($state !== null && $o['intent'] !== $state['plan']['intent']))
         ) {
             throw new \DomainException('Payment verification does not match the retained source.');
         }
+    }
+
+    private function bank(array $r, ?array $state): string
+    {
+        if (in_array($state['state'] ?? null, ['returned', 'cancelled'], true)) {
+            return 'done';
+        }
+        if (($state['state'] ?? null) === 'return_pending') {
+            $this->ledger->progress($r, 'returned', $state['received_minor'], $state['intent']);
+            return 'done';
+        }
+        if (str_starts_with($r['session_id'], 'pending:')) {
+            return 'queued';
+        }
+        $state ??= $this->ledger->reserveBank($r);
+        if ($state['state'] === 'received') {
+            $this->ledger->complete($r);
+            $state = $this->ledger->states($r)[$r['id']];
+        }
+        $o = $this->gateway->inspect($r);
+        $this->validate($r, $o, $state);
+        if ($o['state'] === 'open') {
+            return 'queued';
+        }
+        if ($o['state'] === 'processing') {
+            if ($o['intent'] !== null && $state['received_minor'] === 0) {
+                $this->ledger->progress($r, 'processing', 0, $o['intent']);
+            }
+            return 'queued';
+        }
+        if ($o['state'] === 'cancelled' && $state['received_minor'] === 0) {
+            $this->ledger->progress($r, 'cancelled', 0, $o['intent']);
+            return 'done';
+        }
+        if (
+            in_array($o['state'], ['paid', 'returned', 'return_review'], true)
+            && $o['received_minor'] === (int) $r['amount_minor']
+            && $o['received_minor'] === $state['plan']['minor']
+        ) {
+            if (!in_array($state['state'], ['paid', 'return_review'], true)) {
+                $this->ledger->progress($r, 'received', $o['received_minor'], $o['intent']);
+                $this->ledger->complete($r);
+            }
+            if ($o['state'] === 'returned') {
+                $this->ledger->progress($r, 'return_pending', $o['received_minor'], $o['intent']);
+                $this->ledger->progress($r, 'returned', $o['received_minor'], $o['intent']);
+            } elseif ($o['state'] === 'return_review') {
+                $this->ledger->progress($r, 'return_review', $o['received_minor'], $o['intent']);
+            }
+            return $o['state'] === 'return_review'
+            || ($state['state'] === 'return_review' && $o['state'] !== 'returned')
+            ? 'review' : 'done';
+        }
+        if (!in_array($state['state'], ['paid', 'return_review'], true)) {
+            $this->ledger->progress($r, 'review', $o['received_minor'], $o['intent']);
+        } elseif ($state['state'] === 'paid') {
+            $this->ledger->progress($r, 'return_review', $state['received_minor'], $state['intent']);
+        }
+        return 'review';
     }
 }

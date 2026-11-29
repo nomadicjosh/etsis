@@ -5,10 +5,22 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'ach' => trans('ACH bank debit'),
+    'bank_reserved' => trans('Bank checkout reserved · No money recorded'),
+    'bank_cancelled' => trans('Bank checkout ended or debit failed · No money recorded'),
+    'processing' => trans('Bank payment processing · No money recorded'),
+    'returned' => trans('Bank payment returned · Original receipt reversed'),
+    'return_pending' => trans('Bank return verified · Awaiting reversal posting'),
+    'return_review' => trans('Bank-return reconciliation required'),
+    'bank_help' => trans(
+        'Bank payments can take several business days. A pending debit does not clear the bill. '
+        . 'A verified bank return preserves the original receipt and records its reversal.'
+    ),
     'title' => trans('Payment activity'),
     'back' => trans('Back to record'),
     'intro' => trans(
-        'Card authorization reserves funds with the provider. The server captures only the balance still owed.'
+        'Online payments are recorded only after server verification. Cards use authorization and capture; '
+        . 'bank debits reserve the amount while processing.'
     ),
     'held' => trans(
         'An online payment is being finalized. Conflicting balance reductions wait until verification finishes.'

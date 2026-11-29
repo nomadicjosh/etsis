@@ -4,7 +4,7 @@ const { recordAction } = require('./support/workspace-actions.cjs');
 const id = n => `01K${String(n).padStart(23, '0')}`;
 const account = id(6), term = id(2), student = id(4), payment = id(15);
 async function fixture(page, portal = false) {
-    const state = { phase: 'reserved', denied: false, next: false, calls: [], errors: [] };
+    const state = { phase: 'reserved', collection: 'card', denied: false, next: false, calls: [], errors: [] };
     const row = { id: account, student_id: student, term_id: term, currency: 'USD', balance_minor: 12345,
         institutional_id: 'FICT.001', title: 'Fictional account' };
     page.on('pageerror', e => state.errors.push(e.message));
@@ -24,7 +24,8 @@ async function fixture(page, portal = false) {
         else if (path.includes('/payment-activity/')) {
             if (state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
             result = { items: [{ id: payment, currency: 'USD', authorized_minor: 12345, capture_minor: 11345,
-                received_minor: state.phase === 'received' ? 11345 : null, state: state.phase, can_retry: true }],
+                received_minor: ['received', 'paid', 'returned', 'return_pending', 'return_review'].includes(state.phase) ? 11345 : null,
+                collection: state.collection, state: state.phase, can_retry: state.phase !== 'returned' }],
                 held_minor: 11345, next_after: state.next && !u.searchParams.has('after') ? payment : null };
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
@@ -50,6 +51,23 @@ test('staff sees the reserved ceiling, queues verification with CSRF and returns
     expect(retry.csrf).toBe('fictional-test-token'); expect(retry.data).toEqual({});
     await body.getByRole('button', { name: 'Back to record', exact: true }).click();
     await expect(body).toContainText('Account statement'); expect(state.errors).toEqual([]);
+});
+
+test('owner bank activity distinguishes pending money, retained returns and reversal posting', async ({ page }) => {
+    const state = await fixture(page, true), body = page.locator('#campus-dialog-body');
+    state.collection = 'ach';
+    for (const [phase, label] of [['reserved', 'Bank checkout reserved'], ['processing', 'Bank payment processing'],
+        ['return_pending', 'Bank return verified'], ['returned', 'Bank payment returned']]) {
+        state.phase = phase;
+        await body.getByRole('button', { name: 'Refresh payment activity', exact: true }).click();
+        await expect(body).toContainText(label);
+        await expect(body).toContainText('ACH bank debit');
+    }
+    await expect(body.getByRole('button', { name: 'Request verification', exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 850 });
+    expect((await new AxeBuilder({ page }).include('#campus-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await body.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    expect(state.errors).toEqual([]);
 });
 
 test('student activity separates authorization, received funds and posting at narrow widths', async ({ page }) => {

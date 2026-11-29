@@ -14,6 +14,8 @@ use DomainException;
 use InvalidArgumentException;
 use Throwable;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Operational secrets stay sealed; accepted receipts retain a separate, credential-free financial fact. */
 final readonly class GatewayConfiguration
 {
@@ -71,7 +73,14 @@ final readonly class GatewayConfiguration
     private function validateConnection(#[\SensitiveParameter] array $data, bool $requireApiKey): array
     {
         \Domain\Finance\ValueObject\LedgerSchema::keys($data, ['id', 'version', 'name', 'provider', 'merchant',
-            'live', 'currency', 'enabled', 'asset', 'secret', 'webhook']);
+            'live', 'currency', 'enabled', 'asset', 'secret', 'webhook',
+            ...(array_key_exists('collection', $data) ? ['collection'] : [])]);
+        if (
+            !in_array($data['collection'] ?? 'card', ['card', 'ach'], true)
+            || (($data['collection'] ?? 'card') === 'ach' && $data['currency'] !== 'USD')
+        ) {
+            throw new DomainException(trans('ACH connections require USD.'));
+        }
         if (
             $data['provider'] !== 'stripe' || !is_bool($data['live']) || !is_bool($data['enabled'])
             || !is_string($data['name']) || trim($data['name']) === '' || mb_strlen($data['name']) > 120
@@ -156,6 +165,9 @@ final readonly class GatewayConfiguration
         if ($purpose === 'account' && $this->ledger->book($currency) === null) {
             throw new DomainException('Publish the student ledger mapping before accepting account payments.');
         }
+        if (($data['collection'] ?? 'card') === 'ach' && $purpose !== 'account') {
+            throw new DomainException(trans('Bank debits are available only for term-account payments.'));
+        }
         return $data;
     }
 
@@ -163,7 +175,8 @@ final readonly class GatewayConfiguration
     {
         $connection = $this->select($row['purpose'], $row['currency'], true);
         return $row + ['sealed_gateway' => $this->seal([
-            'kind' => 'checkout', 'capture' => 'manual', 'base_url' => $baseUrl,
+            'kind' => 'checkout', 'capture' => ($connection['collection'] ?? 'card') === 'ach'
+                ? 'bank_debit' : 'manual', 'base_url' => $baseUrl,
             'payment' => self::payment($id, $row), 'connection' => $connection])];
     }
 
@@ -172,7 +185,10 @@ final readonly class GatewayConfiguration
         $data = $this->open($row['sealed_gateway'] ?? '');
         \Domain\Finance\ValueObject\LedgerSchema::keys($data, ['kind', 'capture', 'base_url', 'payment', 'connection']);
         if (
-            ($data['kind'] ?? null) !== 'checkout' || ($data['capture'] ?? null) !== 'manual'
+            ($data['kind'] ?? null) !== 'checkout'
+            || !in_array($data['capture'] ?? null, ['manual', 'bank_debit'], true)
+            || (($data['capture'] === 'bank_debit') !== (($data['connection']['collection'] ?? 'card') === 'ach'))
+            || ($data['capture'] === 'bank_debit' && ($row['purpose'] !== 'account' || $row['currency'] !== 'USD'))
             || ($data['payment'] ?? null) !== self::payment(new EntityId($row['id']), $row)
         ) {
             throw new DomainException('Checkout does not match its retained payment configuration.');

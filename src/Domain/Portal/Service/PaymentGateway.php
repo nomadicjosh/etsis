@@ -18,6 +18,7 @@ interface PaymentGateway
     public function checkpoint(array $record): ?string;
 
     public function inspect(array $record): array;
+    public function collection(array $record): string;
     public function perform(array $record, array $plan): void;
 
     public function receipt(array $record): ?\Domain\Finance\ValueObject\GatewayReceipt;

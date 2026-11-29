@@ -92,6 +92,7 @@ final readonly class CaptureActivity
                 $this->gateway->receipt($r);
             }
             $items[] = ['id' => $r['id'], 'currency' => $r['currency'],
+                'collection' => $state['plan']['collection'] ?? 'card',
                 'authorized_minor' => $state['plan']['authorized_minor'] ?? (int) $r['amount_minor'],
                 'capture_minor' => $state['plan']['minor'] ?? null,
                 'received_minor' => $state['received_minor'] ?? null,
@@ -100,7 +101,8 @@ final readonly class CaptureActivity
                 'origin' => ($r['payer_link_id'] ?? null) !== null ? 'payer' : 'owner',
                 'receipts' => $this->receipts->states($r),
                 'can_retry' => ($mode === 'staff' ? $staffCanRetry : $r['owner_user_id'] === $actor->value)
-                    && !in_array($state['state'] ?? $r['status'], ['paid', 'cancelled'], true)];
+                    && (!in_array($state['state'] ?? $r['status'], ['paid', 'cancelled', 'returned'], true)
+                        || (($state['plan']['collection'] ?? null) === 'ach' && ($state['state'] ?? null) === 'paid'))];
         }
         $this->authorize($kind, $target, $mode, $actor);
         return ['items' => $items, 'held_minor' => CaptureState::held($states),

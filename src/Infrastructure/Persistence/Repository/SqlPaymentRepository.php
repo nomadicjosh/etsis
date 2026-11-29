@@ -8,6 +8,8 @@ use Domain\Portal\Repository\PaymentRepository;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\SqlRecords;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class SqlPaymentRepository implements PaymentRepository
 {
     public function __construct(private SqlRecords $sql)
@@ -17,6 +19,27 @@ final readonly class SqlPaymentRepository implements PaymentRepository
     public function find(EntityId $id): ?array
     {
         return $this->sql->rows('sis_portal_payments', ['id' => $id->value], 1)[0] ?? null;
+    }
+
+    public function forIntent(string $intent): array
+    {
+        if (preg_match('/^pi_[A-Za-z0-9_]{1,180}$/D', $intent) !== 1) {
+            throw new \InvalidArgumentException();
+        }
+        return $this->sql->rows('sis_portal_payments', ['provider_intent' => $intent], 3);
+    }
+
+    public function rememberIntent(EntityId $id, string $intent): void
+    {
+        $this->lock($id);
+        $r = $this->find($id) ?? throw new \DomainException(trans('Unknown checkout.'));
+        if (
+            preg_match('/^pi_[A-Za-z0-9_]{1,180}$/D', $intent) !== 1
+            || (($r['provider_intent'] ?? null) !== null && $r['provider_intent'] !== $intent)
+        ) {
+            throw new \DomainException(trans('The retained bank intent changed.'));
+        }
+        $this->sql->update('sis_portal_payments', ['provider_intent' => $intent], ['id' => $id->value]);
     }
 
     public function active(EntityId $account, int $now): ?array

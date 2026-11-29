@@ -5,6 +5,19 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'bank_reserved' => trans('Bank checkout reserved · No money recorded'),
+    'bank_cancelled' => trans('Bank checkout ended or debit failed · No money recorded'),
+    'processing' => trans('Bank payment processing · No money recorded'),
+    'returned' => trans('Bank payment returned · Original receipt reversed'),
+    'return_pending' => trans('Bank return verified · Awaiting reversal posting'),
+    'return_review' => trans('Bank-return reconciliation required'),
+    'bank_help' => trans(
+        'Bank payments can take several business days. Pending debits reserve this amount until verified. '
+        . 'A bank return preserves and reverses the original payment.'
+    ),
+    'payment_wait_help' => trans(
+        'A payment is being verified. Check Payment activity before starting another payment.'
+    ),
     "resume" => trans("Resume original checkout"),
     "resume_help" => trans("Continue the original payment with its retained amount and receipt choices."),
     "share" => trans("Share a payment link"),
@@ -69,8 +82,8 @@ return [
     "review_payment" => trans("Review payment"),
     "continue" => trans("Continue to secure checkout"),
     "provider_help" => trans(
-        "Card details are entered on the secure provider page. Authorization can create a temporary "
-            . "hold; the SIS records a payment only after server verification.",
+        'Payment details are entered on the secure provider page. Bank payments can take several business days; '
+        . 'the SIS records a payment only after server verification.',
     ),
     "refresh" => trans("Refresh payment status"),
     "verify" => trans("Request payment verification"),
@@ -78,7 +91,7 @@ return [
         "Payment verification is queued on the server.",
     ),
     "next_payment" => trans("Start another payment"),
-    "returned" => trans(
+    "checkout_returned" => trans(
         "Returning from checkout does not confirm payment. The status below comes from server verification.",
     ),
     "open" => trans("Checkout open"),

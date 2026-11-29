@@ -23,6 +23,8 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use DomainException;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Protected target budgets serialize with every account/fee writer. Network I/O never runs here. */
 final readonly class CaptureLedger
 {
@@ -121,9 +123,38 @@ final readonly class CaptureLedger
         });
     }
 
-    public function progress(array $record, string $state, int $received): array
+    /** Reserve the entire debit before exposing its hosted URL; ACH has no partial manual capture. */
+    public function reserveBank(array $record): array
     {
-        return $this->withTarget($record, function ($root, array $r) use ($state, $received): array {
+        if ($this->gateway->collection($record) !== 'ach' || $record['purpose'] !== 'account') {
+            throw new DomainException(trans('A bank reservation requires a retained account checkout.'));
+        }
+        return $this->withTarget($record, function ($root, array $r): array {
+            $old = $root->captures()[$r['id']] ?? null;
+            if ($old !== null) {
+                if (($old['plan']['collection'] ?? null) !== 'ach' || $old['plan']['session'] !== $r['session_id']) {
+                    throw new DomainException(trans('The bank checkout changed.'));
+                }
+                return $old;
+            }
+            $available = max(0, $root->balance()->minor - CaptureState::held($root->captures()));
+            $plan = ['payment_id' => $r['id'], 'session' => $r['session_id'], 'intent' => null,
+                'authorized_minor' => (int) $r['amount_minor'],
+                'minor' => $r['status'] === 'pending' && $available >= (int) $r['amount_minor']
+                    ? (int) $r['amount_minor'] : 0,
+                'currency' => $r['currency'], 'owner_id' => $r['owner_user_id'],
+                'receipt' => $this->gateway->receipt($r)->values(), 'collection' => 'ach'];
+            $root->reserveCapture($plan, $this->sharing->reference($r));
+            $this->accounts->save($root, $this->context($r, 'reserve'));
+            $this->audit->record(new EntityId($r['owner_user_id']), 'payment.bank_reserved', new EntityId($r['id']));
+            $this->checkRouting($r);
+            return $root->captures()[$r['id']];
+        });
+    }
+
+    public function progress(array $record, string $state, int $received, ?string $intent = null): array
+    {
+        return $this->withTarget($record, function ($root, array $r) use ($state, $received, $intent): array {
             $old = $root->captures()[$r['id']] ?? throw new DomainException('Missing capture plan.');
             if ($old['state'] === 'cancelled') {
                 $this->payments->cancelled(new EntityId($r['id']), $this->gateway->checkpoint(
@@ -131,10 +162,17 @@ final readonly class CaptureLedger
                 ));
                 return $old;
             }
-            if ($old['state'] === 'paid' || ($old['state'] === $state && $old['received_minor'] === $received)) {
+            if (
+                ($old['state'] === 'paid' && !in_array($state, ['return_pending', 'return_review'], true))
+                || ($old['state'] === $state && $old['received_minor'] === $received)
+            ) {
+                if ($intent !== null && ($old['intent'] ?? null) !== $intent) {
+                    throw new DomainException(trans('The bank payment intent changed.'));
+                }
                 return $old;
             }
-            $progress = ['payment_id' => $r['id'], 'state' => $state, 'received_minor' => $received];
+            $progress = ['payment_id' => $r['id'], 'state' => $state, 'received_minor' => $received,
+                ...($intent === null ? [] : ['intent' => $intent])];
             if ($r['purpose'] === 'account') {
                 $root->captureProgress($progress);
                 $this->accounts->save($root, $this->context($r, $state, observed: $received));
@@ -158,6 +196,9 @@ final readonly class CaptureLedger
                 $this->payments->cancelled(new EntityId($r['id']), $this->gateway->checkpoint($closed));
             }
             $this->checkRouting($r);
+            if ($intent !== null) {
+                $this->payments->rememberIntent(new EntityId($r['id']), $intent);
+            }
             return $root->captures()[$r['id']];
         });
     }

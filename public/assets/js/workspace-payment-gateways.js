@@ -42,12 +42,12 @@ window.createWorkspacePaymentGateways = function (ui) {
     }
     function details(preview) {
         const list = node("dl", { class: "detail-list text-break mb-0" });
-        for (const key of ["name", "provider", "merchant", "live", "enabled", "purpose", "currency", "code", "title", "kind", "connection_id"]) {
+        for (const key of ["name", "provider", "merchant", "collection", "live", "enabled", "purpose", "currency", "code", "title", "kind", "connection_id"]) {
             if (!(key in preview)) continue;
             let value = preview[key];
             if (key === "live") value = value ? L.live : L.test;
             else if (key === "enabled") value = value ? L.yes : L.no;
-            else if (key === "purpose" || key === "kind") value = L[value];
+            else if (key === "purpose" || key === "kind" || key === "collection") value = L[value];
             else if (value === null) value = L.unassigned;
             list.append(node("dt", {}, (key === "title" ? L.title_account : key === "live" ? L.mode : L[key]) || key), node("dd", {}, String(value)));
         }
@@ -161,6 +161,12 @@ window.createWorkspacePaymentGateways = function (ui) {
         field(form, "name", L.name, draft.name || "").maxLength = 120;
         const currency = field(form, "currency", L.currency, draft.currency || "USD"); currency.maxLength = 3; currency.pattern = "[A-Z]{3}";
         const live = field(form, "live", L.mode, draft.live === false ? "false" : "true", "select", [["true", L.live], ["false", L.test]]);
+        const collection = field(form, "collection", L.collection, draft.collection || "card", "select", [["card", L.card], ["ach", L.ach]]);
+        collection.disabled = !!id;
+        form.append(text(L.ach_help));
+        const validateCollection = () => currency.setCustomValidity(collection.value === 'ach' && currency.value !== 'USD' ? L.ach_usd : '');
+        collection.addEventListener('change', validateCollection); currency.addEventListener('input', validateCollection);
+        validateCollection();
         currency.readOnly = !!id; live.disabled = !!id;
         const frame = body.closest(".offcanvas-body"), drawer = body.closest(".offcanvas");
         const clear = () => cleanSecrets(form);
@@ -195,13 +201,15 @@ window.createWorkspacePaymentGateways = function (ui) {
         });
         form.append(button(L.create_asset, () => {
             const saved = values(form); cleanSecrets(form);
-            const next = { ...saved, version: draft.version, live: id ? draft.live : saved.live === "true", enabled: saved.enabled === "true" };
+            const next = { ...saved, collection: id ? draft.collection || 'card' : saved.collection, version: draft.version, live: id ? draft.live : saved.live === "true", enabled: saved.enabled === "true" };
             return asset(currency.value, () => connection(id, back, next));
         }, "plus-lg"));
         field(form, "secret", L.secret, "", "password", null, !id);
         field(form, "webhook", L.webhook, "", "password", null, !id);
-        form.append(text(L.credentials_help), text(L.webhook_help)); reason(form, draft.reason);
-        reviewable(body, form, "connection", (v) => ({ ...v, id, version: draft.version || 0,
+        const bankWebhookHelp = text(L.bank_webhook_help); bankWebhookHelp.hidden = collection.value !== 'ach';
+        collection.addEventListener('change', () => { bankWebhookHelp.hidden = collection.value !== 'ach'; });
+        form.append(text(L.credentials_help), text(L.webhook_help), bankWebhookHelp); reason(form, draft.reason);
+        reviewable(body, form, "connection", (v) => ({ ...v, collection: id ? draft.collection || "card" : v.collection, id, version: draft.version || 0,
             live: id ? draft.live : v.live === "true", enabled: v.enabled === "true" }), async (saved) => record(saved.id, back));
         await loadAssets();
     }
@@ -233,7 +241,7 @@ window.createWorkspacePaymentGateways = function (ui) {
         async function choices(after = null) {
             const data = await call(body, `/sis/payment-setup/directory/connections/${after ? `?after=${encodeURIComponent(after)}` : ""}`);
             if (!body.isConnected) return;
-            for (const c of data.items.filter((c) => c.enabled && c.currency === saved.currency)) {
+            for (const c of data.items.filter((c) => c.enabled && c.currency === saved.currency && (saved.purpose === "account" || c.collection !== "ach"))) {
                 if (![...select.options].some((o) => o.value === c.id)) select.append(node("option", { value: c.id }, `${c.name} · ${c.live ? L.live : L.test} · ${c.merchant}`));
             }
 

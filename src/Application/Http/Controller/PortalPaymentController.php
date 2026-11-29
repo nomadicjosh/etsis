@@ -27,6 +27,9 @@ final readonly class PortalPaymentController
         return new JsonResponse([
             "enabled" => $this->payments->enabled(),
             "pending" => $pending,
+            'available_minor' => isset($query['account_id']) ? $this->payments->available(
+                new \Domain\Shared\ValueObject\EntityId($query['account_id'])
+            ) : null,
         ]);
     }
 

@@ -355,7 +355,8 @@ final class PaymentCaptureTest extends TestCase
             $f->gateway,
             $f->campus->cipher,
             $s->transactions,
-            $s->clock
+            $s->clock,
+            $f->campus->captureLedger($f->gateway)
         );
         $checkout = new \Domain\ServiceFee\Service\ServiceFeeCheckout(
             $fees,

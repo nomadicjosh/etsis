@@ -39,7 +39,10 @@ final readonly class PaymentConfirmationService
             ) {
                 throw new DomainException('Payment does not match its checkout.');
             }
-            if (in_array($record['status'], ['paid', 'cancelled'], true)) {
+            if (
+                $record['status'] === 'cancelled'
+                || ($record['status'] === 'paid' && $this->gateway->collection($record) !== 'ach')
+            ) {
                 return;
             }
             if ($record['session_id'] === 'pending:' . $id->value) {

@@ -1241,6 +1241,18 @@ final readonly class HistoricalSchemaRegistry
             }
             // Earliest User v1 events predate the optional person link.
             if (
+                $class === \Domain\Finance\Event\AccountPaymentCaptureWasReserved::class
+                && array_key_exists('collection', $payload)
+            ) {
+                $definition['fields'][] = 'collection';
+            }
+            if (
+                $class === \Domain\Finance\Event\AccountPaymentCaptureProgressWasRecorded::class
+                && array_key_exists('intent', $payload)
+            ) {
+                $definition['fields'][] = 'intent';
+            }
+            if (
                 $class === \Domain\User\Event\UserWasCreated::class &&
                 !array_key_exists("person_id", $payload)
             ) {

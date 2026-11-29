@@ -53,6 +53,7 @@ final readonly class SisPaymentGatewayController
             'connection' => ['id' => $f->optionalId('id')?->value, 'version' => $f->integer('version', 0),
                 'name' => $f->text('name', 120), 'enabled' => $f->boolean('enabled'), 'live' => $f->boolean('live'),
                 'currency' => $f->text('currency', 3), 'asset_id' => $f->id('asset_id')->value,
+                'collection' => $f->optionalText('collection', 8) ?? 'card',
                 'secret' => $f->search('secret', 512), 'webhook' => $f->search('webhook', 512)],
             'route' => ['purpose' => $f->text('purpose', 16), 'currency' => $f->text('currency', 3),
                 'connection_id' => $f->requiredNullableId('connection_id')?->value,

@@ -50,7 +50,7 @@ final class StripeManualCaptureTest extends TestCase
         $connection = ['id' => $c, 'version' => 1, 'provider' => 'stripe',
             'merchant' => 'acct_fictional', 'live' => false,
             'asset' => $asset, 'secret' => 'sk_test_fictional'];
-        $binding = ['payment' => ['id' => $p, 'purpose' => 'account', 'amount_minor' => 1000,
+        $binding = ['capture' => 'manual', 'payment' => ['id' => $p, 'purpose' => 'account', 'amount_minor' => 1000,
             'currency' => 'USD', 'expires_at' => time() + 3600], 'connection' => $connection];
         $client->checkout($binding, 'https://campus.example.invalid');
         self::assertSame('manual', $requests[0]['params']['payment_intent_data']['capture_method']);

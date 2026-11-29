@@ -132,7 +132,8 @@ final class PaymentGatewayFixture
             $this->gateway,
             $this->campus->cipher,
             $s->transactions,
-            $s->clock
+            $s->clock,
+            $this->campus->captureLedger($this->gateway)
         );
         $checkout = new \Domain\Portal\Service\PortalPaymentService(
             $this->campus->payments,

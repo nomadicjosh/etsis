@@ -4,7 +4,7 @@ const { recordAction } = require('./support/workspace-actions.cjs');
 const id = n => String(n).padStart(26, '0');
 const token = `${id(1)}.${'a'.repeat(43)}`;
 async function publicFixture(page, currency = 'USD') {
-    const state = { calls: [], errors: [], phase: null, access: true, denied: false };
+    const state = { calls: [], errors: [], phase: null, collection: 'card', access: true, denied: false };
     page.on('pageerror', e => state.errors.push(e.message));
     await page.route('**/payer/api/**', async route => {
         const req = route.request(), path = new URL(req.url()).pathname;
@@ -14,7 +14,7 @@ async function publicFixture(page, currency = 'USD') {
         let result = { ready: true };
         if (path.endsWith('/state/')) result = { access_active: state.access, term_label: state.access ? 'Fictional past term' : null, currency,
             due_minor: state.access ? 12345 : null, available_minor: 12345, enabled: true, can_start: !state.phase && state.access,
-            can_next: state.phase === 'paid' && state.access, can_resume: state.phase === 'open' && state.access, payment: state.phase ? { state: state.phase, authorized_minor: 3456, received_minor: state.phase === 'paid' ? 3456 : 0,
+            can_next: state.phase === 'paid' && state.access, can_resume: state.phase === 'open' && state.access, payment: state.phase ? { state: state.phase, collection: state.collection, authorized_minor: 3456, received_minor: state.phase === 'paid' ? 3456 : 0,
                 can_verify: state.phase !== 'paid' } : null, receipts: state.phase === 'paid' ? [{ role: 'payer', status: 'queued' }] : [] };
         else if (path.endsWith('/checkout/')) { state.phase = 'open'; result = { url: 'https://checkout.stripe.com/c/pay/fictional-payer' }; }
         else if (path.endsWith('/verify/')) { state.phase = 'paid'; result = { status: 'queued' }; }
@@ -36,6 +36,40 @@ test('a shared link is exchanged and stripped from history before a partial host
     const sent = state.calls.find(c => c.path.endsWith('/checkout/'));
     expect(sent.data).toMatchObject({ amount_minor: 3456, email_student: false, email_payer: true, payer_email: 'payer@example.invalid' });
     expect(sent.csrf).toBe('fictional-test-token'); expect(referer).toBeUndefined(); expect(state.errors).toEqual([]);
+});
+test('shared bank payments show delayed processing and actual return states accessibly', async ({ page }) => {
+    const state = await publicFixture(page); state.collection = 'ach';
+    await page.setViewportSize({ width: 320, height: 850 });
+    for (const [phase, label] of [['reserved', 'Bank checkout reserved'], ['processing', 'Bank payment processing'],
+        ['return_pending', 'Bank return verified'], ['returned', 'Bank payment returned']]) {
+        state.phase = phase;
+        await page.getByRole('button', { name: 'Refresh payment status', exact: true }).click();
+        await expect(page.locator('#payer-content')).toContainText(label);
+        await expect(page.locator('#payer-content')).toContainText('Pending debits reserve this amount');
+    }
+    expect((await new AxeBuilder({ page }).include('#payer-main').withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('body').evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy();
+    expect(state.errors).toEqual([]);
+});
+test('owner checkout respects a pending bank debit and the remaining unreserved amount', async ({ page }) => {
+    let pending = { amount_minor: 12345, collection: 'ach', state: 'processing', can_resume: false }, available = 0;
+    await page.route('**/portal/api/**', async route => {
+        const path = new URL(route.request().url()).pathname;
+        let result = { items: [], next_after: null };
+        if (path === '/portal/api/me/') result = { payment_id: id(4), person: { id: id(2), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
+            contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [], accounts: [{ id: id(1), term_id: id(3), balance_minor: 12345, currency: 'USD' }], transcript_requests: [], news: [] };
+        else if (path.endsWith('/payments/status/')) result = { enabled: true, pending, available_minor: available };
+        await route.fulfill({ json: result });
+    });
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'Pay bill', exact: true }).click();
+    await expect(page.locator('#campus-dialog-body')).toContainText('Bank payment processing');
+    await expect(page.getByRole('button', { name: 'Continue to secure checkout', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Payment amount', { exact: true })).toHaveCount(0);
+    pending = null; available = 3456;
+    await page.reload();
+    await page.getByRole('button', { name: 'Pay bill', exact: true }).click();
+    await expect(page.getByLabel('Payment amount', { exact: true })).toHaveValue('34.56');
 });
 test('editing the draft invalidates its preview and three-decimal amounts stay exact', async ({ page }) => {
     const state = await publicFixture(page, 'KWD');

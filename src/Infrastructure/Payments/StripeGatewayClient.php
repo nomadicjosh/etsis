@@ -67,10 +67,17 @@ final readonly class StripeGatewayClient implements GatewayClient
             $return = '/payer/';
         }
         $client = $this->client($c['secret']);
+        $bank = $binding['capture'] === 'bank_debit';
+        if ($bank && ($purpose !== 'account' || $amount->currency !== 'USD')) {
+            throw new DomainException(trans('Bank debits require a USD term-account checkout.'));
+        }
         try {
             $session = $client->checkout->sessions->create([
-                'mode' => 'payment', 'payment_method_types' => ['card'],
-                'payment_intent_data' => ['capture_method' => 'manual', 'metadata' => [
+                'mode' => 'payment', 'payment_method_types' => [$bank ? 'us_bank_account' : 'card'],
+                ...($bank ? ['payment_method_options' => ['us_bank_account' => [
+                    'verification_method' => 'instant',
+                    'financial_connections' => ['permissions' => ['payment_method']]]]] : []),
+                'payment_intent_data' => ['capture_method' => $bank ? 'automatic' : 'manual', 'metadata' => [
                     'sis_payment_id' => $payment->value, 'sis_connection_id' => $c['id'],
                     'sis_connection_version' => (string) $c['version']]],
                 'client_reference_id' => $payment->value,
@@ -99,15 +106,27 @@ final readonly class StripeGatewayClient implements GatewayClient
         return ['session' => $details['id'], 'url' => $url];
     }
 
+    public function bankReady(#[\SensitiveParameter] string $secret): bool
+    {
+        try {
+            $a = $this->client($secret)->accounts->retrieve()->toArray();
+            return ($a['charges_enabled'] ?? false) === true
+            && ($a['capabilities']['us_bank_account_ach_payments'] ?? null) === 'active';
+        } catch (ApiErrorException) {
+            throw new GatewaySetupException(GatewaySetupIssue::Merchant);
+        }
+    }
+
     public function inspect(#[\SensitiveParameter] array $binding, string $session): array
     {
         if (preg_match('/^cs_[A-Za-z0-9_]{1,180}$/D', $session) !== 1) {
             throw new DomainException('The hosted session has not been retained yet.');
         }
         try {
-            $d = $this->client($binding['connection']['secret'])->checkout->sessions->retrieve(
+            $client = $this->client($binding['connection']['secret']);
+            $d = $client->checkout->sessions->retrieve(
                 $session,
-                ['expand' => ['payment_intent']]
+                ['expand' => [$binding['capture'] === 'bank_debit' ? 'payment_intent.latest_charge' : 'payment_intent']]
             )->toArray();
         } catch (ApiErrorException) {
             throw new DomainException('Payment verification is temporarily unavailable.');
@@ -140,7 +159,8 @@ final readonly class StripeGatewayClient implements GatewayClient
         if (
             !is_array($pi) || !is_string($pi['id'] ?? null)
             || preg_match('/^pi_[A-Za-z0-9_]{1,180}$/D', $pi['id']) !== 1
-            || ($pi['capture_method'] ?? null) !== 'manual' || ($pi['livemode'] ?? null) !== $c['live']
+            || ($pi['capture_method'] ?? null) !== ($binding['capture'] === 'bank_debit' ? 'automatic' : 'manual')
+            || ($pi['livemode'] ?? null) !== $c['live']
             || ($pi['amount'] ?? null) !== $p['amount_minor'] || strtoupper($pi['currency'] ?? '') !== $p['currency']
             || !is_int($pi['amount_received'] ?? null) || $pi['amount_received'] < 0
             || $pi['amount_received'] > Money::MAX_MINOR || !is_int($pi['amount_capturable'] ?? null)
@@ -150,6 +170,13 @@ final readonly class StripeGatewayClient implements GatewayClient
         foreach ($metadata as $key => $value) {
             if (($pi['metadata'][$key] ?? null) !== $value) {
                 throw new DomainException('The authorization reference does not match.');
+            }
+        }
+        if ($binding['capture'] === 'bank_debit') {
+            try {
+                return StripeBankDebit::inspect($client, $d, $pi, $result);
+            } catch (ApiErrorException) {
+                throw new DomainException(trans('Bank-return verification is temporarily unavailable.'));
             }
         }
         $result['intent'] = $pi['id'];
@@ -166,6 +193,9 @@ final readonly class StripeGatewayClient implements GatewayClient
 
     public function perform(#[\SensitiveParameter] array $binding, array $plan): void
     {
+        if ($binding['capture'] !== 'manual') {
+            throw new DomainException(trans('Bank debits must never use a card capture command.'));
+        }
         if (
             $plan['payment_id'] !== $binding['payment']['id']
             || $plan['authorized_minor'] !== $binding['payment']['amount_minor']
@@ -212,9 +242,24 @@ final readonly class StripeGatewayClient implements GatewayClient
             throw new InvalidArgumentException('Invalid payment mode.');
         }
         if (
+            in_array($notification['type'] ?? null, [
+            'charge.dispute.created', 'charge.dispute.closed', 'charge.dispute.funds_withdrawn',
+            ], true)
+        ) {
+            $d = $notification['data']['object'] ?? [];
+            if (
+                ($d['object'] ?? null) !== 'dispute' || !is_string($d['payment_intent'] ?? null)
+                || preg_match('/^pi_[A-Za-z0-9_]{1,180}$/D', $d['payment_intent']) !== 1
+            ) {
+                throw new InvalidArgumentException(trans('Invalid bank-return notification.'));
+            }
+            return ['intent' => $d['payment_intent']];
+        }
+        if (
             !in_array(
                 $notification['type'] ?? null,
-                ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.expired'],
+                ['checkout.session.completed', 'checkout.session.async_payment_succeeded',
+                    'checkout.session.async_payment_failed', 'checkout.session.expired'],
                 true
             )
         ) {

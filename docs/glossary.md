@@ -575,3 +575,7 @@ A documented basis for omitting specified FAFSA verification work under applicab
 ### Cross-year financial-aid conflict
 
 A documented discrepancy associated with a person and one or more affected award years. Each year has its own findings; an unresolved earlier-year issue can require investigation before a later intake review completes. The original source/person association remains retained after rematching. See [ISIR case coordination](isir-cross-year-conflicts.md).
+
+## ACH bank debit
+
+An authorized payment collected from a US bank account. [Hosted ACH term-account payments](ach-bank-payments.md) reserve the requested amount while the provider processes it; pending money does not clear the bill. A verified bank return preserves the original receipt and records its reversal. ACH is separate from card authorization/manual capture and from a provider refund requested by the institution.

@@ -48,6 +48,11 @@ final class FixturePaymentGateway implements PaymentGateway
         return null;
     }
 
+    public function collection(array $record): string
+    {
+        return 'card';
+    }
+
     public function receipt(array $record): ?\Domain\Finance\ValueObject\GatewayReceipt
     {
         return new \Domain\Finance\ValueObject\GatewayReceipt(['connection_id' => '00000000000000000000000001',
@@ -137,7 +142,22 @@ final class CampusFixture
     ): \Domain\Payments\Service\CaptureWorker {
         $s = $this->sis;
         $gateway ??= $this->gateway;
-        $ledger = new \Domain\Payments\Service\CaptureLedger(
+        $ledger = $this->captureLedger($gateway, $audit);
+        return new \Domain\Payments\Service\CaptureWorker(
+            $this->payments,
+            $gateway,
+            $ledger,
+            $s->transactions,
+            $s->clock
+        );
+    }
+
+    public function captureLedger(
+        ?\Domain\Portal\Service\PaymentGateway $gateway = null,
+        ?\Domain\Audit\Repository\AuditTrail $audit = null,
+    ): \Domain\Payments\Service\CaptureLedger {
+        $s = $this->sis;
+        return new \Domain\Payments\Service\CaptureLedger(
             $s->accounts,
             $s->feeLedger(),
             new \Infrastructure\Persistence\Repository\SqlServiceFeeRepository($s->sql),
@@ -145,14 +165,13 @@ final class CampusFixture
             $s->admissions,
             $s->ledgerControl()->records,
             $this->payments,
-            $gateway,
+            $gateway ?? $this->gateway,
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
             $s->paymentSharing(),
             $s->paymentReceipts()
         );
-        return new \Domain\Payments\Service\CaptureWorker($this->payments, $gateway, $ledger, $s->transactions, $s->clock);
     }
 
     public function __construct()
@@ -290,8 +309,16 @@ final class CampusFixture
             $f->transactions,
             $f->audit,
             $f->clock,
-            new \Domain\Portal\Service\HostedCheckout($this->payments, $this->gateway, $this->cipher, $f->transactions, $f->clock),
-            $f->payerLinks(), $f->paymentSharing(),
+            new \Domain\Portal\Service\HostedCheckout(
+                $this->payments,
+                $this->gateway,
+                $this->cipher,
+                $f->transactions,
+                $f->clock,
+                $this->captureLedger()
+            ),
+            $f->payerLinks(),
+            $f->paymentSharing(),
         );
         $this->confirmation = new PaymentConfirmationService(
             $this->gateway,

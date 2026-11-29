@@ -171,20 +171,22 @@ final readonly class PayerSessionService
             (in_array($r["status"], ["paid", "cancelled", "expired"], true)
             ? $r["status"]
             : "open");
+            $bank = ($state['plan']['collection'] ?? null) === 'ach';
             if ($status === "paid") {
                 $this->receipts->verified($r);
             }
             $result["currency"] = $r["currency"];
             $result["payment"] = [
                 "state" => $status,
+                "collection" => $bank ? 'ach' : 'card',
                 "authorized_minor" => (int) $r["amount_minor"],
                 "received_minor" => $state["received_minor"] ?? 0,
-                "can_verify" => !in_array($status, ["paid", "cancelled"], true),
+                "can_verify" => !in_array($status, ["cancelled", 'returned'], true) && ($status !== 'paid' || $bank),
             ];
             $result["can_resume"] =
             $scope !== null &&
             $result["enabled"] &&
-            $status === "open" &&
+            ($status === "open" || ($bank && $status === 'reserved')) &&
             $r["status"] === "pending" &&
             (int) $r["expires_at"] >
             $this->clock->now()->getTimestamp() + 60;
@@ -193,7 +195,7 @@ final readonly class PayerSessionService
             $scope !== null &&
             $result["available_minor"] > 0 &&
             $result["enabled"] &&
-            in_array($status, ["paid", "cancelled"], true);
+            in_array($status, ["paid", "cancelled", 'returned'], true);
         }
         return $result;
     }

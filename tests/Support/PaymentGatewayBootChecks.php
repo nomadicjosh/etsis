@@ -100,6 +100,57 @@ if (
 ) {
     throw new RuntimeException('The actual payment worker did not finish its fictional authorization.');
 }
+$bankReview = $decodeGateway($teachingPost('/sis/payment-setup/review/connection/', array_replace(
+    $gatewayFixture->input,
+    ['collection' => 'ach', 'name' => 'Fictional HTTP bank connection',
+        'reason' => 'Approve fictional bank-payment connection.']
+)));
+if (($bankReview['preview']['collection'] ?? null) !== 'ach') {
+    throw new RuntimeException('HTTP bank setup lost its exact collection method.');
+}
+$bankConnection = $decodeGateway($teachingPost('/sis/payment-setup/confirm/', [
+    'review_id' => $bankReview['review_id'], 'review_token' => $bankReview['review_token'],
+]));
+$bankRoute = $decodeGateway($teachingPost('/sis/payment-setup/review/route/', [
+    'purpose' => 'account', 'currency' => 'USD', 'version' => 1, 'connection_id' => $bankConnection['id'],
+    'reason' => 'Approve fictional bank account-payment route.',
+]));
+$decodeGateway($teachingPost('/sis/payment-setup/confirm/', [
+    'review_id' => $bankRoute['review_id'], 'review_token' => $bankRoute['review_token'],
+]));
+$root = $sis->accounts->get(new \Domain\Finance\ValueObject\AccountId($paymentAccount->value));
+$root->post(
+    \Domain\Shared\ValueObject\EntityId::generate(),
+    \Domain\Finance\Enum\EntryType::Charge,
+    new \Domain\Finance\ValueObject\Money(1000, 'USD'),
+    $sis->access->actor
+);
+$sis->saveAccount($root);
+$bankPayment = \Domain\Shared\ValueObject\EntityId::generate();
+$paymentCheckout->checkout($bankPayment, $paymentAccount);
+$bankRecord = $gatewayFixture->campus->payments->find($bankPayment);
+$gatewayFixture->client->states[$bankPayment->value] = ['state' => 'processing',
+    'session' => $bankRecord['session_id'], 'intent' => 'pi_test_' . $bankPayment->value,
+    'authorized_minor' => 1000, 'currency' => 'USD', 'received_minor' => 0];
+$process->execute(['--apply' => true, '--limit' => '1']);
+$bankActivity = $decodeGateway($gatewayGet('/portal/api/payment-activity/account/' . $paymentAccount->value . '/'));
+$bankStatus = $decodeGateway($gatewayGet('/portal/api/payments/status/?account_id=' . $paymentAccount->value));
+if ($bankStatus['available_minor'] !== 0 || $bankStatus['pending']['can_resume'] !== false) {
+    throw new RuntimeException('The actual owner status route exposed a submitted bank debit as another checkout.');
+}
+if (
+    !array_any($bankActivity['items'], static fn(array $r): bool => $r['collection'] === 'ach'
+    && $r['state'] === 'processing') || str_contains(json_encode($bankActivity, JSON_THROW_ON_ERROR), 'pi_test_')
+) {
+    throw new RuntimeException('The actual provider bank worker lost its private delayed-payment boundary.');
+}
+$gatewayFixture->client->states[$bankPayment->value]['state'] = 'paid';
+$gatewayFixture->client->states[$bankPayment->value]['received_minor'] = 1000;
+$gatewayFixture->campus->payments->wake($bankPayment, $sis->clock->now()->getTimestamp());
+$process->execute(['--apply' => true, '--limit' => '1']);
+if ($gatewayFixture->campus->payments->find($bankPayment)['status'] !== 'paid') {
+    throw new RuntimeException('The actual provider bank worker did not post confirmed funds.');
+}
 $ownerBefore = $sis->access->actor;
 $sis->access->actor = $sis->user();
 $sis->student();
@@ -127,6 +178,6 @@ if (
 ) {
     throw new RuntimeException('Payment setup accepted a missing current duty.');
 }
-if (count(array_filter($gatewayFixture->client->calls, static fn(array $c): bool => $c[0] === 'probe')) !== 1) {
+if (count(array_filter($gatewayFixture->client->calls, static fn(array $c): bool => $c[0] === 'probe')) !== 2) {
     throw new RuntimeException('Payment HTTP fixture made unexpected provider calls.');
 }

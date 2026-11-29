@@ -13,6 +13,11 @@ final class FictionalGatewayClient implements GatewayClient
     public ?\Closure $onPerform = null;
     public string $merchantId = 'acct_fictional';
     public ?\Closure $onCheckout = null;
+    public bool $bankAvailable = true;
+    public function bankReady(string $secret): bool
+    {
+        return $this->bankAvailable;
+    }
     public function merchant(string $secret): string
     {
         $this->calls[] = ['probe', $secret];

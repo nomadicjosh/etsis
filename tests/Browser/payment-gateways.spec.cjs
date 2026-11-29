@@ -49,6 +49,27 @@ async function newConnection(page) {
     await page.getByLabel("Reason for this payment setup change").fill("Approve fictional provider settings.");
 }
 
+test('ACH connection setup has exact branded review, USD validation and narrow-screen access', async ({ page }) => {
+    const state = await fixture(page);
+    await newConnection(page);
+    await page.getByLabel('Collection method', { exact: true }).selectOption('ach');
+    await expect(drawer(page)).toContainText('charge.dispute.funds_withdrawn');
+    await page.getByLabel('Currency', { exact: true }).fill('EUR');
+    await drawer(page).getByRole('button', { name: 'Review payment setup', exact: true }).click();
+    expect(state.calls.filter(c => c.path === '/sis/payment-setup/review/connection/')).toHaveLength(0);
+    await page.getByLabel('Currency', { exact: true }).fill('USD');
+    await page.setViewportSize({ width: 320, height: 900 });
+    await drawer(page).getByRole('button', { name: 'Review payment setup', exact: true }).click();
+    await expect(drawer(page)).toContainText('ACH bank debit · USD term accounts');
+    expect(state.preview.collection).toBe('ach');
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    if (process.env.ETSIS_BANK_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_BANK_SCREENSHOT });
+    await page.getByLabel('Connection name', { exact: true }).fill('Fictional changed bank connection');
+    await expect(drawer(page).getByRole('button', { name: 'Confirm payment setup', exact: true })).toHaveCount(0);
+    expect(state.errors).toEqual([]);
+});
+
 test("new connection review clears credentials and sends only the proof at confirmation", async ({ page }) => {
     const state = await fixture(page);
     await newConnection(page);

@@ -861,6 +861,7 @@ Payment plans allow students to pay their invoices in installments. A payment pl
 
 ### Supported Payment Gateways
 - [ ] Stripe (credit card, debit card, ACH)
+  - [x] [Hosted ACH term-account payments](ach-bank-payments.md): reviewed USD bank connections and capability checks, exact reservations before URL admission, instant hosted bank verification/mandates, delayed success/failure, owner/shared-payer activity, signed return routing, retained bank-return observations and original-source account/GL reversals. Original receipts/refunds and card contracts remain facts. Application/transcript ACH, simultaneous method-choice routing, external refund/cancellation tools and independent provider/institutional acceptance remain separate.
 - [ ] Authorize.net (credit card, debit card, ACH)
 - [ ] Paypal Business (suggest to use as supplement to the other 2, but not as primary)
 - [x] [Named, reviewed Stripe connections replace environment credentials](payment-gateways.md): independently authorized encrypted server-side setup, verified merchant identity, immutable merchant/mode/currency, reviewed key/asset changes, per-purpose routing, private Bootstrap drawers, bounded expired-review cleanup and retained checkout/confirmation evidence. The deployment admission switch remains in `.env`.

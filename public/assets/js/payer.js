@@ -23,8 +23,11 @@
             body.setAttribute('aria-busy', 'true'); const r = await request('/payer/api/state/'); body.replaceChildren();
             if (!r.access_active) body.append(ui.text(L.access_ended));
             if (r.term_label) body.append(ui.card(r.term_label, ui.text(`${L.due}: ${ui.money(r.due_minor, r.currency)}`), ui.text(`${L.available}: ${ui.money(r.available_minor, r.currency)}`)));
-            if (r.payment) body.append(ui.card(L[r.payment.state], ui.text(`${L.authorized}: ${ui.money(r.payment.authorized_minor, r.currency)}`),
-                ui.text(`${L.received_amount}: ${ui.money(r.payment.received_minor, r.currency)}`)));
+            if (r.payment) {
+                const bank = r.payment.collection === 'ach', status = bank && r.payment.state === 'reserved' ? 'bank_reserved' : bank && r.payment.state === 'cancelled' ? 'bank_cancelled' : r.payment.state;
+                body.append(ui.card(L[status], ui.text(`${L.authorized}: ${ui.money(r.payment.authorized_minor, r.currency)}`),
+                    ui.text(`${L.received_amount}: ${ui.money(r.payment.received_minor, r.currency)}`), ...(bank ? [ui.text(L.bank_help)] : [])));
+            }
             body.append(...ui.receiptCards(r.receipts));
             const controls = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' }, ui.button(L.refresh, render, 'arrow-clockwise'));
             if (r.can_resume) controls.append(ui.button(L.resume, async () => {

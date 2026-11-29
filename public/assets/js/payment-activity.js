@@ -21,7 +21,9 @@ window.createPaymentActivity = function (ui) {
         body.append(button(L.refresh, again, "arrow-clockwise"));
         if (data.held_minor > 0) body.append(node("p", { class: "alert alert-info mt-3", role: "status" }, L.held));
         for (const row of data.items) {
-            const inner = node("div", { class: "card-body" }, node("h3", { class: "h6" }, L[row.state]));
+            const bank = row.collection === "ach", stateLabel = bank && row.state === "reserved" ? L.bank_reserved : bank && row.state === "cancelled" ? L.bank_cancelled : L[row.state];
+            const inner = node("div", { class: "card-body" }, node("h3", { class: "h6" }, stateLabel));
+            if (bank) inner.append(node("p", { class: "form-text" }, L.ach), node("p", { class: "form-text" }, L.bank_help));
             const list = node("dl", { class: "detail-list" });
             for (const [key, label] of [["authorized_minor", L.quoted], ["capture_minor", L.capture], ["received_minor", L.received_amount]]) {
                 if (row[key] !== null) list.append(node("dt", {}, label), node("dd", {}, money(row[key], row.currency)));
@@ -37,7 +39,7 @@ window.createPaymentActivity = function (ui) {
                         ? [button(R.resend, () => resend(receipt, again), "envelope-arrow-up")] : [])));
             }
 
-            if (row.state === "review") inner.append(node("p", { class: "form-text" }, L.review_help));
+            if (row.state === "review" || row.state === "return_review") inner.append(node("p", { class: "form-text" }, L.review_help));
             if (row.can_retry) inner.append(button(L.retry, async () => {
                 await request(`${ui.prefix}/payment-activity/${encodeURIComponent(row.id)}/retry/`, "POST", {});
                 if (body.isConnected) {

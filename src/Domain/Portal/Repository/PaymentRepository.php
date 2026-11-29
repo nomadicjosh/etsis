@@ -10,6 +10,8 @@ interface PaymentRepository
 {
     /** @return array<string, mixed>|null */
     public function find(EntityId $id): ?array;
+    public function forIntent(string $intent): array;
+    public function rememberIntent(EntityId $id, string $intent): void;
 
     /** @return array<string, mixed>|null */
     public function active(EntityId $account, int $now): ?array;
