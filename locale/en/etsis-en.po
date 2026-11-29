@@ -10846,3 +10846,173 @@ msgstr "Configure the Stripe endpoint at /portal/payments/webhook/ for checkout.
 #: resources/views/backend/workspace/payment-gateway-labels.php:101
 msgid "For ACH returns, also subscribe to charge.dispute.created, charge.dispute.closed and charge.dispute.funds_withdrawn."
 msgstr "For ACH returns, also subscribe to charge.dispute.created, charge.dispute.closed and charge.dispute.funds_withdrawn."
+
+
+#: src/Domain/Communications/Service/NotificationEmailWorker.php:79
+msgid "A new campus update is available"
+msgstr "A new campus update is available"
+
+
+#: resources/views/shared/notification-labels.php:47
+msgid "Cancel this email"
+msgstr "Cancel this email"
+
+
+#: resources/views/shared/notification-labels.php:38
+msgid "Checking delivery eligibility"
+msgstr "Checking delivery eligibility"
+
+
+#: src/Application/Http/Controller/NotificationEmailController.php:46
+msgid "Choose a valid email delivery action."
+msgstr "Choose a valid email delivery action."
+
+
+#: resources/views/shared/notification-labels.php:40
+msgid "Delivery outcome uncertain"
+msgstr "Delivery outcome uncertain"
+
+
+#: resources/views/shared/notification-labels.php:30
+msgid "Disable notification emails"
+msgstr "Disable notification emails"
+
+
+#: resources/views/shared/notification-labels.php:18
+msgid "Email delivery settings are unavailable. Refresh to try again."
+msgstr "Email delivery settings are unavailable. Refresh to try again."
+
+
+#: resources/views/shared/notification-labels.php:15
+msgid "Email delivery settings updated."
+msgstr "Email delivery settings updated."
+
+
+#: resources/views/shared/notification-labels.php:13
+msgid "Email me about new private campus updates"
+msgstr "Email me about new private campus updates"
+
+
+#: src/Domain/Communications/Service/NotificationEmailService.php:103
+msgid "Email preferences changed. Reload before saving."
+msgstr "Email preferences changed. Reload before saving."
+
+
+#: resources/views/shared/notification-labels.php:17
+msgid "Email settings or delivery changed. Refresh before trying again."
+msgstr "Email settings or delivery changed. Refresh before trying again."
+
+
+#: resources/views/shared/notification-labels.php:45
+msgid "I understand that retrying may send a duplicate email."
+msgstr "I understand that retrying may send a duplicate email."
+
+
+#: resources/views/shared/notification-labels.php:48
+msgid "More pending deliveries"
+msgstr "More pending deliveries"
+
+
+#: resources/views/shared/notification-labels.php:36
+msgid "No pending notification emails."
+msgstr "No pending notification emails."
+
+
+#: resources/views/shared/notification-labels.php:8
+msgid "Notification emails"
+msgstr "Notification emails"
+
+
+#: resources/views/shared/notification-labels.php:25
+msgid "Notification emails are enabled."
+msgstr "Notification emails are enabled."
+
+
+#: resources/views/shared/notification-labels.php:26
+msgid "Notification emails are off."
+msgstr "Notification emails are off."
+
+
+#: resources/views/shared/notification-labels.php:28
+msgid "Only the account owner can opt in or retry delivery. Authorized staff can disable emails."
+msgstr "Only the account owner can opt in or retry delivery. Authorized staff can disable emails."
+
+
+#: resources/views/shared/notification-labels.php:10
+msgid "Opt in to a generic email when a new private admissions, registration, waitlist, advising, grade, standing or transcript update is recorded. Sign in to read the details. Existing notices are not emailed."
+msgstr "Opt in to a generic email when a new private admissions, registration, waitlist, advising, grade, standing or transcript update is recorded. Sign in to read the details. Existing notices are not emailed."
+
+
+#: resources/views/shared/notification-labels.php:31
+msgid "Pending email delivery"
+msgstr "Pending email delivery"
+
+
+#: resources/views/shared/notification-labels.php:33
+msgid "Read or deleted notices cancel pending delivery when possible. An email already handed to the mail server cannot be recalled. Sent emails have no delivery archive here."
+msgstr "Read or deleted notices cancel pending delivery when possible. An email already handed to the mail server cannot be recalled. Sent emails have no delivery archive here."
+
+
+#: resources/views/shared/notification-labels.php:16
+msgid "Refresh email settings"
+msgstr "Refresh email settings"
+
+
+#: resources/views/shared/notification-labels.php:46
+msgid "Retry this email"
+msgstr "Retry this email"
+
+
+#: src/Domain/Communications/Service/NotificationEmailService.php:178
+msgid "Review the delivery and acknowledge the duplicate risk before retrying."
+msgstr "Review the delivery and acknowledge the duplicate risk before retrying."
+
+
+#: resources/views/shared/notification-labels.php:14
+msgid "Save email preference"
+msgstr "Save email preference"
+
+
+#: resources/views/shared/notification-labels.php:39
+msgid "Sending to the mail server"
+msgstr "Sending to the mail server"
+
+
+#: src/Domain/Communications/Service/NotificationEmailWorker.php:80
+msgid "Sign in to your campus account to review your notifications."
+msgstr "Sign in to your campus account to review your notifications."
+
+
+#: resources/views/shared/notification-labels.php:19
+msgid "The institution has not enabled outgoing mail."
+msgstr "The institution has not enabled outgoing mail."
+
+
+#: resources/views/shared/notification-labels.php:42
+msgid "The mail server may already have accepted this generic notice. Delivery is paused to avoid an automatic duplicate."
+msgstr "The mail server may already have accepted this generic notice. Delivery is paused to avoid an automatic duplicate."
+
+
+#: resources/views/shared/notification-labels.php:21
+msgid "Verify email in a new tab"
+msgstr "Verify email in a new tab"
+
+
+#: src/Domain/Communications/Service/NotificationEmailService.php:112
+msgid "Verify your current email before enabling notification emails."
+msgstr "Verify your current email before enabling notification emails."
+
+
+#: resources/views/shared/notification-labels.php:20
+msgid "Verify your current sign-in email, then refresh these settings to opt in."
+msgstr "Verify your current sign-in email, then refresh these settings to opt in."
+
+
+#: resources/views/shared/notification-labels.php:37
+msgid "Waiting to send"
+msgstr "Waiting to send"
+
+
+#: resources/views/shared/notification-labels.php:23
+msgid "Your previous consent is no longer current. Save again after verifying your email, or save with emails off."
+msgstr "Your previous consent is no longer current. Save again after verifying your email, or save with emails off."

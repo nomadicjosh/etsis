@@ -11,6 +11,10 @@ Each source keeps its existing account and source checks. A type with no availab
 no heading or empty panel. Notification preferences remain under the person's workspace drawer
 or the portal's **Personal information** screen.
 
+[Optional notification emails](notification-email-delivery.md) use separate owner consent in
+those settings. Emails contain only a generic sign-in prompt. They default off and require a
+verified current email; reading or deleting an eligible notice cancels pending delivery when possible.
+
 ## Read and return
 
 Use a notice's action to open its existing owner-authorized workflow. Academic, standing,

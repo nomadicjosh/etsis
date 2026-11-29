@@ -478,6 +478,12 @@ The **page builder** edits supported website content. A **layout** supplies the 
 
 A **notification** is a personal notice about an outcome or action needing attention. Deleting a notification removes that personal item, not the related registration, payment or academic decision. Notification preferences belong to the person's settings. See [workspace notifications](workspace-notifications.md).
 
+A **notification email** is an optional generic sign-in prompt for a new private notice. Only
+the owner can opt in using their verified current email. **Uncertain delivery** means the mail
+server may already have accepted the message; an explicit duplicate-risk acknowledgment is
+required before retry. Consent and pending work are disposable current state, without a delivery
+archive. See [notification email delivery](notification-email-delivery.md).
+
 ### API / REST / webhook
 
 An **API**, or *application programming interface*, is a defined way for systems to exchange requests and data. **REST** describes a commonly used approach to web APIs. A **webhook** is a request one service sends to a configured receiver when something happens. Each integration still needs its own permitted data, authentication and delivery rules. See [website newsletter integrations](website-newsletters.md).

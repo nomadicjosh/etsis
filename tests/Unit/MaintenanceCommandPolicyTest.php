@@ -28,6 +28,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
         foreach (
             ['sis:communications:send --apply', 'sis:accounts:send-setup --apply',
             'sis:accounts:email-verification --send --apply',
+            'sis:notifications:email --apply --limit=1',
             'sis:accounts:email-verification --prune --send --apply',
             'sis:admissions:documents --apply', 'sis:reports:export --apply', 'sis:reports:prune --apply',
             'sis:moodle:sync', 'sis:moodle:provision', 'queue:run', 'schedule:run', 'migrate:fresh',

@@ -16,11 +16,18 @@ final readonly class SqlTranscriptUpdatesRepository implements TranscriptUpdates
 
     public function replace(array $reference): void
     {
+        $previous = $this->sql->rows('sis_transcript_updates', [
+            'request_id' => $reference['request_id'],
+        ], 1)[0] ?? null;
+        if ($previous !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('transcript', new EntityId($previous['id']));
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute('DELETE FROM ' . $q('sis_transcript_updates') . ' WHERE ' . $q('request_id') . ' = ?', [
             $reference['request_id'],
         ]);
         $this->sql->insert('sis_transcript_updates', $reference);
+        (new SqlNotificationEmailRepository($this->sql))->enqueue('transcript', $reference);
     }
 
     public function current(EntityId $request): ?array
@@ -97,6 +104,13 @@ final readonly class SqlTranscriptUpdatesRepository implements TranscriptUpdates
 
     public function delete(EntityId $owner, EntityId $person, EntityId $notice): void
     {
+
+        $noticeRow = $this->sql->rows('sis_transcript_updates', [
+            'id' => $notice->value, 'owner_user_id' => $owner->value,
+        ], 1)[0] ?? null;
+        if ($noticeRow !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('transcript', $notice);
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'DELETE FROM ' . $q('sis_transcript_updates') . ' WHERE ' . $q('id')
@@ -107,6 +121,13 @@ final readonly class SqlTranscriptUpdatesRepository implements TranscriptUpdates
 
     public function markRead(EntityId $owner, EntityId $notice, string $at): void
     {
+
+        $noticeRow = $this->sql->rows('sis_transcript_updates', [
+            'id' => $notice->value, 'owner_user_id' => $owner->value,
+        ], 1)[0] ?? null;
+        if ($noticeRow !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('transcript', $notice);
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'UPDATE ' . $q('sis_transcript_updates') . ' SET ' . $q('read_at') . ' = ? WHERE '

@@ -29,7 +29,7 @@ use Throwable;
 use function Codefy\Framework\Helpers\trans;
 
 /** Current proof of email control, never identity verification, an admission decision or an access grant. */
-final readonly class EmailVerificationService implements OwnerEmailVerification
+final readonly class EmailVerificationService implements OwnerEmailVerification, VerifiedEmailRecipient
 {
     public function __construct(
         private EmailVerificationRepository $records,
@@ -127,6 +127,19 @@ final readonly class EmailVerificationService implements OwnerEmailVerification
         return is_string($at) && preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\z/', $at)
         && $at <= $this->utc() && $proof === ['purpose' => 'account.email.verified',
                 'source' => $this->binding($source), 'version' => $row['version'], 'verified_at' => $at];
+    }
+
+    public function verifiedRecipient(EntityId $owner, EntityId $person): ?array
+    {
+        try {
+            $source = $this->source($owner);
+        } catch (AccessDeniedException | \Domain\Shared\Exception\RecordNotFoundException) {
+            return null;
+        }
+        if ($source['person_id'] !== $person->value || !$this->verified($source, $this->records->get($owner))) {
+            return null;
+        }
+        return $source;
     }
 
     private function describe(#[\SensitiveParameter] array $source, ?array $row): array

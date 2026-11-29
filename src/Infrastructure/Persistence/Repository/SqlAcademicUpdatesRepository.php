@@ -16,11 +16,16 @@ final readonly class SqlAcademicUpdatesRepository implements AcademicUpdatesRepo
 
     public function replace(array $reference): void
     {
+        $previous = $this->sql->rows('sis_academic_updates', ['credit_id' => $reference['credit_id']], 1)[0] ?? null;
+        if ($previous !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('grades', new EntityId($previous['id']));
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute('DELETE FROM ' . $q('sis_academic_updates') . ' WHERE ' . $q('credit_id') . ' = ?', [
             $reference['credit_id'],
         ]);
         $this->sql->insert('sis_academic_updates', $reference);
+        (new SqlNotificationEmailRepository($this->sql))->enqueue('grades', $reference);
     }
 
     public function current(EntityId $credit): ?array
@@ -101,6 +106,13 @@ final readonly class SqlAcademicUpdatesRepository implements AcademicUpdatesRepo
 
     public function delete(EntityId $owner, EntityId $person, EntityId $notice): void
     {
+
+        $noticeRow = $this->sql->rows('sis_academic_updates', [
+            'id' => $notice->value, 'owner_user_id' => $owner->value,
+        ], 1)[0] ?? null;
+        if ($noticeRow !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('grades', $notice);
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'DELETE FROM ' . $q('sis_academic_updates') . ' WHERE ' . $q('id')
@@ -111,6 +123,13 @@ final readonly class SqlAcademicUpdatesRepository implements AcademicUpdatesRepo
 
     public function markRead(EntityId $owner, EntityId $notice, string $at): void
     {
+
+        $noticeRow = $this->sql->rows('sis_academic_updates', [
+            'id' => $notice->value, 'owner_user_id' => $owner->value,
+        ], 1)[0] ?? null;
+        if ($noticeRow !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('grades', $notice);
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'UPDATE ' . $q('sis_academic_updates') . ' SET ' . $q('read_at') . ' = ? WHERE '

@@ -54,6 +54,7 @@ try {
                 'check-withdrawn-ceus',
                 'check-website-publications',
                 'check-email-verification',
+                'check-notification-email',
                 'check-registration-open',
                 'check-coursework-grade-policy',
                 'check-curriculum-components',
@@ -328,6 +329,14 @@ try {
             $kernel->bootstrap();
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/StandingBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-notification-email') {
+            require_once __DIR__ . '/NotificationEmailFixture.php';
+            $notificationFixture = new \Tests\Support\NotificationEmailFixture();
+            $httpSis = $notificationFixture->sis;
+            $kernel->bootstrap();
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/NotificationEmailBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-email-verification') {
             require_once __DIR__ . '/EmailVerificationFixture.php';

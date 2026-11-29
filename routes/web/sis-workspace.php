@@ -70,6 +70,9 @@ return static function (Psr7Router $router): void {
         ->name('sis.people.notification-preferences');
     $router->post('/sis/people/{id}/notification-preferences/', [$notificationPreferences, 'save'])
         ->name('sis.people.notification-preferences.save');
+    $notificationEmail = \Application\Http\Controller\NotificationEmailController::class;
+    $router->get('/sis/people/{id}/notification-preferences/email/', [$notificationEmail, 'view']);
+    $router->post('/sis/people/{id}/notification-preferences/email/', [$notificationEmail, 'save']);
 
     $website = \Application\Http\Controller\WebsitePublicationController::class;
     $router->get('/sis/website/pages/', [$website, 'pages']);

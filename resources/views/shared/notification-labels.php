@@ -5,6 +5,47 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'email_title' => trans_html('Notification emails'),
+    'email_help' => trans_html(
+        'Opt in to a generic email when a new private admissions, registration, waitlist, advising, grade, '
+        . 'standing or transcript update is recorded. Sign in to read the details. Existing notices are not emailed.',
+    ),
+    'email_enable' => trans_html('Email me about new private campus updates'),
+    'email_save' => trans_html('Save email preference'),
+    'email_saved' => trans_html('Email delivery settings updated.'),
+    'email_refresh' => trans_html('Refresh email settings'),
+    'email_changed' => trans_html('Email settings or delivery changed. Refresh before trying again.'),
+    'email_failed' => trans_html('Email delivery settings are unavailable. Refresh to try again.'),
+    'email_unavailable' => trans_html('The institution has not enabled outgoing mail.'),
+    'email_verify_help' => trans_html('Verify your current sign-in email, then refresh these settings to opt in.'),
+    'email_verify' => trans_html('Verify email in a new tab'),
+    'email_reconfirm' => trans_html(
+        'Your previous consent is no longer current. Save again after verifying your email, or save with emails off.',
+    ),
+    'email_on' => trans_html('Notification emails are enabled.'),
+    'email_off' => trans_html('Notification emails are off.'),
+    'email_owner_only' => trans_html(
+        'Only the account owner can opt in or retry delivery. Authorized staff can disable emails.',
+    ),
+    'email_disable' => trans_html('Disable notification emails'),
+    'email_pending' => trans_html('Pending email delivery'),
+    'email_cancel_help' => trans_html(
+        'Read or deleted notices cancel pending delivery when possible. '
+        . 'An email already handed to the mail server cannot be recalled. Sent emails have no delivery archive here.',
+    ),
+    'email_empty' => trans_html('No pending notification emails.'),
+    'email_state_queued' => trans_html('Waiting to send'),
+    'email_state_checking' => trans_html('Checking delivery eligibility'),
+    'email_state_sending' => trans_html('Sending to the mail server'),
+    'email_state_uncertain' => trans_html('Delivery outcome uncertain'),
+    'email_uncertain_help' => trans_html(
+        'The mail server may already have accepted this generic notice. '
+        . 'Delivery is paused to avoid an automatic duplicate.',
+    ),
+    'email_ack' => trans_html('I understand that retrying may send a duplicate email.'),
+    'email_retry' => trans_html('Retry this email'),
+    'email_cancel' => trans_html('Cancel this email'),
+    'email_more' => trans_html('More pending deliveries'),
     'feed_help' => trans_html(
         'Updates for your account appear together here. '
         . 'Open an update to review it, or delete it when it is no longer needed.',

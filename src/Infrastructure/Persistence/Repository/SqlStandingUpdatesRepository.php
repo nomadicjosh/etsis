@@ -16,11 +16,16 @@ final readonly class SqlStandingUpdatesRepository implements StandingUpdatesRepo
 
     public function replace(array $reference): void
     {
+        $previous = $this->sql->rows('sis_standing_updates', ['pursuit_id' => $reference['pursuit_id']], 1)[0] ?? null;
+        if ($previous !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('standing', new EntityId($previous['id']));
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute('DELETE FROM ' . $q('sis_standing_updates') . ' WHERE ' . $q('pursuit_id') . ' = ?', [
             $reference['pursuit_id'],
         ]);
         $this->sql->insert('sis_standing_updates', $reference);
+        (new SqlNotificationEmailRepository($this->sql))->enqueue('standing', $reference);
     }
 
     public function current(EntityId $pursuit): ?array
@@ -96,6 +101,13 @@ final readonly class SqlStandingUpdatesRepository implements StandingUpdatesRepo
 
     public function delete(EntityId $owner, EntityId $person, EntityId $notice): void
     {
+
+        $noticeRow = $this->sql->rows('sis_standing_updates', [
+            'id' => $notice->value, 'owner_user_id' => $owner->value,
+        ], 1)[0] ?? null;
+        if ($noticeRow !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('standing', $notice);
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'DELETE FROM ' . $q('sis_standing_updates') . ' WHERE ' . $q('id')
@@ -106,6 +118,13 @@ final readonly class SqlStandingUpdatesRepository implements StandingUpdatesRepo
 
     public function markRead(EntityId $owner, EntityId $notice, string $at): void
     {
+
+        $noticeRow = $this->sql->rows('sis_standing_updates', [
+            'id' => $notice->value, 'owner_user_id' => $owner->value,
+        ], 1)[0] ?? null;
+        if ($noticeRow !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('standing', $notice);
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'UPDATE ' . $q('sis_standing_updates') . ' SET ' . $q('read_at') . ' = ? WHERE '

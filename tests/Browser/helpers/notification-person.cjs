@@ -3,8 +3,11 @@ const { expect } = require('@playwright/test');
 const installAudio = require('./notification-audio.cjs');
 const person = '01K00000000000000000000010', user = '01K00000000000000000000011';
 module.exports = async function notificationPerson(page, options = {}) {
-    const errors = [], posts = [];
+    const errors = [], posts = [], emailPosts = [];
     let preferences = { sound: false, sound_id: 'tone', keep_visible: false }, revision = 0;
+    let email = { version: options.emailEnabled ? 1 : 0, own: !options.other || options.portal,
+        enabled: Boolean(options.emailEnabled), current: Boolean(options.emailEnabled), verified: !options.unverified,
+        available: !options.mailDisabled, verification_url: 'https://campus.example.invalid/portal/verify-email/', jobs: options.emailJobs || [], next: null };
     await installAudio(page, options);
     page.on('pageerror', error => errors.push(error.message));
     await page.route(/\/(?:sis\/|portal\/api\/).*/, async route => {
@@ -20,6 +23,16 @@ module.exports = async function notificationPerson(page, options = {}) {
         students: [], employees: [], accounts: [], applications: [] };
         else if (path === '/portal/api/me/') result = { person: { id: person, given_name: 'Fictional', family_name: 'Person', institutional_id: 'S-FICTIONAL' },
             contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], programs: [], applications: [], holds: [], accounts: [], transcript: [], registrations: [], transcript_requests: [] };
+        else if (path.endsWith('/notification-preferences/email/')) {
+            if (data) {
+                emailPosts.push({ path, data, csrf: req.headers()['x-csrf-token'] });
+                if (options.emailStale) return route.fulfill({ status: 409, json: { error: 'Delivery changed.' } });
+                if (data.action === 'save') email = { ...email, version: email.version + 1, enabled: data.enabled, current: data.enabled, jobs: [] };
+                else if (data.action === 'retry') email.jobs = email.jobs.map(job => job.id === data.job ? { ...job, version: job.version + 1, state: 'queued' } : job);
+                else if (data.action === 'cancel') email.jobs = email.jobs.filter(job => job.id !== data.job);
+            }
+            result = { ...email, jobs: email.own ? email.jobs : [], verification_url: email.own ? email.verification_url : null };
+        }
         else if (path.endsWith('/notification-preferences/')) {
             if (data) {
                 posts.push({ path, data, csrf: req.headers()['x-csrf-token'] });
@@ -51,5 +64,5 @@ module.exports = async function notificationPerson(page, options = {}) {
         if (!options.stale) await expect(page.getByText('Notification preferences saved.', { exact: true })).toBeVisible();
     }
     if (!options.portal) await page.goto('/admin/');
-    return { errors, posts, open, save, values: () => preferences };
+    return { errors, posts, emailPosts, open, save, values: () => preferences };
 };

@@ -20,6 +20,7 @@ final readonly class SqlAdmissionUpdatesRepository implements AdmissionUpdatesRe
         if ($row === null) {
             $this->sql->insert('sis_admission_updates', ['id' => EntityId::generate()->value] + $where
                 + ['revision' => 1, 'read_revision' => 0, 'updated_at' => $at]);
+            $this->enqueue($application, $owner);
             return;
         }
         if ((int) $row['revision'] >= 2000000000) {
@@ -30,7 +31,22 @@ final readonly class SqlAdmissionUpdatesRepository implements AdmissionUpdatesRe
             ['revision' => (int) $row['revision'] + 1, 'updated_at' => $at],
             $where
         );
+        $this->enqueue($application, $owner);
     }
+    private function enqueue(EntityId $application, EntityId $owner): void
+    {
+        $row = $this->sql->rows('sis_admission_updates', [
+            'application_id' => $application->value, 'owner_user_id' => $owner->value,
+        ], 1)[0];
+        $source = $this->owned($owner, new EntityId($row['id']));
+        if ($source !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->enqueue(
+                'admissions',
+                $row + ['person_id' => $source['person_id']],
+            );
+        }
+    }
+
     private function from(): string
     {
         $q = $this->sql->quote(...);
@@ -101,14 +117,21 @@ final readonly class SqlAdmissionUpdatesRepository implements AdmissionUpdatesRe
         $this->sql->execute('UPDATE ' . $q('sis_admission_updates') . ' SET ' . $q('read_revision') . ' = ? WHERE '
             . $q('id') . ' = ? AND ' . $q('owner_user_id') . ' = ? AND ' . $q('read_revision') . ' < ? AND '
             . $q('revision') . ' >= ?', [$revision, $notice->value, $owner->value, $revision, $revision]);
+        if ($this->owned($owner, $notice) !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('admissions', $notice, $revision);
+        }
     }
     public function delete(EntityId $owner, EntityId $notice, int $revision): bool
     {
         $q = $this->sql->quote(...);
-        return $this->sql->execute(
+        $removed = $this->sql->execute(
             'DELETE FROM ' . $q('sis_admission_updates') . ' WHERE ' .
             $q('id') . ' = ? AND ' . $q('owner_user_id') . ' = ? AND ' . $q('revision') . ' = ?',
             [$notice->value, $owner->value, $revision]
         ) === 1;
+        if ($removed) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('admissions', $notice, $revision);
+        }
+        return $removed;
     }
 }

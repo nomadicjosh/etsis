@@ -17,6 +17,7 @@ final readonly class SqlRegistrationUpdatesRepository implements RegistrationUpd
     public function record(array $reference): void
     {
         $this->sql->insert('sis_registration_updates', $reference);
+        (new SqlNotificationEmailRepository($this->sql))->enqueue('waitlist', $reference);
     }
 
     private function from(): string
@@ -92,6 +93,13 @@ final readonly class SqlRegistrationUpdatesRepository implements RegistrationUpd
 
     public function delete(EntityId $owner, EntityId $person, EntityId $notice): void
     {
+
+        $noticeRow = $this->sql->rows('sis_registration_updates', [
+            'id' => $notice->value, 'owner_user_id' => $owner->value,
+        ], 1)[0] ?? null;
+        if ($noticeRow !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('waitlist', $notice);
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'DELETE FROM ' . $q('sis_registration_updates') . ' WHERE ' . $q('id')
@@ -102,6 +110,13 @@ final readonly class SqlRegistrationUpdatesRepository implements RegistrationUpd
 
     public function markRead(EntityId $owner, EntityId $notice, string $at): void
     {
+
+        $noticeRow = $this->sql->rows('sis_registration_updates', [
+            'id' => $notice->value, 'owner_user_id' => $owner->value,
+        ], 1)[0] ?? null;
+        if ($noticeRow !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('waitlist', $notice);
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'UPDATE ' . $q('sis_registration_updates') . ' SET ' . $q('read_at') . ' = ? WHERE '

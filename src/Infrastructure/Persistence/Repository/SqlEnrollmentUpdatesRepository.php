@@ -16,11 +16,18 @@ final readonly class SqlEnrollmentUpdatesRepository implements EnrollmentUpdates
 
     public function replace(array $reference): void
     {
+        $previous = $this->sql->rows('sis_enrollment_updates', [
+            'enrollment_id' => $reference['enrollment_id'],
+        ], 1)[0] ?? null;
+        if ($previous !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('enrollment', new EntityId($previous['id']));
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute('DELETE FROM ' . $q('sis_enrollment_updates') . ' WHERE ' . $q('enrollment_id') . ' = ?', [
             $reference['enrollment_id'],
         ]);
         $this->sql->insert('sis_enrollment_updates', $reference);
+        (new SqlNotificationEmailRepository($this->sql))->enqueue('enrollment', $reference);
     }
 
     public function current(EntityId $enrollment): ?array
@@ -99,6 +106,13 @@ final readonly class SqlEnrollmentUpdatesRepository implements EnrollmentUpdates
 
     public function delete(EntityId $owner, EntityId $person, EntityId $notice): void
     {
+
+        $noticeRow = $this->sql->rows('sis_enrollment_updates', [
+            'id' => $notice->value, 'owner_user_id' => $owner->value,
+        ], 1)[0] ?? null;
+        if ($noticeRow !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('enrollment', $notice);
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'DELETE FROM ' . $q('sis_enrollment_updates') . ' WHERE ' . $q('id')
@@ -109,6 +123,13 @@ final readonly class SqlEnrollmentUpdatesRepository implements EnrollmentUpdates
 
     public function markRead(EntityId $owner, EntityId $notice, string $at): void
     {
+
+        $noticeRow = $this->sql->rows('sis_enrollment_updates', [
+            'id' => $notice->value, 'owner_user_id' => $owner->value,
+        ], 1)[0] ?? null;
+        if ($noticeRow !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('enrollment', $notice);
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'UPDATE ' . $q('sis_enrollment_updates') . ' SET ' . $q('read_at') . ' = ? WHERE '

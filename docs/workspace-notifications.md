@@ -1,6 +1,6 @@
 # Workspace and portal toast notifications
 
-Implemented November 23, 2026. Staff and signed-in portal action feedback use the same locally hosted Bootstrap Toast component, colors, icons and accessible controls. The four supplied sound files are selectable. The same bell provides [campus announcements](campus-announcements.md), [private admissions updates](admissions-workbench.md#in-portal-admissions-updates), [private waitlist outcome updates](registration-history.md#private-waitlist-outcome-updates), [private advising updates](academic-advising.md#private-advising-updates), import results, [final-grade updates](#private-final-grade-updates), [transcript updates](#private-transcript-updates) and [standing updates](#private-standing-updates), with deletion controls. Further automatic domain triggers and push/email delivery remain separate roadmap work.
+Implemented November 23, 2026. Staff and signed-in portal action feedback use the same locally hosted Bootstrap Toast component, colors, icons and accessible controls. The four supplied sound files are selectable. The same bell provides [campus announcements](campus-announcements.md), [private admissions updates](admissions-workbench.md#in-portal-admissions-updates), [private waitlist outcome updates](registration-history.md#private-waitlist-outcome-updates), [private advising updates](academic-advising.md#private-advising-updates), import results, [final-grade updates](#private-final-grade-updates), [transcript updates](#private-transcript-updates) and [standing updates](#private-standing-updates), with deletion controls. [Owner-consented private email delivery](notification-email-delivery.md) now covers seven existing private notice families. Further automatic triggers, shared-recipient email and push remain separate roadmap work.
 
 ## Use notifications
 
@@ -23,6 +23,10 @@ Personal notifications are disposable operational information and require no his
 There is no separate notification archive or trash screen. Deletion survives drawer reopening and reload where server state is involved. It never deletes actual academic, registration, financial, publication or other business decisions. Required minimal administrative audit remains independent of notification content. Delete/read confirmations use an inline live status rather than creating replacement recent feedback.
 
 ## Sound and display preferences
+
+[Notification email delivery](notification-email-delivery.md) has its own explicit save and
+owner-only verified-email consent in this same settings area. Staff may disable another person's
+mail. The bell contains no email preferences or delivery queue. Sound settings do not imply email consent.
 
 Open **People → person → More → Notification preferences** in the workspace. The drawer retains **Back to record**. In the student portal, open **Personal information → Notification preferences → Manage notification preferences**. Both locations edit the same person's settings, so saved choices follow their sign-in between browsers. Authorized person managers may edit another person's preferences without changing their own playback.
 

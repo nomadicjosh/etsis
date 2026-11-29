@@ -61,6 +61,10 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Security\ConfiguredEmailVerificationPolicy::class,
             \Domain\User\Service\OwnerEmailVerification::class =>
                 \Domain\User\Service\EmailVerificationService::class,
+            \Domain\User\Service\VerifiedEmailRecipient::class =>
+                \Domain\User\Service\EmailVerificationService::class,
+            \Domain\Communications\Repository\NotificationEmailRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlNotificationEmailRepository::class,
             \Domain\Catalog\Repository\SpecializationPolicyRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlSpecializationPolicyRepository::class,
             \Domain\Catalog\Repository\ProgramSpecializationRepository::class =>

@@ -186,6 +186,7 @@ return [
         \Application\Console\Commands\SendAccountSetupCommand::class,
         \Application\Console\Commands\PruneAccountSetupCommand::class,
         \Application\Console\Commands\EmailVerificationCommand::class,
+        \Application\Console\Commands\SendNotificationEmailsCommand::class,
         \Application\Console\Commands\PrunePaymentReviewsCommand::class,
         \Application\Console\Commands\ProcessPaymentsCommand::class,
         \Application\Console\Commands\SendPaymentReceiptsCommand::class,

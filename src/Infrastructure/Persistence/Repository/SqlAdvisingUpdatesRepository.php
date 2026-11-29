@@ -16,12 +16,17 @@ final readonly class SqlAdvisingUpdatesRepository implements AdvisingUpdatesRepo
 
     public function replace(array $reference): void
     {
+        $previous = $this->sql->rows('sis_advising_updates', ['checkin_id' => $reference['checkin_id']], 1)[0] ?? null;
+        if ($previous !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('advising', new EntityId($previous['id']));
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'DELETE FROM ' . $q('sis_advising_updates') . ' WHERE ' . $q('checkin_id') . ' = ?',
             [$reference['checkin_id']]
         );
         $this->sql->insert('sis_advising_updates', $reference);
+        (new SqlNotificationEmailRepository($this->sql))->enqueue('advising', $reference);
     }
 
     public function current(EntityId $checkin): ?array
@@ -31,6 +36,10 @@ final readonly class SqlAdvisingUpdatesRepository implements AdvisingUpdatesRepo
 
     public function respond(EntityId $checkin, EntityId $owner, string $at): void
     {
+        $notice = $this->current($checkin);
+        if ($notice !== null && $notice['owner_user_id'] === $owner->value) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('advising', new EntityId($notice['id']));
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'UPDATE ' . $q('sis_advising_updates') . ' SET ' . $q('read_at') . ' = ? WHERE '
@@ -105,6 +114,13 @@ final readonly class SqlAdvisingUpdatesRepository implements AdvisingUpdatesRepo
 
     public function delete(EntityId $owner, EntityId $person, EntityId $notice): void
     {
+
+        $noticeRow = $this->sql->rows('sis_advising_updates', [
+            'id' => $notice->value, 'owner_user_id' => $owner->value,
+        ], 1)[0] ?? null;
+        if ($noticeRow !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('advising', $notice);
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'DELETE FROM ' . $q('sis_advising_updates') . ' WHERE ' . $q('id')
@@ -115,6 +131,13 @@ final readonly class SqlAdvisingUpdatesRepository implements AdvisingUpdatesRepo
 
     public function markRead(EntityId $owner, EntityId $notice, string $at): void
     {
+
+        $noticeRow = $this->sql->rows('sis_advising_updates', [
+            'id' => $notice->value, 'owner_user_id' => $owner->value,
+        ], 1)[0] ?? null;
+        if ($noticeRow !== null) {
+            (new SqlNotificationEmailRepository($this->sql))->forget('advising', $notice);
+        }
         $q = $this->sql->quote(...);
         $this->sql->execute(
             'UPDATE ' . $q('sis_advising_updates') . ' SET ' . $q('read_at') . ' = ? WHERE '
