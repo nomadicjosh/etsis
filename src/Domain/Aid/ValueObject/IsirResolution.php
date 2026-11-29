@@ -87,6 +87,7 @@ final class IsirResolution
             'source' => $state['transactions'][$state['latest']],
             'verification' => $state['verification'] ?? null,
             'issues' => $state['resolution']['issues'] ?? [],
+            ...(isset($state['exclusions']) ? ['exclusions' => $state['exclusions']] : []),
         ]);
     }
 

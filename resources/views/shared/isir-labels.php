@@ -48,7 +48,9 @@ return [
     'match' => trans('Match an existing person'),
     'rematch' => trans('Correct person matching'),
     'remove_match' => trans('Remove person matching'),
-    'remove_help' => trans('Remove an incorrect person association with a recorded reason. Intake review will reset.'),
+    'remove_help' => trans(
+        'Remove an incorrect person association with a recorded reason. Intake review will reset.',
+    ),
     'match_help' => trans(
         'Enter the existing institutional ID. Compare at least two independent identifiers ' .
         'against approved institutional records. Name similarity alone is insufficient. ' .
@@ -171,4 +173,103 @@ return [
     'verification_void' => trans('Void an incorrect verification request'),
     'verification_result' => trans('Record verification review result'),
     'verification_report' => trans('Record actual identity-reporting receipt'),
+    'new_exclusion' => trans('Record a verification exclusion'),
+    'exclusions' => trans('Verification exclusions'),
+    'verification_excluded' => trans('Record verification exclusion'),
+    'exclusion_voided' => trans('Void verification exclusion'),
+    'void_exclusion' => trans('Void or replace exclusion'),
+    'current_exclusion' => trans('Current source exclusion'),
+    'retained_exclusion' => trans('Retained exclusion; reassess the current source'),
+    'exclusion_is_voided' => trans('Exclusion voided; original evidence retained'),
+    'exclusion_ground' => trans('Exclusion basis'),
+    'external_transaction' => trans('Valid ISIR transaction number in the previous school letter'),
+    'exclusion_help' => trans(
+        'Record a documented exclusion under the reviewed award-year guidance. Keep evidence in the ' .
+        'approved system. Remaining verification, identity reporting and conflicting information still ' .
+        'require review. An exclusion does not authorize aid.',
+    ),
+    'remaining_financial_attestation' => trans(
+        'All required financial items outside the recorded exclusion were verified in the approved system',
+    ),
+    'scope_all' => trans('Applies to the selected application; this does not establish aid eligibility.'),
+    'scope_financial' => trans('Financial verification only; V4/V5 identity verification remains required.'),
+    'scope_parents' => trans(
+        'Parent information only; student information and any required identity verification remain.',
+    ),
+    'scope_spouse' => trans(
+        'Spouse information only; student information and any required identity verification remain.',
+    ),
+    'ex_student_death' => trans('Student has died'),
+    'ex_not_recipient' => trans('Not receiving Title IV aid for another reason'),
+    'ex_unsubsidized_only' => trans('Eligible for unsubsidized assistance only'),
+    'ex_verified_elsewhere' => trans('Verified at the previous school'),
+    'ex_post_enrollment' => trans('Selected after enrollment ended'),
+    'ex_parents_deceased' => trans('Parent death'),
+    'ex_parents_incapacitated' => trans('Applicable parents mentally incapacitated'),
+    'ex_parents_abroad' => trans('Parents abroad and uncontactable'),
+    'ex_parents_unlocatable' => trans('Parent contact information cannot be obtained'),
+    'ex_spouse_deceased' => trans('Spouse has died'),
+    'ex_spouse_incapacitated' => trans('Spouse mentally incapacitated'),
+    'ex_spouse_abroad' => trans('Spouse abroad and uncontactable'),
+    'ex_spouse_unlocatable' => trans('Spouse contact information cannot be obtained'),
+    'ex_disaster' => trans('Documented major-disaster relief'),
+    'fact_student_died' => trans('The student has died; the supporting evidence was reviewed'),
+    'fact_disbursement_limits_reviewed' => trans(
+        'The applicable restrictions on further disbursements were reviewed',
+    ),
+    'fact_no_aid_other_than_verification' => trans(
+        'The student will not receive Title IV aid for reasons other than failing verification',
+    ),
+    'fact_only_unsubsidized_eligible' => trans('The student is eligible only for unsubsidized student assistance'),
+    'fact_transferred_after_verification' => trans(
+        'Verification was completed at the previous school before transfer',
+    ),
+    'fact_same_award_year' => trans('That verification covers this same award year'),
+    'fact_same_fafsa_information' => trans('The FAFSA information remains the same as at the previous school'),
+    'fact_school_letter_held' => trans(
+        'The previous school letter confirms verification and identifies the pertinent valid ISIR ' .
+        'transaction',
+    ),
+    'fact_selected_after_enrollment' => trans(
+        'The student was selected after ceasing enrollment at this institution',
+    ),
+    'fact_no_reenrollment' => trans('The student does not intend to reenroll for this award year'),
+    'fact_no_further_disbursements' => trans(
+        'No further disbursements, including late disbursements, will be made',
+    ),
+    'fact_dependent_student' => trans('The student is dependent for this FAFSA application'),
+    'fact_independent_student' => trans('The student is independent for this FAFSA application'),
+    'fact_no_reason_inaccurate' => trans(
+        'There is no reason to believe this contributor information is inaccurate',
+    ),
+    'fact_parents_or_custodial_parent_died' => trans('Both parents, or the custodial parent, have died'),
+    'fact_applicable_parents_incapacitated' => trans('All applicable parents are mentally incapacitated'),
+    'fact_parents_abroad_uncontactable' => trans(
+        'The parents reside outside the United States and cannot be contacted by normal means',
+    ),
+    'fact_parents_contact_unobtainable' => trans(
+        'The student does not have and cannot obtain the parents\' contact information',
+    ),
+    'fact_spouse_died' => trans('The spouse has died'),
+    'fact_spouse_incapacitated' => trans('The spouse is mentally incapacitated'),
+    'fact_spouse_abroad_uncontactable' => trans(
+        'The spouse resides outside the United States and cannot be contacted by normal means',
+    ),
+    'fact_spouse_contact_unobtainable' => trans(
+        'The student does not have and cannot obtain the spouse\'s contact information',
+    ),
+    'fact_individual_assistance_disaster' => trans(
+        'The federal major-disaster declaration qualifies for Individual Assistance relief',
+    ),
+    'fact_affected_at_disaster' => trans(
+        'The student or family was affected in the qualifying area at the time of the disaster',
+    ),
+    'fact_records_lost_destroyed' => trans(
+        'Required verification records were lost or destroyed by that disaster',
+    ),
+    'fact_reconstruction_attempted' => trans('The institution attempted to preserve and reconstruct the records'),
+    'fact_applicable_relief_reviewed' => trans(
+        'The institution reviewed and documented the applicable award-year relief and alternative ' .
+        'procedures',
+    ),
 ];

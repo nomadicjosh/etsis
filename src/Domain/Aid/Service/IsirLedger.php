@@ -10,6 +10,7 @@ use Domain\Aid\Repository\IsirRepository;
 use Domain\Aid\ValueObject\IsirApplicationId;
 use Domain\Aid\ValueObject\IsirSchema;
 use Domain\Aid\ValueObject\IsirVerification;
+use Domain\Aid\ValueObject\IsirExclusion;
 use Domain\Aid\ValueObject\IsirResolution;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
@@ -32,8 +33,14 @@ final readonly class IsirLedger
 
     private static function reduce(array $s, string $action, array $d): array
     {
+        if (in_array($action, IsirExclusion::ACTIONS, true)) {
+            return IsirExclusion::apply($s, $action, $d);
+        }
         if (in_array($action, IsirResolution::ACTIONS, true)) {
             return IsirResolution::apply($s, $action, $d);
+        }
+        if (in_array($action, ['matched', 'unmatched'], true)) {
+            $s = IsirExclusion::invalidate($s);
         }
         if (in_array($action, IsirVerification::ACTIONS, true)) {
             if (isset($s['resolution'])) {
@@ -58,6 +65,7 @@ final readonly class IsirLedger
             $s['person_uuid'] = $d['person_uuid'];
             $s['school_code'] = $d['school_code'];
             if ($d['number'] > $s['latest']) {
+                $s = IsirExclusion::invalidate($s);
                 if (isset($s['resolution'])) {
                     $s['resolution']['current_clearance'] = null;
                 }

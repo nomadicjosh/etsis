@@ -35,7 +35,7 @@ The completion button remains disabled while known prerequisites other than the 
 
 The review date must be on or after the source's processing date and the recorded issue decisions. Dates use the application's configured timezone. A newer source, changed or removed match, verification action, new issue, reopened issue or void invalidates the current completion review. Earlier reviews remain visible. An older source transaction arriving later does not displace the current transaction or its review. Reassess a genuinely newer source even if some earlier evidence can still be used.
 
-The displayed completion is deliberately scoped to this source and case. Institutions must investigate relevant information from other offices and award years; this workbench does not aggregate every person's cross-year case into a federal eligibility determination. An empty issue list is not proof that no conflicting information exists. A known prior-year conflict must not be ignored when determining actual eligibility or disbursing aid. Cross-year eligibility coordination, exemptions, post-disbursement recovery and fraud-referral handling remain separate work.
+The displayed completion is deliberately scoped to this source and case. Institutions must investigate relevant information from other offices and award years; this workbench does not aggregate every person's cross-year case into a federal eligibility determination. An empty issue list is not proof that no conflicting information exists. A known prior-year conflict must not be ignored when determining actual eligibility or disbursing aid. Cross-year eligibility coordination, exceptions to conflicting-information resolution, post-disbursement recovery and fraud-referral handling remain separate work.
 
 ## Review security and retained history
 
@@ -43,7 +43,7 @@ Edits clear the confirmation. A twenty-minute review binds the current staff acc
 
 These actions extend the existing protected `isir_application` stream. No parallel journal, reporting source, historical backfill, grant, notification category or tax-document store is added. New completion reviews retain a reviewed rule source for 2026–27 or 2027–28; historical replay preserves that reference rather than substituting today's rules. A future year needs review before new completion decisions are enabled. Ordinary issue recording is year-neutral. The existing per-application replay and retention limits continue to apply.
 
-The separate [institutional-grant workflow](institutional-financial-aid.md) retains its own student acceptance and accounting controls. General federal eligibility, verification exemptions, SAP, cost of attendance, federal packaging and program-specific awards/disbursements remain unfinished, as do COD/NSLDS/SAIG exchange and institutional operational acceptance.
+The separate [institutional-grant workflow](institutional-financial-aid.md) retains its own student acceptance and accounting controls. General federal eligibility, SAP, cost of attendance, federal packaging and program-specific awards/disbursements remain unfinished, as do COD/NSLDS/SAIG exchange and institutional operational acceptance.
 
 ## Federal guidance
 
@@ -52,3 +52,5 @@ The Department's [2026–27 conflicting-information guidance](https://fsapartner
 The [2026–27 application-process guidance](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/application-and-verification-guide/ch1-application-process-fafsa-isir) distinguishes C-flag resolutions from rejects and points to the official comment-code guidance for the required actions. Staff must use the applicable award-year source and approved procedures rather than treating all C flags as one issue.
 
 [Cost-of-attendance planning](cost-of-attendance.md) now provides published standard term budgets and retained student estimates/adjustments, with private owner views. These estimates do not determine federal eligibility, change billed charges or authorize an aid offer or disbursement. Qualified annual/program-specific budgets and federal packaging remain separate work.
+
+[Verification exclusions](isir-verification-exclusions.md) now retain reviewed source-bound decisions, partial-verification boundaries and reasoned corrections. Existing source/conflict controls and federal eligibility qualification still apply.

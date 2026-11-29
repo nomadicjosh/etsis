@@ -47,13 +47,14 @@ final class IsirVerification
             default => throw new \InvalidArgumentException(),
         };
         LedgerSchema::keys($d, [...$fields, 'input_hash',
+            ...($action === 'verification_result' && array_key_exists('exclusion_id', $d) ? ['exclusion_id'] : []),
             ...($action === 'verification_void' ? [] : ['person_basis'])]);
         foreach (['input_hash', ...($action === 'verification_void' ? [] : ['person_basis'])] as $key) {
             if (!is_string($d[$key]) || preg_match('/^[a-f0-9]{64}$/D', $d[$key]) !== 1) {
                 throw new \InvalidArgumentException();
             }
         }
-        foreach (['request_id', 'result_id', 'person_id'] as $field) {
+        foreach (['request_id', 'result_id', 'person_id', 'exclusion_id'] as $field) {
             if (isset($d[$field])) {
                 new EntityId($d[$field]);
             }
@@ -188,11 +189,24 @@ final class IsirVerification
         $identitySatisfied = $reporting === null || (!$reporting['pending'] &&
             (($reporting['first_requested_on'] === null && $reporting['latest_identity'] === null) ||
                 in_array($reporting['latest_identity']['identity_code'] ?? null, [1, 2], true)));
+        $exclusion = IsirExclusion::current($s);
+        $allExcluded = $exclusion !== null && $exclusion['scope'] === 'all';
+        $financialExcluded = $exclusion !== null && in_array($exclusion['scope'], ['all', 'financial'], true);
         $ready = $r !== null && $person !== null && $r['person_id'] === $person &&
         $r['transaction_uuid'] === $source['transaction_uuid'] && $r['group'] === $source['verification'] &&
-        ($r['group'] === 'V4' || $r['financial_complete']) &&
+        ($r['group'] === 'V4' || $r['financial_complete'] || $financialExcluded) &&
         ($r['group'] === 'V1' || in_array($r['identity_code'], [1, 2], true)) && $identitySatisfied;
-        return ['ready' => $ready, 'current_result' => $r, 'reporting' => $reporting,
+        $nonRecipient = $exclusion !== null && in_array(
+            $exclusion['ground'],
+            ['student_death', 'not_recipient', 'post_enrollment'],
+            true
+        );
+        $excludedIdentity = $identitySatisfied || ($nonRecipient && !($reporting['pending'] ?? false));
+        $ready = $ready || ($person !== null && $excludedIdentity &&
+            ($allExcluded || ($financialExcluded && $source['verification'] === 'V1')));
+        return ['ready' => $ready, 'current_exclusion' => $exclusion,
+            'exclusions' => array_values($s['exclusions']['items'] ?? []),
+            'current_result' => $r, 'reporting' => $reporting,
             'requests' => array_values($v['requests']), 'results' => array_values($v['results']),
             'reports' => $v['reports']];
     }
@@ -200,6 +214,9 @@ final class IsirVerification
     public static function apply(array $s, string $action, array $d): array
     {
         self::schema($action, $d);
+        if (in_array($action, ['verification_request', 'verification_void'], true)) {
+            $s = IsirExclusion::invalidate($s);
+        }
         $v = $s['verification'] ?? self::emptyState();
         if ($action === 'verification_request') {
             $old = $v['requests'][$d['request_id']] ?? null;
@@ -237,6 +254,9 @@ final class IsirVerification
             $v['current_result'] = null;
         } elseif ($action === 'verification_result') {
             self::currentScope($s, $d);
+            if (($d['exclusion_id'] ?? null) !== (IsirExclusion::current($s)['exclusion_id'] ?? null)) {
+                throw new \InvalidArgumentException();
+            }
             if (isset($v['results'][$d['result_id']])) {
                 throw new \InvalidArgumentException();
             }

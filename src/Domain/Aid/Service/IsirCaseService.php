@@ -7,6 +7,7 @@ namespace Domain\Aid\Service;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Aid\ValueObject\IsirSchema;
 use Domain\Aid\ValueObject\IsirVerification;
+use Domain\Aid\ValueObject\IsirExclusion;
 use Domain\Aid\ValueObject\IsirResolution;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\LedgerSchema;
@@ -38,7 +39,7 @@ final readonly class IsirCaseService
         if (in_array($action, IsirResolution::ACTIONS, true)) {
             return IsirAuthority::RESOLVE;
         }
-        if (!in_array($action, IsirVerification::ACTIONS, true)) {
+        if (!in_array($action, [...IsirVerification::ACTIONS, ...IsirExclusion::ACTIONS], true)) {
             throw new \InvalidArgumentException();
         }
         return $action === 'verification_report' ? IsirAuthority::REPORT : IsirAuthority::VERIFY;
@@ -56,6 +57,12 @@ final readonly class IsirCaseService
 
     private function apply(array $state, string $action, array $data): array
     {
+        if (in_array($action, IsirExclusion::ACTIONS, true)) {
+            return IsirExclusion::apply($state, $action, $data);
+        }
+        if (in_array($action, IsirVerification::ACTIONS, true) && isset($state['resolution'])) {
+            $state['resolution']['current_clearance'] = null;
+        }
         return in_array($action, IsirResolution::ACTIONS, true)
         ? IsirResolution::apply($state, $action, $data) : IsirVerification::apply($state, $action, $data);
     }
@@ -79,6 +86,23 @@ final readonly class IsirCaseService
         return $data + ['clearance_id' => $operation->value,
             'rule_source' => IsirResolution::rule($data['year']), 'basis_hash' => IsirResolution::basis($state)];
     }
+    private function exclusion(array $state, string $action, array $input, EntityId $operation): array
+    {
+        LedgerSchema::keys($input, $action === 'verification_excluded'
+            ? ['ground', 'acted_on', 'reference', 'facts', 'external_transaction']
+            : ['exclusion_id', 'acted_on', 'reference']);
+        if ($action === 'exclusion_voided') {
+            $old = $state['exclusions']['items'][$input['exclusion_id']] ?? throw new RecordNotFoundException();
+            return array_intersect_key($old, array_flip(['person_id', 'transaction_uuid', 'group', 'year'])) + $input;
+        }
+        $rule = IsirExclusion::catalog()[$input['ground']] ?? throw new \InvalidArgumentException();
+        return IsirVerification::scope($state) + $input + [
+            'exclusion_id' => $operation->value, 'scope' => $rule['scope'],
+            'year' => $state['transactions'][$state['latest']]['year'],
+            'rules' => IsirExclusion::rules($state['transactions'][$state['latest']]['year']),
+        ];
+    }
+
     private function person(string $id): array
     {
         $p = $this->people->person(new EntityId($id));
@@ -101,6 +125,7 @@ final readonly class IsirCaseService
                 throw new ConcurrentModificationException();
             }
             return $r + ['summary' => $summary, 'resolution_summary' => IsirResolution::summary($r['state']),
+                'exclusion_catalog' => IsirExclusion::catalog(),
                 'today' => $this->clock->now()->format('Y-m-d')];
         });
     }
@@ -113,6 +138,8 @@ final readonly class IsirCaseService
         $source = $s['transactions'][$s['latest']];
         if (in_array($action, IsirResolution::ACTIONS, true)) {
             $data = $this->resolution($s, $action, $input, $operation);
+        } elseif (in_array($action, IsirExclusion::ACTIONS, true)) {
+            $data = $this->exclusion($s, $action, $input, $operation);
         } else {
             $fields = match ($action) {
                 'verification_request' => ['request_id', 'requested_on', 'reference', 'identity_requested'],
@@ -138,6 +165,9 @@ final readonly class IsirCaseService
             } elseif ($action === 'verification_result') {
                 $data = IsirVerification::scope($s) + $input + ['result_id' => $operation->value,
                     'rules' => IsirVerification::rules($source['year'])];
+                if (($exclusion = IsirExclusion::current($s)) !== null) {
+                    $data['exclusion_id'] = $exclusion['exclusion_id'];
+                }
             } else {
                 $result = $v['results'][$input['result_id']] ?? throw new RecordNotFoundException();
                 $reporting = IsirVerification::reporting($v, $result['person_id']);
@@ -149,7 +179,11 @@ final readonly class IsirCaseService
         if ($action !== 'verification_void') {
             $person = $this->person($data['person_id']);
             if (
-                (in_array($action, ['conflict_opened', 'source_clearance', 'verification_result'], true) ||
+                (in_array(
+                    $action,
+                    ['conflict_opened', 'source_clearance', 'verification_result', 'verification_excluded'],
+                    true
+                ) ||
                     ($action === 'verification_request' && $input['request_id'] === null)) &&
                 LedgerSchema::hash($person) !== LedgerSchema::hash($s['person'])
             ) {

@@ -77,10 +77,11 @@ window.createIsirIntake = function (ui) {
         const history = node('details', { class: 'card card-body bg-white' }, node('summary', { class: 'fw-semibold' }, L.history));
         for (const event of r.history) history.append(card(`${event.version} · ${L[event.action] || L.history}`,
             text(`${event.recorded_at} · ${L.actor}: ${event.actor_id}`), text(event.reason),
-            ...(event.action.startsWith('verification_') || ['conflict_opened', 'conflict_decided', 'source_clearance'].includes(event.action) ? [
+            ...(event.action.startsWith('verification_') || ['conflict_opened', 'conflict_decided', 'source_clearance', 'exclusion_voided'].includes(event.action) ? [
                 ...['requested_on', 'voided_on', 'reviewed_on', 'reported_on', 'aware_on', 'acted_on'].filter(key => event.data[key])
                     .map(key => text(`${L[key]}: ${event.data[key]}`)),
                 ...(event.data.reference ? [text(event.data.reference)] : []),
+                ...(event.data.ground ? [text(L[`ex_${event.data.ground}`]), text(L[`scope_${event.data.scope}`])] : []),
                 ...(event.data.title ? [text(event.data.title)] : []),
                 ...(event.data.decision ? [text(L[`issue_${event.data.decision}`])] : []),
                 ...(event.data.c_resolved ? [text(L.c_attestation)] : []),
@@ -157,6 +158,8 @@ window.createIsirIntake = function (ui) {
             panel.append(text(`${L.reported_on}: ${report.reported_on} · ${L[`identity_${report.code}`]}`));
             if (report.due_on && report.reported_on > report.due_on) panel.append(text(L.late_receipt));
         }
+        if (summary.current_exclusion) panel.append(text(`${L.current_exclusion}: ${L[`ex_${summary.current_exclusion.ground}`]}`),
+            text(L[`scope_${summary.current_exclusion.scope}`]));
         return panel;
     }
     async function verification(id, back) {
@@ -170,7 +173,8 @@ window.createIsirIntake = function (ui) {
         if (ui.can('sis:isir:verify') && r.state.person && ['V1', 'V4', 'V5'].includes(source.verification)) {
             body.append(node('div', { class: 'd-flex flex-wrap gap-2 mb-3' },
                 button(L.new_request, () => verificationForm(r, 'verification_request', done), 'envelope-check'),
-                button(L.new_result, () => verificationForm(r, 'verification_result', done), 'clipboard-check')));
+                button(L.new_result, () => verificationForm(r, 'verification_result', done), 'clipboard-check'),
+                ...(!r.summary.current_exclusion ? [button(L.new_exclusion, () => exclusionForm(r, done), 'shield-check')] : [])));
         }
         const requests = card(L.requests);
         for (const q of r.summary.requests) {
@@ -200,7 +204,88 @@ window.createIsirIntake = function (ui) {
             text(report.reference), text(`${L.person}: ${report.person_id}`),
             ...(report.due_on ? [text(`${L.reporting_due}: ${report.due_on}`)] : []),
             ...(report.due_on && report.reported_on > report.due_on ? [text(L.late_receipt)] : [])));
-        body.append(requests, results, reports);
+        const exclusions = card(L.exclusions, text(L.exclusion_help));
+        for (const item of r.summary.exclusions || []) {
+            const row = exclusionCard(item);
+            if (item.voided) row.append(text(`${L.acted_on}: ${item.voided_on}`), text(item.void_reference));
+            row.append(text(item.voided ? L.exclusion_is_voided :
+                (r.summary.current_exclusion?.exclusion_id === item.exclusion_id ? L.current_exclusion : L.retained_exclusion)));
+            if (!item.voided && ui.can('sis:isir:verify')) row.append(
+                button(L.void_exclusion, () => exclusionForm(r, done, item), 'x-circle'));
+            exclusions.append(row);
+        }
+        body.append(exclusions, requests, results, reports);
+    }
+    function exclusionCard(item) {
+        return card(L[`ex_${item.ground}`], text(L[`scope_${item.scope}`]),
+            text(`${L.acted_on}: ${item.acted_on}`), text(item.reference),
+            text(`${L.person}: ${item.person_id}`), text(`${L.verification}: ${item.group}`),
+            ...(item.external_transaction ? [text(`${L.external_transaction}: ${item.external_transaction}`)] : []),
+            ...item.facts.map(fact => text(L[`fact_${fact}`])));
+    }
+    function exclusionForm(r, back, existing = null) {
+        const action = existing ? 'exclusion_voided' : 'verification_excluded';
+        const body = ui.open(L[action]), source = r.state.transactions[r.state.latest];
+        body.append(button(L.back_verification, back, 'arrow-left'), text(L.exclusion_help),
+            sourceCard(source));
+        if (existing) body.append(exclusionCard(existing));
+        const form = node('form', { class: 'card card-body bg-white border mb-3', autocomplete: 'off' });
+        let ground = null, facts = [], external = null;
+        if (!existing) {
+            const id = `isir-${++sequence}`;
+            ground = node('select', { id, class: 'form-select', required: true }, node('option', { value: '' }, L.choose),
+                ...Object.keys(r.exclusion_catalog).map(key => node('option', { value: key }, L[`ex_${key}`])));
+            form.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label' }, L.exclusion_ground), ground));
+            const criteria = node('div'); form.append(criteria);
+            ground.addEventListener('change', () => {
+                facts = []; external = null; criteria.replaceChildren();
+                const rule = r.exclusion_catalog[ground.value];
+                if (!rule) return;
+                criteria.append(text(L[`scope_${rule.scope}`]));
+                for (const fact of rule.facts) facts.push([fact, check(criteria, L[`fact_${fact}`], false, true)]);
+                if (ground.value === 'verified_elsewhere') {
+                    external = field(criteria, L.external_transaction, 'number'); external.min = 1; external.max = 99;
+                }
+            });
+        }
+        const date = field(form, L.acted_on, 'date'); date.max = r.today;
+        const reference = field(form, L.external_reference); reference.maxLength = 100;
+        const reason = field(form, L.reason, 'textarea');
+        form.append(text(L.private_help));
+        const actual = check(form, L.actual_attestation, false, true);
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.preview);
+        const preview = node('div', { 'aria-live': 'polite' });
+        let generation = 0, proof = null;
+        const invalidate = () => { ++generation; proof = null; preview.replaceChildren(); };
+        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
+        form.append(submit); body.append(form, preview);
+        form.addEventListener('submit', event => {
+            event.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const at = generation;
+                const data = { version: r.version, action, acted_on: date.value, reference: reference.value,
+                    reason: reason.value, confirmed: actual.checked,
+                    ...(existing ? { exclusion_id: existing.exclusion_id } : { ground: ground.value,
+                        facts: facts.filter(([, control]) => control.checked).map(([key]) => key),
+                        external_transaction: external ? Number(external.value) : null }) };
+                const reviewed = await call(body, `${encodeURIComponent(r.id)}/verification/review/`, 'POST', data);
+                if (!body.isConnected || at !== generation) return;
+                proof = { ...data, operation_id: reviewed.operation_id, review_token: reviewed.review_token };
+                const confirm = button(L.confirm, async () => {
+                    if (!proof) return;
+                    try {
+                        await call(body, `${encodeURIComponent(r.id)}/verification/confirm/`, 'POST', proof);
+                        invalidate(); if (body.isConnected) await back();
+                    } catch (error) { invalidate(); throw error; }
+                }, 'check2-circle');
+                preview.replaceChildren(card(L.preview, text(L[action]),
+                    text(`${L.award_year}: ${yearLabel(source.year)}`),
+                    existing ? exclusionCard(existing) : exclusionCard(reviewed.proposal.data),
+                    ...(existing ? [text(`${L.acted_on}: ${data.acted_on}`), text(data.reference)] : []), text(data.reason)),
+                    verificationSummary(reviewed.summary, r.today), confirm);
+                confirm.focus();
+            }, submit);
+        });
     }
     function verificationForm(r, action, back, existing = null) {
         const body = ui.open(L[action]), source = r.state.transactions[r.state.latest];
@@ -227,7 +312,8 @@ window.createIsirIntake = function (ui) {
                 const id = `isir-${++sequence}`;
                 financial = node('input', { id, type: 'checkbox', class: 'form-check-input' });
                 form.append(node('div', { class: 'form-check mb-3' }, financial,
-                    node('label', { for: id, class: 'form-check-label' }, L.financial_attestation)));
+                    node('label', { for: id, class: 'form-check-label' }, r.summary.current_exclusion && ['parents', 'spouse'].includes(r.summary.current_exclusion.scope)
+                        ? L.remaining_financial_attestation : L.financial_attestation)));
             }
             if (source.verification !== 'V1') {
                 const id = `isir-${++sequence}`;

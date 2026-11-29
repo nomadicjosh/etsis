@@ -555,3 +555,7 @@ An attributed complete-payout accounting review that retains every supported inv
 ### Processor journal association
 
 A reviewed exclusive link between a provider item and its exact earlier manual accounting journal. It records the relationship without posting money again; removing it preserves the original journal. See [earlier processor journals](manual-processor-journals.md).
+
+### Verification exclusion
+
+A documented basis for omitting specified FAFSA verification work under applicable guidance. An application-wide exclusion differs from a financial-only or parent/spouse-information exclusion; required remaining work and actual identity-reporting obligations stay separate. See [ISIR verification exclusions](isir-verification-exclusions.md).

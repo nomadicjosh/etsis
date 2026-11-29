@@ -124,6 +124,35 @@ $case = $isirDecode($isirRead($resolutionBase));
 if (!$case['resolution_summary']['intake_ready'] || !$case['state']['transactions'][3]['c_flag']) {
     throw new RuntimeException('Recorded source completion changed the original C flag.');
 }
+$exclusionInput = ['version' => $case['version'], 'action' => 'verification_excluded',
+    'ground' => 'verified_elsewhere', 'acted_on' => '2026-08-10', 'reference' => 'FICTIONAL.SCHOOL.LETTER',
+    'facts' => \Domain\Aid\ValueObject\IsirExclusion::catalog()['verified_elsewhere']['facts'],
+    'external_transaction' => 3, 'reason' => 'Fictional reviewed school verification letter.', 'confirmed' => true];
+$withoutCsrf = $get->withUri(new \Laminas\Diactoros\Uri(
+    'https://campus.example.invalid' . $verificationBase . 'review/',
+))
+    ->withMethod('POST')->withParsedBody($exclusionInput);
+if ($app->router->match($withoutCsrf)->getStatusCode() !== 403) {
+    throw new RuntimeException('Verification exclusion lost CSRF protection.');
+}
+$review = $isirDecode($teachingPost($verificationBase . 'review/', $exclusionInput));
+$isirDecode($teachingPost($verificationBase . 'confirm/', $exclusionInput + [
+    'operation_id' => $review['operation_id'], 'review_token' => $review['review_token']]));
+$case = $isirDecode($isirRead($verificationBase));
+$exclusion = $case['summary']['current_exclusion'];
+if ($exclusion['external_transaction'] !== 3 || $exclusion['scope'] !== 'all' || !$case['summary']['ready']) {
+    throw new RuntimeException('The HTTP exclusion did not retain the reviewed scope and letter transaction.');
+}
+$voidInput = ['version' => $case['version'], 'action' => 'exclusion_voided', 'acted_on' => '2026-08-10',
+    'exclusion_id' => $exclusion['exclusion_id'], 'reference' => 'FICTIONAL.EXCLUSION.CORRECTION',
+    'reason' => 'Fictional reasoned exclusion correction.', 'confirmed' => true];
+$review = $isirDecode($teachingPost($verificationBase . 'review/', $voidInput));
+$isirDecode($teachingPost($verificationBase . 'confirm/', $voidInput + [
+    'operation_id' => $review['operation_id'], 'review_token' => $review['review_token']]));
+$case = $isirDecode($isirRead($verificationBase));
+if ($case['summary']['current_exclusion'] !== null || !$case['summary']['exclusions'][0]['voided']) {
+    throw new RuntimeException('The HTTP exclusion correction lost its retained original facts.');
+}
 $permission = $sis->sql->one('sis_access_permissions', ['name' => \Domain\Aid\Service\IsirAuthority::RESOLVE]);
 $isirFixture->roles->assign(
     \Domain\Access\Enum\GrantKind::UserPermission,
@@ -142,6 +171,10 @@ $isirFixture->roles->assign(
     new \Domain\Shared\ValueObject\EntityId($permission['id']),
     false
 );
+$exclusionInput['version'] = $case['version'];
+if ($teachingPost($verificationBase . 'review/', $exclusionInput)->getStatusCode() !== 403) {
+    throw new RuntimeException('Verification exclusion ignored the current independent SQL duty.');
+}
 $requestInput['version'] = $case['version'];
 if ($teachingPost($verificationBase . 'review/', $requestInput)->getStatusCode() !== 403) {
     throw new RuntimeException('Verification mutation ignored its independent current SQL duty.');

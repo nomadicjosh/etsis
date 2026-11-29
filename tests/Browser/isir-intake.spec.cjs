@@ -7,8 +7,9 @@ async function fixture(page, awardYear = 2026) {
         status: 'Processed with Action Required', source_reference: 'FICTIONAL <script>plain text</script>' };
     if (awardYear === 2027) source.processed_at = '2026-08-09T14:34:56-05:00';
     const state = { calls: [], errors: [], denied: false, matched: false, version: 1, disposition: 'pending', source,
-        requests: [], results: [], reports: [], issues: [], clearances: [], currentClearance: null };
+        exclusions: [], currentExclusion: null, requests: [], results: [], reports: [], issues: [], clearances: [], currentClearance: null };
     const summary = () => ({ ready: Boolean(state.results.at(-1)?.financial_complete && state.reports.length),
+        exclusions: state.exclusions, current_exclusion: state.currentExclusion,
         requests: state.requests, results: state.results, reports: state.reports, current_result: state.results.at(-1) || null,
         reporting: { first_requested_on: state.requests.some(q => q.identity_requested) ? '2026-08-01' : null,
             due_on: state.requests.some(q => q.identity_requested) && !state.reports.length ? '2026-09-30' : null,
@@ -57,12 +58,24 @@ async function fixture(page, awardYear = 2026) {
                 transactions: { 1: source } }, resolution_summary: resolutionSummary(), today: '2026-08-10' } });
         }
         if (path.includes('/verification/')) {
+            const catalog = {
+                unsubsidized_only: { scope: 'financial', facts: ['only_unsubsidized_eligible'] },
+                verified_elsewhere: { scope: 'all', facts: ['transferred_after_verification', 'same_award_year', 'same_fafsa_information', 'school_letter_held'] },
+                spouse_abroad: { scope: 'spouse', facts: ['independent_student', 'no_reason_inaccurate', 'spouse_abroad_uncontactable'] }
+            };
             const action = data.action;
-            const generated = action === 'verification_request' ? { ...data, request_id: data.request_id || id(10), person_id: id(2), group: 'V5', voided: false }
+            const generated = action === 'verification_excluded' ? { ...data, exclusion_id: id(31), person_id: id(2),
+                group: 'V5', scope: catalog[data.ground].scope, voided: false }
+                : action === 'verification_request' ? { ...data, request_id: data.request_id || id(10), person_id: id(2), group: 'V5', voided: false }
                 : action === 'verification_result' ? { ...data, result_id: id(11), person_id: id(2), group: 'V5' }
                 : { ...data, person_id: id(2), code: 1, due_on: '2026-09-30' };
             if (path.endsWith('/confirm/')) {
                 ++state.version;
+                if (action === 'verification_excluded') { state.exclusions.push(generated); state.currentExclusion = generated; }
+                if (action === 'exclusion_voided') {
+                    const item = state.exclusions.find(e => e.exclusion_id === data.exclusion_id);
+                    item.voided = true; item.voided_on = data.acted_on; item.void_reference = data.reference; state.currentExclusion = null;
+                }
                 if (action === 'verification_request') state.requests.push(generated);
                 if (action === 'verification_result') state.results.push(generated);
                 if (action === 'verification_report') state.reports.push(generated);
@@ -71,7 +84,7 @@ async function fixture(page, awardYear = 2026) {
             if (path.endsWith('/review/')) return route.fulfill({ json: { proposal: { action, data: generated, reason: data.reason },
                 summary: summary(), operation_id: id(12), review_token: 'fictional-verification-proof' } });
             return route.fulfill({ json: { id: id(1), version: state.version, state: { latest: 1, person: state.matched ? person : null,
-                transactions: { 1: source } }, summary: summary(), today: '2026-08-10' } });
+                transactions: { 1: source } }, exclusion_catalog: catalog, summary: summary(), today: '2026-08-10' } });
         }
         if (path === '/sis/isir/') result.items = [{ id: id(1), year: awardYear, latest: 1, given_name: 'Fictional',
             family_name: 'Applicant', disposition: state.disposition, matched: state.matched }];
@@ -287,5 +300,65 @@ test('conflict form stays inert, keyboard accessible and within the viewport at 
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.locator('script').filter({ hasText: 'plain text' }).count()).toBe(0);
     if (process.env.ETSIS_CASE_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_CASE_SCREENSHOT });
+    expect(state.errors).toEqual([]);
+});
+
+async function exclusionProposal(page, ground = 'verified_elsewhere') {
+    await page.getByRole('button', { name: 'Record a verification exclusion', exact: true }).click();
+    await page.getByLabel('Exclusion basis', { exact: true }).selectOption(ground);
+    const form = page.locator('#drawer-body form');
+    for (const control of await form.locator('input[type=checkbox]').all()) await control.check();
+    if (ground === 'verified_elsewhere') await page.getByLabel('Valid ISIR transaction number in the previous school letter', { exact: true }).fill('3');
+    await actualAction(page, 'Actual action date', '2026-08-10', 'FICTIONAL.EXCLUSION');
+}
+test('exclusion review retains school-letter conditions and supports a reasoned void with contextual return', async ({ page }) => {
+    const state = await openVerification(page);
+    await exclusionProposal(page);
+    await acceptVerification(page);
+    await expect(page.getByText('Current source exclusion: Verified at the previous school', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Record a verification exclusion', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Void or replace exclusion', exact: true }).click();
+    await actualAction(page, 'Actual action date', '2026-08-10', 'FICTIONAL.CORRECTION');
+    await acceptVerification(page);
+    await expect(page.getByRole('button', { name: 'Record a verification exclusion', exact: true })).toBeVisible();
+    await expect(page.getByText('FICTIONAL.CORRECTION', { exact: true })).toBeVisible();
+    const posts = state.calls.filter(c => c.path.endsWith('/verification/confirm/'));
+    expect(posts.map(c => c.data.action)).toEqual(['verification_excluded', 'exclusion_voided']);
+    expect(posts[0].data.external_transaction).toBe(3);
+    expect(posts[0].data.facts).toHaveLength(4);
+    expect(posts.every(c => c.csrf && c.data.confirmed)).toBe(true);
+    await page.getByRole('button', { name: 'Back to record', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Verification follow-up', exact: true })).toBeVisible();
+    expect(state.errors).toEqual([]);
+});
+test('exclusion conditions reset on basis changes and edited or denied confirmation cannot be reused', async ({ page }) => {
+    const state = await openVerification(page);
+    await exclusionProposal(page);
+    await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click();
+    await page.getByLabel('Exclusion basis', { exact: true }).selectOption('unsubsidized_only');
+    await expect(page.getByRole('button', { name: 'Confirm ISIR decision', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Valid ISIR transaction number in the previous school letter', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('The student is eligible only for unsubsidized student assistance', { exact: true })).not.toBeChecked();
+    await page.getByLabel('The student is eligible only for unsubsidized student assistance', { exact: true }).check();
+    await expect(page.getByText('Financial verification only; V4/V5 identity verification remains required.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click();
+    state.denied = true;
+    await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).click();
+    await expect(page.getByText('This restricted ISIR record is no longer available to your account.')).toBeVisible();
+    await expect(page.getByLabel('Exclusion basis', { exact: true })).toHaveCount(0);
+    expect(state.errors).toEqual([]);
+});
+test('partial-exclusion controls preserve remaining work and reflow with keyboard focus at 320px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 850 });
+    const state = await openVerification(page);
+    await exclusionProposal(page, 'spouse_abroad');
+    await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm ISIR decision', exact: true })).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    if (process.env.ETSIS_EXCLUSION_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_EXCLUSION_SCREENSHOT });
+    await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Record verification result', exact: true }).click();
+    await expect(page.getByLabel('All required financial items outside the recorded exclusion were verified in the approved system', { exact: true })).toBeVisible();
     expect(state.errors).toEqual([]);
 });

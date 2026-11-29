@@ -10025,3 +10025,189 @@ msgstr "The original journal lines must exactly match this provider item and its
 
 msgid "Unavailable for association"
 msgstr "Unavailable for association"
+
+msgid "All applicable parents are mentally incapacitated"
+msgstr "All applicable parents are mentally incapacitated"
+
+msgid "All required financial items outside the recorded exclusion were verified in the approved system"
+msgstr "All required financial items outside the recorded exclusion were verified in the approved system"
+
+msgid "Applicable parents mentally incapacitated"
+msgstr "Applicable parents mentally incapacitated"
+
+msgid "Applies to the selected application; this does not establish aid eligibility."
+msgstr "Applies to the selected application; this does not establish aid eligibility."
+
+msgid "Both parents, or the custodial parent, have died"
+msgstr "Both parents, or the custodial parent, have died"
+
+msgid "Current source exclusion"
+msgstr "Current source exclusion"
+
+msgid "Documented major-disaster relief"
+msgstr "Documented major-disaster relief"
+
+msgid "Eligible for unsubsidized assistance only"
+msgstr "Eligible for unsubsidized assistance only"
+
+msgid "Exclusion basis"
+msgstr "Exclusion basis"
+
+msgid "Exclusion voided; original evidence retained"
+msgstr "Exclusion voided; original evidence retained"
+
+msgid "Financial verification only; V4/V5 identity verification remains required."
+msgstr "Financial verification only; V4/V5 identity verification remains required."
+
+msgid "No further disbursements, including late disbursements, will be made"
+msgstr "No further disbursements, including late disbursements, will be made"
+
+msgid "Not receiving Title IV aid for another reason"
+msgstr "Not receiving Title IV aid for another reason"
+
+msgid "Parent contact information cannot be obtained"
+msgstr "Parent contact information cannot be obtained"
+
+msgid "Parent death"
+msgstr "Parent death"
+
+msgid "Parent information only; student information and any required identity verification remain."
+msgstr "Parent information only; student information and any required identity verification remain."
+
+msgid "Parents abroad and uncontactable"
+msgstr "Parents abroad and uncontactable"
+
+msgid "Record a documented exclusion under the reviewed award-year guidance. Keep evidence in the approved system. Remaining verification, identity reporting and conflicting information still require review. An exclusion does not authorize aid."
+msgstr "Record a documented exclusion under the reviewed award-year guidance. Keep evidence in the approved system. Remaining verification, identity reporting and conflicting information still require review. An exclusion does not authorize aid."
+
+msgid "Record a valid correction date for an active exclusion."
+msgstr "Record a valid correction date for an active exclusion."
+
+msgid "Record a verification exclusion"
+msgstr "Record a verification exclusion"
+
+msgid "Record the valid ISIR transaction number in the school letter."
+msgstr "Record the valid ISIR transaction number in the school letter."
+
+msgid "Record verification exclusion"
+msgstr "Record verification exclusion"
+
+msgid "Required verification records were lost or destroyed by that disaster"
+msgstr "Required verification records were lost or destroyed by that disaster"
+
+msgid "Retained exclusion; reassess the current source"
+msgstr "Retained exclusion; reassess the current source"
+
+msgid "Review the exclusion on or after the source processing date."
+msgstr "Review the exclusion on or after the source processing date."
+
+msgid "Selected after enrollment ended"
+msgstr "Selected after enrollment ended"
+
+msgid "Spouse abroad and uncontactable"
+msgstr "Spouse abroad and uncontactable"
+
+msgid "Spouse contact information cannot be obtained"
+msgstr "Spouse contact information cannot be obtained"
+
+msgid "Spouse has died"
+msgstr "Spouse has died"
+
+msgid "Spouse information only; student information and any required identity verification remain."
+msgstr "Spouse information only; student information and any required identity verification remain."
+
+msgid "Spouse mentally incapacitated"
+msgstr "Spouse mentally incapacitated"
+
+msgid "Student has died"
+msgstr "Student has died"
+
+msgid "That verification covers this same award year"
+msgstr "That verification covers this same award year"
+
+msgid "The FAFSA information remains the same as at the previous school"
+msgstr "The FAFSA information remains the same as at the previous school"
+
+msgid "The applicable restrictions on further disbursements were reviewed"
+msgstr "The applicable restrictions on further disbursements were reviewed"
+
+msgid "The federal major-disaster declaration qualifies for Individual Assistance relief"
+msgstr "The federal major-disaster declaration qualifies for Individual Assistance relief"
+
+msgid "The institution attempted to preserve and reconstruct the records"
+msgstr "The institution attempted to preserve and reconstruct the records"
+
+msgid "The institution reviewed and documented the applicable award-year relief and alternative procedures"
+msgstr "The institution reviewed and documented the applicable award-year relief and alternative procedures"
+
+msgid "The parents reside outside the United States and cannot be contacted by normal means"
+msgstr "The parents reside outside the United States and cannot be contacted by normal means"
+
+msgid "The previous school letter confirms verification and identifies the pertinent valid ISIR transaction"
+msgstr "The previous school letter confirms verification and identifies the pertinent valid ISIR transaction"
+
+msgid "The spouse has died"
+msgstr "The spouse has died"
+
+msgid "The spouse is mentally incapacitated"
+msgstr "The spouse is mentally incapacitated"
+
+msgid "The spouse resides outside the United States and cannot be contacted by normal means"
+msgstr "The spouse resides outside the United States and cannot be contacted by normal means"
+
+msgid "The student does not have and cannot obtain the parents' contact information"
+msgstr "The student does not have and cannot obtain the parents' contact information"
+
+msgid "The student does not have and cannot obtain the spouse's contact information"
+msgstr "The student does not have and cannot obtain the spouse's contact information"
+
+msgid "The student does not intend to reenroll for this award year"
+msgstr "The student does not intend to reenroll for this award year"
+
+msgid "The student has died; the supporting evidence was reviewed"
+msgstr "The student has died; the supporting evidence was reviewed"
+
+msgid "The student is dependent for this FAFSA application"
+msgstr "The student is dependent for this FAFSA application"
+
+msgid "The student is eligible only for unsubsidized student assistance"
+msgstr "The student is eligible only for unsubsidized student assistance"
+
+msgid "The student is independent for this FAFSA application"
+msgstr "The student is independent for this FAFSA application"
+
+msgid "The student or family was affected in the qualifying area at the time of the disaster"
+msgstr "The student or family was affected in the qualifying area at the time of the disaster"
+
+msgid "The student was selected after ceasing enrollment at this institution"
+msgstr "The student was selected after ceasing enrollment at this institution"
+
+msgid "The student will not receive Title IV aid for reasons other than failing verification"
+msgstr "The student will not receive Title IV aid for reasons other than failing verification"
+
+msgid "There is no reason to believe this contributor information is inaccurate"
+msgstr "There is no reason to believe this contributor information is inaccurate"
+
+msgid "Valid ISIR transaction number in the previous school letter"
+msgstr "Valid ISIR transaction number in the previous school letter"
+
+msgid "Verification exclusions"
+msgstr "Verification exclusions"
+
+msgid "Verification was completed at the previous school before transfer"
+msgstr "Verification was completed at the previous school before transfer"
+
+msgid "Verified at the previous school"
+msgstr "Verified at the previous school"
+
+msgid "Verify every condition for the selected exclusion."
+msgstr "Verify every condition for the selected exclusion."
+
+msgid "Void or replace exclusion"
+msgstr "Void or replace exclusion"
+
+msgid "Void the current exclusion before recording its replacement."
+msgstr "Void the current exclusion before recording its replacement."
+
+msgid "Void verification exclusion"
+msgstr "Void verification exclusion"

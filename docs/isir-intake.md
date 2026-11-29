@@ -84,3 +84,5 @@ The 2026–27 layout's byte positions were checked against the Department of Edu
 
 
 The 2027–28 definition was independently checked against [the 2027–28 guide's November 2026 update](https://fsapartners.ed.gov/knowledge-center/library/guides-worksheets/2026-05-05/2027-28-fafsa-specifications-guide-november-2026-update) and its [September 2026 Volume 4A](https://fsapartners.ed.gov/sites/default/files/2026-05/2728FSGVol4ARecordLayouts.pdf). For example, the SAI field moves from bytes 176–181 to 221–226, while its permitted range remains the same in these layouts. That is a file-position change; it does not establish a change in the SAI calculation. FSA publishes award-year specifications and can revise them within a processing cycle, so the importer uses verified definitions instead of assuming all years share one layout.
+
+[Verification exclusions](isir-verification-exclusions.md) now retain reviewed source-bound decisions, partial-verification boundaries and reasoned corrections. Existing source/conflict controls and federal eligibility qualification still apply.

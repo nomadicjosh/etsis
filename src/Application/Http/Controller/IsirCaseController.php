@@ -27,6 +27,12 @@ final readonly class IsirCaseController
     private function values(FormInput $f, string $action): array
     {
         return match ($action) {
+            'verification_excluded' => ['ground' => $f->text('ground', 32),
+                'acted_on' => $f->date('acted_on')->format('Y-m-d'), 'reference' => $f->text('reference', 100),
+                'facts' => $f->requiredValues('facts', 6),
+                'external_transaction' => $f->optionalInteger('external_transaction')],
+            'exclusion_voided' => ['exclusion_id' => $f->id('exclusion_id')->value,
+                'acted_on' => $f->date('acted_on')->format('Y-m-d'), 'reference' => $f->text('reference', 100)],
             'conflict_opened' => ['acted_on' => $f->date('acted_on')->format('Y-m-d'),
                 'reference' => $f->text('reference', 100), 'title' => $f->text('title', 120)],
             'conflict_decided' => ['acted_on' => $f->date('acted_on')->format('Y-m-d'),

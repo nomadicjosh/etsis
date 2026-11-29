@@ -90,6 +90,10 @@ final class IsirSchema
 
     public static function action(string $action, array $data): void
     {
+        if (in_array($action, IsirExclusion::ACTIONS, true)) {
+            IsirExclusion::schema($action, $data);
+            return;
+        }
         if (in_array($action, IsirResolution::ACTIONS, true)) {
             IsirResolution::schema($action, $data);
             return;
