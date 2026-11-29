@@ -24,6 +24,14 @@ final readonly class IsirController
     {
         return $this->json($this->service->page(new FormInput($request->getQueryParams())->optionalId('after')));
     }
+    public function person(ServerRequest $request, string $person): ResponseInterface
+    {
+        return $this->json($this->service->personConflicts(
+            new EntityId($person),
+            new FormInput($request->getQueryParams())->optionalId('after')
+        ));
+    }
+
     public function show(string $id): ResponseInterface
     {
         return $this->json($this->service->show(new EntityId($id)));

@@ -37,6 +37,7 @@ final readonly class IsirService
         private AuditTrail $audit,
         private Clock $clock,
         private ReviewProof $proof,
+        private IsirCoordination $coordination,
     ) {
     }
 
@@ -49,7 +50,8 @@ final readonly class IsirService
             $this->transactions,
             $this->audit,
             $this->clock,
-            $this->proof
+            $this->proof,
+            $this->coordination
         );
     }
 
@@ -131,15 +133,62 @@ final readonly class IsirService
     {
         $actor = $this->actor();
         return $this->transactions->run(function () use ($id, $actor): array {
-            $r = $this->ledger->load($id) ?? throw new \Domain\Shared\Exception\RecordNotFoundException();
+            $budget = IsirCoordination::budget();
+            $r = $this->ledger->load($id, $budget) ?? throw new \Domain\Shared\Exception\RecordNotFoundException();
+            $resolution = $this->currentSummary($r['state'], $id, $budget);
             $this->audit->record($actor, 'isir.record_read', $id);
             $this->actor(expected: $actor);
-            if ($this->ledger->load($id) !== $r) {
+            if (
+                $this->ledger->load($id, $budget) !== $r ||
+                LedgerSchema::hash($resolution) !== LedgerSchema::hash($this->currentSummary($r['state'], $id, $budget))
+            ) {
                 throw new ConcurrentModificationException();
             }
             return $r + ['verification_summary' => IsirVerification::summary($r['state']),
-                'resolution_summary' => IsirResolution::summary($r['state'])];
+                'resolution_summary' => $resolution];
         });
+    }
+
+    public function personConflicts(EntityId $person, ?EntityId $after = null): array
+    {
+        $actor = $this->actor();
+        return $this->transactions->run(function () use ($person, $actor, $after): array {
+            $basis = $this->personSnapshot(['person_id' => $person->value]);
+            $target = \Domain\Shared\ValueObject\DerivedIdentity::from($person, 'sis.isir_coordination');
+            $budget = IsirCoordination::budget();
+            $all = $this->coordination->collect($person, $target, $budget);
+            $this->audit->record($actor, 'isir.coordination_read', $person);
+            $this->actor(expected: $actor);
+            $current = $this->coordination->collect($person, $target, $budget);
+            $identity = $this->personSnapshot(['person_id' => $person->value]);
+            if (
+                LedgerSchema::hash($all) !== LedgerSchema::hash($current) ||
+                LedgerSchema::hash($basis) !== LedgerSchema::hash($identity)
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            $issues = $all['issues'];
+            usort($issues, static fn(array $a, array $b): int =>
+                strcmp($a['issue']['issue_id'], $b['issue']['issue_id']));
+            if ($after !== null) {
+                $issues = array_values(array_filter($issues, static fn(array $item): bool =>
+                    strcmp($item['issue']['issue_id'], $after->value) > 0));
+            }
+            return ['person' => $basis, 'applications' => $all['applications'], 'issues' => array_slice($issues, 0, 20),
+                'next_after' => count($issues) > 20 ? $issues[19]['issue']['issue_id'] : null,
+                'today' => $this->clock->now()->format('Y-m-d')];
+        });
+    }
+
+    private function currentSummary(
+        array $state,
+        EntityId $id,
+        ?\Domain\Shared\EventSourcing\HistoryReadBudget $budget = null
+    ): array {
+        return $state['person'] === null ? IsirResolution::summary($state) : $this->coordination->summary(
+            $state,
+            $this->coordination->collect(new EntityId($state['person']['person_id']), $id, $budget)
+        );
     }
 
     private function proposal(
@@ -177,7 +226,7 @@ final readonly class IsirService
         } elseif ($action === 'reviewed') {
             $latest = $r['state']['transactions'][$r['state']['latest']];
             if (
-                $choice === 'reviewed' && !IsirResolution::summary($r['state'])['intake_ready']
+                $choice === 'reviewed' && !$this->currentSummary($r['state'], $id)['intake_ready']
             ) {
                 throw new \InvalidArgumentException(
                     trans('Match the person and resolve flagged ISIR transactions through follow-up.'),
@@ -193,6 +242,12 @@ final readonly class IsirService
                 );
             }
             $data = ['transaction_uuid' => $latest['transaction_uuid'], 'disposition' => $choice];
+            if ($choice === 'reviewed') {
+                $data['coordination'] = $this->coordination->collect(
+                    new EntityId($r['state']['person']['person_id']),
+                    $id
+                )['snapshot'];
+            }
         } else {
             throw new \InvalidArgumentException();
         }
@@ -302,6 +357,15 @@ final readonly class IsirService
             $this->audit->record($actor, 'isir.decision_recorded', $id);
             $this->actor(self::REVIEW, $actor);
             $this->proof->validate($token, 'isir', 'decision', $id, $actor, $operation, LedgerSchema::hash($p));
+            if (
+                isset($p['data']['coordination']) && LedgerSchema::hash($p['data']['coordination']) !==
+                LedgerSchema::hash($this->coordination->collect(
+                    new EntityId($p['data']['coordination']['person_id']),
+                    $id
+                )['snapshot'])
+            ) {
+                throw new ConcurrentModificationException();
+            }
             if (
                 $this->ledger->load($id)['version'] !== $saved['version'] ||
                 ($action !== 'unmatched' && ($action === 'matched' || $r['state']['person'] !== null) &&

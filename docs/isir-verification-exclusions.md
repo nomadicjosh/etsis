@@ -30,7 +30,7 @@ For parent/spouse exclusions, choose **Record verification result** after comple
 
 Existing identity requests, reporting receipts and 60/30-day deadlines remain intact for every basis. An outstanding reporting obligation still blocks completion. Earlier unsuccessful identity results remain retained. For death, nonrecipient and post-enrollment exclusions, staff can record an actual unsuccessful reporting receipt without inventing an identity success; no further funding is authorized. Previous-school and disaster exclusions still require review of known identity problems. Record the actual reviewed result/reporting work when applicable; do not invent a request or receipt.
 
-Rejects, missing SAI, action-required status, C flags and open [conflicting-information issues](isir-conflicts.md) retain their existing controls. This milestone does not implement exceptions to conflict resolution, general federal eligibility or automated cross-year coordination. **Intake reviewed** remains a limited intake disposition. An exclusion neither authorizes an award/disbursement nor submits a COD verification-status code.
+Rejects, missing SAI, action-required status, C flags and open [conflicting-information issues](isir-conflicts.md) retain their existing controls. The [cross-year coordination workbench](isir-cross-year-conflicts.md) now checks known retained person cases. Exceptions to conflict resolution, institution-wide evidence coverage and general federal eligibility remain separate work. **Intake reviewed** remains a limited intake disposition. An exclusion neither authorizes an award/disbursement nor submits a COD verification-status code.
 
 ## Correct or reassess
 

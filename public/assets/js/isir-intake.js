@@ -62,6 +62,8 @@ window.createIsirIntake = function (ui) {
         body.append(text(L.intro), sourceCard(latest));
         body.append(button(L.verification_title, () => verification(id, () => show(id, back)), 'clipboard-check'));
         body.append(button(L.resolution_title, () => resolution(id, () => show(id, back)), 'shield-check'));
+        if (state.person) body.append(button(L.coordination_title,
+            () => conflicts(state.person.person_id, () => show(id, back)), 'collection'));
         const person = state.person;
         body.append(card(L.person, person ? text(`${person.institutional_id} · ${person.given_name} ${person.family_name}`) : text(L.unmatched),
             text(L[state.disposition])));
@@ -77,13 +79,15 @@ window.createIsirIntake = function (ui) {
         const history = node('details', { class: 'card card-body bg-white' }, node('summary', { class: 'fw-semibold' }, L.history));
         for (const event of r.history) history.append(card(`${event.version} · ${L[event.action] || L.history}`,
             text(`${event.recorded_at} · ${L.actor}: ${event.actor_id}`), text(event.reason),
-            ...(event.action.startsWith('verification_') || ['conflict_opened', 'conflict_decided', 'source_clearance', 'exclusion_voided'].includes(event.action) ? [
+            ...(event.action.startsWith('verification_') || ['conflict_opened', 'conflict_decided', 'conflict_year_added', 'source_clearance', 'exclusion_voided'].includes(event.action) ? [
                 ...['requested_on', 'voided_on', 'reviewed_on', 'reported_on', 'aware_on', 'acted_on'].filter(key => event.data[key])
                     .map(key => text(`${L[key]}: ${event.data[key]}`)),
                 ...(event.data.reference ? [text(event.data.reference)] : []),
                 ...(event.data.ground ? [text(L[`ex_${event.data.ground}`]), text(L[`scope_${event.data.scope}`])] : []),
                 ...(event.data.title ? [text(event.data.title)] : []),
                 ...(event.data.decision ? [text(L[`issue_${event.data.decision}`])] : []),
+                ...(event.data.review_year ? [text(`${L.award_year}: ${yearLabel(event.data.review_year)}`)] : []),
+                ...(event.data.affected_years ? [text(`${L.affected_years}: ${event.data.affected_years.map(yearLabel).join(', ')}`)] : []),
                 ...(event.data.c_resolved ? [text(L.c_attestation)] : []),
                 ...(event.data.identity_requested !== undefined ? [text(`${L.identity_requested}: ${event.data.identity_requested ? L.yes : L.no}`)] : []),
                 ...(event.data.identity_code ? [text(L[`identity_${event.data.identity_code}`])] : []),
@@ -162,14 +166,14 @@ window.createIsirIntake = function (ui) {
             text(L[`scope_${summary.current_exclusion.scope}`]));
         return panel;
     }
-    async function verification(id, back) {
+    async function verification(id, back, backLabel = L.back_record) {
         const body = ui.open(L.verification_title);
-        body.append(button(L.back_record, back, 'arrow-left'), text(L.verification_help));
+        body.append(button(backLabel, back, 'arrow-left'), text(L.verification_help));
         const r = await call(body, `${encodeURIComponent(id)}/verification/`);
         if (!body.isConnected) return;
         const source = r.state.transactions[r.state.latest];
         body.append(sourceCard(source), verificationSummary(r.summary, r.today));
-        const done = () => verification(id, back);
+        const done = () => verification(id, back, backLabel);
         if (ui.can('sis:isir:verify') && r.state.person && ['V1', 'V4', 'V5'].includes(source.verification)) {
             body.append(node('div', { class: 'd-flex flex-wrap gap-2 mb-3' },
                 button(L.new_request, () => verificationForm(r, 'verification_request', done), 'envelope-check'),
@@ -395,17 +399,19 @@ window.createIsirIntake = function (ui) {
         return r.state.person?.person_id === personId ?
             `${r.state.person.institutional_id} · ${r.state.person.given_name} ${r.state.person.family_name}` : personId;
     }
-    async function resolution(id, back) {
+    async function resolution(id, back, backLabel = L.back_record) {
         const body = ui.open(L.resolution_title);
-        body.append(button(L.back_record, back, 'arrow-left'), text(L.resolution_help));
+        body.append(button(backLabel, back, 'arrow-left'), text(L.resolution_help));
         const r = await call(body, `${encodeURIComponent(id)}/resolution/`);
         if (!body.isConnected) return;
-        const source = r.state.transactions[r.state.latest], done = () => resolution(id, back);
+        const source = r.state.transactions[r.state.latest], done = () => resolution(id, back, backLabel);
+        if (r.state.person) body.append(button(L.coordination_title,
+            () => conflicts(r.state.person.person_id, done), 'collection'));
         body.append(sourceCard(source), resolutionStatus(r.resolution_summary),
-            button(L.verification_title, () => verification(id, back), 'clipboard-check'));
+            button(L.verification_title, () => verification(id, done, L.back_resolution), 'clipboard-check'));
         if (ui.can('sis:isir:resolve') && r.state.person) {
             const complete = button(L.source_clearance, () => resolutionForm(r, 'source_clearance', done), 'shield-check');
-            complete.disabled = r.resolution_summary.blockers.some(code => !['c_flag_review', 'clearance_required'].includes(code));
+            complete.disabled = r.resolution_summary.blockers.some(code => !['c_flag_review', 'clearance_required', 'cross_year_review'].includes(code));
             body.append(node('div', { class: 'd-flex flex-wrap gap-2 mb-3' },
                 button(L.conflict_opened, () => resolutionForm(r, 'conflict_opened', done), 'plus-circle'),
                 complete));
@@ -413,15 +419,32 @@ window.createIsirIntake = function (ui) {
         const issues = card(L.issues);
         for (const issue of r.resolution_summary.issues) {
             const person = casePerson(r, issue.person_id);
-            const row = card(issue.title, text(L[`issue_${issue.status}`]), text(`${L.person}: ${person}`),
+            const row = card(issue.title, text(issue.years ? `${L.case_status}: ${L[`issue_${issue.status}`]}` : L[`issue_${issue.status}`]),
+                text(`${L.person}: ${person}`),
                 text(`${L.issue_opened_on}: ${issue.opened_on}`), text(issue.reference),
                 ...(issue.decision_reference ? [text(`${L.acted_on}: ${issue.acted_on}`), text(issue.decision_reference)] : []));
-            if (ui.can('sis:isir:resolve') && issue.status !== 'voided') {
-                row.append(node('div', { class: 'd-flex flex-wrap gap-2' },
-                    button(issue.status === 'open' ? L.resolve_issue : L.reopen_issue,
-                        () => resolutionForm(r, 'conflict_decided', done, issue, issue.status === 'open' ? 'resolved' : 'reopened'), 'pencil-square'),
+            if (issue.person_id !== r.state.person?.person_id) row.firstElementChild.append(
+                button(L.coordination_title, () => conflicts(issue.person_id, done), 'collection'));
+            if (issue.years) {
+                for (const [year, position] of Object.entries(issue.years)) {
+                    const item = card(yearLabel(Number(year)), text(L[`issue_${position.status}`]),
+                        text(`${L.acted_on}: ${position.acted_on}`), text(position.reference));
+                    if (ui.can('sis:isir:resolve') && issue.status !== 'voided') item.firstElementChild.append(
+                        node('div', { class: 'd-flex flex-wrap gap-2' },
+                            button(position.status === 'open' ? L.resolve_issue : L.reopen_issue,
+                                () => resolutionForm(r, 'conflict_decided', done, issue,
+                                    position.status === 'open' ? 'resolved' : 'reopened', Number(year)), 'pencil-square'),
+                            ...(position.status === 'open' ? [button(L.not_affected,
+                                () => resolutionForm(r, 'conflict_decided', done, issue, 'not_affected', Number(year)), 'shield-check')] : [])));
+                    row.firstElementChild.append(item);
+                }
+            } else if (ui.can('sis:isir:resolve') && issue.status !== 'voided') row.firstElementChild.append(
+                button(issue.status === 'open' ? L.resolve_issue : L.reopen_issue,
+                    () => resolutionForm(r, 'conflict_decided', done, issue, issue.status === 'open' ? 'resolved' : 'reopened'), 'pencil-square'));
+            if (ui.can('sis:isir:resolve') && issue.status !== 'voided') row.firstElementChild.append(
+                node('div', { class: 'd-flex flex-wrap gap-2' },
+                    button(L.conflict_year_added, () => resolutionForm(r, 'conflict_year_added', done, issue), 'calendar-plus'),
                     button(L.void_issue, () => resolutionForm(r, 'conflict_decided', done, issue, 'voided'), 'x-circle')));
-            }
             issues.append(row);
         }
         if (!r.resolution_summary.issues.length) issues.append(text(L.no_issues));
@@ -431,8 +454,49 @@ window.createIsirIntake = function (ui) {
             text(item.clearance_id === r.resolution_summary.current_clearance?.clearance_id ? L.current_source_review : L.retained_source_review)));
         body.append(issues, completions, text(L.resolution_history_help));
     }
-    function resolutionForm(r, action, back, issue = null, decision = null) {
-        const title = decision ? { resolved: L.resolve_issue, reopened: L.reopen_issue, voided: L.void_issue }[decision] : L[action];
+    function affectedYears(form, initial) {
+        const fields = node('fieldset', { class: 'border rounded p-3 mb-3' },
+            node('legend', { class: 'h6 float-none w-auto px-1' }, L.affected_years), text(L.affected_years_help));
+        const rows = node('div'); fields.append(rows); form.append(fields);
+        const controls = new Map();
+        const changed = () => form.dispatchEvent(new Event('input', { bubbles: true }));
+        const add = value => {
+            if (controls.size >= 20) return;
+            const row = node('div', { class: 'border rounded bg-white p-2 mb-2' });
+            const input = field(row, L.year_start, 'number'); input.min = 1900; input.max = 9998;
+            input.value = value;
+            const remove = button(L.remove_year, () => { controls.delete(row); row.remove(); changed(); }, 'dash-circle');
+            row.append(remove); rows.append(row); controls.set(row, input); changed();
+        };
+        add(String(initial));
+        fields.append(button(L.add_year, () => add(''), 'plus-circle'));
+        return () => [...controls.values()].map(input => Number(input.value));
+    }
+    async function conflicts(person, back, after = null) {
+        const body = ui.open(L.coordination_title);
+        body.append(button(L.back_record, back, 'arrow-left'), text(L.coordination_help));
+        const r = await call(body, `people/${encodeURIComponent(person)}/conflicts/${after ? `?after=${encodeURIComponent(after)}` : ''}`);
+        if (!body.isConnected) return;
+        body.append(card(L.person, text(`${r.person.institutional_id} · ${r.person.given_name} ${r.person.family_name}`)));
+        const done = () => conflicts(person, back, after);
+        const related = card(L.related_applications);
+        for (const source of r.applications) related.append(card(`${yearLabel(source.year)} · ${L.transaction} ${source.number}`,
+            text(source.currently_matched ? L.matched : L.historical_match),
+            button(L.view_source_case, () => resolution(source.id, done, L.back_coordination), 'box-arrow-in-right')));
+        if (!r.applications.length) related.append(text(L.no_related_applications));
+        const issues = card(L.coordinated_issues);
+        for (const { application_id: application, issue } of r.issues) {
+            const years = issue.years || { [issue.year]: { status: issue.status } };
+            issues.append(card(issue.title, text(L[`issue_${issue.status}`]),
+                ...Object.entries(years).map(([year, position]) => text(`${yearLabel(Number(year))} · ${L[`issue_${position.status}`]}`)),
+                text(issue.reference), button(L.view_source_case, () => resolution(application, done, L.back_coordination), 'journal-check')));
+        }
+        if (!r.issues.length) issues.append(text(L.no_issues));
+        if (r.next_after) issues.append(button(L.more, () => conflicts(person, back, r.next_after), 'chevron-right'));
+        body.append(issues, related);
+    }
+    function resolutionForm(r, action, back, issue = null, decision = null, reviewYear = null) {
+        const title = decision ? { resolved: L.resolve_issue, reopened: L.reopen_issue, voided: L.void_issue, not_affected: L.not_affected }[decision] : L[action];
         const body = ui.open(title);
         const source = r.state.transactions[r.state.latest];
         body.append(button(L.back_resolution, back, 'arrow-left'), text(L.resolution_help),
@@ -446,6 +510,10 @@ window.createIsirIntake = function (ui) {
         const reference = field(form, L.external_reference); reference.maxLength = 100;
         const summary = action === 'conflict_opened' ? field(form, L.issue_title) : null;
         if (summary) summary.maxLength = 120;
+        const years = summary ? affectedYears(form, source.year) : null;
+        const additionalYear = action === 'conflict_year_added' ? field(form, L.year_start, 'number') : null;
+        if (additionalYear) { additionalYear.min = 1900; additionalYear.max = 9998; }
+        if (reviewYear !== null) form.append(text(`${L.award_year}: ${yearLabel(reviewYear)}`), text(L.year_review_help));
         const cFlag = action === 'source_clearance' && source.c_flag ? check(form, L.c_attestation, false, true) : null;
         const reason = field(form, L.reason, 'textarea');
         form.append(text(L.private_help));
@@ -461,8 +529,11 @@ window.createIsirIntake = function (ui) {
             task(async () => {
                 const at = generation, data = { version: r.version, action, reason: reason.value,
                     confirmed: confirmed.checked, acted_on: acted.value, reference: reference.value };
-                if (summary) data.title = summary.value;
-                if (issue) { data.issue_id = issue.issue_id; data.decision = decision; }
+                if (summary) { data.title = summary.value; data.affected_years = years(); }
+                if (issue) data.issue_id = issue.issue_id;
+                if (decision) data.decision = decision;
+                if (reviewYear !== null) data.review_year = reviewYear;
+                if (additionalYear) data.review_year = Number(additionalYear.value);
                 if (action === 'source_clearance') data.c_resolved = cFlag?.checked || false;
                 const response = await call(body, `${encodeURIComponent(r.id)}/resolution/review/`, 'POST', data);
                 if (!body.isConnected || at !== generation) return;
@@ -478,11 +549,14 @@ window.createIsirIntake = function (ui) {
                 preview.replaceChildren(card(L.preview, text(title), text(`${L.award_year}: ${yearLabel(d.year)}`),
                     text(`${L.person}: ${casePerson(r, d.person_id)}`), text(`${L.acted_on}: ${d.acted_on}`), text(d.reference),
                     ...(d.title ? [text(d.title)] : []), ...(issue ? [text(issue.title)] : []),
+                    ...(d.affected_years ? [text(`${L.affected_years}: ${d.affected_years.map(yearLabel).join(', ')}`)] : []),
+                    ...(d.review_year ? [text(`${L.review_year}: ${yearLabel(d.review_year)}`)] : []),
+                    ...(d.decision ? [text(L[`issue_${d.decision}`])] : []),
                     ...(d.c_resolved ? [text(L.c_attestation)] : []), text(response.proposal.reason)),
                     resolutionStatus(response.resolution_summary), confirm);
                 confirm.focus();
             }, submit);
         });
     }
-    return { open };
+    return { open, conflicts };
 };

@@ -18099,3 +18099,78 @@ msgstr ""
 
 msgid "Void verification exclusion"
 msgstr ""
+
+msgid "Add a new affected award year to this issue."
+msgstr ""
+
+msgid "Add affected award year"
+msgstr ""
+
+msgid "Add another award year"
+msgstr ""
+
+msgid "Affected award years"
+msgstr ""
+
+msgid "Back to person conflicts"
+msgstr ""
+
+msgid "Choose one to twenty distinct affected award years."
+msgstr ""
+
+msgid "Earlier person association retained; the current match has changed"
+msgstr ""
+
+msgid "Financial-aid conflicts across years"
+msgstr ""
+
+msgid "List every award year requiring investigation. Use its starting year, for example 2026 for 2026–27. Adding a year opens a separate review; completing one year does not close the others."
+msgstr ""
+
+msgid "No retained ISIR person associations were found. Match an application before opening a source case."
+msgstr ""
+
+msgid "Overall case status"
+msgstr ""
+
+msgid "Person conflicts and affected years"
+msgstr ""
+
+msgid "Record no effect for this year"
+msgstr ""
+
+msgid "Record the findings for this year only. Keep the evidence in the approved system and explain the decision in the private reason."
+msgstr ""
+
+msgid "Related ISIR applications"
+msgstr ""
+
+msgid "Remove this award year"
+msgstr ""
+
+msgid "Resolve the known open person conflicts, including earlier award years."
+msgstr ""
+
+msgid "Resolve the known person conflicts across all affected award years first."
+msgstr ""
+
+msgid "Review each affected year using its current position."
+msgstr ""
+
+msgid "Review issue and source record"
+msgstr ""
+
+msgid "Review known conflicts for this person across retained ISIR applications and award years. Each affected year needs its own evidence-based decision. This casework does not establish federal eligibility or authorize funds."
+msgstr ""
+
+msgid "Review source completion again after the related case decisions."
+msgstr ""
+
+msgid "Review source completion on or after the related source and case decision dates."
+msgstr ""
+
+msgid "Reviewed; no effect for this year"
+msgstr ""
+
+msgid "Year being reviewed"
+msgstr ""

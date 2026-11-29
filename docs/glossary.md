@@ -559,3 +559,7 @@ A reviewed exclusive link between a provider item and its exact earlier manual a
 ### Verification exclusion
 
 A documented basis for omitting specified FAFSA verification work under applicable guidance. An application-wide exclusion differs from a financial-only or parent/spouse-information exclusion; required remaining work and actual identity-reporting obligations stay separate. See [ISIR verification exclusions](isir-verification-exclusions.md).
+
+### Cross-year financial-aid conflict
+
+A documented discrepancy associated with a person and one or more affected award years. Each year has its own findings; an unresolved earlier-year issue can require investigation before a later intake review completes. The original source/person association remains retained after rematching. See [ISIR case coordination](isir-cross-year-conflicts.md).

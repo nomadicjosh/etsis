@@ -1340,6 +1340,8 @@
                 if (can('sis:admissions:manage')) actions.append(node('button', { class: 'btn btn-primary', type: 'button', onclick: () => task(() => startApplication(person.id.value, `${person.givenName} ${person.familyName}`)) }, 'Start application'));
                 if (can('sis:person:manage') && can('sis:communications:manage')) extra.push({ label: 'Message person', icon: 'envelope',
                     run: () => operations.messageRecord('person', id, () => openPerson(id), body) });
+                if (can('sis:isir:read') && can('sis:student:read')) extra.push({ label: config.isir_labels.coordination_title,
+                    icon: 'collection', run: () => isirIntake.conflicts(person.id.value, () => openPerson(person.id.value)) });
                 if (person.ownerUserId && can('admin:edit:user')) extra.push({ label: 'Manage sign-in account', icon: 'key', run: () => peopleStudio.account(person) });
                 if (can('sis:fees:manage') && can('sis:person:manage')) extra.push({ label: config.service_fee_labels.title, icon: 'receipt', run: () => serviceFees.person(person.id.value, () => openPerson(person.id.value)) });
                 if (can('sis:person:manage')) extra.push({ label: config.notification_labels.preferences,

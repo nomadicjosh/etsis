@@ -26,6 +26,11 @@ final readonly class FormInput
         return new self($body);
     }
 
+    public function has(string $key): bool
+    {
+        return array_key_exists($key, $this->data);
+    }
+
     public function text(string $key, int $maximum = 191): string
     {
         $value = $this->data[$key] ?? null;

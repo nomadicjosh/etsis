@@ -308,8 +308,12 @@ final class IsirResolutionTest extends TestCase
         $otherId = IsirSchema::id($other);
         $f->service->receive($other);
         $f->decide($otherId, 1, 'matched', $f->person->institutionalId->value);
-        $this->save($service, $otherId, 'source_clearance', $this->input(['c_resolved' => true]));
-        self::assertSame(2027, $service->show($otherId)['resolution_summary']['current_clearance']['year']);
+        try {
+            $this->save($service, $otherId, 'source_clearance', $this->input(['c_resolved' => true]));
+            self::fail('A known prior-year conflict was ignored.');
+        } catch (\InvalidArgumentException) {
+            self::assertContains('cross_year_conflicts', $service->show($otherId)['resolution_summary']['blockers']);
+        }
         self::assertContains('conflicts', $service->show($id)['resolution_summary']['blockers']);
         $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
         $this->decide($service, $otherId, $issue, 'resolved');

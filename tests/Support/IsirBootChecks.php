@@ -153,6 +153,7 @@ $case = $isirDecode($isirRead($verificationBase));
 if ($case['summary']['current_exclusion'] !== null || !$case['summary']['exclusions'][0]['voided']) {
     throw new RuntimeException('The HTTP exclusion correction lost its retained original facts.');
 }
+require __DIR__ . '/IsirCoordinationBootChecks.php';
 $permission = $sis->sql->one('sis_access_permissions', ['name' => \Domain\Aid\Service\IsirAuthority::RESOLVE]);
 $isirFixture->roles->assign(
     \Domain\Access\Enum\GrantKind::UserPermission,
@@ -193,4 +194,8 @@ $isirFixture->roles->assign(
 );
 if ($isirRead($base)->getStatusCode() !== 403) {
     throw new RuntimeException('ISIR access loss was not checked against current SQL duties.');
+}
+
+if ($isirRead($personBase)->getStatusCode() !== 403) {
+    throw new RuntimeException('Person coordination read ignored current independent SQL authority.');
 }

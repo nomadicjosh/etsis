@@ -199,6 +199,7 @@ return [
         \Application\Console\Commands\MoodleGradesCommand::class,
         \Application\Console\Commands\ProcessImportsCommand::class,
         \Application\Console\Commands\ImportIsirCommand::class,
+        \Application\Console\Commands\RebuildIsirPeopleCommand::class,
         \Application\Console\Commands\PurgePersonPhotosCommand::class,
     ],
 ];

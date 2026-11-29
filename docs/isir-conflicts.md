@@ -1,6 +1,6 @@
 # ISIR conflicts and C flags
 
-Open **Students** or **Student accounts → ISIR intake and review → View ISIR application → Conflicts and C flags**. Staff can record an issue, resolve or reopen it, void an incorrect association and review completion against the current source. These are retained decisions about this award-year intake case. They do not determine federal eligibility, waive a reject, submit a correction, offer an award or authorize funds.
+Open **Students** or **Student accounts → ISIR intake and review → View ISIR application → Conflicts and C flags**. Staff can record an issue, resolve or reopen it, void an incorrect association and review completion against the current source. These are retained source-case decisions, connected across a person’s applications through [cross-year coordination](isir-cross-year-conflicts.md). They do not determine federal eligibility, waive a reject, submit a correction, offer an award or authorize funds.
 
 The workflow requires an existing institutional person match. Keep evidence in the institution-approved system. Enter a non-sensitive issue summary, external case/reference, actual action date and private reason. Do not enter tax data, full SSNs, identity-document contents or copied ISIR comments containing sensitive information. This screen has no document upload or external submission.
 
@@ -35,7 +35,7 @@ The completion button remains disabled while known prerequisites other than the 
 
 The review date must be on or after the source's processing date and the recorded issue decisions. Dates use the application's configured timezone. A newer source, changed or removed match, verification action, new issue, reopened issue or void invalidates the current completion review. Earlier reviews remain visible. An older source transaction arriving later does not displace the current transaction or its review. Reassess a genuinely newer source even if some earlier evidence can still be used.
 
-The displayed completion is deliberately scoped to this source and case. Institutions must investigate relevant information from other offices and award years; this workbench does not aggregate every person's cross-year case into a federal eligibility determination. An empty issue list is not proof that no conflicting information exists. A known prior-year conflict must not be ignored when determining actual eligibility or disbursing aid. Cross-year eligibility coordination, exceptions to conflicting-information resolution, post-disbursement recovery and fraud-referral handling remain separate work.
+Source completion now checks the person’s [retained related cases](isir-cross-year-conflicts.md), including earlier matches and award years. Institutions still must investigate relevant information from other offices and qualify general federal eligibility. An empty issue list is not proof that no conflicting information exists. A known prior-year conflict must not be ignored when determining actual eligibility or disbursing aid. General eligibility, institution-wide evidence coverage, exceptions to conflicting-information resolution, post-disbursement recovery and fraud-referral handling remain separate work.
 
 ## Review security and retained history
 

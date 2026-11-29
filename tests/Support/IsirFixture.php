@@ -56,7 +56,8 @@ final class IsirFixture
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
-            new ReviewProof($s->dropCipher, $s->clock)
+            new ReviewProof($s->dropCipher, $s->clock),
+            new \Domain\Aid\Service\IsirCoordination($this->ledger)
         );
     }
     public function verification(?AuditTrail $audit = null): \Domain\Aid\Service\IsirCaseService
@@ -70,6 +71,7 @@ final class IsirFixture
             $audit ?? $s->audit,
             $s->clock,
             new ReviewProof($s->dropCipher, $s->clock),
+            new \Domain\Aid\Service\IsirCoordination($this->ledger),
         );
     }
 

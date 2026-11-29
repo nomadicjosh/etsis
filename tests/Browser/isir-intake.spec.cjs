@@ -37,17 +37,32 @@ async function fixture(page, awardYear = 2026) {
         if (path.startsWith('/sis/isir/') && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access changed.' } });
         const person = { person_id: id(2), identity_version: 0, identity_verified: true,
             institutional_id: 'FICT.001', given_name: 'Fictional', family_name: 'Applicant' };
+        if (path === `/sis/isir/people/${id(2)}/conflicts/`) return route.fulfill({ json: {
+            person, applications: [{ id: id(1), year: awardYear, number: 1, currently_matched: state.matched }],
+            issues: state.issues.map(issue => ({ application_id: id(1), issue })), next_after: null, today: '2026-08-10'
+        } });
         if (path.includes('/resolution/')) {
             const generated = { ...data, person_id: id(2), year: awardYear };
-            if (data.action === 'conflict_opened') Object.assign(generated, { issue_id: id(20), status: 'open', opened_on: data.acted_on });
+            if (data.action === 'conflict_opened') Object.assign(generated, { issue_id: id(20), status: 'open', opened_on: data.acted_on,
+                ...(data.affected_years ? { years: Object.fromEntries(data.affected_years.map(year => [year,
+                    { status: 'open', acted_on: data.acted_on, reference: data.reference }])) } : {}) });
             if (data.action === 'source_clearance') generated.clearance_id = id(21);
             if (path.endsWith('/confirm/')) {
                 ++state.version; state.currentClearance = null; state.disposition = 'pending';
                 if (data.action === 'conflict_opened') state.issues.push(generated);
                 if (data.action === 'conflict_decided') {
                     const issue = state.issues.find(i => i.issue_id === data.issue_id);
-                    Object.assign(issue, { status: data.decision === 'reopened' ? 'open' : data.decision,
-                        acted_on: data.acted_on, decision_reference: data.reference });
+                    if (issue.years && data.decision !== 'voided') {
+                        issue.years[data.review_year] = { status: data.decision === 'reopened' ? 'open' : data.decision,
+                            acted_on: data.acted_on, reference: data.reference };
+                        issue.status = Object.values(issue.years).some(year => year.status === 'open') ? 'open' : 'resolved';
+                    } else issue.status = data.decision === 'reopened' ? 'open' : data.decision;
+                    Object.assign(issue, { acted_on: data.acted_on, decision_reference: data.reference });
+                }
+                if (data.action === 'conflict_year_added') {
+                    const issue = state.issues.find(i => i.issue_id === data.issue_id);
+                    issue.years[data.review_year] = { status: 'open', acted_on: data.acted_on, reference: data.reference };
+                    issue.status = 'open';
                 }
                 if (data.action === 'source_clearance') { state.clearances.push(generated); state.currentClearance = generated; }
                 return route.fulfill({ json: { id: id(1), version: state.version } });
@@ -360,5 +375,87 @@ test('partial-exclusion controls preserve remaining work and reflow with keyboar
     await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).press('Enter');
     await page.getByRole('button', { name: 'Record verification result', exact: true }).click();
     await expect(page.getByLabel('All required financial items outside the recorded exclusion were verified in the approved system', { exact: true })).toBeVisible();
+    expect(state.errors).toEqual([]);
+});
+
+async function openYearCase(page) {
+    const state = await openResolution(page);
+    await page.getByRole('button', { name: 'Open conflicting-information issue', exact: true }).click();
+    await actualAction(page, 'Actual action date', '2026-08-10', 'FICTIONAL.YEARS');
+    await page.getByLabel('Issue summary without sensitive details', { exact: true }).fill('Fictional multi-year case');
+    return state;
+}
+const yearPanel = (page, year) => page.getByRole('heading', { name: year, exact: true }).locator('..');
+test('each affected year has its own findings; additional years and reopening preserve the full case', async ({ page }) => {
+    const state = await openYearCase(page);
+    await page.getByRole('button', { name: 'Add another award year', exact: true }).click();
+    await page.getByLabel('Award-year start', { exact: true }).last().fill('2025');
+    await acceptVerification(page);
+    await yearPanel(page, '2025–26').getByRole('button', { name: 'Resolve issue', exact: true }).click();
+    await actualAction(page, 'Actual action date', '2026-08-10', 'FICTIONAL.YEAR.2025');
+    await acceptVerification(page);
+    await expect(yearPanel(page, '2026–27').getByRole('button', { name: 'Resolve issue', exact: true })).toBeVisible();
+    await yearPanel(page, '2026–27').getByRole('button', { name: 'Record no effect for this year', exact: true }).click();
+    await actualAction(page, 'Actual action date', '2026-08-10', 'FICTIONAL.YEAR.2026');
+    await acceptVerification(page);
+    await expect(yearPanel(page, '2026–27').getByText('Reviewed; no effect for this year', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Add affected award year', exact: true }).click();
+    await page.getByLabel('Award-year start', { exact: true }).fill('2024');
+    await actualAction(page, 'Actual action date', '2026-08-10', 'FICTIONAL.YEAR.ADDED');
+    await acceptVerification(page);
+    await expect(yearPanel(page, '2024–25').getByRole('button', { name: 'Resolve issue', exact: true })).toBeVisible();
+    await yearPanel(page, '2025–26').getByRole('button', { name: 'Reopen issue', exact: true }).click();
+    await actualAction(page, 'Actual action date', '2026-08-10', 'FICTIONAL.YEAR.REOPENED');
+    await acceptVerification(page);
+    expect(state.issues[0].years[2025].status).toBe('open');
+    const writes = state.calls.filter(c => c.path.endsWith('/resolution/confirm/'));
+    expect(writes[0].data.affected_years).toEqual([2026, 2025]);
+    expect(writes.map(c => c.data.review_year)).toEqual([undefined, 2025, 2026, 2024, 2025]);
+    expect(writes.every(c => c.csrf && c.data.confirmed)).toBe(true);
+    expect(state.errors).toEqual([]);
+});
+test('person coordination retains unmatched cases and provides contextual source and record returns', async ({ page }) => {
+    const state = await openYearCase(page); await acceptVerification(page);
+    state.matched = false;
+    await page.getByRole('button', { name: 'Financial-aid conflicts across years', exact: true }).click();
+    await expect(page.getByText('Earlier person association retained; the current match has changed', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Review issue and source record', exact: true }).first().click();
+    await expect(page.getByRole('button', { name: 'Back to person conflicts', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Verification follow-up', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to conflicts and C flags', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to person conflicts', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Person conflicts and affected years', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to record', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Conflicts and C flags', exact: true })).toBeVisible();
+    expect(state.errors).toEqual([]);
+});
+test('adding or removing an affected year invalidates the exact reviewed confirmation', async ({ page }) => {
+    const state = await openYearCase(page);
+    await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click();
+    await page.getByRole('button', { name: 'Add another award year', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm ISIR decision', exact: true })).toHaveCount(0);
+    await page.getByLabel('Award-year start', { exact: true }).last().fill('2024');
+    await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove this award year', exact: true }).last().click();
+    await expect(page.getByRole('button', { name: 'Confirm ISIR decision', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click();
+    state.denied = true;
+    await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).click();
+    await expect(page.getByText('This restricted ISIR record is no longer available to your account.')).toBeVisible();
+    await expect(page.getByLabel('Award-year start', { exact: true })).toHaveCount(0);
+});
+test('multi-year case controls reflow at 320px and remain keyboard accessible', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 850 });
+    const state = await openYearCase(page);
+    await page.getByRole('button', { name: 'Add another award year', exact: true }).click();
+    await page.getByLabel('Award-year start', { exact: true }).last().fill('2025');
+    await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm ISIR decision', exact: true })).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    if (process.env.ETSIS_COORDINATION_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_COORDINATION_SCREENSHOT });
+    await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Financial-aid conflicts across years', exact: true }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect(state.errors).toEqual([]);
 });

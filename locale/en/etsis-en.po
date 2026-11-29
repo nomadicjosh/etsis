@@ -10211,3 +10211,78 @@ msgstr "Void the current exclusion before recording its replacement."
 
 msgid "Void verification exclusion"
 msgstr "Void verification exclusion"
+
+msgid "Add a new affected award year to this issue."
+msgstr "Add a new affected award year to this issue."
+
+msgid "Add affected award year"
+msgstr "Add affected award year"
+
+msgid "Add another award year"
+msgstr "Add another award year"
+
+msgid "Affected award years"
+msgstr "Affected award years"
+
+msgid "Back to person conflicts"
+msgstr "Back to person conflicts"
+
+msgid "Choose one to twenty distinct affected award years."
+msgstr "Choose one to twenty distinct affected award years."
+
+msgid "Earlier person association retained; the current match has changed"
+msgstr "Earlier person association retained; the current match has changed"
+
+msgid "Financial-aid conflicts across years"
+msgstr "Financial-aid conflicts across years"
+
+msgid "List every award year requiring investigation. Use its starting year, for example 2026 for 2026–27. Adding a year opens a separate review; completing one year does not close the others."
+msgstr "List every award year requiring investigation. Use its starting year, for example 2026 for 2026–27. Adding a year opens a separate review; completing one year does not close the others."
+
+msgid "No retained ISIR person associations were found. Match an application before opening a source case."
+msgstr "No retained ISIR person associations were found. Match an application before opening a source case."
+
+msgid "Overall case status"
+msgstr "Overall case status"
+
+msgid "Person conflicts and affected years"
+msgstr "Person conflicts and affected years"
+
+msgid "Record no effect for this year"
+msgstr "Record no effect for this year"
+
+msgid "Record the findings for this year only. Keep the evidence in the approved system and explain the decision in the private reason."
+msgstr "Record the findings for this year only. Keep the evidence in the approved system and explain the decision in the private reason."
+
+msgid "Related ISIR applications"
+msgstr "Related ISIR applications"
+
+msgid "Remove this award year"
+msgstr "Remove this award year"
+
+msgid "Resolve the known open person conflicts, including earlier award years."
+msgstr "Resolve the known open person conflicts, including earlier award years."
+
+msgid "Resolve the known person conflicts across all affected award years first."
+msgstr "Resolve the known person conflicts across all affected award years first."
+
+msgid "Review each affected year using its current position."
+msgstr "Review each affected year using its current position."
+
+msgid "Review issue and source record"
+msgstr "Review issue and source record"
+
+msgid "Review known conflicts for this person across retained ISIR applications and award years. Each affected year needs its own evidence-based decision. This casework does not establish federal eligibility or authorize funds."
+msgstr "Review known conflicts for this person across retained ISIR applications and award years. Each affected year needs its own evidence-based decision. This casework does not establish federal eligibility or authorize funds."
+
+msgid "Review source completion again after the related case decisions."
+msgstr "Review source completion again after the related case decisions."
+
+msgid "Review source completion on or after the related source and case decision dates."
+msgstr "Review source completion on or after the related source and case decision dates."
+
+msgid "Reviewed; no effect for this year"
+msgstr "Reviewed; no effect for this year"
+
+msgid "Year being reviewed"
+msgstr "Year being reviewed"

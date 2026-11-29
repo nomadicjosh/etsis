@@ -272,4 +272,42 @@ return [
         'The institution reviewed and documented the applicable award-year relief and alternative ' .
         'procedures',
     ),
+    'coordination_title' => trans('Financial-aid conflicts across years'),
+    'coordination_help' => trans(
+        'Review known conflicts for this person across retained ISIR applications and award years. Each ' .
+        'affected year needs its own evidence-based decision. This casework does not establish federal ' .
+        'eligibility or authorize funds.',
+    ),
+    'back_coordination' => trans('Back to person conflicts'),
+    'related_applications' => trans('Related ISIR applications'),
+    'case_status' => trans('Overall case status'),
+    'coordinated_issues' => trans('Person conflicts and affected years'),
+    'view_source_case' => trans('Review issue and source record'),
+    'historical_match' => trans('Earlier person association retained; the current match has changed'),
+    'no_related_applications' => trans(
+        'No retained ISIR person associations were found. Match an application before opening a source ' .
+        'case.',
+    ),
+    'affected_years' => trans('Affected award years'),
+    'affected_years_help' => trans(
+        'List every award year requiring investigation. Use its starting year, for example 2026 for ' .
+        '2026–27. Adding a year opens a separate review; completing one year does not close the others.',
+    ),
+    'year_start' => trans('Award-year start'),
+    'add_year' => trans('Add another award year'),
+    'remove_year' => trans('Remove this award year'),
+    'conflict_year_added' => trans('Add affected award year'),
+    'review_year' => trans('Year being reviewed'),
+    'year_review_help' => trans(
+        'Record the findings for this year only. Keep the evidence in the approved system and explain ' .
+        'the decision in the private reason.',
+    ),
+    'not_affected' => trans('Record no effect for this year'),
+    'issue_not_affected' => trans('Reviewed; no effect for this year'),
+    'block_cross_year_conflicts' => trans(
+        'Resolve the known open person conflicts, including earlier award years.',
+    ),
+    'block_cross_year_review' => trans(
+        'Review source completion again after the related case decisions.',
+    ),
 ];

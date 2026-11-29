@@ -127,7 +127,17 @@ final class IsirSchema
             return;
         }
         if ($action === 'reviewed') {
-            LedgerSchema::keys($data, ['transaction_uuid', 'disposition']);
+            LedgerSchema::keys($data, ['transaction_uuid', 'disposition',
+                ...(array_key_exists('coordination', $data) ? ['coordination'] : [])]);
+            if (array_key_exists('coordination', $data)) {
+                if (!is_array($data['coordination'])) {
+                    throw new InvalidArgumentException();
+                }
+                IsirCoordinationSnapshot::schema($data['coordination']);
+                if ($data['disposition'] !== 'reviewed') {
+                    throw new InvalidArgumentException();
+                }
+            }
             if (
                 !in_array($data['disposition'], ['reviewed', 'needs_followup', 'excluded'], true) ||
                 !is_string($data['transaction_uuid']) || strlen($data['transaction_uuid']) !== 36
