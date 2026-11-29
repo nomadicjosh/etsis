@@ -122,6 +122,7 @@ final readonly class WorkspaceService
         'sis:isir:verify',
         'sis:isir:report',
         'sis:isir:resolve',
+        'sis:aid:sap:appeal',
         'sis:aid:sap:decide',
         'sis:aid:sap:notify',
         'sis:aid:sap:read',

@@ -2,7 +2,7 @@
 
 Financial aid staff can now record a SAP outcome from a completed [documented assessment](satisfactory-academic-progress.md), identify the following enrolled payment period, issue a qualifying one-period warning, and retain the exact student notice. Staff record actual completed delivery through the institution's approved process; students can read and explicitly acknowledge their own notice in the portal. Incorrect outcomes and delivery records have separate reasoned void/replacement paths.
 
-This completes the **assessment → SAP outcome/warning → retained notice → delivery record or actual owner acknowledgment → correction** workflow. General federal eligibility, packaging/disbursement, appeals, probation and academic-plan monitoring remain open in the [development roadmap](development-roadmap.md). A positive SAP outcome alone does not authorize an award or payment.
+This completes the **assessment → SAP outcome/warning → retained notice → delivery record or actual owner acknowledgment → correction** workflow. The [appeal and academic-plan workflow](sap-appeals-and-plans.md) now adds actual requests, probation, agreed finite plans, amendments and monitoring. General federal eligibility and packaging/disbursement remain open in the [development roadmap](development-roadmap.md). A positive SAP outcome alone does not authorize an award or payment.
 
 ## Publish the decision settings first
 
@@ -44,7 +44,7 @@ For an opening case, choose **Earlier position unknown**, **Verified first SAP e
 
 Once the case advances, the service uses its genuine previous outcome and decision revision. The new assessment must cover the payment period named by that prior decision. Staff cannot substitute a new opening position, skip that review, reset the case by changing policy, or grant consecutive warnings. A corrected outcome for the same assessment period keeps its prior case basis. If a warning was recorded for that review, a correction or void/replacement cannot move it to another payment period.
 
-The FSA handbook describes warning as temporary and distinguishes it from probation following a successful appeal. Academic plans require their own conditions and follow-up; neither is an extension of warning. See the official [2026–27 FSA Handbook, Volume 1, chapter 1](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol1/ch1-school-determined-requirements). Actual appeals, plan agreements, probation and plan monitoring remain a separate implementation milestone.
+The FSA handbook describes warning as temporary and distinguishes it from probation following a successful appeal. Academic plans require their own conditions and follow-up; neither is an extension of warning. See the official [2026–27 FSA Handbook, Volume 1, chapter 1](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol1/ch1-school-determined-requirements). Actual appeals, plan agreements, probation and plan monitoring are available through the [connected workflow](sap-appeals-and-plans.md).
 
 ## Notice delivery and owner acknowledgment
 
@@ -73,3 +73,5 @@ Changes to fields invalidate a browser review. Changed sources, current authorit
 The new ULID table `sis_sap_outcomes` is a reconstructible routing header, with student/pursuit, current SAP status, notice-follow-up flag and verified version/event/hash. It holds no GPA, measurements, notice body, staff reason or evidence reference. Replay validates original assessments and policy publications, acknowledgment attribution and decision/receipt transitions. Corruption fails closed.
 
 Selected cases and related sources share event/byte/time limits; directories use twenty-row keyset paging with a shared budget. Browser mutations retain CSRF protection, owner reads enforce canonical ownership, and responses remain private/no-store without debug collectors. Migration `20261128000014_CreateSisSapOutcomes` adds the empty routing table and two duty definitions/self-implications without role grants, policy defaults or institutional cases. All five supported schema compilers and populated repeat/preservation checks are qualified; broader native contention/load and institutional federal acceptance remain open.
+
+Active appeals, pending offers and agreed plans must be resolved through their [own review or correction paths](sap-appeals-and-plans.md#amend-or-correct-a-plan) before ordinary outcome replacement/void. Each actual appeal/plan result creates a new retained notice and reuses the delivery/acknowledgment controls above.

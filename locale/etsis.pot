@@ -17130,3 +17130,234 @@ msgstr ""
 
 msgid "You acknowledged this notice."
 msgstr ""
+
+msgid "Academic plan awaiting student agreement"
+msgstr ""
+
+msgid "Academic plan completed"
+msgstr ""
+
+msgid "Academic plans are disabled."
+msgstr ""
+
+msgid "Active plan"
+msgstr ""
+
+msgid "Actual review date"
+msgstr ""
+
+msgid "Agree to academic plan"
+msgstr ""
+
+msgid "Agreed academic plan"
+msgstr ""
+
+msgid "Agreed plan requirements"
+msgstr ""
+
+msgid "Appeal and academic plan"
+msgstr ""
+
+msgid "Appeal or plan entry voided"
+msgstr ""
+
+msgid "Appeal reviewed"
+msgstr ""
+
+msgid "Appeal window in days (optional, from the current notice)"
+msgstr ""
+
+msgid "Appeal withdrawn"
+msgstr ""
+
+msgid "Approve only a documented feasible recovery or finite academic plan."
+msgstr ""
+
+msgid "Approve this appeal"
+msgstr ""
+
+msgid "Approved recovery path"
+msgstr ""
+
+msgid "Approved review evidence reference"
+msgstr ""
+
+msgid "Awaiting student agreement"
+msgstr ""
+
+msgid "Back to SAP outcome"
+msgstr ""
+
+msgid "Choose valid published appeal options and an optional 1–365 day deadline."
+msgstr ""
+
+msgid "Close a plan only after a documented successful completion review."
+msgstr ""
+
+msgid "Close this plan after successful documented completion (no following period)"
+msgstr ""
+
+msgid "Complete the program"
+msgstr ""
+
+msgid "Completed-period SAP assessment"
+msgstr ""
+
+msgid "Confirm this action"
+msgstr ""
+
+msgid "Continuing under an agreed academic plan"
+msgstr ""
+
+msgid "Correct an entry recorded in error while retaining the original request, decisions and agreements. Explain the correction in the student notice."
+msgstr ""
+
+msgid "Decline academic plan"
+msgstr ""
+
+msgid "Denied"
+msgstr ""
+
+msgid "Following enrolled payment period"
+msgstr ""
+
+msgid "I reviewed all applicable periods and verified the plan, assessment and policy apply."
+msgstr ""
+
+msgid "I verified that the documented recovery or finite plan is feasible under the applicable policy."
+msgstr ""
+
+msgid "Meet SAP standards"
+msgstr ""
+
+msgid "No appeal deadline recorded."
+msgstr ""
+
+msgid "One-period financial aid probation"
+msgstr ""
+
+msgid "Pending review"
+msgstr ""
+
+msgid "Permit agreed academic plans after successful appeals"
+msgstr ""
+
+msgid "Permit student SAP appeals"
+msgstr ""
+
+msgid "Plan completion date"
+msgstr ""
+
+msgid "Plan completion goal"
+msgstr ""
+
+msgid "Plan progress reviewed"
+msgstr ""
+
+msgid "Plan requirements not met"
+msgstr ""
+
+msgid "Private appeal details require appeal-review authority."
+msgstr ""
+
+msgid "Published appeal deadline"
+msgstr ""
+
+msgid "Recovery within one payment period"
+msgstr ""
+
+msgid "Request an academic plan change"
+msgstr ""
+
+msgid "Resolve the current appeal or review the agreed academic plan before replacing this outcome."
+msgstr ""
+
+msgid "Review academic plan progress"
+msgstr ""
+
+msgid "Review every requirement and the completion date before agreeing. Agreement does not accept an aid package or authorize a payment."
+msgstr ""
+
+msgid "Review only the agreed active plan after resolving pending amendments."
+msgstr ""
+
+msgid "Review student appeal"
+msgstr ""
+
+msgid "Review the current assessment within the covered period before deciding this appeal."
+msgstr ""
+
+msgid "Student SAP appeals are disabled."
+msgstr ""
+
+msgid "Student appeal submitted"
+msgstr ""
+
+msgid "Student plan decision"
+msgstr ""
+
+msgid "Student-facing decision and next steps"
+msgstr ""
+
+msgid "Submit SAP appeal"
+msgstr ""
+
+msgid "Submitted on"
+msgstr ""
+
+msgid "The SAP assessment changed. Resolve the stale appeal association before continuing."
+msgstr ""
+
+msgid "The published appeal window or covered payment period has ended."
+msgstr ""
+
+msgid "The student met the agreed plan requirements for the reviewed period."
+msgstr ""
+
+msgid "The student recorded a decision on the offered academic plan."
+msgstr ""
+
+msgid "The student submitted a SAP appeal."
+msgstr ""
+
+msgid "The student withdrew the pending SAP appeal."
+msgstr ""
+
+msgid "This appeal is no longer available to your account."
+msgstr ""
+
+msgid "Use a concise explanation. Keep detailed supporting documents in the institution’s approved process."
+msgstr ""
+
+msgid "Use a feasible academic plan for this appeal rather than a one-period recovery decision."
+msgstr ""
+
+msgid "Use an enabled finite plan that covers the initial payment period."
+msgstr ""
+
+msgid "Use the current appeal-enabled notice and resolve any pending request first."
+msgstr ""
+
+msgid "Void active plan entry"
+msgstr ""
+
+msgid "Void mistaken appeal entry"
+msgstr ""
+
+msgid "Voided"
+msgstr ""
+
+msgid "What has changed and how progress can improve"
+msgstr ""
+
+msgid "Why progress requirements were not met"
+msgstr ""
+
+msgid "Withdraw pending appeal"
+msgstr ""
+
+msgid "Withdraw this pending request while retaining the submission and current SAP outcome."
+msgstr ""
+
+msgid "Withdrawn"
+msgstr ""

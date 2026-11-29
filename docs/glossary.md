@@ -531,3 +531,7 @@ An **aid award year** identifies a financial-aid application cycle, such as 2027
 ### SAP warning and notice acknowledgment
 
 A **financial aid warning** is a SAP position for one named payment period under an institution's qualifying review policy. It differs from probation following an approved appeal. A **notice acknowledgment** records the actual signed-in owner's explicit acknowledgment of the retained notice; viewing a screen does not acknowledge it. See [SAP outcomes and notices](sap-outcomes-and-notices.md).
+
+### SAP probation and academic plan
+
+**SAP probation** follows a successful appeal and covers one named payment period. An **academic plan** records student-agreed conditions and a finite point for meeting SAP standards or completing the program; progress must be reviewed before another period is covered. A staff offer, notice acknowledgment and actual owner agreement are separate facts. Amendments require a new request, decision and agreement. See [SAP appeals and plans](sap-appeals-and-plans.md).

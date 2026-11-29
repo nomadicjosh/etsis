@@ -1,6 +1,7 @@
 window.createSapOutcomes = function (ui) {
     'use strict';
     const { node, request, task, labels: L } = ui, base = `${ui.staff ? '/sis' : '/portal/api'}/sap-outcomes/`;
+    const appeals = window.createSapAppeals({ ...ui, labels: L.appeals });
     let serial = 0;
     const button = (label, run, icon = 'arrow-right') => node('button', { type: 'button', class: 'btn btn-outline-primary',
         onclick: e => task(run, e.currentTarget) }, node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
@@ -35,10 +36,12 @@ window.createSapOutcomes = function (ui) {
         const body = ui.open(L.title); body.append(button(L.back_list, back, 'arrow-left'), text(ui.staff ? L.help : L.owner_help));
         const r = await call(body, `${encodeURIComponent(id)}/`); if (!body.isConnected) return;
         body.append(summary(r.summary), card(L.instructions, text(r.summary.instructions)));
-        const again = () => show(id, student, back), actions = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' });
-        if (allowed('sis:aid:sap:decide')) {
+        const again = () => show(id, student, back);
+        body.append(appeals.mount(r, student, again));
+        const actions = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' });
+        if (allowed('sis:aid:sap:decide') && !appeals.locked(r)) {
             actions.append(button(L.revise, () => edit(student, r, again, 'decision', r.today), 'pencil-square'));
-            if (r.summary.outcome !== 'voided') actions.append(button(L.void, () => edit(student, r, again, 'void', r.today), 'x-circle'));
+            if (r.summary.outcome !== 'voided' && r.summary.appeal?.status !== 'approved') actions.append(button(L.void, () => edit(student, r, again, 'void', r.today), 'x-circle'));
         }
         if (allowed('sis:aid:sap:notify') && r.summary.outcome !== 'voided') actions.append(button(L.record_delivery, () => edit(student, r, again, 'delivery', r.today), 'envelope-check'));
         if (!ui.staff && r.summary.outcome !== 'voided') {
@@ -53,6 +56,11 @@ window.createSapOutcomes = function (ui) {
         const history = node('details', { class: 'card card-body bg-white border' }, node('summary', { class: 'fw-semibold' }, L.history));
         for (const h of [...r.history].reverse()) {
             const a = ui.staff ? h.definition : h;
+            if (['appeal_submitted', 'appeal_withdrawn', 'appeal_decided', 'plan_agreed', 'appeal_voided', 'plan_reviewed'].includes(a.kind)) {
+                history.append(appeals.actionDetails(a), text(`${h.version} · ${h.recorded_at}`));
+                if (ui.staff && h.reason) history.append(text(h.reason));
+                continue;
+            }
             const row = card(L[a.kind], text(`${h.version} · ${h.recorded_at}`));
             const content = row.firstElementChild;
             if (a.kind === 'decision') {

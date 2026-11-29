@@ -14,7 +14,11 @@ final class SapOutcomeRules
 {
     public static function policy(array $p): void
     {
-        LedgerSchema::keys($p['outcomes'], ['warnings_allowed', 'student_instructions']);
+        LedgerSchema::keys($p['outcomes'], ['warnings_allowed', 'student_instructions',
+            ...(array_key_exists('appeals', $p['outcomes']) ? ['appeals'] : [])]);
+        if (array_key_exists('appeals', $p['outcomes'])) {
+            SapAppealRules::policy($p['outcomes']['appeals']);
+        }
         if (
             !is_bool($p['outcomes']['warnings_allowed']) ||
             ($p['outcomes']['warnings_allowed'] && $p['frequency'] !== 'payment_period')
@@ -23,6 +27,7 @@ final class SapOutcomeRules
         }
         SapRules::text($p['outcomes']['student_instructions'], 2000, multiline: true);
     }
+
     public static function date(mixed $v): void
     {
         $date = is_string($v) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $v) : false;
@@ -30,10 +35,25 @@ final class SapOutcomeRules
             throw new \InvalidArgumentException(trans('Use a valid SAP outcome date.'));
         }
     }
+
     public static function baseline(array $b): void
     {
         LedgerSchema::keys($b, ['status', 'reference', 'decision_version']);
-        if (!in_array($b['status'], ['unknown', 'first_evaluation', 'satisfactory', 'warning', 'ineligible'], true)) {
+        if (
+            !in_array(
+                $b['status'],
+                ['unknown',
+                'first_evaluation',
+                'satisfactory',
+                'warning',
+                'ineligible',
+                'probation',
+                'plan',
+                'plan_pending',
+                'plan_completed'],
+                true
+            )
+        ) {
             throw new \InvalidArgumentException();
         }
         if ($b['decision_version'] === null) {
@@ -49,11 +69,22 @@ final class SapOutcomeRules
             }
         } elseif (
             !is_int($b['decision_version']) || $b['decision_version'] < 1 || $b['reference'] !== null ||
-            !in_array($b['status'], ['satisfactory', 'warning', 'ineligible'], true)
+            !in_array(
+                $b['status'],
+                ['satisfactory',
+                'warning',
+                'ineligible',
+                'probation',
+                'plan',
+                'plan_pending',
+                'plan_completed'],
+                true
+            )
         ) {
             throw new \InvalidArgumentException();
         }
     }
+
     public static function outcome(array $source, array $baseline, bool $warning): string
     {
         if (
@@ -92,8 +123,13 @@ final class SapOutcomeRules
         }
         return 'warning';
     }
-    public static function validate(array $d): void
+
+    public static function validate(array $d, bool $completion = false): void
     {
+        if (in_array($d['kind'] ?? '', SapAppealRules::TYPES, true)) {
+            SapAppealRules::validate($d);
+            return;
+        }
         if (($d['kind'] ?? null) === 'decision') {
             LedgerSchema::keys($d, ['kind', 'student_id', 'person_id', 'pursuit_id', 'assessment', 'period',
                 'baseline', 'outcome', 'notice_id', 'decided_on', 'periods_reviewed']);
@@ -133,14 +169,22 @@ final class SapOutcomeRules
             self::date($d['decided_on']);
             if (
                 $d['period']['starts_on'] > $d['period']['ends_on'] ||
-                     $d['period']['starts_on'] <= $s['term']['ends_on'] ||
-
-                $d['decided_on'] < $s['measures']['evaluated_on'] || $d['decided_on'] > $d['period']['ends_on']
+                     (!$completion && $d['period']['starts_on'] <= $s['term']['ends_on']) ||
+                $d['decided_on'] < $s['measures']['evaluated_on'] ||
+                    (!$completion &&
+                    $d['decided_on'] > $d['period']['ends_on'])
             ) {
                 throw new \InvalidArgumentException(trans(
                     'Choose the following enrolled payment period and an actual decision date ' .
                     'within its review window.'
                 ));
+            }
+            if (
+                $completion &&
+                (LedgerSchema::hash($d['period']) !== LedgerSchema::hash($s['term']) ||
+                $s['measures']['remaining_milli'] !== 0)
+            ) {
+                throw new \InvalidArgumentException();
             }
             self::baseline($d['baseline']);
             if (
@@ -178,80 +222,24 @@ final class SapOutcomeRules
             new EntityId($d['owner_id']);
         }
     }
+
     public static function pending(array $state): bool
     {
         return !$state['voided'] && $state['acknowledgments'] === [] &&
         !array_any($state['deliveries'], static fn(array $receipt): bool => !$receipt['voided']);
     }
+
     public static function apply(?array $state, array $d, int $version): array
     {
+        if (in_array($d['kind'] ?? '', SapAppealRules::TYPES, true)) {
+            if ($state === null) {
+                throw new \InvalidArgumentException();
+            }
+            return SapAppealRules::apply($state, $d, $version);
+        }
         self::validate($d);
         if ($d['kind'] === 'decision') {
-            if ($state === null) {
-                if ($d['baseline']['decision_version'] !== null) {
-                    throw new \InvalidArgumentException();
-                }
-            } else {
-                $old = $state['decision'];
-                foreach (['student_id', 'person_id', 'pursuit_id'] as $key) {
-                    if ($old[$key] !== $d[$key]) {
-                        throw new \InvalidArgumentException();
-                    }
-                }
-                if (
-                    $old['assessment']['definition']['program']['id'] !==
-                    $d['assessment']['definition']['program']['id']
-                ) {
-                    throw new \InvalidArgumentException();
-                }
-                $same = $old['assessment']['definition']['term']['id'] === $d['assessment']['definition']['term']['id'];
-                if ($same) {
-                    if (
-                        !$state['voided'] &&
-                        LedgerSchema::hash($old['period']) !== LedgerSchema::hash($d['period'])
-                    ) {
-                        throw new \InvalidArgumentException(trans(
-                            'Void the mistaken outcome before replacing its payment period.'
-                        ));
-                    }
-                    if (
-                        $old['baseline']['decision_version'] !== null &&
-                         LedgerSchema::hash($old['baseline']) !== LedgerSchema::hash($d['baseline'])
-                    ) {
-                        throw new \InvalidArgumentException();
-                    }
-                } else {
-                    $expected = ['status' => $old['outcome'],
-                         'reference' => null, 'decision_version' => $state['decision_version']];
-                    if (
-                        $state['voided'] || $d['assessment']['definition']['term']['id'] !== $old['period']['id'] ||
-                        LedgerSchema::hash($expected) !== LedgerSchema::hash($d['baseline'])
-                    ) {
-                        throw new \InvalidArgumentException(trans(
-                            'Review the previously covered payment period before advancing this SAP ' .
-                            'case.'
-                        ));
-                    }
-                }
-                if ($d['decided_on'] < $old['decided_on']) {
-                    throw new \InvalidArgumentException();
-                }
-            }
-            $warningPeriod = isset($same) && $same ? $state['warning_period'] : null;
-            if ($d['outcome'] === 'warning') {
-                if (
-                    $warningPeriod !== null &&
-                    LedgerSchema::hash($warningPeriod) !== LedgerSchema::hash($d['period'])
-                ) {
-                    throw new \InvalidArgumentException(trans(
-                        'A correction or void cannot move an already recorded warning to another ' .
-                        'payment period.'
-                    ));
-                }
-                $warningPeriod = $d['period'];
-            }
-            return ['decision' => $d, 'decision_version' => $version, 'voided' => false,
-                'warning_period' => $warningPeriod, 'deliveries' => [], 'acknowledgments' => []];
+            return self::decisionState($state, $d, $version, false);
         }
         if (
             $state === null || $state['voided'] || $state['decision']['notice_id'] !== $d['notice_id'] ||
@@ -262,6 +250,7 @@ final class SapOutcomeRules
             ));
         }
         if ($d['kind'] === 'void') {
+            SapAppealRules::blockOrdinary($state, $state['decision']);
             $state['voided'] = true;
         } elseif ($d['kind'] === 'delivery') {
             if (count($state['deliveries']) >= 16) {
@@ -297,5 +286,83 @@ final class SapOutcomeRules
             $state['acknowledgments'][$d['owner_id']] = $d['occurred_on'];
         }
         return $state;
+    }
+
+    public static function decisionState(
+        ?array $state,
+        array $d,
+        int $version,
+        bool $monitored,
+        bool $completion = false
+    ): array {
+        self::validate($d, $completion);
+        if ($state !== null && !$monitored) {
+            SapAppealRules::blockOrdinary($state, $d);
+        }
+        if ($state === null) {
+            if ($d['baseline']['decision_version'] !== null) {
+                throw new \InvalidArgumentException();
+            }
+        } else {
+            $old = $state['decision'];
+            foreach (['student_id', 'person_id', 'pursuit_id'] as $key) {
+                if ($old[$key] !== $d[$key]) {
+                    throw new \InvalidArgumentException();
+                }
+            }
+            if (
+                $old['assessment']['definition']['program']['id'] !==
+                $d['assessment']['definition']['program']['id']
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            $same = $old['assessment']['definition']['term']['id'] === $d['assessment']['definition']['term']['id'];
+            if ($same) {
+                if (
+                    !$state['voided'] &&
+                    LedgerSchema::hash($old['period']) !== LedgerSchema::hash($d['period'])
+                ) {
+                    throw new \InvalidArgumentException(trans(
+                        'Void the mistaken outcome before replacing its payment period.'
+                    ));
+                }
+                if (
+                    $old['baseline']['decision_version'] !== null &&
+                     LedgerSchema::hash($old['baseline']) !== LedgerSchema::hash($d['baseline'])
+                ) {
+                    throw new \InvalidArgumentException();
+                }
+            } else {
+                $expected = ['status' => $old['outcome'],
+                     'reference' => null, 'decision_version' => $state['decision_version']];
+                if (
+                    $state['voided'] || $d['assessment']['definition']['term']['id'] !== $old['period']['id'] ||
+                    LedgerSchema::hash($expected) !== LedgerSchema::hash($d['baseline'])
+                ) {
+                    throw new \InvalidArgumentException(trans(
+                        'Review the previously covered payment period before advancing this SAP ' .
+                        'case.'
+                    ));
+                }
+            }
+            if ($d['decided_on'] < $old['decided_on']) {
+                throw new \InvalidArgumentException();
+            }
+        }
+        $warningPeriod = isset($same) && $same ? $state['warning_period'] : null;
+        if ($d['outcome'] === 'warning') {
+            if (
+                $warningPeriod !== null &&
+                LedgerSchema::hash($warningPeriod) !== LedgerSchema::hash($d['period'])
+            ) {
+                throw new \InvalidArgumentException(trans(
+                    'A correction or void cannot move an already recorded warning to another ' .
+                    'payment period.'
+                ));
+            }
+            $warningPeriod = $d['period'];
+        }
+        return ['decision' => $d, 'decision_version' => $version, 'voided' => false,
+            'warning_period' => $warningPeriod, 'deliveries' => [], 'acknowledgments' => []];
     }
 }

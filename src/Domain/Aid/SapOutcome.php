@@ -21,6 +21,21 @@ final class SapOutcome extends EventSourcedAggregate
         if ($p['definition']['kind'] === 'decision' && $p['definition']['notice_id'] !== $p['operation_id']) {
             throw new \InvalidArgumentException();
         }
+        if (
+            isset($p['definition']['result_notice_id']) &&
+            $p['definition']['result_notice_id'] !== $p['operation_id']
+        ) {
+            throw new \InvalidArgumentException();
+        }
+        if ($p['definition']['kind'] === 'appeal_submitted' && $p['definition']['appeal_id'] !== $p['operation_id']) {
+            throw new \InvalidArgumentException();
+        }
+        if (
+            $p['definition']['kind'] === 'plan_reviewed' &&
+            $p['definition']['decision']['notice_id'] !== $p['operation_id']
+        ) {
+            throw new \InvalidArgumentException();
+        }
         foreach (['intent', 'basis_hash', 'input_hash'] as $key) {
             if (!is_string($p[$key]) || preg_match('/^[a-f0-9]{64}$/D', $p[$key]) !== 1) {
                 throw new \InvalidArgumentException();

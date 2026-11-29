@@ -22,14 +22,17 @@ final readonly class SapOutcomeLedger
     public function __construct(public SapOutcomeRepository $records, private HistoricalEventStore $history)
     {
     }
+
     private function stream(EntityId $id): StreamReference
     {
         return new StreamReference(new SapOutcomeId($id->value), 'sap_outcome');
     }
+
     public static function studentId(EntityId $pursuit): EntityId
     {
         return DerivedIdentity::from($pursuit, 'sis.sap_outcome');
     }
+
     public function load(EntityId $id, ?HistoryReadBudget $budget = null): ?array
     {
         $row = $this->records->find($id);
@@ -57,7 +60,12 @@ final readonly class SapOutcomeLedger
                 SapOutcomeRules::validate($p['definition']);
                 $old = SapOutcomeRules::apply($old, $p['definition'], $event->playhead());
                 if (
-                    $p['definition']['kind'] === 'acknowledgment' &&
+                    in_array(
+                        $p['definition']['kind'],
+                        ['acknowledgment',
+                        ...\Domain\Aid\ValueObject\SapAppealRules::OWNER_TYPES],
+                        true
+                    ) &&
                      $p['definition']['owner_id'] !== $context->actor->value
                 ) {
                     throw new CorruptHistoryException();
@@ -90,6 +98,7 @@ final readonly class SapOutcomeLedger
         }
         return ['id' => $id->value, 'version' => $last['version'], 'state' => $old, 'history' => $items];
     }
+
     private static function header(array $d, int $version, string $event): array
     {
         $decision = $d['decision'];
@@ -98,6 +107,7 @@ final readonly class SapOutcomeLedger
             'status' => $d['voided'] ? 'voided' : $decision['outcome'],
             'notice_pending' => (int) SapOutcomeRules::pending($d)];
     }
+
     public function record(
         EntityId $id,
         array $d,

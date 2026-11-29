@@ -7,6 +7,7 @@ namespace Domain\Aid\Service;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Aid\ValueObject\SapOutcomeRules;
+use Domain\Aid\ValueObject\SapAppealRules;
 use Domain\Aid\ValueObject\SapRules;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\LedgerSchema;
@@ -30,7 +31,7 @@ final readonly class SapOutcomeService
 {
     public const string DECIDE = 'sis:aid:sap:decide';
     public const string NOTIFY = 'sis:aid:sap:notify';
-
+    public const string APPEAL = 'sis:aid:sap:appeal';
     public function __construct(
         private SapOutcomeLedger $ledger,
         private SapAssessmentLedger $assessments,
@@ -46,12 +47,14 @@ final readonly class SapOutcomeService
         private ReviewProof $proof,
     ) {
     }
+
     private function actor(string $mode, ?string $kind = null, ?EntityId $expected = null): EntityId
     {
         $actor = $this->access->authenticatedUserId();
         if ($mode === 'staff') {
             $extra = $kind === null ? [] : [match ($kind) {
-                'decision', 'void' => self::DECIDE, 'delivery', 'delivery_voided' => self::NOTIFY,
+                'decision', 'void', 'plan_reviewed' => self::DECIDE,
+                'appeal_decided', 'appeal_voided' => self::APPEAL, 'delivery', 'delivery_voided' => self::NOTIFY,
                 default => throw new AccessDeniedException(),
             }];
             foreach ([SapAssessmentService::READ, 'sis:student:read', ...$extra] as $p) {
@@ -65,7 +68,14 @@ final readonly class SapOutcomeService
                     throw new AccessDeniedException();
                 }
             }
-        } elseif ($mode !== 'owner' || ($kind !== null && $kind !== 'acknowledgment')) {
+        } elseif (
+            $mode !== 'owner' || ($kind !== null && !in_array(
+                $kind,
+                ['acknowledgment',
+                ...SapAppealRules::OWNER_TYPES],
+                true
+            ))
+        ) {
             throw new AccessDeniedException();
         }
         if ($expected !== null && $actor->value !== $expected->value) {
@@ -73,6 +83,7 @@ final readonly class SapOutcomeService
         }
         return $actor;
     }
+
     private function scope(EntityId $student, string $mode, EntityId $actor): array
     {
         $s = $this->people->student($student);
@@ -85,6 +96,7 @@ final readonly class SapOutcomeService
                  $p->institutionalId->value, $p->givenName,
                  $p->familyName]];
     }
+
     private function routing(array $r, EntityId $student, string $mode, EntityId $actor): array
     {
         $d = $r['state']['decision'];
@@ -100,16 +112,21 @@ final readonly class SapOutcomeService
         }
         return [$scope, $a->status, $v];
     }
+
     private function sources(
         ?EntityId $id,
         EntityId $student,
         array $input,
         EntityId $actor,
         EntityId $op,
-        string $mode
+        string $mode,
+        bool $completion = false
     ): array {
         $kind = $input['kind'] ?? null;
         $scope = $this->scope($student, $mode, $actor);
+        if (in_array($kind, SapAppealRules::TYPES, true)) {
+            return $this->appealSources($id, $student, $input, $actor, $op, $mode);
+        }
         if ($kind === 'decision') {
             LedgerSchema::keys($input, ['kind', 'assessment_id',
                  'period_id', 'warning', 'prior_status',
@@ -150,8 +167,8 @@ final readonly class SapOutcomeService
                 $baseline = $same ? $last['baseline'] : ['status' => $last['outcome'],
                      'reference' => null, 'decision_version' => $old['state']['decision_version']];
             }
-            $period = $this->assessments->records->term(new EntityId($input['period_id']));
-            if ($same && !$old['state']['voided']) {
+            $period = $completion ? $d['term'] : $this->assessments->records->term(new EntityId($input['period_id']));
+            if ($same && !$old['state']['voided'] && !$completion) {
                 if ($input['period_id'] !== $last['period']['id']) {
                     throw new \InvalidArgumentException();
                 }
@@ -171,7 +188,7 @@ final readonly class SapOutcomeService
                 'notice_id' => $op->value, 'decided_on' => $input['occurred_on'],
                      'periods_reviewed' => $input['periods_reviewed']];
             return [$target, $action, LedgerSchema::hash([$scope, $a->status, $version, $s['id'], $s['version'], $d,
-                $this->assessments->records->term(new EntityId($input['period_id']))])];
+                $completion ? $d['term'] : $this->assessments->records->term(new EntityId($input['period_id']))])];
         }
         if ($id === null) {
             throw new RecordNotFoundException();
@@ -193,6 +210,113 @@ final readonly class SapOutcomeService
         }
         return [$id, $action, LedgerSchema::hash([$routing, $r['state']['decision']])];
     }
+
+    private function appealSources(
+        ?EntityId $id,
+        EntityId $student,
+        array $input,
+        EntityId $actor,
+        EntityId $op,
+        string $mode
+    ): array {
+        if ($id === null) {
+            throw new RecordNotFoundException();
+        }
+        $r = $this->authorized($id, $mode, $actor);
+        $routing = $this->routing($r, $student, $mode, $actor);
+        $kind = $input['kind'];
+        $a = $r['state']['appeal'] ?? null;
+        if (
+            !in_array($kind, ['appeal_withdrawn', 'appeal_voided'], true) &&
+            !($kind === 'plan_agreed' && ($input['accept'] ?? null) === false) && !$r['source_current']
+        ) {
+            throw new ConcurrentModificationException(trans(
+                'The SAP assessment changed. Resolve the stale appeal association before ' .
+                'continuing.'
+            ));
+        }
+        if ($kind === 'plan_reviewed') {
+            LedgerSchema::keys($input, ['kind', 'appeal_id', 'plan_version', 'assessment_id', 'period_id', 'complete',
+                'conditions_met', 'reference', 'message', 'occurred_on', 'periods_reviewed']);
+            if (!is_bool($input['complete'])) {
+                throw new \InvalidArgumentException();
+            }
+            $draft = ['kind' => 'decision',
+                'assessment_id' => $input['assessment_id'],
+                'period_id' => $input['period_id'],
+                'warning' => false, 'prior_status' => null, 'prior_reference' => null,
+                'periods_reviewed' => $input['periods_reviewed'], 'occurred_on' => $input['occurred_on']];
+            [$target,
+                $decision,
+                $basis] = $this->sources(
+                    $id,
+                    $student,
+                    $draft,
+                    $actor,
+                    $op,
+                    'staff',
+                    $input['complete']
+                );
+            $plan = $r['state']['plan'] ?? throw new \InvalidArgumentException();
+            $d = array_intersect_key($input, array_flip(['kind', 'appeal_id', 'plan_version', 'complete',
+                'conditions_met', 'reference', 'message', 'occurred_on']));
+            $d['decision'] = $decision;
+            return [$target, $d, LedgerSchema::hash([$routing, $basis, SapAppealRules::planReference($plan)])];
+        }
+        $fields = match ($kind) {
+            'appeal_submitted' => ['notice_id', 'purpose', 'why_failed', 'what_changed'],
+            'appeal_withdrawn' => ['appeal_id', 'notice_id'],
+            'plan_agreed' => ['appeal_id', 'notice_id', 'accept'],
+            'appeal_decided' => ['appeal_id',
+                'occurred_on',
+                'approved',
+                'recovery',
+                'feasible',
+                'reference',
+                'message',
+                'plan'],
+            'appeal_voided' => ['appeal_id', 'occurred_on', 'message'],
+        };
+        LedgerSchema::keys($input, ['kind', ...$fields]);
+        $d = $input;
+        if (in_array($kind, SapAppealRules::OWNER_TYPES, true)) {
+            $d['owner_id'] = $actor->value;
+            $d['occurred_on'] = $this->clock->now()->format('Y-m-d');
+        }
+        if ($kind === 'appeal_submitted') {
+            $d['appeal_id'] = $op->value;
+        } else {
+            $d['result_notice_id'] = $op->value;
+        }
+        $basis = [$routing, $r['state']['decision']['assessment'], $r['state']['decision']['period']];
+        if ($kind === 'appeal_submitted') {
+            $basis[] = $input['purpose'] === 'plan_change'
+            ? SapAppealRules::planReference($r['state']['plan'] ?? []) : null;
+        } else {
+            $basis[] = $a['request'] ?? null;
+            $basis[] = $a['previous_plan'] ?? null;
+            if ($kind !== 'appeal_decided') {
+                $basis[] = $a['offer'] ?? null;
+            }
+            if ($kind === 'appeal_voided') {
+                // A corrected agreement can restore the previous plan. Pin its genuine
+                // request/offer/agreement, which remain unchanged after that correction.
+                $target = [];
+                foreach ($r['history'] as $h) {
+                    $fact = $h['definition'];
+                    if (
+                        ($fact['appeal_id'] ?? null) === $input['appeal_id'] &&
+                        in_array($fact['kind'], ['appeal_submitted', 'appeal_decided', 'plan_agreed'], true)
+                    ) {
+                        $target[] = $fact;
+                    }
+                }
+                $basis[] = $target;
+            }
+        }
+        return [$id, $d, LedgerSchema::hash($basis)];
+    }
+
     private function proposal(
         ?EntityId $id,
         int $version,
@@ -216,6 +340,7 @@ final readonly class SapOutcomeService
         return ['id' => $target->value, 'version' => $version, 'definition' => $d, 'reason' => $reason,
             'basis_hash' => $basis, 'input_hash' => LedgerSchema::hash($input)];
     }
+
     public function review(
         ?EntityId $id,
         int $version,
@@ -259,6 +384,7 @@ final readonly class SapOutcomeService
                 'operation_id' => $op->value, 'review_token' => $token];
         });
     }
+
     public function confirm(
         EntityId $id,
         int $version,
@@ -313,7 +439,7 @@ final readonly class SapOutcomeService
                 );
                 return ['id' => $id->value, 'version' => $h['version'], 'event_id' => $h['event_id']];
             }
-            if ($input['kind'] === 'decision') {
+            if (in_array($input['kind'], ['decision', 'plan_reviewed'], true) && $input['period_id'] !== null) {
                 $this->assessments->records->lockTerm(new EntityId($input['period_id']));
             }
             $p = $this->proposal($id, $version, $student, $input, $reason, $op, $mode);
@@ -341,6 +467,7 @@ final readonly class SapOutcomeService
             return $saved;
         });
     }
+
     private function authorized(EntityId $id, string $mode, EntityId $actor, ?HistoryReadBudget $budget = null): array
     {
         $budget ??= new HistoryReadBudget(maximumEvents: 5120, maximumBytes: 4194304, maximumMilliseconds: 3000);
@@ -350,10 +477,14 @@ final readonly class SapOutcomeService
         $sources = [];
         $policies = [];
         foreach ($r['history'] as $h) {
-            if ($h['definition']['kind'] !== 'decision') {
+            $definition = $h['definition'];
+            if ($definition['kind'] === 'plan_reviewed') {
+                $definition = $definition['decision'];
+            }
+            if ($definition['kind'] !== 'decision') {
                 continue;
             }
-            $ref = $h['definition']['assessment'];
+            $ref = $definition['assessment'];
             $s = $sources[$ref['id']] ??= $this->assessments->load(new EntityId($ref['id']), $budget);
             $v = $s['history'][$ref['version'] - 1] ?? throw new CorruptHistoryException();
             if (
@@ -376,6 +507,7 @@ final readonly class SapOutcomeService
         $r['source_current'] = $source['version'] === $d['assessment']['version'] && !$source['definition']['voided'];
         return $r;
     }
+
     private function output(array $r, string $mode, EntityId $actor): array
     {
         $s = $r['state'];
@@ -387,18 +519,26 @@ final readonly class SapOutcomeService
             'assessment_period' => $source['term'],
             'period' => $d['period'],
             'decided_on' => $d['decided_on'],
-            'instructions' => $source['policy']['definition']['outcomes']['student_instructions'],
+            'instructions' => $s['notice_message'] ??
+                $source['policy']['definition']['outcomes']['student_instructions'],
             'notice_id' => $d['notice_id'],
             'source_current' => $r['source_current'],
             'notice_pending' => SapOutcomeRules::pending($s),
             'acknowledged' => isset($s['acknowledgments'][$actor->value]),
             'period_elapsed' => $d['period']['ends_on'] < $this->clock->now()->format('Y-m-d'),
         ];
+        $private = $mode === 'owner' || $this->roles->allows($actor->value, self::APPEAL);
+        $summary += \Domain\Aid\ValueObject\SapAppealPresentation::summary($s, $private);
         if ($mode === 'staff') {
+            $r = \Domain\Aid\ValueObject\SapAppealPresentation::staff($r, $private);
             return $r + ['summary' => $summary, 'today' => $this->clock->now()->format('Y-m-d')];
         }
         $history = array_map(static function (array $h): array {
             $a = $h['definition'];
+            if (in_array($a['kind'], SapAppealRules::TYPES, true)) {
+                return ['version' => $h['version'], 'recorded_at' => $h['recorded_at']] +
+                    \Domain\Aid\ValueObject\SapAppealPresentation::action($a);
+            }
             $item = [
                 'version' => $h['version'],
                 'recorded_at' => $h['recorded_at'],
@@ -421,6 +561,7 @@ final readonly class SapOutcomeService
         }, $r['history']);
         return ['id' => $r['id'], 'version' => $r['version'], 'summary' => $summary, 'history' => $history];
     }
+
     public function show(EntityId $id, string $mode = 'staff'): array
     {
         $actor = $this->actor($mode);
@@ -434,6 +575,7 @@ final readonly class SapOutcomeService
             return $this->output($r, $mode, $actor);
         });
     }
+
     public function index(EntityId $student, ?EntityId $after = null, string $mode = 'staff'): array
     {
         $actor = $this->actor($mode);

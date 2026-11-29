@@ -96,6 +96,12 @@ return [
     'enable_outcomes' => trans('Enable outcome decisions and student notices for this publication'),
     'allow_warnings' => trans('Permit one-period warnings after every-payment-period reviews'),
     'instructions' => trans('Student notice instructions for recovery, appeals and contacting the aid office'),
+    'appeals_disabled' => trans('Student SAP appeals are disabled.'),
+    'plans_disabled' => trans('Academic plans are disabled.'),
+    'no_appeal_deadline' => trans('No appeal deadline recorded.'),
+    'appeals_enabled' => trans('Permit student SAP appeals'),
+    'allow_plans' => trans('Permit agreed academic plans after successful appeals'),
+    'appeal_days' => trans('Appeal window in days (optional, from the current notice)'),
     'outcomes' => [
         'title' => trans('SAP decisions and notices'),
         'warning_allowed' => trans('One-period warnings permitted after qualifying reviews.'),
@@ -109,6 +115,10 @@ return [
             'Read your financial aid progress notice and contact the aid office about ' .
             'overall eligibility, recovery or an appeal.'
         ),
+        'probation' => trans('One-period financial aid probation'),
+        'plan_pending' => trans('Academic plan awaiting student agreement'),
+        'plan' => trans('Continuing under an agreed academic plan'),
+        'plan_completed' => trans('Academic plan completed'),
         'satisfactory' => trans('SAP standards met'),
         'warning' => trans('One-period financial aid warning'),
         'ineligible' => trans('SAP requirement not met'),
@@ -198,5 +208,88 @@ return [
             'notice and delivery history. A reviewed replacement can follow.'
         ),
         'denied' => trans('This SAP outcome is no longer available to your account.'),
+        'appeals' => [
+            'title' => trans('Appeal and academic plan'),
+            'appeal_submitted' => trans('Student appeal submitted'),
+            'appeal_withdrawn' => trans('Appeal withdrawn'),
+            'appeal_decided' => trans('Appeal reviewed'),
+            'plan_agreed' => trans('Student plan decision'),
+            'appeal_voided' => trans('Appeal or plan entry voided'),
+            'plan_reviewed' => trans('Plan progress reviewed'),
+            'submit' => trans('Submit SAP appeal'),
+            'amend' => trans('Request an academic plan change'),
+            'withdraw' => trans('Withdraw pending appeal'),
+            'review' => trans('Review student appeal'),
+            'agree' => trans('Agree to academic plan'),
+            'decline' => trans('Decline academic plan'),
+            'monitor' => trans('Review academic plan progress'),
+            'void' => trans('Void mistaken appeal entry'),
+            'void_plan' => trans('Void active plan entry'),
+            'back' => trans('Back to SAP outcome'),
+            'why' => trans('Why progress requirements were not met'),
+            'changed' => trans('What has changed and how progress can improve'),
+            'privacy' => trans(
+                'Use a concise explanation. Keep detailed supporting documents in the ' .
+                'institution’s approved process.'
+            ),
+            'pending' => trans('Pending review'),
+            'offered' => trans('Awaiting student agreement'),
+            'approved' => trans('Approved'),
+            'denied' => trans('Denied'),
+            'withdrawn' => trans('Withdrawn'),
+            'declined' => trans('Declined'),
+            'voided' => trans('Voided'),
+            'completed' => trans('Completed'),
+            'failed' => trans('Plan requirements not met'),
+            'active' => trans('Active plan'),
+            'submitted_on' => trans('Submitted on'),
+            'finish_on' => trans('Plan completion date'),
+            'finish_kind' => trans('Plan completion goal'),
+            'standards' => trans('Meet SAP standards'),
+            'program_completion' => trans('Complete the program'),
+            'terms' => trans('Agreed plan requirements'),
+            'message' => trans('Student-facing decision and next steps'),
+            'reference' => trans('Approved review evidence reference'),
+            'reason' => trans('Private staff reason'),
+            'date' => trans('Actual review date'),
+            'approved_label' => trans('Approve this appeal'),
+            'recovery' => trans('Approved recovery path'),
+            'one_period' => trans('Recovery within one payment period'),
+            'academic_plan' => trans('Agreed academic plan'),
+            'feasible' => trans(
+                'I verified that the documented recovery or finite plan is feasible under the ' .
+                'applicable policy.'
+            ),
+            'accept_help' => trans(
+                'Review every requirement and the completion date before agreeing. Agreement does' .
+                ' not accept an aid package or authorize a payment.'
+            ),
+            'withdraw_help' => trans(
+                'Withdraw this pending request while retaining the submission and current SAP ' .
+                'outcome.'
+            ),
+            'void_help' => trans(
+                'Correct an entry recorded in error while retaining the original request, ' .
+                'decisions and agreements. Explain the correction in the student notice.'
+            ),
+            'review_action' => trans('Review this action'),
+            'confirm' => trans('Confirm this action'),
+            'submit_reason' => trans('The student submitted a SAP appeal.'),
+            'withdraw_reason' => trans('The student withdrew the pending SAP appeal.'),
+            'agree_reason' => trans('The student recorded a decision on the offered academic plan.'),
+            'assessment' => trans('Completed-period SAP assessment'),
+            'period' => trans('Following enrolled payment period'),
+            'complete' => trans('Close this plan after successful documented completion (no following period)'),
+            'conditions' => trans('The student met the agreed plan requirements for the reviewed period.'),
+            'coverage' => trans(
+                'I reviewed all applicable periods and verified the plan, assessment and policy ' .
+                'apply.'
+            ),
+            'choose' => trans('Choose an option'),
+            'next' => trans('More'),
+            'deadline' => trans('Published appeal deadline'),
+            'private_review' => trans('Private appeal details require appeal-review authority.'),
+            'denied_access' => trans('This appeal is no longer available to your account.'),
+        ],
     ],
 ];

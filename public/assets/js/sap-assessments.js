@@ -25,7 +25,10 @@ window.createSapAssessments = function (ui) {
     }
     function details(d) {
         if (d.kind === 'policy') return node('div', {}, standards(d), text(d.active ? L.active : L.inactive),
-            d.outcomes ? card(L.outcomes.title, text(d.outcomes.warnings_allowed ? L.outcomes.warning_allowed : L.outcomes.warning_not_allowed), text(d.outcomes.student_instructions)) : text(L.outcomes.not_configured));
+            d.outcomes ? card(L.outcomes.title, text(d.outcomes.warnings_allowed ? L.outcomes.warning_allowed : L.outcomes.warning_not_allowed), text(d.outcomes.student_instructions),
+                ...(d.outcomes.appeals ? [text(d.outcomes.appeals.enabled ? L.appeals_enabled : L.appeals_disabled),
+                    text(d.outcomes.appeals.allow_plans ? L.allow_plans : L.plans_disabled),
+                    text(d.outcomes.appeals.deadline_days === null ? L.no_appeal_deadline : `${L.appeal_days}: ${d.outcomes.appeals.deadline_days}`)] : [])) : text(L.outcomes.not_configured));
         const m = d.measures, r = d.result;
         return card(d.name, text(`${L.program}: ${d.program.code}`), text(`${L.term}: ${d.term.code}`),
             node('p', { class: 'fw-semibold' }, L[r.status]), text(`${L.evaluated}: ${m.evaluated_on}`),
@@ -125,7 +128,12 @@ window.createSapAssessments = function (ui) {
             const warnings = checkbox('warnings_allowed', L.allow_warnings, d?.outcomes?.warnings_allowed || false);
             const instructions = field(form, L.instructions, d?.outcomes?.student_instructions || '', 'textarea');
             instructions.maxLength = 2000; controls.student_instructions = instructions;
-            const update = () => { warnings.disabled = !enabled.checked; instructions.disabled = !enabled.checked; instructions.required = enabled.checked; };
+            const appeals = checkbox('appeals_enabled', L.appeals_enabled, d?.outcomes?.appeals?.enabled || false);
+            const plans = checkbox('allow_plans', L.allow_plans, d?.outcomes?.appeals?.allow_plans || false);
+            const days = number('appeal_days', L.appeal_days, d?.outcomes?.appeals?.deadline_days ?? '', false, true);
+            days.min = 1; days.max = 365;
+            controls.appeals_configured = { type: 'checkbox', checked: true };
+            const update = () => { warnings.disabled = !enabled.checked; appeals.disabled = !enabled.checked; plans.disabled = !enabled.checked; days.disabled = !enabled.checked; instructions.disabled = !enabled.checked; instructions.required = enabled.checked; };
             enabled.addEventListener('change', update); update();
             controls.policy_reference = field(form, L.policy_reference, d?.policy_reference || ''); controls.policy_reference.maxLength = 100;
             controls.active = select(form, L.availability, [{ value: 'true', label: L.active }, { value: 'false', label: L.inactive }], String(d?.active ?? true));
@@ -179,7 +187,8 @@ window.createSapAssessments = function (ui) {
                         if (!/^\d+(\.\d{1,3})?$/.test(c.value)) throw new Error(L.precision);
                         const [whole, fraction = ''] = c.value.split('.'); input[key] = Number(whole) * 1000 + Number(fraction.padEnd(3, '0'));
                     }
-                } else if (['pace_numerator', 'pace_denominator', 'maximum_numerator', 'maximum_denominator'].includes(key)) input[key] = Number(c.value);
+                } else if (key === 'appeal_days') input[key] = c.value === '' ? null : Number(c.value);
+                else if (['pace_numerator', 'pace_denominator', 'maximum_numerator', 'maximum_denominator'].includes(key)) input[key] = Number(c.value);
                 else input[key] = c.value;
             }
             if (student) { input.voided = voided; const [id, version] = controls.policy.value.split(':'); input.policy_id = id; input.policy_version = Number(version); }

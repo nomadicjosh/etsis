@@ -9233,3 +9233,234 @@ msgstr "Warnings require SAP review after every payment period."
 
 msgid "You acknowledged this notice."
 msgstr "You acknowledged this notice."
+
+msgid "Academic plan awaiting student agreement"
+msgstr "Academic plan awaiting student agreement"
+
+msgid "Academic plan completed"
+msgstr "Academic plan completed"
+
+msgid "Academic plans are disabled."
+msgstr "Academic plans are disabled."
+
+msgid "Active plan"
+msgstr "Active plan"
+
+msgid "Actual review date"
+msgstr "Actual review date"
+
+msgid "Agree to academic plan"
+msgstr "Agree to academic plan"
+
+msgid "Agreed academic plan"
+msgstr "Agreed academic plan"
+
+msgid "Agreed plan requirements"
+msgstr "Agreed plan requirements"
+
+msgid "Appeal and academic plan"
+msgstr "Appeal and academic plan"
+
+msgid "Appeal or plan entry voided"
+msgstr "Appeal or plan entry voided"
+
+msgid "Appeal reviewed"
+msgstr "Appeal reviewed"
+
+msgid "Appeal window in days (optional, from the current notice)"
+msgstr "Appeal window in days (optional, from the current notice)"
+
+msgid "Appeal withdrawn"
+msgstr "Appeal withdrawn"
+
+msgid "Approve only a documented feasible recovery or finite academic plan."
+msgstr "Approve only a documented feasible recovery or finite academic plan."
+
+msgid "Approve this appeal"
+msgstr "Approve this appeal"
+
+msgid "Approved recovery path"
+msgstr "Approved recovery path"
+
+msgid "Approved review evidence reference"
+msgstr "Approved review evidence reference"
+
+msgid "Awaiting student agreement"
+msgstr "Awaiting student agreement"
+
+msgid "Back to SAP outcome"
+msgstr "Back to SAP outcome"
+
+msgid "Choose valid published appeal options and an optional 1–365 day deadline."
+msgstr "Choose valid published appeal options and an optional 1–365 day deadline."
+
+msgid "Close a plan only after a documented successful completion review."
+msgstr "Close a plan only after a documented successful completion review."
+
+msgid "Close this plan after successful documented completion (no following period)"
+msgstr "Close this plan after successful documented completion (no following period)"
+
+msgid "Complete the program"
+msgstr "Complete the program"
+
+msgid "Completed-period SAP assessment"
+msgstr "Completed-period SAP assessment"
+
+msgid "Confirm this action"
+msgstr "Confirm this action"
+
+msgid "Continuing under an agreed academic plan"
+msgstr "Continuing under an agreed academic plan"
+
+msgid "Correct an entry recorded in error while retaining the original request, decisions and agreements. Explain the correction in the student notice."
+msgstr "Correct an entry recorded in error while retaining the original request, decisions and agreements. Explain the correction in the student notice."
+
+msgid "Decline academic plan"
+msgstr "Decline academic plan"
+
+msgid "Denied"
+msgstr "Denied"
+
+msgid "Following enrolled payment period"
+msgstr "Following enrolled payment period"
+
+msgid "I reviewed all applicable periods and verified the plan, assessment and policy apply."
+msgstr "I reviewed all applicable periods and verified the plan, assessment and policy apply."
+
+msgid "I verified that the documented recovery or finite plan is feasible under the applicable policy."
+msgstr "I verified that the documented recovery or finite plan is feasible under the applicable policy."
+
+msgid "Meet SAP standards"
+msgstr "Meet SAP standards"
+
+msgid "No appeal deadline recorded."
+msgstr "No appeal deadline recorded."
+
+msgid "One-period financial aid probation"
+msgstr "One-period financial aid probation"
+
+msgid "Pending review"
+msgstr "Pending review"
+
+msgid "Permit agreed academic plans after successful appeals"
+msgstr "Permit agreed academic plans after successful appeals"
+
+msgid "Permit student SAP appeals"
+msgstr "Permit student SAP appeals"
+
+msgid "Plan completion date"
+msgstr "Plan completion date"
+
+msgid "Plan completion goal"
+msgstr "Plan completion goal"
+
+msgid "Plan progress reviewed"
+msgstr "Plan progress reviewed"
+
+msgid "Plan requirements not met"
+msgstr "Plan requirements not met"
+
+msgid "Private appeal details require appeal-review authority."
+msgstr "Private appeal details require appeal-review authority."
+
+msgid "Published appeal deadline"
+msgstr "Published appeal deadline"
+
+msgid "Recovery within one payment period"
+msgstr "Recovery within one payment period"
+
+msgid "Request an academic plan change"
+msgstr "Request an academic plan change"
+
+msgid "Resolve the current appeal or review the agreed academic plan before replacing this outcome."
+msgstr "Resolve the current appeal or review the agreed academic plan before replacing this outcome."
+
+msgid "Review academic plan progress"
+msgstr "Review academic plan progress"
+
+msgid "Review every requirement and the completion date before agreeing. Agreement does not accept an aid package or authorize a payment."
+msgstr "Review every requirement and the completion date before agreeing. Agreement does not accept an aid package or authorize a payment."
+
+msgid "Review only the agreed active plan after resolving pending amendments."
+msgstr "Review only the agreed active plan after resolving pending amendments."
+
+msgid "Review student appeal"
+msgstr "Review student appeal"
+
+msgid "Review the current assessment within the covered period before deciding this appeal."
+msgstr "Review the current assessment within the covered period before deciding this appeal."
+
+msgid "Student SAP appeals are disabled."
+msgstr "Student SAP appeals are disabled."
+
+msgid "Student appeal submitted"
+msgstr "Student appeal submitted"
+
+msgid "Student plan decision"
+msgstr "Student plan decision"
+
+msgid "Student-facing decision and next steps"
+msgstr "Student-facing decision and next steps"
+
+msgid "Submit SAP appeal"
+msgstr "Submit SAP appeal"
+
+msgid "Submitted on"
+msgstr "Submitted on"
+
+msgid "The SAP assessment changed. Resolve the stale appeal association before continuing."
+msgstr "The SAP assessment changed. Resolve the stale appeal association before continuing."
+
+msgid "The published appeal window or covered payment period has ended."
+msgstr "The published appeal window or covered payment period has ended."
+
+msgid "The student met the agreed plan requirements for the reviewed period."
+msgstr "The student met the agreed plan requirements for the reviewed period."
+
+msgid "The student recorded a decision on the offered academic plan."
+msgstr "The student recorded a decision on the offered academic plan."
+
+msgid "The student submitted a SAP appeal."
+msgstr "The student submitted a SAP appeal."
+
+msgid "The student withdrew the pending SAP appeal."
+msgstr "The student withdrew the pending SAP appeal."
+
+msgid "This appeal is no longer available to your account."
+msgstr "This appeal is no longer available to your account."
+
+msgid "Use a concise explanation. Keep detailed supporting documents in the institution’s approved process."
+msgstr "Use a concise explanation. Keep detailed supporting documents in the institution’s approved process."
+
+msgid "Use a feasible academic plan for this appeal rather than a one-period recovery decision."
+msgstr "Use a feasible academic plan for this appeal rather than a one-period recovery decision."
+
+msgid "Use an enabled finite plan that covers the initial payment period."
+msgstr "Use an enabled finite plan that covers the initial payment period."
+
+msgid "Use the current appeal-enabled notice and resolve any pending request first."
+msgstr "Use the current appeal-enabled notice and resolve any pending request first."
+
+msgid "Void active plan entry"
+msgstr "Void active plan entry"
+
+msgid "Void mistaken appeal entry"
+msgstr "Void mistaken appeal entry"
+
+msgid "Voided"
+msgstr "Voided"
+
+msgid "What has changed and how progress can improve"
+msgstr "What has changed and how progress can improve"
+
+msgid "Why progress requirements were not met"
+msgstr "Why progress requirements were not met"
+
+msgid "Withdraw pending appeal"
+msgstr "Withdraw pending appeal"
+
+msgid "Withdraw this pending request while retaining the submission and current SAP outcome."
+msgstr "Withdraw this pending request while retaining the submission and current SAP outcome."
+
+msgid "Withdrawn"
+msgstr "Withdrawn"

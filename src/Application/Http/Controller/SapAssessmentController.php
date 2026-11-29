@@ -16,28 +16,34 @@ final readonly class SapAssessmentController
     public function __construct(private SapAssessmentService $service)
     {
     }
+
     private function json(array $data): ResponseInterface
     {
         return new JsonResponse($data, 200, ['Cache-Control' => 'private, no-store']);
     }
+
     public function index(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
         return $this->json($this->service->index($f->optionalId('student_id'), $f->optionalId('after')));
     }
+
     public function ownerIndex(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
         return $this->json($this->service->index($f->id('student_id'), $f->optionalId('after'), 'owner'));
     }
+
     public function show(string $id): ResponseInterface
     {
         return $this->json($this->service->show(new EntityId($id)));
     }
+
     public function ownerShow(string $id): ResponseInterface
     {
         return $this->json($this->service->show(new EntityId($id), 'owner'));
     }
+
     public function choices(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
@@ -46,6 +52,7 @@ final readonly class SapAssessmentController
             12
         ), $f->optionalId('student_id'), $f->optionalId('after')));
     }
+
     private function values(FormInput $f): array
     {
         if ($f->optionalId('student_id') !== null) {
@@ -70,6 +77,13 @@ final readonly class SapAssessmentController
         $outcomes = $f->boolean('outcomes_enabled') ? ['outcomes' => [
             'warnings_allowed' => $f->requiredBoolean('warnings_allowed'),
             'student_instructions' => $f->bodyText('student_instructions')]] : [];
+        if ($outcomes !== [] && $f->boolean('appeals_configured')) {
+            $outcomes['outcomes']['appeals'] = [
+                'enabled' => $f->requiredBoolean('appeals_enabled'),
+                'allow_plans' => $f->requiredBoolean('allow_plans'),
+                'deadline_days' => $f->optionalInteger('appeal_days'),
+            ];
+        }
         return $outcomes + ['name' => $f->text('name', 120), 'program_id' => $f->id('program_id')->value,
             'level' => $f->text('level', 16), 'unit' => $f->text('unit', 8),
             'program_length_milli' => $f->integer('program_length_milli'),
@@ -82,6 +96,7 @@ final readonly class SapAssessmentController
             'frequency' => $f->text('frequency', 16), 'policy_reference' => $f->text('policy_reference', 100),
             'active' => $f->requiredBoolean('active')];
     }
+
     public function review(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
@@ -93,6 +108,7 @@ final readonly class SapAssessmentController
             $f->bodyText('reason')
         ));
     }
+
     public function confirm(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);

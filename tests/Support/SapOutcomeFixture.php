@@ -54,6 +54,7 @@ final class SapOutcomeFixture
         );
         $this->service = $this->make();
     }
+
     public function make(?AuditTrail $audit = null): SapOutcomeService
     {
         $s = $this->sap->aid->g->sis;
@@ -72,12 +73,14 @@ final class SapOutcomeFixture
             new ReviewProof($s->dropCipher, $s->clock)
         );
     }
+
     public function decision(bool $warning = false): array
     {
         return ['kind' => 'decision', 'assessment_id' => $this->assessment->value, 'period_id' => $this->next->value,
             'warning' => $warning, 'prior_status' => 'first_evaluation', 'prior_reference' => 'FICTIONAL.PRIVATE.PRIOR',
             'periods_reviewed' => true, 'occurred_on' => '2026-12-21'];
     }
+
     public function save(
         ?EntityId $id,
         int $version,
@@ -98,12 +101,13 @@ final class SapOutcomeFixture
             $mode
         );
     }
-    public function advanceAssessment(int $gpa = 1900): void
+
+    public function advanceAssessment(int $gpa = 1900, int $policyVersion = 2): void
     {
         $s = $this->sap->aid->g->sis;
         $s->clock->time = new \DateTimeImmutable('2027-05-21T12:00:00Z');
         $m = $this->sap->assessment();
-        $m['policy_version'] = 2;
+        $m['policy_version'] = $policyVersion;
         $m['term_id'] = $this->next->value;
         $m['gpa_milli'] = $gpa;
         $m['evaluated_on'] = '2027-05-21';
@@ -116,6 +120,7 @@ final class SapOutcomeFixture
             'add_drop_ends_on' => '2027-06-10']
         ));
     }
+
     public function failAssessment(): void
     {
         $m = $this->sap->assessment();

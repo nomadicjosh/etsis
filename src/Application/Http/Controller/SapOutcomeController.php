@@ -16,34 +16,99 @@ final readonly class SapOutcomeController
     public function __construct(private SapOutcomeService $service)
     {
     }
+
     private function json(array $data): ResponseInterface
     {
         return new JsonResponse($data, 200, ['Cache-Control' => 'private, no-store']);
     }
+
     private function listing(ServerRequest $request, string $mode): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
         return $this->json($this->service->index($f->id('student_id'), $f->optionalId('after'), $mode));
     }
+
     public function index(ServerRequest $request): ResponseInterface
     {
         return $this->listing($request, 'staff');
     }
+
     public function ownerIndex(ServerRequest $request): ResponseInterface
     {
         return $this->listing($request, 'owner');
     }
+
     public function show(string $id): ResponseInterface
     {
         return $this->json($this->service->show(new EntityId($id)));
     }
+
     public function ownerShow(string $id): ResponseInterface
     {
         return $this->json($this->service->show(new EntityId($id), 'owner'));
     }
+
     private function values(FormInput $f): array
     {
         $kind = $f->text('kind', 20);
+        if ($kind === 'appeal_submitted') {
+            return [
+                'kind' => $kind,
+                'notice_id' => $f->id('notice_id')->value,
+                'purpose' => $f->text('purpose', 20),
+                'why_failed' => $f->bodyText('why_failed'),
+                'what_changed' => $f->bodyText('what_changed'),
+            ];
+        }
+        if (in_array($kind, ['appeal_withdrawn', 'plan_agreed'], true)) {
+            return [
+                'kind' => $kind,
+                'appeal_id' => $f->id('appeal_id')->value,
+                'notice_id' => $f->id('notice_id')->value,
+                ...($kind === 'plan_agreed' ? ['accept' => $f->requiredBoolean('accept')] : []),
+            ];
+        }
+        if ($kind === 'appeal_decided') {
+            $recovery = $f->optionalText('recovery', 20);
+            return [
+                'kind' => $kind,
+                'appeal_id' => $f->id('appeal_id')->value,
+                'occurred_on' => $f->text('occurred_on', 10),
+                'approved' => $f->requiredBoolean('approved'),
+                'recovery' => $recovery,
+                'feasible' => $f->requiredBoolean('feasible'),
+                'reference' => $f->text('reference', 100),
+                'message' => $f->bodyText('message'),
+                'plan' => $recovery === 'academic_plan' ? [
+                    'terms' => $f->bodyText('plan_terms'),
+                    'finish_on' => $f->text('finish_on', 10),
+                    'finish_kind' => $f->text('finish_kind', 20),
+                ] : null,
+            ];
+        }
+        if ($kind === 'appeal_voided') {
+            return [
+                'kind' => $kind,
+                'appeal_id' => $f->id('appeal_id')->value,
+                'occurred_on' => $f->text('occurred_on', 10),
+                'message' => $f->bodyText('message'),
+            ];
+        }
+        if ($kind === 'plan_reviewed') {
+            return [
+                'kind' => $kind,
+                'appeal_id' => $f->id('appeal_id')->value,
+                'plan_version' => $f->integer('plan_version'),
+                'assessment_id' => $f->id('assessment_id')->value,
+                'period_id' => $f->optionalId('period_id')?->value,
+                'complete' => $f->requiredBoolean('complete'),
+                'conditions_met' => $f->requiredBoolean('conditions_met'),
+                'reference' => $f->text('reference', 100),
+                'message' => $f->bodyText('message'),
+                'occurred_on' => $f->text('occurred_on', 10),
+                'periods_reviewed' => $f->requiredBoolean('periods_reviewed'),
+            ];
+        }
         if ($kind === 'decision') {
             return [
                 'kind' => $kind,
@@ -72,6 +137,7 @@ final readonly class SapOutcomeController
         }
         return $input;
     }
+
     private function reviewed(ServerRequest $request, string $mode): ResponseInterface
     {
         $f = FormInput::from($request);
@@ -84,14 +150,17 @@ final readonly class SapOutcomeController
             $mode
         ));
     }
+
     public function review(ServerRequest $request): ResponseInterface
     {
         return $this->reviewed($request, 'staff');
     }
+
     public function ownerReview(ServerRequest $request): ResponseInterface
     {
         return $this->reviewed($request, 'owner');
     }
+
     private function confirmed(ServerRequest $request, string $mode): ResponseInterface
     {
         $f = FormInput::from($request);
@@ -106,10 +175,12 @@ final readonly class SapOutcomeController
             $mode
         ));
     }
+
     public function confirm(ServerRequest $request): ResponseInterface
     {
         return $this->confirmed($request, 'staff');
     }
+
     public function ownerConfirm(ServerRequest $request): ResponseInterface
     {
         return $this->confirmed($request, 'owner');
