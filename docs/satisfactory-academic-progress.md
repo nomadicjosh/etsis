@@ -2,7 +2,7 @@
 
 Financial aid staff can publish institutional SAP standards and record a documented assessment for a student's program pursuit and completed review period. Corrections, mistaken-record voids and explicit replacements preserve every earlier revision. Students can privately read their own assessment, standards and history.
 
-This milestone completes the **policy → measurements → reviewed assessment → correction/void/replacement → owner view** workflow. It does not determine federal eligibility, change academic standing, approve a warning/appeal/academic plan, send a required federal notice or release an award. Those remaining SAP decisions and federal-aid gates remain open in the [roadmap](development-roadmap.md).
+This milestone completes the **policy → measurements → reviewed assessment → correction/void/replacement → owner view** workflow. An assessment alone does not determine federal eligibility, change academic standing or release an award. The connected [SAP outcome and notice workflow](sap-outcomes-and-notices.md) now supports documented decisions, qualifying one-period warnings, actual delivery records and explicit owner acknowledgment. Appeals/plans, general federal-aid gates and institution-qualified notice delivery remain open in the [roadmap](development-roadmap.md).
 
 ## Access and where to begin
 
@@ -66,7 +66,7 @@ Use **Void mistaken assessment** when the association or assessment was entered 
 
 SAP includes qualitative and quantitative standards, with institutional written rules for applicable coursework. The FSA handbook distinguishes evaluation cadence, warning and appeal provisions, sets the undergraduate credit maximum and requires evaluation of whether completion remains possible within it. Academic standing or these three numeric comparisons alone cannot resolve the complete SAP determination. See the official [2026–27 FSA Handbook, Volume 1, chapter 1](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol1/ch1-school-determined-requirements).
 
-Remaining work includes source-qualified automatic cumulative measurements, policy applicability/progression and special-program qualification, warning/prior-status coordination, actual appeals and academic plans, probation/plan monitoring, required result notices, and federal packaging/disbursement acceptance. Do not interpret a positive assessment as authority to fund a student. The model is not tied to a calendar or award year; future federal and institutional rule changes still require review and new publications.
+Remaining work includes source-qualified automatic cumulative measurements, policy applicability/progression and special-program qualification, actual appeals and academic plans, probation/plan monitoring, institution-qualified notice delivery, and federal packaging/disbursement acceptance. Outcome decisions, qualifying warnings, prior-status controls and actual notice records are covered in the [connected workflow](sap-outcomes-and-notices.md). Do not interpret a positive assessment as authority to fund a student. The model is not tied to a calendar or award year; future federal and institutional rule changes still require review and new publications.
 
 ## History and installation
 

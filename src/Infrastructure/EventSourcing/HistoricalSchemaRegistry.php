@@ -53,6 +53,10 @@ final readonly class HistoricalSchemaRegistry
     private function definition(string $class): array
     {
         return match ($class) {
+            \Domain\Aid\Event\SapOutcomeWasRecorded::class => [
+                'type' => 'sap_outcome', 'root' => \Domain\Aid\SapOutcome::class,
+                'fields' => \Domain\Aid\SapOutcome::FIELDS,
+            ],
             \Domain\Aid\Event\SapAssessmentWasRecorded::class => [
                 'type' => 'sap_assessment', 'root' => \Domain\Aid\SapAssessment::class,
                 'fields' => \Domain\Aid\SapAssessment::FIELDS,
@@ -773,6 +777,8 @@ final readonly class HistoricalSchemaRegistry
                 throw new CorruptHistoryException();
             }
             match ($class) {
+                \Domain\Aid\Event\SapOutcomeWasRecorded::class =>
+                \Domain\Aid\SapOutcome::validate($payload),
                 \Domain\Aid\Event\SapAssessmentWasRecorded::class =>
                 \Domain\Aid\SapAssessment::validate($payload),
                 \Domain\Aid\Event\AttendanceBudgetWasRecorded::class =>
@@ -1364,6 +1370,7 @@ final readonly class HistoricalSchemaRegistry
                 // This complete payload is validated by its bounded typed schema above.
                 if (
                     in_array($class, [
+                    \Domain\Aid\Event\SapOutcomeWasRecorded::class,
                     \Domain\Aid\Event\SapAssessmentWasRecorded::class,
                     \Domain\Aid\Event\AttendanceBudgetWasRecorded::class,
                     \Domain\Aid\Event\AidFundWasPublished::class,
@@ -2253,6 +2260,7 @@ final readonly class HistoricalSchemaRegistry
         $type = match ($id->aggregateClassName()) {
             \Domain\ServiceFee\ServiceFee::class => 'service_fee',
             \Domain\Graduation\GraduationCase::class => 'graduation',
+            \Domain\Aid\SapOutcome::class => 'sap_outcome',
             \Domain\Aid\SapAssessment::class => 'sap_assessment',
             \Domain\Aid\AttendanceBudget::class => 'attendance_budget',
             \Domain\Aid\AidFund::class => 'aid_fund',
@@ -2334,6 +2342,7 @@ final readonly class HistoricalSchemaRegistry
     public function stream(string $type, string $id): StreamReference
     {
         $aggregateId = match ($type) {
+            'sap_outcome' => new \Domain\Aid\ValueObject\SapOutcomeId($id),
             'sap_assessment' => new \Domain\Aid\ValueObject\SapAssessmentId($id),
             'attendance_budget' => new \Domain\Aid\ValueObject\AttendanceBudgetId($id),
             'aid_fund' => new \Domain\Aid\ValueObject\AidFundId($id),

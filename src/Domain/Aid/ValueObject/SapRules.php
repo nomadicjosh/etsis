@@ -46,7 +46,11 @@ final class SapRules
     public static function validate(array $d): void
     {
         if (($d['kind'] ?? null) === 'policy') {
-            LedgerSchema::keys($d, ['kind', 'program', ...self::POLICY]);
+            LedgerSchema::keys($d, ['kind', 'program', ...self::POLICY,
+                 ...(array_key_exists('outcomes', $d) ? ['outcomes'] : [])]);
+            if (array_key_exists('outcomes', $d)) {
+                SapOutcomeRules::policy($d);
+            }
             LedgerSchema::keys($d['program'], ['id', 'code', 'title']);
             new EntityId($d['program']['id']);
             self::text($d['program']['code'], 80);

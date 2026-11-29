@@ -52,6 +52,23 @@ return static function (Psr7Router $router): void {
         ->name('portal.person.photo.confirm');
     /** @var Psr7Router&Mappable $router */
     $aid = \Application\Http\Controller\AidController::class;
+    $sapOutcomes = \Application\Http\Controller\SapOutcomeController::class;
+    $router->map(['GET'], '/portal/api/sap-outcomes/', [$sapOutcomes, 'ownerIndex'])->name('portal.sap_outcomes.index');
+    $router->map(
+        ['POST'],
+        '/portal/api/sap-outcomes/review/',
+        [$sapOutcomes, 'ownerReview']
+    )->name('portal.sap_outcomes.review');
+    $router->map(
+        ['POST'],
+        '/portal/api/sap-outcomes/confirm/',
+        [$sapOutcomes, 'ownerConfirm']
+    )->name('portal.sap_outcomes.confirm');
+    $router->map(
+        ['GET'],
+        '/portal/api/sap-outcomes/{id}/',
+        [$sapOutcomes, 'ownerShow']
+    )->name('portal.sap_outcomes.show');
     $sap = \Application\Http\Controller\SapAssessmentController::class;
     $router->map(['GET'], '/portal/api/sap-assessments/', [$sap, 'ownerIndex'])->name('portal.sap_assessments');
     $router->map(

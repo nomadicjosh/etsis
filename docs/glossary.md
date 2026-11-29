@@ -527,3 +527,7 @@ An **aid award year** identifies a financial-aid application cycle, such as 2027
 ### Satisfactory academic progress (SAP)
 
 **SAP** is the financial-aid progress review under the institution's written policy, including qualitative performance, completion pace and maximum timeframe. It is separate from academic standing and degree progress. An etSIS [documented SAP assessment](satisfactory-academic-progress.md) compares retained measurements with a published policy; a passing numeric result does not authorize aid or an appeal decision.
+
+### SAP warning and notice acknowledgment
+
+A **financial aid warning** is a SAP position for one named payment period under an institution's qualifying review policy. It differs from probation following an approved appeal. A **notice acknowledgment** records the actual signed-in owner's explicit acknowledgment of the retained notice; viewing a screen does not acknowledge it. See [SAP outcomes and notices](sap-outcomes-and-notices.md).

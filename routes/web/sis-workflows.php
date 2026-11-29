@@ -1469,6 +1469,11 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/sis/isir/{id}/review/', [$isir, 'review'])->name('sis.isir.review');
     $router->map(['POST'], '/sis/isir/{id}/confirm/', [$isir, 'confirm'])->name('sis.isir.confirm');
     $aid = \Application\Http\Controller\AidController::class;
+    $sapOutcomes = \Application\Http\Controller\SapOutcomeController::class;
+    $router->map(['GET'], '/sis/sap-outcomes/', [$sapOutcomes, 'index'])->name('sis.sap_outcomes.index');
+    $router->map(['POST'], '/sis/sap-outcomes/review/', [$sapOutcomes, 'review'])->name('sis.sap_outcomes.review');
+    $router->map(['POST'], '/sis/sap-outcomes/confirm/', [$sapOutcomes, 'confirm'])->name('sis.sap_outcomes.confirm');
+    $router->map(['GET'], '/sis/sap-outcomes/{id}/', [$sapOutcomes, 'show'])->name('sis.sap_outcomes.show');
     $sap = \Application\Http\Controller\SapAssessmentController::class;
     $router->map(['GET'], '/sis/sap-assessments/', [$sap, 'index'])->name('sis.sap_assessments');
     $router->map(['GET'], '/sis/sap-assessments/choices/', [$sap, 'choices'])->name('sis.sap_assessments.choices');

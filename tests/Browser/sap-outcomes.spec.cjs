@@ -1,0 +1,147 @@
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const { recordAction } = require('./support/workspace-actions.cjs');
+const id = n => String(n).padStart(26, '0');
+async function fixture(page, owner = false) {
+    const program = { id: id(2), code: 'FICT.UG', title: 'Fictional undergraduate program' };
+    const student = { id: id(1), primary_program_id: program.id, name: 'Alex Example', given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001', active: true };
+    const term = { id: id(3), code: 'FICT.FALL', starts_on: '2026-08-01', ends_on: '2026-12-20' };
+    const period = { id: id(7), code: 'FICT.SPRING', starts_on: '2027-01-05', ends_on: '2027-05-20' };
+    const policy = { kind: 'policy', name: 'Fictional SAP policy', program, level: 'undergraduate', unit: 'semester',
+        program_length_milli: 120000, minimum_gpa_milli: 2000, pace_numerator: 2, pace_denominator: 3, maximum_numerator: 3, maximum_denominator: 2,
+        frequency: 'payment_period', active: true, policy_reference: 'FICTIONAL.PRIVATE.POLICY',
+        outcomes: { warnings_allowed: true, student_instructions: 'Fictional notice: review your academic plan with the aid office. <script>plain text</script>' } };
+    const assessment = { id: id(4), version: 2, definition: { kind: 'student', name: policy.name, program, student_id: student.id, pursuit_id: id(5), term,
+        measures: { evaluated_on: '2026-12-21', gpa_milli: 1900, attempted_milli: 30000, completed_milli: 20000, remaining_milli: 100000 },
+        result: { status: 'standards_not_met', gpa_met: false, pace_met: true, timeframe_met: true }, policy: { id: id(8), version: 2, definition: policy }, voided: false } };
+    const s = { calls: [], errors: [], record: null, denied: false, stale: false, late: false };
+    function summary(r) {
+        const d = r.state.decision;
+        return { outcome: r.state.voided ? 'voided' : d.outcome, program, assessment_period: term, period: d.period, decided_on: d.decided_on,
+            instructions: policy.outcomes.student_instructions, notice_id: d.notice_id, source_current: true, period_elapsed: false,
+            notice_pending: !r.state.voided && !r.state.deliveries.some(r => !r.voided) && !r.state.acknowledged, acknowledged: !!r.state.acknowledged };
+    }
+    function record(a) {
+        const version = (s.record?.version || 0) + 1;
+        const state = a.kind === 'decision' ? { decision: a, decision_version: version, voided: false, deliveries: [], acknowledged: false } : { ...s.record.state };
+        if (a.kind === 'delivery') state.deliveries = [...state.deliveries, { version, receipt: a, voided: false }];
+        if (a.kind === 'void') state.voided = true;
+        if (a.kind === 'delivery_voided') state.deliveries = state.deliveries.map(r => r.version === a.receipt_version ? { ...r, voided: true } : r);
+        if (a.kind === 'acknowledgment') state.acknowledged = true;
+        return { id: id(6), version, state, today: '2026-12-21', history: [...(s.record?.history || []),
+            { version, definition: a, recorded_at: '2026-12-21', reason: 'FICTIONAL.PRIVATE.REASON' }] };
+    }
+    function action(data) {
+        if (data.kind !== 'decision') return { ...data, occurred_on: '2026-12-21' };
+        return { kind: 'decision', student_id: student.id, pursuit_id: id(5), assessment,
+            period, baseline: { status: data.prior_status, reference: data.prior_reference, decision_version: null },
+            outcome: data.warning ? 'warning' : 'ineligible', notice_id: id(9), decided_on: data.occurred_on };
+    }
+    function visible(r) {
+        const out = { ...r, summary: summary(r) };
+        if (!owner) return out;
+        return { id: r.id, version: r.version, summary: out.summary,
+            history: r.history.map(h => ({ version: h.version, recorded_at: h.recorded_at, kind: h.definition.kind,
+                occurred_on: '2026-12-21', ...(h.definition.kind === 'decision' ? { outcome: h.definition.outcome, period,
+                    instructions: policy.outcomes.student_instructions } : {}) })) };
+    }
+    if (owner) s.record = record(action({ kind: 'decision', prior_status: 'first_evaluation', prior_reference: 'FICTIONAL.PRIVATE.PRIOR', warning: true, occurred_on: '2026-12-21' }));
+    page.on('pageerror', e => s.errors.push(e.message));
+    await page.route(/\/(sis|portal\/api)\//, async route => {
+        const req = route.request(), u = new URL(req.url()), path = u.pathname;
+        const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json') || '{}') : {};
+        s.calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
+        let result = { items: [], next_after: null };
+        if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
+        if (path === '/sis/ui/data/students/') result.items = [student];
+        if (path === `/sis/students/${student.id}/record/`) result = { ...student, primary_program: program, entry_term: term };
+        if (path === '/portal/api/me/') result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
+        if (path.includes('/sap-assessments/')) {
+            if (path.endsWith('/choices/')) result.items = [term, period];
+            else result.items = owner ? [] : [assessment];
+        }
+        if (path.includes('/sap-outcomes/')) {
+            if (s.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
+            if (path.endsWith('/review/')) {
+                if (s.late) await new Promise(resolve => setTimeout(resolve, 200));
+                s.proposal = action(data); result = { proposal: { id: id(6), definition: s.proposal }, operation_id: id(11), review_token: 'fictional-outcome-proof' };
+            } else if (path.endsWith('/confirm/')) {
+                if (s.stale) { s.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional changed source.' } }); }
+                s.record = record(s.proposal); result = { id: id(6), version: s.record.version };
+            } else if (path.endsWith(`/${id(6)}/`)) result = visible(s.record);
+            else result = { items: s.record ? [visible(s.record)] : [], next_after: null, today: '2026-12-21' };
+        }
+        await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
+    });
+    if (owner) { await page.goto('/portal/student/progress/'); await page.getByRole('button', { name: 'Satisfactory academic progress', exact: true }).click(); }
+    else {
+        await page.goto('/admin/workspace/students/'); await page.getByRole('searchbox', { name: 'Search this workspace' }).fill('Alex');
+        await page.getByRole('button', { name: 'Search', exact: true }).click(); await page.locator('.record-link').first().click();
+        await recordAction(page, 'Satisfactory academic progress');
+    }
+    await page.getByRole('button', { name: 'SAP decisions and notices', exact: true }).click();
+    return s;
+}
+async function decision(page) {
+    await page.getByRole('button', { name: 'Record SAP outcome', exact: true }).click();
+    await page.getByLabel('Current SAP assessment', { exact: true }).selectOption(id(4));
+    await page.getByLabel('Covered payment period', { exact: true }).selectOption(id(7));
+    await page.getByLabel('Documented prior SAP position', { exact: true }).selectOption('first_evaluation');
+    await page.getByLabel('Prior-position evidence reference', { exact: true }).fill('FICTIONAL.PRIOR');
+    await page.getByLabel('Grant a single payment-period warning', { exact: false }).check();
+    await page.getByLabel('I verified the policy applies', { exact: false }).check();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional actual outcome.');
+}
+async function accept(page) {
+    await page.getByRole('button', { name: 'Review outcome action', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm outcome action', exact: true }).click();
+}
+test('staff records a one-period warning and actual notice delivery with exact retained period and contextual returns', async ({ page }) => {
+    const s = await fixture(page); await decision(page); await accept(page);
+    await expect(page.getByRole('heading', { name: 'One-period financial aid warning', exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Notice follow-up required', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Record completed notice delivery', exact: true }).click();
+    await expect(page.getByText('Saving this receipt does not send a message.', { exact: false })).toBeVisible();
+    await page.getByLabel('Delivery method', { exact: true }).selectOption('email');
+    await page.getByLabel('Delivery evidence reference', { exact: true }).fill('FICTIONAL.DELIVERED');
+    await page.getByLabel('The completed delivery matches this exact outcome', { exact: false }).check();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional verified delivery.'); await accept(page);
+    await expect(page.getByText('Notice delivery or acknowledgment recorded', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Void mistaken delivery record · 2', exact: true }).click();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional receipt association correction.'); await accept(page);
+    await expect(page.getByText('Notice follow-up required', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Review the next or corrected outcome', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Back to outcome', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to outcome', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to SAP decisions', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Record SAP outcome', exact: true })).toBeVisible();
+    expect(s.calls.filter(c => c.path.endsWith('/sap-outcomes/confirm/')).every(c => c.csrf)).toBe(true);
+    expect(await page.locator('script').filter({ hasText: 'plain text' }).count()).toBe(0); expect(s.errors).toEqual([]);
+});
+test('form changes invalidate proof, stale confirmation preserves input and access loss clears private fields', async ({ page }) => {
+    const s = await fixture(page); await decision(page);
+    await page.getByRole('button', { name: 'Review outcome action', exact: true }).click();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional updated reason.');
+    await expect(page.getByRole('button', { name: 'Confirm outcome action', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review outcome action', exact: true }).click(); s.stale = true;
+    await page.getByRole('button', { name: 'Confirm outcome action', exact: true }).click();
+    await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveValue('Fictional updated reason.');
+    await page.getByRole('button', { name: 'Review outcome action', exact: true }).click(); s.denied = true;
+    await page.getByRole('button', { name: 'Confirm outcome action', exact: true }).click();
+    await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('This SAP outcome is no longer available to your account.')).toBeVisible(); expect(s.errors).toEqual([]);
+});
+test('owner reads an accessible private notice and explicitly acknowledges it, without staff actions', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 850 }); const s = await fixture(page, true);
+    await page.getByRole('button', { name: 'View outcome and notice', exact: true }).click();
+    expect(s.calls.filter(c => c.path.endsWith('/sap-outcomes/confirm/'))).toHaveLength(0);
+    expect(await page.locator('#campus-dialog').textContent()).not.toContain('PRIVATE');
+    await expect(page.getByRole('button', { name: 'Record completed notice delivery', exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('#campus-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    if (process.env.ETSIS_OUTCOME_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_OUTCOME_SCREENSHOT });
+    await page.getByRole('button', { name: 'Acknowledge this notice', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm acknowledgment', exact: true }).click();
+    await expect(page.getByText('You acknowledged this notice.', { exact: true })).toBeVisible();
+    expect(s.calls.filter(c => c.path.endsWith('/sap-outcomes/confirm/'))).toHaveLength(1); expect(s.errors).toEqual([]);
+});

@@ -93,4 +93,110 @@ return [
     'confirm' => trans('Confirm SAP record'),
     'precision' => trans('Use no more than three decimal places.'),
     'denied' => trans('This SAP information is no longer available to your account.'),
+    'enable_outcomes' => trans('Enable outcome decisions and student notices for this publication'),
+    'allow_warnings' => trans('Permit one-period warnings after every-payment-period reviews'),
+    'instructions' => trans('Student notice instructions for recovery, appeals and contacting the aid office'),
+    'outcomes' => [
+        'title' => trans('SAP decisions and notices'),
+        'warning_allowed' => trans('One-period warnings permitted after qualifying reviews.'),
+        'warning_not_allowed' => trans('One-period warnings are disabled for this publication.'),
+        'not_configured' => trans('Outcome decisions are not enabled for this publication.'),
+        'help' => trans(
+            'Review recorded financial aid progress outcomes, the payment periods they ' .
+            'cover and notice history.'
+        ),
+        'owner_help' => trans(
+            'Read your financial aid progress notice and contact the aid office about ' .
+            'overall eligibility, recovery or an appeal.'
+        ),
+        'satisfactory' => trans('SAP standards met'),
+        'warning' => trans('One-period financial aid warning'),
+        'ineligible' => trans('SAP requirement not met'),
+        'voided' => trans('Voided SAP outcome'),
+        'back_list' => trans('Back to SAP decisions'),
+        'back_assessments' => trans('Back to SAP assessments'),
+        'back_record' => trans('Back to outcome'),
+        'empty' => trans('No SAP outcome is recorded for this student.'),
+        'create' => trans('Record SAP outcome'),
+        'revise' => trans('Review the next or corrected outcome'),
+        'view' => trans('View outcome and notice'),
+        'next' => trans('More'),
+        'program' => trans('Program'),
+        'review_period' => trans('Assessed payment period'),
+        'period' => trans('Covered payment period'),
+        'decided_on' => trans('Actual decision date'),
+        'pending' => trans('Notice follow-up required'),
+        'delivered' => trans('Notice delivery or acknowledgment recorded'),
+        'elapsed' => trans(
+            'The covered payment period has ended. This retained outcome does not ' .
+            'extend to another period.'
+        ),
+        'stale' => trans(
+            'The supporting assessment has changed. Staff must review this outcome ' .
+            'again before relying on it.'
+        ),
+        'instructions' => trans('Student notice and next steps'),
+        'history' => trans('Retained outcome and notice history'),
+        'source_revision' => trans('Retained assessment revision'),
+        'assessment' => trans('Current SAP assessment'),
+        'choose' => trans('Choose an option'),
+        'coverage' => trans(
+            'I verified the policy applies and all applicable enrolled payment periods ' .
+            'have been reviewed, including any intervening or summer periods.'
+        ),
+        'grant_warning' => trans('Grant a single payment-period warning where the policy and prior status permit it'),
+        'prior_status' => trans('Documented prior SAP position'),
+        'unknown' => trans('Earlier position unknown'),
+        'first_evaluation' => trans('Verified first SAP evaluation'),
+        'prior_satisfactory' => trans('Documented satisfactory prior evaluation'),
+        'prior_reference' => trans('Prior-position evidence reference'),
+        'prior_recorded' => trans(
+            'The prior outcome comes from this case. It cannot be replaced by a new ' .
+            'opening position.'
+        ),
+        'baseline_help' => trans(
+            'Unknown prior history cannot support a warning. A first evaluation or ' .
+            'satisfactory prior position requires a non-sensitive reference to the ' .
+            'complete external review.'
+        ),
+        'decision' => trans('Outcome decision'),
+        'delivery' => trans('Completed notice delivery'),
+        'acknowledgment' => trans('Student acknowledgment'),
+        'void' => trans('Void mistaken outcome'),
+        'record_delivery' => trans('Record completed notice delivery'),
+        'delivery_help' => trans(
+            'Record only a notice already delivered through the institution’s approved ' .
+            'process. Saving this receipt does not send a message.'
+        ),
+        'matches_notice' => trans(
+            'The completed delivery matches this exact outcome, covered period and ' .
+            'notice instructions.'
+        ),
+        'delivery_voided' => trans('Voided delivery record'),
+        'receipt_version' => trans('Original delivery revision'),
+        'correct_delivery' => trans('Void mistaken delivery record'),
+        'channel' => trans('Delivery method'),
+        'reference' => trans('Delivery evidence reference'),
+        'occurred_on' => trans('Actual action date'),
+        'email' => trans('Email'),
+        'postal' => trans('Postal mail'),
+        'in_person' => trans('In person'),
+        'approved_system' => trans('Approved institutional system'),
+        'reason' => trans('Private staff reason'),
+        'review' => trans('Review outcome action'),
+        'confirm' => trans('Confirm outcome action'),
+        'ack' => trans('Acknowledge this notice'),
+        'ack_help' => trans(
+            'Confirm that you have read this notice. This records acknowledgment, not ' .
+            'acceptance of an award or waiver of an appeal.'
+        ),
+        'ack_reason' => trans('The student acknowledged the retained SAP notice.'),
+        'acknowledged' => trans('You acknowledged this notice.'),
+        'confirm_ack' => trans('Confirm acknowledgment'),
+        'void_help' => trans(
+            'Void an outcome recorded in error while retaining the decision, original ' .
+            'notice and delivery history. A reviewed replacement can follow.'
+        ),
+        'denied' => trans('This SAP outcome is no longer available to your account.'),
+    ],
 ];

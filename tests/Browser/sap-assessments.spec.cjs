@@ -48,6 +48,7 @@ async function fixture(page, mode = 'student') {
                 result.items = u.searchParams.get('kind') === 'terms' ? [term] : u.searchParams.get('kind') === 'programs' ? [program] : [{ id: id(5), program_id: program.id, program, status: 'active' }];
             } else if (path.endsWith('/review/')) {
                 s.proposal = data.student_id ? studentDefinition(data) : { ...policy.definition, ...data, kind: 'policy', program };
+                if (!data.student_id && data.outcomes_enabled) s.proposal.outcomes = { warnings_allowed: data.warnings_allowed, student_instructions: data.student_instructions };
                 result = { proposal: { id: data.student_id ? id(6) : policy.id, definition: s.proposal, reason: data.reason }, operation_id: id(9), review_token: 'fictional-sap-proof' };
             } else if (path.endsWith('/confirm/')) {
                 if (s.stale) { s.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional review changed.' } }); }
@@ -137,12 +138,17 @@ test('staff publishes a policy with explicit exact ratios and inert text', async
     await page.getByLabel('Pace denominator (for example, 3)', { exact: true }).fill('3');
     await page.getByLabel('Maximum timeframe numerator (for example, 3)', { exact: true }).fill('3');
     await page.getByLabel('Maximum timeframe denominator (for example, 2)', { exact: true }).fill('2');
+    await page.getByLabel('Enable outcome decisions and student notices for this publication', { exact: true }).check();
+    await page.getByLabel('Permit one-period warnings after every-payment-period reviews', { exact: true }).check();
+    await page.getByLabel('Student notice instructions for recovery, appeals and contacting the aid office', { exact: true }).fill('Fictional student-facing recovery instructions.');
     await page.getByLabel('Approved written policy reference', { exact: true }).fill('FICTIONAL.POLICY');
     await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional approved standards.');
     await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm SAP record', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Revise SAP policy', exact: true })).toBeVisible();
     expect(await page.locator('script').filter({ hasText: 'plain text' }).count()).toBe(0);
+    const posted = s.calls.find(c => c.path.endsWith('/sap-assessments/confirm/'));
+    expect(posted.data.outcomes_enabled).toBe(true); expect(posted.data.warnings_allowed).toBe(true);
     expect(s.errors).toEqual([]);
 });
 test('private owner assessment is readable and accessible on a narrow screen', async ({ page }) => {

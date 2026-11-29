@@ -67,7 +67,10 @@ final readonly class SapAssessmentController
                          10
                      )];
         }
-        return ['name' => $f->text('name', 120), 'program_id' => $f->id('program_id')->value,
+        $outcomes = $f->boolean('outcomes_enabled') ? ['outcomes' => [
+            'warnings_allowed' => $f->requiredBoolean('warnings_allowed'),
+            'student_instructions' => $f->bodyText('student_instructions')]] : [];
+        return $outcomes + ['name' => $f->text('name', 120), 'program_id' => $f->id('program_id')->value,
             'level' => $f->text('level', 16), 'unit' => $f->text('unit', 8),
             'program_length_milli' => $f->integer('program_length_milli'),
                  'minimum_gpa_milli' => $f->integer('minimum_gpa_milli'),

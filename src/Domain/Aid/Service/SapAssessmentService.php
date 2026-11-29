@@ -83,11 +83,12 @@ final readonly class SapAssessmentService
     private function sources(?EntityId $id, ?EntityId $student, array $input, EntityId $actor): array
     {
         if ($student === null) {
-            LedgerSchema::keys($input, ['program_id', ...SapRules::POLICY]);
+            LedgerSchema::keys($input, ['program_id', ...SapRules::POLICY,
+                 ...(array_key_exists('outcomes', $input) ? ['outcomes'] : [])]);
             $program = $this->students->program(new EntityId($input['program_id']));
             $old = $id === null ? null : $this->ledger->load($id);
             $d = ['kind' => 'policy', 'program' => $old['definition']['program'] ?? $program] +
-            array_intersect_key($input, array_flip(SapRules::POLICY));
+            array_intersect_key($input, array_flip([...SapRules::POLICY, 'outcomes']));
             if ($d['program']['id'] !== $program['id']) {
                 throw new ConcurrentModificationException();
             }

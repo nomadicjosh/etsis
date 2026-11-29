@@ -16899,3 +16899,234 @@ msgstr ""
 
 msgid "Voided assessment"
 msgstr ""
+
+msgid "A correction or void cannot move an already recorded warning to another payment period."
+msgstr ""
+
+msgid "Acknowledge this notice"
+msgstr ""
+
+msgid "Actual decision date"
+msgstr ""
+
+msgid "Approved institutional system"
+msgstr ""
+
+msgid "Assessed payment period"
+msgstr ""
+
+msgid "Back to SAP decisions"
+msgstr ""
+
+msgid "Back to outcome"
+msgstr ""
+
+msgid "Choose the following enrolled payment period and an actual decision date within its review window."
+msgstr ""
+
+msgid "Complete the current, non-voided SAP measurements before deciding an outcome."
+msgstr ""
+
+msgid "Completed notice delivery"
+msgstr ""
+
+msgid "Confirm acknowledgment"
+msgstr ""
+
+msgid "Confirm outcome action"
+msgstr ""
+
+msgid "Confirm that the completed delivery matches this exact SAP notice."
+msgstr ""
+
+msgid "Confirm that you have read this notice. This records acknowledgment, not acceptance of an award or waiver of an appeal."
+msgstr ""
+
+msgid "Covered payment period"
+msgstr ""
+
+msgid "Current SAP assessment"
+msgstr ""
+
+msgid "Delivery evidence reference"
+msgstr ""
+
+msgid "Documented prior SAP position"
+msgstr ""
+
+msgid "Documented satisfactory prior evaluation"
+msgstr ""
+
+msgid "Earlier position unknown"
+msgstr ""
+
+msgid "Enable outcome decisions and student notices for this publication"
+msgstr ""
+
+msgid "Grant a single payment-period warning where the policy and prior status permit it"
+msgstr ""
+
+msgid "I verified the policy applies and all applicable enrolled payment periods have been reviewed, including any intervening or summer periods."
+msgstr ""
+
+msgid "In person"
+msgstr ""
+
+msgid "No SAP outcome is recorded for this student."
+msgstr ""
+
+msgid "Notice delivery or acknowledgment recorded"
+msgstr ""
+
+msgid "Notice follow-up required"
+msgstr ""
+
+msgid "One-period financial aid warning"
+msgstr ""
+
+msgid "One-period warnings are disabled for this publication."
+msgstr ""
+
+msgid "One-period warnings permitted after qualifying reviews."
+msgstr ""
+
+msgid "Original delivery revision"
+msgstr ""
+
+msgid "Outcome decision"
+msgstr ""
+
+msgid "Outcome decisions are not enabled for this publication."
+msgstr ""
+
+msgid "Permit one-period warnings after every-payment-period reviews"
+msgstr ""
+
+msgid "Postal mail"
+msgstr ""
+
+msgid "Prior-position evidence reference"
+msgstr ""
+
+msgid "Publish outcome settings and record an applicable current SAP assessment first."
+msgstr ""
+
+msgid "Read your financial aid progress notice and contact the aid office about overall eligibility, recovery or an appeal."
+msgstr ""
+
+msgid "Record SAP outcome"
+msgstr ""
+
+msgid "Record completed notice delivery"
+msgstr ""
+
+msgid "Record only a notice already delivered through the institution’s approved process. Saving this receipt does not send a message."
+msgstr ""
+
+msgid "Record only an actual SAP decision or notice date."
+msgstr ""
+
+msgid "Retained assessment revision"
+msgstr ""
+
+msgid "Retained outcome and notice history"
+msgstr ""
+
+msgid "Review outcome action"
+msgstr ""
+
+msgid "Review recorded financial aid progress outcomes, the payment periods they cover and notice history."
+msgstr ""
+
+msgid "Review the next or corrected outcome"
+msgstr ""
+
+msgid "Review the previously covered payment period before advancing this SAP case."
+msgstr ""
+
+msgid "SAP decisions and notices"
+msgstr ""
+
+msgid "SAP requirement not met"
+msgstr ""
+
+msgid "SAP standards met"
+msgstr ""
+
+msgid "Student acknowledgment"
+msgstr ""
+
+msgid "Student notice and next steps"
+msgstr ""
+
+msgid "Student notice instructions for recovery, appeals and contacting the aid office"
+msgstr ""
+
+msgid "The completed delivery matches this exact outcome, covered period and notice instructions."
+msgstr ""
+
+msgid "The covered payment period has ended. This retained outcome does not extend to another period."
+msgstr ""
+
+msgid "The prior outcome comes from this case. It cannot be replaced by a new opening position."
+msgstr ""
+
+msgid "The student acknowledged the retained SAP notice."
+msgstr ""
+
+msgid "The supporting assessment has changed. Staff must review this outcome again before relying on it."
+msgstr ""
+
+msgid "This SAP outcome is no longer available to your account."
+msgstr ""
+
+msgid "This completed SAP notice delivery is already recorded."
+msgstr ""
+
+msgid "This notice is already acknowledged."
+msgstr ""
+
+msgid "This review cannot grant a one-period warning. Use a documented appeal workflow where applicable."
+msgstr ""
+
+msgid "Unknown prior history cannot support a warning. A first evaluation or satisfactory prior position requires a non-sensitive reference to the complete external review."
+msgstr ""
+
+msgid "Use a reviewed assessment with published outcome instructions and complete period coverage."
+msgstr ""
+
+msgid "Use a valid SAP outcome date."
+msgstr ""
+
+msgid "Use the current retained notice and an actual date after its decision."
+msgstr ""
+
+msgid "Verified first SAP evaluation"
+msgstr ""
+
+msgid "View outcome and notice"
+msgstr ""
+
+msgid "Void an outcome recorded in error while retaining the decision, original notice and delivery history. A reviewed replacement can follow."
+msgstr ""
+
+msgid "Void mistaken delivery record"
+msgstr ""
+
+msgid "Void mistaken outcome"
+msgstr ""
+
+msgid "Void the mistaken outcome before replacing its payment period."
+msgstr ""
+
+msgid "Voided SAP outcome"
+msgstr ""
+
+msgid "Voided delivery record"
+msgstr ""
+
+msgid "Warnings require SAP review after every payment period."
+msgstr ""
+
+msgid "You acknowledged this notice."
+msgstr ""

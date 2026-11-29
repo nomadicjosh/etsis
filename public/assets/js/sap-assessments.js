@@ -1,6 +1,7 @@
 window.createSapAssessments = function (ui) {
     'use strict';
     const { node, request, task, labels: L } = ui, base = `${ui.staff ? '/sis' : '/portal/api'}/sap-assessments/`;
+    const outcomeStudio = window.createSapOutcomes({ ...ui, labels: L.outcomes });
     let serial = 0;
     const button = (label, run, icon = 'arrow-right') => node('button', { type: 'button', class: 'btn btn-outline-primary',
         onclick: e => task(run, e.currentTarget) }, node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
@@ -23,7 +24,8 @@ window.createSapAssessments = function (ui) {
             text(`${L.maximum}: ${p.maximum_numerator}/${p.maximum_denominator}`), text(`${L.frequency}: ${L[p.frequency]}`));
     }
     function details(d) {
-        if (d.kind === 'policy') return node('div', {}, standards(d), text(d.active ? L.active : L.inactive));
+        if (d.kind === 'policy') return node('div', {}, standards(d), text(d.active ? L.active : L.inactive),
+            d.outcomes ? card(L.outcomes.title, text(d.outcomes.warnings_allowed ? L.outcomes.warning_allowed : L.outcomes.warning_not_allowed), text(d.outcomes.student_instructions)) : text(L.outcomes.not_configured));
         const m = d.measures, r = d.result;
         return card(d.name, text(`${L.program}: ${d.program.code}`), text(`${L.term}: ${d.term.code}`),
             node('p', { class: 'fw-semibold' }, L[r.status]), text(`${L.evaluated}: ${m.evaluated_on}`),
@@ -40,6 +42,7 @@ window.createSapAssessments = function (ui) {
         const r = await call(body, `?${qs}`);
         if (!body.isConnected) return;
         const again = () => list(student, back, after);
+        if (student && outcomeStudio) body.append(button(L.outcomes.title, () => outcomeStudio.list(student, again), 'journal-check'));
         if (allowed(student ? 'sis:aid:sap:evaluate' : 'sis:aid:sap:manage')) body.append(button(student ? L.evaluate : L.publish, () => edit(student, null, again), 'plus-circle'));
         if (!r.items.length) body.append(text(L.empty));
         for (const item of r.items) body.append(details(ui.staff ? item.definition : item.current), button(L.view, () => show(item.id, again), 'eye'));
@@ -51,6 +54,7 @@ window.createSapAssessments = function (ui) {
         if (!body.isConnected) return;
         const d = ui.staff ? r.definition : r.current;
         body.append(details(d));
+        if (outcomeStudio && d.kind === 'student') body.append(button(L.outcomes.title, () => outcomeStudio.list(d.student_id || ui.student, again), 'journal-check'));
         if (ui.staff) {
             if (allowed(d.kind === 'policy' ? 'sis:aid:sap:manage' : 'sis:aid:sap:evaluate')) body.append(button(
                 d.kind === 'policy' ? L.revise : d.voided ? L.replace : L.correct, () => edit(d.student_id || null, r, () => show(id, back)), 'pencil-square'));
@@ -113,6 +117,16 @@ window.createSapAssessments = function (ui) {
             number('program_length_milli', L.length, d?.program_length_milli ?? '', true);
             number('minimum_gpa_milli', L.minimum_gpa, d?.minimum_gpa_milli ?? '', true);
             for (const key of ['pace_numerator', 'pace_denominator', 'maximum_numerator', 'maximum_denominator']) number(key, L[key], d?.[key] ?? '');
+            const checkbox = (key, label, checked) => {
+                const id = `sap-${++serial}`, c = node('input', { id, type: 'checkbox', class: 'form-check-input', checked });
+                form.append(node('div', { class: 'form-check mb-3' }, c, node('label', { for: id, class: 'form-check-label' }, label))); controls[key] = c; return c;
+            };
+            const enabled = checkbox('outcomes_enabled', L.enable_outcomes, !!d?.outcomes);
+            const warnings = checkbox('warnings_allowed', L.allow_warnings, d?.outcomes?.warnings_allowed || false);
+            const instructions = field(form, L.instructions, d?.outcomes?.student_instructions || '', 'textarea');
+            instructions.maxLength = 2000; controls.student_instructions = instructions;
+            const update = () => { warnings.disabled = !enabled.checked; instructions.disabled = !enabled.checked; instructions.required = enabled.checked; };
+            enabled.addEventListener('change', update); update();
             controls.policy_reference = field(form, L.policy_reference, d?.policy_reference || ''); controls.policy_reference.maxLength = 100;
             controls.active = select(form, L.availability, [{ value: 'true', label: L.active }, { value: 'false', label: L.inactive }], String(d?.active ?? true));
         } else {
@@ -157,7 +171,7 @@ window.createSapAssessments = function (ui) {
             const input = {};
             for (const [key, c] of Object.entries(controls)) {
                 if (key === 'policy') continue;
-                if (key === 'complete_review') input[key] = c.checked;
+                if (c.type === 'checkbox') input[key] = c.checked;
                 else if (key === 'active') input[key] = c.value === 'true';
                 else if (scaled.has(key)) {
                     if (key === 'gpa_milli' && c.value === '') input[key] = null;
@@ -182,7 +196,7 @@ window.createSapAssessments = function (ui) {
                     try {
                         const saved = await call(body, 'confirm/', 'POST', { ...draft, id: r.proposal.id,
                             operation_id: r.operation_id, review_token: r.review_token });
-                        if (body.isConnected) await show(saved.id, back);
+                        if (body.isConnected) { if (old) await back(); else await show(saved.id, back); }
                     } catch (error) { invalidate(); throw error; }
                 }, 'check2-circle');
                 review.replaceChildren(details(r.proposal.definition), ...(student ? [standards(r.proposal.definition.policy.definition), text(`${L.publication}: ${r.proposal.definition.policy.version}`)] : []), text(reason.value), accept);
