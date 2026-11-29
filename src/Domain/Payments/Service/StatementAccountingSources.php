@@ -51,6 +51,9 @@ final readonly class StatementAccountingSources
         if (isset($record['definition']['existing_journal'])) {
             try {
                 $ledger->links()->verify($record['definition'], current: true);
+                if (!$ledger->links()->complete($record['definition'])) {
+                    return ['state' => 'different', 'id' => $id->value];
+                }
             } catch (\InvalidArgumentException | \Domain\Shared\Exception\ConcurrentModificationException) {
                 return ['state' => 'different', 'id' => $id->value];
             }
@@ -125,8 +128,18 @@ final readonly class StatementAccountingSources
         }
         $d = $r['definition'];
         $journalEvent = null;
+        $allocation = null;
         if (isset($d['existing_journal'])) {
             $j = $this->ledger->links()->verify($d, $budget, true);
+            $summary = $this->ledger->links()->summary(new EntityId($d['journal_id']), $budget);
+            if (!$summary['complete']) {
+                throw new \InvalidArgumentException(trans(
+                    'Finish allocating the whole manual journal before certification.',
+                ));
+            }
+            if (isset($d['existing_journal']['allocation'])) {
+                $allocation = ['version' => $summary['version'], 'hash' => LedgerSchema::hash($summary)];
+            }
             $journalEvent = $j['event_id'];
         } elseif ($d['journal_id'] !== null) {
             $page = $budget->page($this->history, new StreamReference(new JournalId($d['journal_id']), 'journal'));
@@ -160,7 +173,7 @@ final readonly class StatementAccountingSources
         }
         return ['id' => $r['id'], 'version' => $r['version'], 'event_id' => $r['event_id'],
             'definition_hash' => LedgerSchema::hash($d), 'journal_event_id' => $journalEvent,
-            'asset_id' => $d['asset']['id']];
+            'asset_id' => $d['asset']['id'], ...($allocation === null ? [] : ['allocation_state' => $allocation])];
     }
 
     public function current(#[\SensitiveParameter] array $d, HistoryReadBudget $budget): bool

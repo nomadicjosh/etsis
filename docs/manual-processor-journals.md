@@ -14,7 +14,61 @@ The association records which existing accounting belongs to the item. It create
 
 The picker and confirmation authenticate the original protected journal and its routing header. Eligibility requires a genuine manual posting with known retained accounting configuration and its actual published period. A reversed journal, an automatic student/service-fee/processor journal, an unknown earlier accounting basis, different currency/date/lines, extra lines or a journal claimed by another active item cannot be associated. Zero-cost payment verification creates no journal and offers no association.
 
-This workflow supports one exact manual journal for one provider item. It does not split a combined journal across several transactions, infer an earlier journal from a current balance or convert unknown legacy history into a publication. Review those cases through institutional reconciliation and the remaining conversion/adjustment workflows. A positive provider fee and a provider credit require their actual signed amounts; matching an absolute total is insufficient.
+The whole-journal treatment requires one exact journal for one item. Use the explicit allocation treatment below for a combined journal. Neither treatment infers a posting from a balance or converts unknown legacy history into a publication. A positive provider fee and a provider credit require their actual signed amounts; matching an absolute total is insufficient.
+
+## Allocate a combined manual journal
+
+Choose **Accounting treatment → Allocate part of an earlier manual journal** when one recorded
+journal covers several supported provider items. Each item still goes through authenticated
+inspection, exact account selection, review and confirmation. No automatic amount splitting or
+new financial posting occurs.
+
+1. Select the combined journal. **Manual journal allocations** displays its active allocation
+   count and remaining signed amounts by account. The original date stays read-only.
+2. Select the exact clearing, expense and, when applicable, bank accounts for this provider item.
+   A captured payment keeps its original clearing assignment. Confirm that this item belongs to
+   the combined journal and its amounts have not already been assigned.
+3. Review **Amounts assigned to this provider item**, the original journal reference/date and
+   the reason. Confirm the reconciliation. The accepted record shows the new remaining amounts
+   and provides contextual links to its other active allocations.
+4. Repeat with another item after a fresh inspection/review. A review made before another
+   allocation or release must be refreshed; it cannot silently claim a different journal state.
+
+For example, a journal may debit processing expense 5.00 and credit processor clearing 5.00.
+Allocating an authenticated 2.00 cost leaves 3.00 on each side. A second 3.00 cost completes the
+journal. A combined fee-and-bank-payout journal can similarly allocate the fee and the bank
+movement separately while retaining the original gross student receipt.
+
+Each allocation must balance and fit the remaining signed amount on every selected account.
+Positive costs cannot consume negative credit capacity. Opposing debit/credit lines for the same
+account are refused rather than silently netted. Same-sign repeated journal lines may be combined
+for capacity checks, without rewriting their original lines. Unknown accounting history,
+unrelated accounts/currencies, reversed journals, zero-cost items and over-allocation fail closed.
+Supported source types remain captured-payment costs, signed standalone provider costs/credits
+and verified bank payouts; allocation does not enable refunds, disputes or failed-payout handling.
+
+**Remove journal association** releases only the selected item's allocation. Other active
+allocations and the original money remain. Its original period can stay closed. A fresh replacement
+must be inspected and reviewed separately; accepted earlier retries never restore released state.
+Earlier exclusive whole-journal associations retain their original event/reference shape and can
+be released before making new allocations. No earlier allocation is invented or backfilled.
+
+Whole-statement certification requires the entire shared journal to be allocated, including
+amounts assigned to other items. It verifies active counterpart settlement facts and retains the
+shared allocation version/hash. Releasing or replacing another allocation makes an earlier
+certification require review even when this item's own amounts remain unchanged. Reopen and
+recertify through the existing workflow; do not edit the saved certification.
+
+The existing 64-decision per-journal history limit remains. A fresh claim reserves space for all
+active claims to be released, rather than exhausting that limit with unreleasable allocations.
+Picks, proofs, current counterparts and final source checks share bounded history budgets;
+incomplete or corrupt evidence never supplies available capacity or partial certification.
+
+Stripe's [balance-transaction documentation](https://docs.stripe.com/reports/balance-transaction-types)
+identifies the distinct source activities, while its
+[payout reconciliation guide](https://docs.stripe.com/reports/payout-reconciliation) distinguishes
+payout activity from actual bank arrival. The SIS allocation rules above are explicit application
+controls, not provider-generated accounting or proof of bank receipt. Reviewed November 29, 2026.
 
 ## Original facts, corrections and replacements
 
@@ -28,14 +82,14 @@ Accepted original retries keep their original receipts after expiry or later cha
 
 ## Whole-statement review
 
-[Statement accounting certification](statement-accounting-certification.md) recognizes both normal settlement journals and these explicitly associated manual journals. It verifies the original posting, exact lines, current exclusive association and source versions. A later unlink or reversal makes an earlier certification require review; the saved certification and original journal remain historical facts. Resolve the accounting and use the existing reopening/recertification workflow rather than silently replacing the saved sources.
+[Statement accounting certification](statement-accounting-certification.md) recognizes both normal settlement journals and these explicitly associated manual journals. It verifies the original posting, exact lines, current active allocation and source versions. A later unlink or reversal makes an earlier certification require review; the saved certification and original journal remain historical facts. Resolve the accounting and use the existing reopening/recertification workflow rather than silently replacing the saved sources.
 
 ## Access, history and limits
 
 Existing `sis:payments:reconcile`, `sis:finance:ledger` and `sis:finance:read` duties protect the picker, source reads, review, association, unlink and accepted retries. Actual signed-in identity and current SQL grants are rechecked. No roles receive new permissions. The staff-only routes retain framework CSRF for mutations, private/no-store responses and debug suppression. References, private reasons and review tokens stay out of browser storage and queued jobs.
 
-A genuine `existing_journal` source reference extends new `ProcessorSettlementWasRecorded` decisions only. Earlier settlements retain their original shape and behavior. `ProcessorJournalLink` / `ProcessorJournalLinkWasRecorded` record exclusive claim/release facts in the same protected `sis_history_events`. Each journal has a deterministic typed association stream addressed by its existing ULID; no new table, migration, competing event store, compatibility wrapper or historical backfill is required.
+A genuine `existing_journal` source reference extends new `ProcessorSettlementWasRecorded` decisions only. Earlier settlements retain their original shape and behavior. `ProcessorJournalLink` / `ProcessorJournalLinkWasRecorded` record signed allocation/release facts (including earlier exclusive claims) in the same protected `sis_history_events`. Each journal has a deterministic typed association stream addressed by its existing ULID; no new table, migration, competing event store, compatibility wrapper or historical backfill is required.
 
 Association and source decisions commit atomically with finance/role locks, expected versions, original-operation receipts and required audits. Their original journal event, association cycle, settlement identity, actor, reason and operation must agree. A final authority, expiry, journal/source or audit failure rolls both streams back. Unlinking preserves the same original journal rather than emitting an offset journal. Ordinary financial posting and its existing period controls remain separate paths.
 
-Journal candidates use twenty-row keyset pages. Selected association histories retain at most 64 claim/release decisions, with bounded replay and a 256 KiB/1.5-second default allowance. Journal/configuration inspection and statement qualification share the existing bounded source budgets. Large histories fail visibly rather than presenting a journal as available or certifying partial accounting. Independent provider/bank/institutional acceptance, grouped manual allocations, unsupported refunds/disputes/failed payouts and other processors remain open in the [roadmap](development-roadmap.md).
+Journal candidates use twenty-row keyset pages. Selected association histories retain at most 64 claim/release decisions, with bounded replay and a 256 KiB/1.5-second default allowance. Journal/configuration inspection and statement qualification share the existing bounded source budgets. Large histories fail visibly rather than presenting a journal as available or certifying partial accounting. Independent provider/bank/institutional acceptance, opposing-sign netted allocations, unsupported refunds/disputes/failed payouts and other processors remain open in the [roadmap](development-roadmap.md).

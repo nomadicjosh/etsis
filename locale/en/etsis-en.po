@@ -11016,3 +11016,78 @@ msgstr "Waiting to send"
 #: resources/views/shared/notification-labels.php:23
 msgid "Your previous consent is no longer current. Save again after verifying your email, or save with emails off."
 msgstr "Your previous consent is no longer current. Save again after verifying your email, or save with emails off."
+
+
+#: resources/views/shared/settlement-labels.php:8
+msgid "Allocate part of an earlier manual journal"
+msgstr "Allocate part of an earlier manual journal"
+
+
+#: resources/views/shared/settlement-labels.php:9
+msgid "Manual journal allocations"
+msgstr "Manual journal allocations"
+
+
+#: resources/views/shared/settlement-labels.php:10
+msgid "Amounts assigned to this provider item"
+msgstr "Amounts assigned to this provider item"
+
+
+#: resources/views/shared/settlement-labels.php:12
+msgid "Assign only this provider item’s exact signed account amounts from a combined manual journal. The allocation must fit its remaining debit and credit amounts. No money is posted."
+msgstr "Assign only this provider item’s exact signed account amounts from a combined manual journal. The allocation must fit its remaining debit and credit amounts. No money is posted."
+
+
+#: resources/views/shared/settlement-labels.php:16
+msgid "I verified this item belongs to the combined journal and its allocated amounts have not been assigned twice."
+msgstr "I verified this item belongs to the combined journal and its allocated amounts have not been assigned twice."
+
+
+#: resources/views/shared/settlement-labels.php:18
+msgid "Journal fully allocated"
+msgstr "Journal fully allocated"
+
+
+#: resources/views/shared/settlement-labels.php:19
+msgid "Journal has unallocated amounts"
+msgstr "Journal has unallocated amounts"
+
+
+#: resources/views/shared/settlement-labels.php:20
+msgid "Active allocations: {count}"
+msgstr "Active allocations: {count}"
+
+
+#: resources/views/shared/settlement-labels.php:22
+msgid "Statement certification requires the whole journal to be allocated. Removing an allocation releases only that item’s amounts and preserves the original journal."
+msgstr "Statement certification requires the whole journal to be allocated. Removing an allocation releases only that item’s amounts and preserves the original journal."
+
+
+#: resources/views/shared/settlement-labels.php:25
+msgid "Unallocated journal amounts"
+msgstr "Unallocated journal amounts"
+
+
+#: resources/views/shared/settlement-labels.php:26
+msgid "View allocation {number}"
+msgstr "View allocation {number}"
+
+
+#: resources/views/shared/settlement-labels.php:51
+msgid "Remove this association while preserving the original manual journal and its money effects. Only this item’s allocation is released; other allocations remain. Resolve the original accounting separately when needed, then deliberately review a replacement."
+msgstr "Remove this association while preserving the original manual journal and its money effects. Only this item’s allocation is released; other allocations remain. Resolve the original accounting separately when needed, then deliberately review a replacement."
+
+
+#: src/Domain/Payments/ValueObject/JournalAllocations.php:57
+msgid "Choose a journal without opposing debit and credit lines for the same account."
+msgstr "Choose a journal without opposing debit and credit lines for the same account."
+
+
+#: src/Domain/Payments/ValueObject/JournalAllocations.php:77
+msgid "This allocation exceeds the remaining signed amounts in the manual journal."
+msgstr "This allocation exceeds the remaining signed amounts in the manual journal."
+
+
+#: src/Domain/Payments/Service/StatementAccountingSources.php:137
+msgid "Finish allocating the whole manual journal before certification."
+msgstr "Finish allocating the whole manual journal before certification."

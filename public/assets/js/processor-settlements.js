@@ -59,7 +59,8 @@ window.createProcessorSettlements = function (ui) {
         return card(L.source, list);
     }
     function definitionDetails(d, lines = [], proposed = false) {
-        const existing = !!d.existing_journal, effects = existing ? L.existing_amounts : L.effects;
+        const existing = !!d.existing_journal, allocated = !!d.existing_journal?.allocation;
+        const effects = allocated ? L.allocated_amounts : existing ? L.existing_amounts : L.effects;
         const list = node("dl", { class: "detail-list text-break" });
         for (const [key, label] of [["asset", L.asset], ["expense", L.expense], ["bank", L.bank]]) {
             if (d[key]) list.append(node("dt", {}, label), node("dd", {}, `${d[key].code} · ${d[key].title}`));
@@ -77,9 +78,27 @@ window.createProcessorSettlements = function (ui) {
         }
         table.append(rows);
         return card(existing ? (d.action === 'correct' ? L.unlinked : proposed ? L.association_review : L.associated) : L.review_title,
-            list, ...(existing ? [text(d.existing_journal.reference), text(d.action === 'correct' ? L.unlink_help : L.existing_help)] : []),
+            list, ...(existing ? [text(d.existing_journal.reference), text(d.action === 'correct' ? L.unlink_help : allocated ? L.allocation_help : L.existing_help)] : []),
             ...(d.journal_id === null ? [text(L.zero)] : existing && d.action === 'correct' ? [] :
                 [node('div', { class: 'table-scroll table-responsive', tabIndex: 0, role: 'region', 'aria-label': effects }, table)]));
+    }
+    function allocationDetails(summary, currency, openAllocation = null) {
+        const table = node('table', { class: 'table table-sm align-middle' },
+            node('caption', { class: 'visually-hidden' }, L.remaining_amounts),
+            node('thead', {}, node('tr', {}, ...[L.account, L.debit, L.credit].map(value => node('th', { scope: 'col' }, value)))));
+        const rows = node('tbody');
+        for (const line of summary.remaining) rows.append(node('tr', {},
+            node('th', { scope: 'row' }, `${line.code} · ${line.title}`),
+            node('td', { class: 'text-end' }, line.minor > 0 ? money(line.minor, currency) : '—'),
+            node('td', { class: 'text-end' }, line.minor < 0 ? money(-line.minor, currency) : '—')));
+        table.append(rows);
+        return card(L.allocation_title,
+            node('p', { class: summary.complete ? 'text-success fw-semibold' : 'fw-semibold' }, summary.complete ? L.allocation_complete : L.allocation_incomplete),
+            text(L.allocation_count.replace('{count}', summary.allocations.length)),
+            text(L.allocation_certification),
+            node('div', { class: 'table-responsive', tabIndex: 0, role: 'region', 'aria-label': L.remaining_amounts }, table),
+            ...(openAllocation ? [controls(...summary.allocations.map((row, i) => button(
+                L.view_allocation.replace('{number}', i + 1), () => openAllocation(row.settlement_id), 'link-45deg')))] : []));
     }
     async function open(after = null, back = null) {
         const body = surface(L.title);
@@ -172,40 +191,60 @@ window.createProcessorSettlements = function (ui) {
         const modeId = `settlement-mode-${++serial}`, journalId = `settlement-existing-${++serial}`;
         const canAssociate = source.source.kind === 'payout' || (source.source.kind === 'provider_fee' ? source.source.net_minor !== 0 : source.source.fee_minor !== 0);
         const mode = node('select', { id: modeId, class: 'form-select' },
-            node('option', { value: 'post' }, L.post_new), node('option', { value: 'associate', disabled: !canAssociate }, L.associate_existing));
+            node('option', { value: 'post' }, L.post_new), node('option', { value: 'associate', disabled: !canAssociate }, L.associate_existing),
+            node('option', { value: 'allocate', disabled: !canAssociate }, L.allocate_existing));
         if (!canAssociate) form.append(text(L.existing_zero));
         form.append(node('div', { class: 'mb-3' }, node('label', { for: modeId, class: 'form-label' }, L.accounting_treatment), mode));
-        const wrap = node('section', { class: 'card card-body bg-white border mb-3' }, text(L.existing_help));
+        const help = text(L.existing_help), capacity = node('div');
+        const wrap = node('section', { class: 'card card-body bg-white border mb-3' }, help);
         const journal = node('select', { id: journalId, class: 'form-select' }, node('option', { value: '' }, L.existing_choose));
         wrap.append(node('div', { class: 'mb-3' }, node('label', { for: journalId, class: 'form-label' }, L.existing_journal), journal));
         const key = `settlement-existing-attest-${++serial}`, confirmed = node('input', { id: key, type: 'checkbox', class: 'form-check-input' });
-        wrap.append(node('div', { class: 'form-check mb-3' }, confirmed, node('label', { for: key, class: 'form-check-label' }, L.existing_confirmed)));
+        const confirmationLabel = node('label', { for: key, class: 'form-check-label' }, L.existing_confirmed);
+        wrap.append(capacity, node('div', { class: 'form-check mb-3' }, confirmed, confirmationLabel));
         const more = button(L.existing_more, async () => { await load(); }, 'chevron-down'); wrap.append(more); form.append(wrap);
         let loaded = false, after = null;
+        const journals = new Map();
         async function load() {
             const r = await call(body, `/sis/settlements/journals/?currency=${encodeURIComponent(source.source.currency)}${after ? `&after=${encodeURIComponent(after)}` : ''}`);
             if (!body.isConnected) return;
-            for (const j of r.items) journal.append(node('option', { value: j.id, disabled: !j.available, 'data-date': j.posted_on },
-                `${j.reference} · ${j.posted_on}${j.available ? '' : ` · ${L.existing_unavailable}`}`));
-            loaded = true; after = r.next_after; more.hidden = !after;
+            for (const j of r.items) {
+                journals.set(j.id, j);
+                journal.append(node('option', { value: j.id, disabled: !j.available, 'data-date': j.posted_on },
+                    `${j.reference} · ${j.posted_on}${j.available ? '' : ` · ${L.existing_unavailable}`}`));
+            }
+            loaded = true; after = r.next_after; more.hidden = !after; sync();
         }
         function sync() {
-            const existing = mode.value === 'associate'; wrap.hidden = !existing;
+            const existing = mode.value !== 'post', allocating = mode.value === 'allocate'; wrap.hidden = !existing;
+            help.textContent = allocating ? L.allocation_help : L.existing_help;
+            confirmationLabel.textContent = allocating ? L.allocation_confirmed : L.existing_confirmed;
+            for (const option of [...journal.options].slice(1)) {
+                const j = journals.get(option.value);
+                option.disabled = !j.available || (!allocating && j.allocation_summary?.allocations.length > 0);
+            }
+            if (journal.selectedOptions[0]?.disabled) journal.value = '';
             journal.disabled = !existing; journal.required = existing;
             confirmed.disabled = !existing; confirmed.required = existing;
             unrecorded.disabled = existing; unrecorded.required = !existing;
             unrecorded.parentElement.hidden = existing; postedOn.readOnly = existing;
             form.querySelector(`label[for="${postedOn.id}"]`).textContent = existing ? L.original_date : L.date;
             if (existing) postedOn.value = journal.selectedOptions[0]?.dataset.date || '';
+            const selected = journals.get(journal.value)?.allocation_summary;
+            capacity.replaceChildren(...(selected ? [allocationDetails(selected, source.source.currency)] : []));
         }
         mode.addEventListener('change', () => task(async () => {
             confirmed.checked = false; unrecorded.checked = false; sync();
-            if (mode.value === 'associate' && !loaded) await load();
+            if (mode.value !== 'post' && !loaded) await load();
             if (body.isConnected) sync();
         }, mode));
         journal.addEventListener('change', () => { confirmed.checked = false; sync(); });
+        form.addEventListener('change', event => {
+            if (['asset_id', 'expense_id', 'bank_id'].includes(event.target.name)) confirmed.checked = false;
+        });
         sync();
-        return () => mode.value === 'associate' ? { existing_journal_id: journal.value, existing_confirmed: confirmed.checked } : {};
+        return () => mode.value !== 'post' ? { existing_journal_id: journal.value, existing_confirmed: confirmed.checked,
+            allocate: mode.value === 'allocate' } : {};
     }
     async function record(id, back = () => open()) {
         const body = surface(L.record); body.append(button(L.back, back, "arrow-left"));
@@ -214,6 +253,8 @@ window.createProcessorSettlements = function (ui) {
         const d = r.definition;
         body.append(text(d.existing_journal ? (d.action === 'correct' ? L.unlinked : L.associated) : d.action === "correct" ? L.corrected : L.reconcile), sourceDetails(d.source), definitionDetails(d, r.lines), card(L.reason, text(r.reason)));
         if (d.existing_journal && r.recorded_at) body.append(text(`${L.association_recorded}: ${r.recorded_at}`));
+        if (r.journal_allocations) body.append(allocationDetails(r.journal_allocations, d.source.currency,
+            other => record(other, () => record(id, back))));
         if (d.existing_journal && d.action === 'reconcile' && r.existing_journal_current === false) {
             body.append(node('p', { class: 'alert alert-warning', role: 'status' }, L.existing_changed));
         }

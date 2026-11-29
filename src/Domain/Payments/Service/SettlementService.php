@@ -205,6 +205,9 @@ final readonly class SettlementService
         $result["lines"] = $this->lineSummary($result["definition"]);
         if (isset($result['definition']['existing_journal'])) {
             $result['existing_journal_current'] = $this->settlements->links()->current($result['definition']);
+            $result['journal_allocations'] = $this->allocationSummary(
+                new EntityId($result['definition']['journal_id']),
+            );
         }
         $this->actor($actor);
         return $result;
@@ -292,11 +295,35 @@ final readonly class SettlementService
         foreach (array_slice($rows, 0, 20) as $row) {
             $j = $this->settlements->links()->journal(new EntityId($row['id']), $budget);
             $state = $this->settlements->links()->load(new EntityId($row['id']), $budget);
+            $summary = null;
+            if ($j['eligible']) {
+                try {
+                    $summary = $this->allocationSummary(new EntityId($row['id']), $budget);
+                } catch (\InvalidArgumentException) {
+                    // Opposing lines on one account need separate institutional resolution.
+                }
+            }
             $items[] = array_intersect_key($j, array_flip(['id', 'reference', 'currency', 'posted_on'])) +
-            ['available' => $j['eligible'] && !($state['definition']['linked'] ?? false) && $state['version'] < 64];
+            ['available' => $summary !== null && !$summary['complete']
+                && $state['version'] + count($state['active']) + 2 <= 64,
+                'allocation_summary' => $summary];
         }
         $this->actor($actor);
         return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+    }
+
+    private function allocationSummary(
+        EntityId $journal,
+        ?\Domain\Shared\EventSourcing\HistoryReadBudget $budget = null,
+    ): array {
+        $summary = $this->settlements->links()->summary($journal, $budget);
+        foreach ($summary['remaining'] as &$line) {
+            $account = $this->control->records->account($line['account_id']);
+            $line['code'] = $account['code'];
+            $line['title'] = $account['title'];
+        }
+        unset($line);
+        return $summary;
     }
 
     public function review(string $sourceToken, array $input, string $reason): array
@@ -380,7 +407,11 @@ final readonly class SettlementService
             "reverses" => null,
         ];
         if ($journal !== null) {
-            $d['existing_journal'] = $this->settlements->links()->prepare($d, $journal);
+            $d['existing_journal'] = $this->settlements->links()->prepare(
+                $d,
+                $journal,
+                ($input['allocate'] ?? false) === true,
+            );
             $d['journal_id'] = $journal->value;
         }
         return $this->issue($d, $old["version"] ?? 0, $book, $reason, $actor);
@@ -442,6 +473,8 @@ final readonly class SettlementService
             "book_event" => $book["event_id"],
             "reason" => $reason,
             "operation" => EntityId::generate()->value,
+            'journal_link_version' => isset($d['existing_journal'])
+                ? $this->settlements->links()->load(new EntityId($d['journal_id']))['version'] : null,
         ];
         $this->actor($actor);
         return [
@@ -621,8 +654,18 @@ final readonly class SettlementService
                 }
             }
             $existing = isset($d['existing_journal']);
+            if (
+                $existing && ($p['journal_link_version'] ?? null) !==
+                $this->settlements->links()->load(new EntityId($d['journal_id']))['version']
+            ) {
+                throw new ConcurrentModificationException();
+            }
             if ($existing && $d['action'] === 'reconcile') {
-                $reference = $this->settlements->links()->prepare($d, new EntityId($d['journal_id']));
+                $reference = $this->settlements->links()->prepare(
+                    $d,
+                    new EntityId($d['journal_id']),
+                    isset($d['existing_journal']['allocation']),
+                );
                 if (LedgerSchema::hash($reference) !== LedgerSchema::hash($d['existing_journal'])) {
                     throw new ConcurrentModificationException();
                 }
@@ -673,6 +716,12 @@ final readonly class SettlementService
             $this->actor($actor);
             if ($existing) {
                 $this->settlements->links()->verify($d, current: $d['action'] === 'reconcile');
+                if (
+                    $this->settlements->links()->load(new EntityId($d['journal_id']))['version'] !==
+                    $p['journal_link_version'] + 1
+                ) {
+                    throw new ConcurrentModificationException();
+                }
             }
             $final = $this->settlements->load($id);
             if ($final["event_id"] !== $saved["event_id"]) {

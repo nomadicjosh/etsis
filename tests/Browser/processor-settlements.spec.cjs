@@ -10,10 +10,14 @@ async function fixture(page, kind = 'payment_fee', certifiable = false) {
         fee_minor: 300, net_minor: 9700, payout_minor: 0, created_on: '2026-08-10', available_on: '2026-08-12' };
     if (kind === 'payout') Object.assign(source, { gross_minor: -9700, fee_minor: 0, net_minor: -9700, payout_minor: 9700 });
     const state = { calls: [], errors: [], source, asset, expense, bank, stale: false, denied: false, saved: false, late: false, version: 1,
-        existingCurrent: true, close: null, closeHistory: [], closeVersion: 0, sourceCurrent: true, statement: false, complete: false, stopped: false };
+        existingCurrent: true, grouped: false, close: null, closeHistory: [], closeVersion: 0, sourceCurrent: true, statement: false, complete: false, stopped: false };
     page.on('pageerror', e => state.errors.push(e.message));
     const lines = d => d.source.kind === 'payout' ? [{ account_id: bank.id, minor: 9700 }, { account_id: asset.id, minor: -9700 }]
         : [{ account_id: expense.id, minor: d.action === 'correct' ? -300 : 300 }, { account_id: asset.id, minor: d.action === 'correct' ? 300 : -300 }];
+    const allocations = () => ({ complete: false, version: state.saved ? 1 : 0,
+        remaining: [{ account_id: asset.id, code: asset.code, title: asset.title, minor: state.saved && state.preview?.action !== 'correct' ? -300 : -600 },
+            { account_id: expense.id, code: expense.code, title: expense.title, minor: state.saved && state.preview?.action !== 'correct' ? 300 : 600 }],
+        allocations: state.saved && state.preview?.action !== 'correct' ? [{ settlement_id: id(20), claim_version: 1, lines: lines(state.preview) }] : [] });
     await page.route('**/sis/**', async route => {
         const req = route.request(), u = new URL(req.url()), path = u.pathname;
         const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : {};
@@ -50,7 +54,8 @@ async function fixture(page, kind = 'payment_fee', certifiable = false) {
         else if (path === '/sis/settlements/connections/') result = { items: [{ id: id(10), name: 'Fictional tuition', currency: 'USD', live: false, asset }], next_after: null };
         else if (path === '/sis/settlements/journals/') result = { items: [
             { id: id(21), reference: 'AUTOMATIC.JOURNAL', posted_on: '2026-08-10', currency: 'USD', available: false },
-            { id: id(22), reference: 'FICTIONAL.MANUAL', posted_on: '2026-08-10', currency: 'USD', available: true }], next_after: null };
+            { id: id(22), reference: 'FICTIONAL.MANUAL', posted_on: '2026-08-10', currency: 'USD', available: true,
+                ...(state.grouped ? { allocation_summary: allocations() } : {}) }], next_after: null };
         else if (path === '/sis/settlements/accounts/') result = { items: u.searchParams.get('kind') === 'expense' ? [expense] : [asset, bank], next_after: null };
         else if (path === '/sis/settlements/inspect/') result = { id: id(20), source, asset, existing: null, source_token: 'fictional-source' };
         else if (path === '/sis/settlements/review/' || path.endsWith('/correct/')) {
@@ -59,6 +64,7 @@ async function fixture(page, kind = 'payment_fee', certifiable = false) {
             if (data.existing_journal_id || (path.endsWith('/correct/') && state.previewExisting)) {
                 state.preview.existing_journal = { reference: 'FICTIONAL.MANUAL', event_id: id(23), link_version: 1 };
                 state.preview.journal_id = id(22); state.previewExisting = true;
+                if (data.allocate || state.grouped) state.preview.existing_journal.allocation = lines({ ...state.preview, action: 'reconcile' });
             }
             result = { definition: state.preview, lines: state.preview.existing_journal && state.preview.action === 'correct' ? [] : lines(state.preview),
                 reason: data.reason, review_token: 'fictional-review' };
@@ -67,7 +73,8 @@ async function fixture(page, kind = 'payment_fee', certifiable = false) {
             if (state.stale) { state.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional source changed.' } }); }
             state.saved = true; result = { id: id(20), journal_id: state.preview.journal_id, action: state.preview.action };
         } else if (path === `/sis/settlements/${id(20)}/`) result = { id: id(20), version: state.version, definition: state.preview,
-            reason: 'Fictional actual processor cost.', existing_journal_current: state.existingCurrent, history: [], lines: lines(state.preview) };
+            reason: 'Fictional actual processor cost.', existing_journal_current: state.existingCurrent, history: [], lines: lines(state.preview),
+            ...(state.grouped ? { journal_allocations: allocations() } : {}) };
         else if (path === `/sis/journals/${id(21)}/`) result = { id: id(21), currency: 'USD', reference: 'SETTLE.FICTIONAL', position: 1, posted_on: '2026-08-10', reversed: false,
             accounting: { source: { kind: 'processor_settlement', settlement_id: id(20) } }, lines: [{ account_id: expense.id, amount_minor: 300, account_code: expense.code, account_title: expense.title }, { account_id: asset.id, amount_minor: -300 }] };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
@@ -255,14 +262,14 @@ test('complete accounting review reflows and supports keyboard review on narrow 
     expect(state.errors).toEqual([]);
 });
 
-async function manualDraft(page) {
-    const state = await fixture(page); await inspect(page); await draft(page);
-    await page.getByLabel('Accounting treatment', { exact: true }).selectOption('associate');
+async function manualDraft(page, allocated = false) {
+    const state = await fixture(page); state.grouped = allocated; await inspect(page); await draft(page);
+    await page.getByLabel('Accounting treatment', { exact: true }).selectOption(allocated ? 'allocate' : 'associate');
     await expect(page.getByLabel('Earlier manual journal', { exact: true })).toBeEnabled();
     await page.getByLabel('Earlier manual journal', { exact: true }).selectOption(id(22));
     await expect(page.getByLabel('Original journal date', { exact: true })).toHaveAttribute('readonly', '');
     await expect(page.getByLabel('Original journal date', { exact: true })).toHaveValue('2026-08-10');
-    await page.getByLabel('I verified this exact earlier journal', { exact: false }).check();
+    await page.getByLabel(allocated ? 'I verified this item belongs to the combined journal' : 'I verified this exact earlier journal', { exact: false }).check();
     return state;
 }
 test('staff associates an exact earlier journal and unlinks without proposing an offset journal', async ({ page }) => {
@@ -301,5 +308,51 @@ test('earlier journal review reflows and supports keyboard and accessible source
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (process.env.ETSIS_ASSOCIATION_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_ASSOCIATION_SCREENSHOT });
+    expect(state.errors).toEqual([]);
+});
+
+test('combined journal allocation shows exact remaining amounts and saves only this item allocation', async ({ page }) => {
+    const state = await manualDraft(page, true);
+    await expect(page.getByText('Active allocations: 0', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Unallocated journal amounts', exact: true })).toContainText('$6.00');
+    await page.getByRole('button', { name: 'Review reconciliation', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Amounts assigned to this provider item', exact: true })).toContainText('$3.00');
+    await page.getByRole('button', { name: 'Confirm reconciliation', exact: true }).click();
+    await expect(page.getByText('Active allocations: 1', { exact: true })).toBeVisible();
+    await expect(page.getByText('Journal has unallocated amounts', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Unallocated journal amounts', exact: true })).toContainText('$3.00');
+    const call = state.calls.find(c => c.path === '/sis/settlements/review/');
+    expect(call.data.allocate).toBe(true); expect(call.data.existing_confirmed).toBe(true);
+    expect(call.csrf).toBe('fictional-test-token');
+    await chooseAction(page.locator('#drawer-body'), 'Remove journal association');
+    await page.getByLabel('Reason for this reconciliation', { exact: true }).fill('Fictional release of one allocation.');
+    await page.getByRole('button', { name: 'Review reconciliation', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm reconciliation', exact: true }).click();
+    await expect(page.getByText('Active allocations: 0', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    expect(state.errors).toEqual([]);
+});
+
+test('changing allocation treatment clears review and requires a fresh allocation attestation', async ({ page }) => {
+    const state = await manualDraft(page, true);
+    await page.getByRole('button', { name: 'Review reconciliation', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm reconciliation', exact: true })).toBeVisible();
+    await page.getByLabel('Accounting treatment', { exact: true }).selectOption('associate');
+    await expect(page.getByRole('button', { name: 'Confirm reconciliation', exact: true })).toHaveCount(0);
+    await page.getByLabel('Accounting treatment', { exact: true }).selectOption('allocate');
+    await expect(page.getByLabel('I verified this item belongs to the combined journal', { exact: false })).not.toBeChecked();
+    expect(state.errors).toEqual([]);
+});
+
+test('grouped journal allocation supports narrow enlarged-text keyboard review', async ({ page }) => {
+    const state = await manualDraft(page, true);
+    await page.setViewportSize({ width: 320, height: 850 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    const review = page.getByRole('button', { name: 'Review reconciliation', exact: true });
+    await review.focus(); await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Confirm reconciliation', exact: true })).toBeFocused();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: '/tmp/etsis-journal-allocations/phone.png' });
     expect(state.errors).toEqual([]);
 });

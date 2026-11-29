@@ -5,6 +5,25 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'allocate_existing' => trans('Allocate part of an earlier manual journal'),
+    'allocation_title' => trans('Manual journal allocations'),
+    'allocated_amounts' => trans('Amounts assigned to this provider item'),
+    'allocation_help' => trans(
+        'Assign only this provider item’s exact signed account amounts from a combined manual journal. '
+        . 'The allocation must fit its remaining debit and credit amounts. No money is posted.',
+    ),
+    'allocation_confirmed' => trans(
+        'I verified this item belongs to the combined journal and its allocated amounts have not been assigned twice.',
+    ),
+    'allocation_complete' => trans('Journal fully allocated'),
+    'allocation_incomplete' => trans('Journal has unallocated amounts'),
+    'allocation_count' => trans('Active allocations: {count}'),
+    'allocation_certification' => trans(
+        'Statement certification requires the whole journal to be allocated. Removing an allocation releases '
+        . 'only that item’s amounts and preserves the original journal.',
+    ),
+    'remaining_amounts' => trans('Unallocated journal amounts'),
+    'view_allocation' => trans('View allocation {number}'),
     'association_recorded' => trans('Association decision recorded'),
     'accounting_treatment' => trans('Accounting treatment'),
     'post_new' => trans('Post new accounting'),
@@ -30,7 +49,8 @@ return [
     'unlink' => trans('Remove journal association'),
     'unlink_help' => trans(
         'Remove this association while preserving the original manual journal and ' .
-        'its money effects. Resolve the original accounting separately when needed, ' .
+        'its money effects. Only this item’s allocation is released; other allocations remain. '
+        . 'Resolve the original accounting separately when needed, ' .
         'then deliberately review a replacement.'
     ),
     'existing_changed' => trans(

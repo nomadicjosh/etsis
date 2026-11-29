@@ -89,6 +89,7 @@ final readonly class ProcessorSettlementController
             'bank_reference' => $f->optionalText('bank_reference'),
             'unrecorded' => $f->boolean('unrecorded'),
             'existing_confirmed' => $journal !== null && $f->requiredBoolean('existing_confirmed'),
+            'allocate' => $journal !== null && $f->boolean('allocate'),
         ];
         return $this->json($journal === null ? $this->service->review(
             $f->text('source_token', 32768),

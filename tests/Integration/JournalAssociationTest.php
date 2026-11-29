@@ -93,7 +93,7 @@ final class JournalAssociationTest extends TestCase
         try {
             $f->f->service->confirm($other['review_token']);
             self::fail('A manual journal was claimed twice.');
-        } catch (\InvalidArgumentException) {
+        } catch (\InvalidArgumentException | \Domain\Shared\Exception\ConcurrentModificationException) {
             self::assertSame($before, $s->sql->rows('sis_history_events'));
         }
         $r = $f->f->service->reviewCorrection(

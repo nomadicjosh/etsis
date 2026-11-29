@@ -6,6 +6,11 @@ This is an accounting observation about one payout. Certification and reopening 
 
 ## Complete the sources first
 
+[Combined manual-journal allocations](manual-processor-journals.md#allocate-a-combined-manual-journal)
+can account for multiple items without duplicate money. Every signed journal amount must be
+allocated before certification. The saved source also pins the shared allocation version/hash,
+so another item’s release or replacement requires review of the earlier certification.
+
 1. Open **Student accounts → Processor reconciliation → Automatic payout statements**. Queue the server retrieval and wait for its completion notification. Existing two-pass retrieval checks the inventory and net payout amount; it does not certify accounting.
 2. Resolve every entry through **Inspect a provider item** and the normal reviewed accounting workflow. Use [manual-journal association](manual-processor-journals.md) where an exact earlier posting already exists. Even a zero-fee payment needs its accepted reconciliation. No amount is assumed to be accounted for merely because it appears on a page.
 3. Complete the separate **Bank payout reconciliation**, using actual bank evidence and the correct clearing and bank assets. All statement entries must use the same clearing asset as the payout. Amounts, currency, provider, merchant, mode, transaction identity, dates and original source identities must agree.
@@ -13,7 +18,7 @@ This is an accounting observation about one payout. Certification and reopening 
 
 The server reads **every** entry, including those outside the current twenty-row display page. It verifies the accepted settlement histories and actual protected journal postings, their exact lines, dates, currency and settlement-source links. A reversed required journal blocks certification. Known supported entries are charges and the existing provider-fee types. Refunds, disputes, failed payouts, converted currency, unmatched/offset/different sources, duplicated entries, incompatible clearing assets, incomplete inventories and inconsistent totals block the entire decision. There is no partial certification.
 
-The complete-review attestation records staff responsibility; it does not inspect external bank documents or discover every earlier manually posted journal. Use the [manual-journal association workflow](manual-processor-journals.md) for one exact earlier posting; grouped or unknown earlier accounting still requires separate reconciliation. Do not enter bank account numbers, card data or documents into the reason.
+The complete-review attestation records staff responsibility; it does not inspect external bank documents or discover every earlier manually posted journal. Use the [manual-journal association workflow](manual-processor-journals.md) for an exact whole posting or explicitly allocated slices of a combined journal. Unknown earlier accounting and opposing-sign netted allocations still require separate reconciliation. Do not enter bank account numbers, card data or documents into the reason.
 
 ## Changes, reopening and original facts
 

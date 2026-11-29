@@ -572,7 +572,7 @@ An attributed complete-payout accounting review that retains every supported inv
 
 ### Processor journal association
 
-A reviewed exclusive link between a provider item and its exact earlier manual accounting journal. It records the relationship without posting money again; removing it preserves the original journal. See [earlier processor journals](manual-processor-journals.md).
+A reviewed link between a provider item and its earlier manual accounting journal. A whole-journal association consumes all its amounts; an explicit allocation assigns only this item’s exact signed amounts from a combined journal. Allocations cannot exceed the remaining account amounts. Removing one releases only its capacity and preserves the original money. Whole-statement certification requires complete allocation and retains its shared source version. See [earlier processor journals](manual-processor-journals.md).
 
 ### Verification exclusion
 

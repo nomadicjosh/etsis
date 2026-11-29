@@ -150,11 +150,23 @@ final class SettlementSchema
         ]);
         if (array_key_exists('existing_journal', $d)) {
             $j = $d['existing_journal'];
-            LedgerSchema::keys($j, ['event_id', 'link_version', 'reference']);
+            LedgerSchema::keys($j, ['event_id', 'link_version', 'reference',
+                ...(isset($j['allocation']) ? ['allocation'] : [])]);
+            if (isset($j['allocation'])) {
+                JournalAllocations::lines($j['allocation']);
+                if (LedgerSchema::hash($j['allocation']) !== LedgerSchema::hash(JournalAllocations::expected($d))) {
+                    throw new InvalidArgumentException();
+                }
+            }
             new EntityId($j['event_id']);
             if (
-                $d['journal_id'] === null || !is_int($j['link_version']) || $j['link_version'] < 1 ||
-                $j['link_version'] > 63 || $j['link_version'] % 2 !== 1 || !is_string($j['reference']) ||
+                $d['journal_id'] === null ||
+                !is_int($j['link_version']) ||
+                $j['link_version'] < 1 ||
+                $j['link_version'] > 63 ||
+                (!isset($j['allocation']) &&
+                $j['link_version'] % 2 !== 1) ||
+                !is_string($j['reference']) ||
                 preg_match('/^[A-Z0-9][A-Z0-9._\\/-]{0,79}$/D', $j['reference']) !== 1
             ) {
                 throw new InvalidArgumentException();

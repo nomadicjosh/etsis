@@ -53,7 +53,18 @@ final class StatementCloseRules
 
     public static function reference(array $r): void
     {
-        LedgerSchema::keys($r, ['id', 'version', 'event_id', 'definition_hash', 'journal_event_id', 'asset_id']);
+        LedgerSchema::keys($r, ['id', 'version', 'event_id', 'definition_hash', 'journal_event_id', 'asset_id',
+            ...(isset($r['allocation_state']) ? ['allocation_state'] : [])]);
+        if (isset($r['allocation_state'])) {
+            $a = $r['allocation_state'];
+            LedgerSchema::keys($a, ['version', 'hash']);
+            if (
+                $r['journal_event_id'] === null || !is_int($a['version']) || $a['version'] < 1 || $a['version'] > 64
+                || !is_string($a['hash']) || preg_match('/^[a-f0-9]{64}$/D', $a['hash']) !== 1
+            ) {
+                throw new \InvalidArgumentException();
+            }
+        }
         new EntityId($r['id']);
         new EntityId($r['asset_id']);
         new EntityId($r['event_id']);

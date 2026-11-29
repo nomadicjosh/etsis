@@ -491,3 +491,15 @@ Offsets and explicit replacement alternate in the same current source stream; ea
 [Term financial-need reviews](term-financial-need.md) extend genuine student attendance-budget decisions in the same protected journal. Minimized original ISIR positions, related-case references, explicit qualification and documented assistance preserve the actual calculation through later changes, revisions and withdrawals. Historical replay remains distinct from current source qualification; owners receive curated results. No source event, annual allocation, assistance inventory, award, financial posting, schema or missing earlier review is inferred.
 
 [Hosted ACH term-account payments](ach-bank-payments.md) now extend the existing account capture/progress and source-reversal facts in the sole protected journal. Bank reservations precede URL admission, actual intent binding is retained, delayed success is separate from posting, and final bank-return observations survive a blocked reversal period. Original card event shapes, gross receipts, independent refunds and clearing assignments remain unchanged. A nullable indexed payment intent is reconstructible webhook routing only; authenticated provider reads and the protected original receipt control every financial effect. No bank account/mandate credentials, parallel journal, historical relabeling, report or notification category is added.
+
+
+[Combined manual processor-journal allocations](manual-processor-journals.md#allocate-a-combined-manual-journal)
+now retain genuine signed claim/release amounts and original claim versions in the existing
+processor_journal_link stream. New existing_journal references pin the exact allocation; earlier
+exclusive facts and hashes remain unchanged. Every current active counterpart is verified against
+its protected settlement and routing header. Signed capacity is reproduced through every retained
+prefix, with no opposing-sign netting or inferred posting. Independent releases preserve other
+claims and original money; source-bound head checks, expected versions, mandatory audit and final
+source fences remain atomic with settlement decisions. Whole-statement snapshots retain optional
+shared allocation version/hash and refuse incomplete journals; later releases/replacements require
+review. No new event family, migration, alternate journal, report or historical backfill is added.
