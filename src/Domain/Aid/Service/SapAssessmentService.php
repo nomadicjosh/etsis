@@ -7,6 +7,7 @@ namespace Domain\Aid\Service;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Aid\ValueObject\SapRules;
+use Domain\Aid\ValueObject\SapPolicyRules;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
@@ -44,6 +45,7 @@ final readonly class SapAssessmentService
         private Clock $clock,
         private ReviewProof $proof,
         private SapCourseworkService $coursework,
+        private SapPolicySelector $selector,
     ) {
     }
     private function actor(string $mode, ?string $duty = null, ?EntityId $expected = null): EntityId
@@ -88,13 +90,17 @@ final readonly class SapAssessmentService
         EntityId $actor
     ): array {
         if ($student === null) {
+            if (($input['record_kind'] ?? null) === 'schedule') {
+                return $this->scheduleSources($input);
+            }
             LedgerSchema::keys($input, ['program_id', ...SapRules::POLICY,
                  ...(array_key_exists('outcomes', $input) ? ['outcomes'] : []),
-                 ...(array_key_exists('coursework', $input) ? ['coursework'] : [])]);
+                 ...(array_key_exists('coursework', $input) ? ['coursework'] : []),
+                 ...(array_key_exists('progression', $input) ? ['progression'] : [])]);
             $program = $this->students->program(new EntityId($input['program_id']));
             $old = $id === null ? null : $this->ledger->load($id);
             $d = ['kind' => 'policy', 'program' => $old['definition']['program'] ?? $program] +
-            array_intersect_key($input, array_flip([...SapRules::POLICY, 'outcomes']));
+            array_intersect_key($input, array_flip([...SapRules::POLICY, 'outcomes', 'progression']));
             if (isset($input['coursework'])) {
                 $d['coursework'] = $this->coursework->publish(
                     new EntityId($program['id']),
@@ -109,7 +115,8 @@ final readonly class SapAssessmentService
         }
         LedgerSchema::keys($input, ['pursuit_id', 'term_id',
              'policy_id', 'policy_version', 'voided', ...SapRules::MEASURES,
-             ...(array_key_exists('coursework_hash', $input) ? ['coursework_hash', 'source_qualified'] : [])]);
+             ...(array_key_exists('coursework_hash', $input) ? ['coursework_hash', 'source_qualified'] : []),
+             ...(array_key_exists('selection_mode', $input) ? ['selection_mode', 'selection_hash'] : [])]);
         $scope = $this->scope($student, 'staff', $actor);
         $a = $this->students->assignment(new EntityId($input['pursuit_id']));
         if ($a->studentId->value !== $student->value) {
@@ -121,6 +128,18 @@ final readonly class SapAssessmentService
         if ($old !== null && $old['definition']['kind'] !== 'student') {
             throw new ConcurrentModificationException();
         }
+        $term = $old['definition']['term'] ?? $this->ledger->records->term(new EntityId($input['term_id']));
+        $automatic = ($input['selection_mode'] ?? null) === 'automatic';
+        $match = $automatic ? $this->selector->match($a->programId, $term) : null;
+        if (
+            $automatic && ($match['selection_hash'] !== $input['selection_hash'] ||
+            $match['policy']['id'] !== $input['policy_id'] ||
+            $match['policy']['version'] !== $input['policy_version'])
+        ) {
+            throw new ConcurrentModificationException(trans(
+                'The applicable SAP policy changed. Match and review it again.'
+            ));
+        }
         $p = $this->ledger->load(new EntityId($input['policy_id'])) ?? throw new RecordNotFoundException();
         $publication = $p['history'][$input['policy_version'] - 1] ?? throw new RecordNotFoundException();
         $policy = $publication['definition'];
@@ -128,14 +147,13 @@ final readonly class SapAssessmentService
         $old['definition']['policy']['version'] === $input['policy_version'];
         if (
             $policy['kind'] !== 'policy' || $policy['program']['id'] !== $a->programId->value ||
-            (!$retained && (!$p['definition']['active'] || $input['policy_version'] !== $p['version']))
+            (!$retained && (!$p['definition']['active'] || (!$automatic && $input['policy_version'] !== $p['version'])))
         ) {
             throw new \InvalidArgumentException(trans(
                 'Choose a current available policy for this pursuit, or retain its ' .
                 'original policy when correcting.'
             ));
         }
-        $term = $old['definition']['term'] ?? $this->ledger->records->term(new EntityId($input['term_id']));
         $m = array_intersect_key($input, array_flip(SapRules::MEASURES));
         if (!is_string($m['evaluated_on']) || $m['evaluated_on'] > $this->clock->now()->format('Y-m-d')) {
             throw new \InvalidArgumentException(trans('A SAP evaluation cannot have a future review date.'));
@@ -150,6 +168,19 @@ final readonly class SapAssessmentService
                      $m,
                      $input['voided']
                  )];
+        if ($automatic) {
+            $d['selection'] = ['schedule' => $match['schedule'], 'checked_on' => $this->clock->now()->format('Y-m-d')];
+        } elseif (array_key_exists('selection_mode', $input)) {
+            if (
+                $input['selection_mode'] !== 'retained' || $input['selection_hash'] !== null || !$retained ||
+                !isset($old['definition']['selection'])
+            ) {
+                throw new \InvalidArgumentException(trans(
+                    'Retain only this assessment’s original program schedule selection.'
+                ));
+            }
+            $d['selection'] = $old['definition']['selection'];
+        }
         if (array_key_exists('coursework_hash', $input)) {
             if (!isset($policy['coursework']) || $input['source_qualified'] !== true) {
                 throw new \InvalidArgumentException(trans(
@@ -168,6 +199,79 @@ final readonly class SapAssessmentService
         }
         return [$d, LedgerSchema::hash([$scope, $a->programId->value, $a->status, $version, $publication,
             $p['version'], $term, $this->ledger->records->term(new EntityId($input['term_id']))])];
+    }
+
+    private function scheduleSources(array $input): array
+    {
+        LedgerSchema::keys($input, ['record_kind', 'program_id', 'name', 'active', 'entries']);
+        $program = $this->students->program(new EntityId($input['program_id']));
+        $old = $this->ledger->load(SapPolicyRules::scheduleId(new EntityId($program['id'])));
+        [$entries, $basis] = $this->selector->publication(
+            new EntityId($program['id']),
+            $old['definition'] ?? null,
+            $input['entries']
+        );
+        return [['kind' => 'schedule', 'name' => $input['name'], 'program' => $old['definition']['program'] ?? $program,
+            'active' => $input['active'], 'entries' => $entries], LedgerSchema::hash([$program, $basis])];
+    }
+
+    public function schedule(EntityId $program): array
+    {
+        $actor = $this->actor('staff');
+        return $this->transactions->run(function () use ($program, $actor): array {
+            $current = $this->students->program($program);
+            $id = SapPolicyRules::scheduleId($program);
+            $r = $this->ledger->load($id);
+            if ($r !== null) {
+                $r = $this->authorizedRecord($id, 'staff', $actor);
+            }
+            $this->audit->record($actor, 'sap_assessment.schedule_read', $program);
+            $this->actor('staff', expected: $actor);
+            if (
+                $r !== ($r === null ? $this->ledger->load($id) : $this->authorizedRecord($id, 'staff', $actor)) ||
+                $current !== $this->students->program($program)
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            return ['id' => $id->value, 'version' => $r['version'] ?? 0, 'program' => $current,
+                'definition' => $r['definition'] ?? null, 'history' => $r['history'] ?? []];
+        });
+    }
+
+    public function policyMatch(EntityId $student, EntityId $pursuit, EntityId $term): array
+    {
+        $actor = $this->actor('staff', self::EVALUATE);
+        return $this->transactions->run(function () use ($student, $pursuit, $term, $actor): array {
+            $this->roles->lock();
+            $scope = $this->scope($student, 'staff', $actor);
+            $this->people->lockPerson(new EntityId($scope['person_id']));
+            $this->students->lock($student);
+            $read = function () use ($student, $pursuit, $term): array {
+                $a = $this->students->assignment($pursuit);
+                if ($a->studentId->value !== $student->value) {
+                    throw new AccessDeniedException();
+                }
+                $version = $this->programs->verify($a, SapCourseworkService::budget());
+                $old = $this->ledger->load(SapAssessmentLedger::studentId($pursuit, $term));
+                $period = $old['definition']['term'] ?? $this->ledger->records->term($term);
+                if ($period['ends_on'] > $this->clock->now()->format('Y-m-d')) {
+                    throw new \InvalidArgumentException(trans(
+                        'Complete the review period before matching a SAP policy.'
+                    ));
+                }
+                return [$this->selector->match($a->programId, $period), $a->status, $version, $period];
+            };
+            $r = $read();
+            $this->audit->record($actor, 'sap_assessment.policy_matched', $student);
+            $this->actor('staff', self::EVALUATE, $actor);
+            if (
+                $scope !== $this->scope($student, 'staff', $actor) ||
+                LedgerSchema::hash($r) !== LedgerSchema::hash($read())
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            return $r[0];
+        });
     }
 
     /** Internal current-source check; callers authorize and hold the student lock. Earlier evidence stays readable. */
@@ -194,7 +298,8 @@ final readonly class SapAssessmentService
 
     public function courseworkPreview(EntityId $student, array $input): array
     {
-        LedgerSchema::keys($input, ['pursuit_id', 'term_id', 'policy_id', 'policy_version']);
+        LedgerSchema::keys($input, ['pursuit_id', 'term_id', 'policy_id', 'policy_version',
+            ...(array_key_exists('selection_mode', $input) ? ['selection_mode', 'selection_hash'] : [])]);
         $actor = $this->actor('staff', self::EVALUATE);
         return $this->transactions->run(function () use ($student, $input, $actor): array {
             $this->roles->lock();
@@ -249,10 +354,11 @@ final readonly class SapAssessmentService
             $this->actor('staff', $student === null ? self::MANAGE : self::EVALUATE)
         );
         SapRules::validate($d);
-        $target = $student === null ? ($id ?? $op) : SapAssessmentLedger::studentId(
+        $target = $d['kind'] === 'schedule' ? SapPolicyRules::scheduleId(new EntityId($d['program']['id'])) :
+        ($student === null ? ($id ?? $op) : SapAssessmentLedger::studentId(
             new EntityId($d['pursuit_id']),
             new EntityId($d['term']['id'])
-        );
+        ));
         if ($id !== null && $id->value !== $target->value) {
             throw new ConcurrentModificationException();
         }
@@ -335,7 +441,7 @@ final readonly class SapAssessmentService
                 if (
                     $old['version'] !== $version + 1 || $old['actor_id'] !== $actor->value ||
                     $old['reason'] !== $reason || $old['input_hash'] !== LedgerSchema::hash($input) ||
-                    ($student === null ? $d['kind'] !== 'policy' :
+                    ($student === null ? ($d['kind'] !== ($input['record_kind'] ?? 'policy')) :
                         ($d['kind'] !== 'student' || $d['student_id'] !== $student->value ||
                              $d['person_id'] !== $scope['person_id']))
                 ) {
@@ -406,12 +512,25 @@ final readonly class SapAssessmentService
                 throw new CorruptHistoryException();
             }
             $policies = [];
+            $schedules = [];
             foreach ($r['history'] as $h) {
                 $source = $h['definition']['policy'];
                 $policy = $policies[$source['id']] ??= $this->ledger->load(new EntityId($source['id']), $budget);
                 $pub = $policy['history'][$source['version'] - 1] ?? throw new CorruptHistoryException();
                 if ($pub['event_id'] !== $source['event_id'] || $pub['definition'] !== $source['definition']) {
                     throw new CorruptHistoryException();
+                }
+                if (isset($h['definition']['selection'])) {
+                    $s = $h['definition']['selection']['schedule'];
+                    $record = $schedules[$s['id']] ??= $this->ledger->load(new EntityId($s['id']), $budget);
+                    $published = $record['history'][$s['version'] - 1] ?? throw new CorruptHistoryException();
+                    if (
+                        $published['event_id'] !== $s['event_id'] ||
+                        LedgerSchema::hash($published['definition']) !== LedgerSchema::hash($s['definition'])
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    $this->selector->verifySchedule($s['definition'], $budget);
                 }
                 if (isset($h['definition']['coursework'])) {
                     $this->coursework->verifyGrades(
@@ -423,6 +542,10 @@ final readonly class SapAssessmentService
             }
         } elseif ($mode === 'owner') {
             throw new AccessDeniedException();
+        } elseif ($d['kind'] === 'schedule') {
+            foreach ($r['history'] as $publication) {
+                $this->selector->verifySchedule($publication['definition'], $budget);
+            }
         } elseif (isset($d['coursework'])) {
             $this->coursework->verifyPolicy($d['coursework'], $budget);
         }
@@ -443,6 +566,13 @@ final readonly class SapAssessmentService
             return ['version' => $h['version'], 'recorded_at' => $h['recorded_at'], 'name' => $d['name'],
                 'program' => $d['program'], 'term' => $d['term'], 'measures' => $m, 'result' => $d['result'],
                 'standards' => $policy, 'voided' => $d['voided'],
+                ...isset($d['selection']) ? ['selection' => [
+                    'checked_on' => $d['selection']['checked_on'],
+                    'window' => array_intersect_key(SapPolicyRules::entry(
+                        $d['selection']['schedule']['definition'],
+                        $d['term']['ends_on']
+                    ), array_flip(['from', 'through'])),
+                ]] : [],
                 ...isset($d['coursework']) ? ['coursework' => [
                     'totals' => array_intersect_key($d['coursework']['totals'], array_flip([
                         'attempted_milli', 'completed_milli', 'gpa_milli', 'gpa_credits_milli',

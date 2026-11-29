@@ -87,6 +87,7 @@ try {
                 'check-institutional-aid',
                 'check-sap-appeals',
                 'check-sap-coursework',
+                'check-sap-policies',
                 'check-sap-outcomes',
                 'check-sap-assessments',
                 'check-attendance-costs',
@@ -500,6 +501,14 @@ try {
             $httpSis = $isirFixture->sis;
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/IsirBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-sap-policies') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/SapPolicyFixture.php';
+            $policyFixture = new \Tests\Support\SapPolicyFixture();
+            $httpSis = $policyFixture->sap->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/SapPolicyBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-sap-coursework') {
             $kernel->bootstrap();

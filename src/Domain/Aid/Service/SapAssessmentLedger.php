@@ -57,6 +57,12 @@ final readonly class SapAssessmentLedger
                 SapRules::transition($old, $p['definition']);
                 $old = $p['definition'];
                 if (
+                    $old['kind'] === 'schedule' && $id->value !==
+                    \Domain\Aid\ValueObject\SapPolicyRules::scheduleId(new EntityId($old['program']['id']))->value
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                if (
                     $old['kind'] === 'student' && $id->value !== self::studentId(
                         new EntityId($old['pursuit_id']),
                         new EntityId($old['term']['id']),

@@ -28,7 +28,7 @@ There is one continuing case per actual program pursuit. Use **Record SAP outcom
 
 ## Record the outcome and covered period
 
-Select the current, non-voided assessment and the following enrolled payment period. The assessment must have complete GPA, pace and maximum-timeframe measurements plus a policy publication with outcome settings. Blank GPA/zero-attempt pace cannot establish a complete decision, even if another measurement already fails. All periods and policy applicability remain subject to the staff review described in the assessment guide; the SIS does not automatically collect qualified cumulative SAP totals.
+Select the current, non-voided assessment and the following enrolled payment period. The assessment must have complete GPA, pace and maximum-timeframe measurements plus a policy publication with outcome settings. Blank GPA/zero-attempt pace cannot establish a complete decision, even if another measurement already fails. All periods and policy applicability remain subject to the staff review described in the assessment guide; recorded cumulative totals require the explicit qualification described in the coursework guide.
 
 The covered period is an explicitly selected institutional term with finite dates, beginning after the assessed period ends. Staff attest that all applicable enrolled payment periods, including intervening/summer periods, have been reviewed and that the policy applies. This attestation must be supported by the institution's records; the selector does not infer the next enrolled period from the calendar.
 
@@ -77,3 +77,5 @@ Selected cases and related sources share event/byte/time limits; directories use
 Active appeals, pending offers and agreed plans must be resolved through their [own review or correction paths](sap-appeals-and-plans.md#amend-or-correct-a-plan) before ordinary outcome replacement/void. Each actual appeal/plan result creates a new retained notice and reuses the delivery/acknowledgment controls above.
 
 When an assessment uses [recorded coursework](sap-recorded-coursework.md), relevant source changes also set its review-needed flag. A fresh outcome or current-source appeal/plan action requires a corrected assessment. The earlier outcome and notice remain retained; adding later-period enrollment alone does not invalidate the previous period’s measurements.
+
+[Program SAP schedules and progression standards](sap-policy-schedules-and-progression.md) now support exact program-wide date matching and optional cumulative credit-based GPA/pace thresholds. Assessments retain the applied selection and band; existing outcome and plan reviews use those measured results. Full category/program/calendar eligibility and remaining-requirement qualification still require institutional review.

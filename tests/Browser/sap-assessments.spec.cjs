@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 const { recordAction } = require('./support/workspace-actions.cjs');
 const AxeBuilder = require('@axe-core/playwright').default;
 const id = n => String(n).padStart(26, '0');
-async function fixture(page, mode = 'student', recorded = false) {
+async function fixture(page, mode = 'student', recorded = false, extended = false) {
     const student = { id: id(1), primary_program_id: id(2), institutional_id: 'FICT.001', name: 'Alex Example', given_name: 'Alex', family_name: 'Example', active: true };
     const program = { id: id(2), code: 'FICT.UG', title: 'Fictional undergraduate program' };
     const term = { id: id(3), code: 'FICT.FALL', starts_on: '2026-08-01', ends_on: '2026-12-20' };
@@ -16,14 +16,18 @@ async function fixture(page, mode = 'student', recorded = false) {
         totals: { attempted_milli: 3000, completed_milli: 3000, gpa_milli: 4000, gpa_credits_milli: 3000,
             quality_points_milli: 12000, transfer_milli: 0, gpa_treatment: { [id(12)]: 'included' } } };
     if (recorded) policy.definition.coursework = { repeat_completed: 'highest_earned', repeat_gpa: 'highest_grade', withdrawal_gpa: 'exclude' };
+    if (extended) policy.definition.progression = { basis: 'attempted_milli', bands: [{ from_milli: 30000, minimum_gpa_milli: 2000, pace_numerator: 2, pace_denominator: 3 }] };
+    const schedule = { id: id(15), version: 1, definition: { kind: 'schedule', name: 'Fictional program schedule', program, active: true,
+        entries: [{ from: '2026-01-01', through: null, policy: { id: policy.id, version: 1, event_id: id(16) }, policy_name: policy.definition.name }] }, history: [] };
     policy.history = [{ version: 1, definition: policy.definition, recorded_at: '2026-12-21', reason: 'FICTIONAL.PRIVATE.POLICY.REASON' }];
-    const s = { calls: [], errors: [], policy, record: null, denied: false, stale: false };
+    const s = { calls: [], errors: [], policy, record: null, schedule: null, denied: false, stale: false };
     function studentDefinition(data) {
         const measures = Object.fromEntries(['attempted_milli', 'completed_milli', 'remaining_milli', 'gpa_milli', 'evaluated_on', 'complete_review', 'evidence_reference'].map(k => [k, data[k]]));
         return { kind: 'student', voided: data.voided || false, name: policy.definition.name, program, term, student_id: student.id, pursuit_id: id(5),
             policy: { id: policy.id, version: 1, definition: policy.definition }, measures,
+            ...((data.selection_mode === 'automatic' || data.selection_mode === 'retained' || extended) ? { selection: { checked_on: '2026-12-21', schedule: s.schedule || schedule } } : {}),
             ...(data.coursework_hash ? { coursework: evidence } : {}),
-            result: { status: data.voided ? 'voided' : 'standards_met', gpa_met: true, pace_met: true, timeframe_met: true } };
+            result: { status: data.voided ? 'voided' : 'standards_met', gpa_met: true, pace_met: true, timeframe_met: true, ...(policy.definition.progression ? { progression: { ...policy.definition.progression.bands[0], until_milli: null, basis: 'attempted_milli', credits_milli: measures.attempted_milli } } : {}) } };
     }
     function record(d) {
         const version = (s.record?.version || 0) + 1;
@@ -35,7 +39,7 @@ async function fixture(page, mode = 'student', recorded = false) {
         const history = r.history.map(h => {
             const d = h.definition, standards = { ...d.policy.definition }, measures = { ...d.measures };
             delete standards.policy_reference; delete measures.evidence_reference; delete measures.complete_review;
-            return { ...d, policy: undefined, standards, measures, version: h.version, recorded_at: h.recorded_at };
+            return { ...d, selection: d.selection ? { checked_on: d.selection.checked_on, window: { from: '2026-01-01', through: null } } : undefined, policy: undefined, standards, measures, version: h.version, recorded_at: h.recorded_at };
         }); return { id: r.id, current: history.at(-1), history };
     }
     if (mode === 'owner') s.record = record(studentDefinition({ attempted_milli: 30000, completed_milli: 20000, remaining_milli: 100000, gpa_milli: 2000, evaluated_on: '2026-12-21', evidence_reference: 'FICTIONAL.PRIVATE.REVIEW', complete_review: true }));
@@ -53,16 +57,22 @@ async function fixture(page, mode = 'student', recorded = false) {
             if (s.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
             if (path.endsWith('/choices/')) {
                 result.items = u.searchParams.get('kind') === 'terms' ? [term] : u.searchParams.get('kind') === 'programs' ? [program] : [{ id: id(5), program_id: program.id, program, status: 'active' }];
-            } else if (path.endsWith('/coursework/')) result = evidence;
+            } else if (path.endsWith('/schedule/')) result = s.schedule || { id: schedule.id, version: 0, program, definition: null, history: [] };
+            else if (path.endsWith('/policy-match/')) result = { policy, schedule: s.schedule || schedule, window: { from: '2026-01-01', through: null }, selection_hash: 'b'.repeat(64) };
+            else if (path.endsWith('/coursework/')) result = evidence;
             else if (path.endsWith('/review/')) {
                 s.proposal = data.student_id ? studentDefinition(data) : { ...policy.definition, ...data, kind: 'policy', program };
+                if (data.record_kind === 'schedule') s.proposal = { kind: 'schedule', program, name: data.name, active: data.active,
+                    entries: data.entries.map(e => ({ from: e.from, through: e.through, policy: { id: e.policy_id, version: e.policy_version, event_id: id(16) }, policy_name: policy.definition.name })) };
+                if (!data.student_id && data.progression_enabled) s.proposal.progression = { basis: data.progression_basis, bands: data.progression_bands };
                 if (!data.student_id && data.coursework_enabled) s.proposal.coursework = { repeat_completed: data.repeat_completed,
                     repeat_gpa: data.repeat_gpa, withdrawal_gpa: data.withdrawal_gpa };
                 if (!data.student_id && data.outcomes_enabled) s.proposal.outcomes = { warnings_allowed: data.warnings_allowed, student_instructions: data.student_instructions };
-                result = { proposal: { id: data.student_id ? id(6) : policy.id, definition: s.proposal, reason: data.reason }, operation_id: id(9), review_token: 'fictional-sap-proof' };
+                result = { proposal: { id: data.student_id ? id(6) : data.record_kind === 'schedule' ? schedule.id : policy.id, definition: s.proposal, reason: data.reason }, operation_id: id(9), review_token: 'fictional-sap-proof' };
             } else if (path.endsWith('/confirm/')) {
                 if (s.stale) { s.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional review changed.' } }); }
                 if (data.student_id) s.record = record(s.proposal);
+                else if (data.record_kind === 'schedule') s.schedule = { id: schedule.id, program, version: (s.schedule?.version || 0) + 1, definition: s.proposal, history: [] };
                 else { policy.definition = s.proposal; ++policy.version; }
                 result = { id: data.student_id ? id(6) : policy.id };
             } else if (path.endsWith(`/${id(6)}/`)) result = visible(s.record);
@@ -231,5 +241,128 @@ test('private owner assessment is readable and accessible on a narrow screen', a
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).include('#campus-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     if (process.env.ETSIS_SAP_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_SAP_SCREENSHOT });
+    expect(s.errors).toEqual([]);
+});
+
+test('progression standards retain exact credits and ratios, with explicit sorting and fresh review', async ({ page }) => {
+    const s = await fixture(page, 'policy');
+    await page.getByRole('button', { name: 'View SAP record', exact: true }).click();
+    await page.getByRole('button', { name: 'Revise SAP policy', exact: true }).click();
+    await page.getByLabel('Use credit-based progression standards', { exact: true }).check();
+    await page.getByLabel('Progression credit basis', { exact: true }).selectOption('completed_milli');
+    async function band(index, credits, gpa) {
+        await page.getByLabel('Starting credits (inclusive)', { exact: true }).nth(index).fill(credits);
+        await page.getByLabel('Band minimum GPA', { exact: true }).nth(index).fill(gpa);
+        await page.getByLabel('Band pace numerator', { exact: true }).nth(index).fill('2');
+        await page.getByLabel('Band pace denominator', { exact: true }).nth(index).fill('3');
+    }
+    await band(0, '60', '2.5');
+    await page.getByRole('button', { name: 'Add progression band', exact: true }).click();
+    await band(1, '30.001', '2');
+    await page.getByRole('button', { name: 'Sort by starting credits', exact: true }).click();
+    await expect(page.getByLabel('Starting credits (inclusive)', { exact: true }).first()).toHaveValue('30.001');
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional progression publication.');
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    await page.getByLabel('Band minimum GPA', { exact: true }).first().fill('2.001');
+    await expect(page.getByRole('button', { name: 'Confirm SAP record', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Remove progression band 2', exact: true }).click();
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm SAP record', exact: true }).click();
+    const posted = s.calls.find(c => c.path.endsWith('/confirm/')).data;
+    expect(posted.progression_basis).toBe('completed_milli');
+    expect(posted.progression_bands).toEqual([{ from_milli: 30001, minimum_gpa_milli: 2001, pace_numerator: 2, pace_denominator: 3 }]);
+    expect(s.errors).toEqual([]);
+});
+
+async function editSchedule(page) {
+    await page.getByRole('button', { name: 'Program SAP schedules', exact: true }).click();
+    await page.getByRole('button', { name: 'View program SAP schedule', exact: true }).click();
+    await page.getByRole('button', { name: 'Publish program SAP schedule', exact: true }).click();
+    await page.getByLabel('Program schedule name', { exact: true }).fill('Fictional <script>program schedule</script>');
+    await page.getByLabel('Review-period end on or after', { exact: true }).fill('2026-01-01');
+    await page.getByLabel('Scheduled policy publication', { exact: true }).selectOption(`${id(4)}:1`);
+    await page.getByLabel('Private publication reason', { exact: true }).fill('Fictional approved program schedule.');
+}
+
+test('program schedules publish, revise and retire with contextual return and narrow-screen keyboard access', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 850 });
+    const s = await fixture(page, 'policy'); await editSchedule(page);
+    await page.getByRole('button', { name: 'Add schedule period', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove schedule period 2', exact: true }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    if (process.env.ETSIS_POLICY_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_POLICY_SCREENSHOT });
+    const review = page.getByRole('button', { name: 'Review program SAP schedule', exact: true });
+    await review.focus(); await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Confirm program SAP schedule', exact: true }).click();
+    await page.getByRole('button', { name: 'Revise program SAP schedule', exact: true }).click();
+    await page.getByLabel('Enable this program schedule', { exact: true }).uncheck();
+    await page.getByLabel('Private publication reason', { exact: true }).fill('Fictional retired schedule.');
+    await page.getByRole('button', { name: 'Review program SAP schedule', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm program SAP schedule', exact: true }).click();
+    await expect(page.getByText('Retired schedule', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to program schedules', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to SAP policies', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Publish SAP policy', exact: true })).toBeVisible();
+    expect(s.schedule.definition.active).toBe(false); expect(s.schedule.version).toBe(2);
+    expect(await page.locator('script').filter({ hasText: '<script>program schedule' }).count()).toBe(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('schedule review invalidates after edits and access loss clears its private draft', async ({ page }) => {
+    const s = await fixture(page, 'policy'); await editSchedule(page);
+    await page.getByRole('button', { name: 'Review program SAP schedule', exact: true }).click();
+    await page.getByLabel('Review-period end on or after', { exact: true }).fill('2026-02-01');
+    await expect(page.getByRole('button', { name: 'Confirm program SAP schedule', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review program SAP schedule', exact: true }).click(); s.stale = true;
+    await page.getByRole('button', { name: 'Confirm program SAP schedule', exact: true }).click();
+    await expect(page.getByLabel('Program schedule name', { exact: true })).toHaveValue('Fictional <script>program schedule</script>');
+    await expect(page.getByRole('button', { name: 'Confirm program SAP schedule', exact: true })).toHaveCount(0);
+    s.denied = true; await page.getByRole('button', { name: 'Review program SAP schedule', exact: true }).click();
+    await expect(page.getByLabel('Private publication reason', { exact: true })).toHaveCount(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('automatic matching pins the publication, invalidates with scope, and retains original selection on correction', async ({ page }) => {
+    const s = await fixture(page, 'student', true, true); await measurements(page);
+    await page.getByLabel('Policy selection method', { exact: true }).selectOption('automatic');
+    await expect(page.getByLabel('Applicable SAP publication', { exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Find applicable SAP policy', exact: true }).click();
+    await page.getByLabel('Completed review period', { exact: true }).selectOption('');
+    await page.getByLabel('Completed review period', { exact: true }).selectOption(id(3));
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    expect(s.calls.filter(c => c.path.endsWith('/review/'))).toHaveLength(0);
+    await page.getByRole('button', { name: 'Find applicable SAP policy', exact: true }).click();
+    await page.getByLabel('Use recorded coursework totals', { exact: true }).check();
+    await page.getByRole('button', { name: 'Calculate recorded coursework', exact: true }).click();
+    await page.getByLabel('I verified pursuit applicability', { exact: false }).check();
+    expect(s.calls.filter(c => c.path.endsWith('/coursework/')).at(-1).data.selection_hash).toBe('b'.repeat(64));
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm SAP record', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Applied SAP progression band', exact: true }).first()).toBeVisible();
+    const posted = s.calls.find(c => c.path.endsWith('/confirm/')).data;
+    expect(posted.selection_mode).toBe('automatic'); expect(posted.selection_hash).toBe('b'.repeat(64));
+    await page.getByRole('button', { name: 'Correct SAP assessment', exact: true }).click();
+    await expect(page.getByLabel('Policy selection method', { exact: true })).toHaveValue('retained');
+    await page.getByLabel('Complete cumulative review reference', { exact: true }).fill('FICTIONAL.CORRECTED.REVIEW');
+    await page.getByLabel('I reviewed all applicable enrollment periods', { exact: false }).check();
+    await page.getByRole('button', { name: 'Calculate recorded coursework', exact: true }).click();
+    await page.getByLabel('I verified pursuit applicability', { exact: false }).check();
+    expect(s.calls.filter(c => c.path.endsWith('/coursework/')).at(-1).data.selection_mode).toBe('retained');
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional correction retaining original matching.');
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm SAP record', exact: true }).click();
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/')).at(-1).data.selection_mode).toBe('retained');
+    expect(s.errors).toEqual([]);
+});
+
+test('owners see applied standards and selection dates with no private schedule details', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 850 }); const s = await fixture(page, 'owner', false, true);
+    await page.getByRole('button', { name: 'View SAP record', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Applied SAP progression band', exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Program schedule selection', exact: true }).first()).toBeVisible();
+    expect(await page.locator('#campus-dialog').textContent()).not.toContain('Fictional program schedule');
+    expect((await new AxeBuilder({ page }).include('#campus-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(s.errors).toEqual([]);
 });

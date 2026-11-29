@@ -539,3 +539,11 @@ A **financial aid warning** is a SAP position for one named payment period under
 ### SAP coursework sources and cutoff
 
 A **recorded SAP coursework calculation** retains verified academic attempts and accepted program transfers through a selected posting-period end, with published repeat/withdrawal and grading treatment. Attempted hours, completed hours and GPA are distinct measures. It captures current facts on the actual calculation date, rather than reconstructing an earlier database state. Later corrections preserve earlier measurements and source references. See [recorded SAP coursework](sap-recorded-coursework.md).
+
+### SAP program schedule
+
+A published program-wide set of inclusive review-period-end windows, each retaining an exact SAP policy publication. Matching uses the completed period’s end, not the day a staff member evaluates it. See [SAP policy schedules](sap-policy-schedules-and-progression.md).
+
+### SAP progression band
+
+Published cumulative attempted- or completed-credit thresholds that change the applicable minimum cumulative GPA and completion pace. The base standards apply below the first boundary. Credit bands do not establish academic years. See [progression standards](sap-policy-schedules-and-progression.md#publish-progression-standards).

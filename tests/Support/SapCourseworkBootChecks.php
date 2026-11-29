@@ -22,6 +22,20 @@ $e = $workDecode($teachingPost($base . 'coursework/', $context));
 if ($e['totals']['gpa_milli'] !== 4000 || count($e['rows']) !== 1) {
     throw new RuntimeException('Actual registered coursework was not calculated.');
 }
+$courseworkFixture->sap->save(null, 0, null, [
+    'record_kind' => 'schedule', 'name' => 'Fictional source calculation schedule',
+    'program_id' => $courseworkFixture->sap->input['program_id'], 'active' => true, 'entries' => [[
+        'from' => '2026-01-01', 'through' => null,
+        'policy_id' => $courseworkFixture->sap->policy->value, 'policy_version' => 2,
+    ]],
+]);
+$match = $workDecode($teachingPost($base . 'policy-match/', $context));
+$selected = $context + ['selection_mode' => 'automatic', 'selection_hash' => $match['selection_hash']];
+$workDecode($teachingPost($base . 'coursework/', $selected));
+$selected['selection_hash'] = str_repeat('0', 64);
+if ($teachingPost($base . 'coursework/', $selected)->getStatusCode() !== 409) {
+    throw new RuntimeException('The coursework HTTP route discarded the policy selection proof.');
+}
 $data = $courseworkFixture->assessment() + ['student_id' => $context['student_id'], 'id' => null, 'version' => 0,
     'reason' => 'FICTIONAL.PRIVATE.COURSEWORK.REVIEW'];
 $r = $workDecode($teachingPost($base . 'review/', $data));

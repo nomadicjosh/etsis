@@ -45,10 +45,18 @@ final class SapRules
     }
     public static function validate(array $d): void
     {
+        if (($d['kind'] ?? null) === 'schedule') {
+            SapPolicyRules::schedule($d);
+            return;
+        }
         if (($d['kind'] ?? null) === 'policy') {
             LedgerSchema::keys($d, ['kind', 'program', ...self::POLICY,
                  ...(array_key_exists('outcomes', $d) ? ['outcomes'] : []),
-                 ...(array_key_exists('coursework', $d) ? ['coursework'] : [])]);
+                 ...(array_key_exists('coursework', $d) ? ['coursework'] : []),
+                 ...(array_key_exists('progression', $d) ? ['progression'] : [])]);
+            if (array_key_exists('progression', $d)) {
+                SapPolicyRules::progression($d['progression']);
+            }
             if (array_key_exists('coursework', $d)) {
                 SapCourseworkRules::policy($d['coursework']);
             }
@@ -87,7 +95,8 @@ final class SapRules
         }
         LedgerSchema::keys($d, ['kind', 'name', 'program', 'student_id', 'person_id', 'pursuit_id', 'term',
             'policy', 'measures', 'result', 'voided',
-            ...(array_key_exists('coursework', $d) ? ['coursework'] : [])]);
+            ...(array_key_exists('coursework', $d) ? ['coursework'] : []),
+            ...(array_key_exists('selection', $d) ? ['selection'] : [])]);
         if ($d['kind'] !== 'student' || !is_bool($d['voided'])) {
             throw new \InvalidArgumentException();
         }
@@ -115,6 +124,9 @@ final class SapRules
             throw new \InvalidArgumentException();
         }
         $m = $d['measures'];
+        if (array_key_exists('selection', $d)) {
+            SapPolicyRules::selection($d['selection'], $d);
+        }
         if (array_key_exists('coursework', $d)) {
             if (!isset($p['coursework'])) {
                 throw new \InvalidArgumentException();
@@ -166,16 +178,19 @@ final class SapRules
     }
     public static function calculate(array $p, array $m, bool $voided = false): array
     {
+        $standards = SapPolicyRules::standards($p, $m);
         // Cross multiplication avoids rounding 2/3 into a different institutional rule.
         $pace = $m['attempted_milli'] === 0 ? null :
-        $m['completed_milli'] * $p['pace_denominator'] >= $m['attempted_milli'] * $p['pace_numerator'];
-        $gpa = $m['gpa_milli'] === null ? null : $m['gpa_milli'] >= $p['minimum_gpa_milli'];
+        $m['completed_milli'] * $standards['pace_denominator'] >=
+        $m['attempted_milli'] * $standards['pace_numerator'];
+        $gpa = $m['gpa_milli'] === null ? null : $m['gpa_milli'] >= $standards['minimum_gpa_milli'];
         $maximum = ($m['attempted_milli'] + $m['remaining_milli']) * $p['maximum_denominator'] <=
         $p['program_length_milli'] * $p['maximum_numerator'];
         $status = in_array(false, [$pace, $gpa, $maximum], true) ? 'standards_not_met' :
         (in_array(null, [$pace, $gpa], true) ? 'not_evaluable' : 'standards_met');
         return ['pace_met' => $pace, 'gpa_met' => $gpa, 'timeframe_met' => $maximum,
-             'status' => $voided ? 'voided' : $status];
+             'status' => $voided ? 'voided' : $status,
+             ...isset($p['progression']) ? ['progression' => $standards] : []];
     }
     public static function transition(?array $old, array $d): void
     {
@@ -200,8 +215,11 @@ final class SapRules
                 ));
             }
         }
-        $keys = $d['kind'] === 'policy' ? ['kind', 'program', 'level', 'unit'] :
-        ['kind', 'student_id', 'person_id', 'pursuit_id', 'program', 'term'];
+        $keys = match ($d['kind']) {
+            'policy' => ['kind', 'program', 'level', 'unit'],
+            'schedule' => ['kind', 'program'],
+            default => ['kind', 'student_id', 'person_id', 'pursuit_id', 'program', 'term'],
+        };
         foreach ($keys as $key) {
             if (($old[$key] ?? null) !== $d[$key]) {
                 throw new \InvalidArgumentException(trans(

@@ -69,7 +69,8 @@ final class SapAssessmentFixture
                 ),
                 $s->clock,
                 new SqlStudentRecordRepository($s->sql)
-            )
+            ),
+            new \Domain\Aid\Service\SapPolicySelector($this->ledger)
         );
     }
     public function save(

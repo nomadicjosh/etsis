@@ -1477,6 +1477,10 @@ return static function (Psr7Router $router): void {
     $sap = \Application\Http\Controller\SapAssessmentController::class;
     $router->map(['GET'], '/sis/sap-assessments/', [$sap, 'index'])->name('sis.sap_assessments');
     $router->map(['GET'], '/sis/sap-assessments/choices/', [$sap, 'choices'])->name('sis.sap_assessments.choices');
+    $router->map(['GET'], '/sis/sap-assessments/schedule/', [$sap, 'schedule'])
+        ->name('sis.sap_assessments.schedule');
+    $router->map(['POST'], '/sis/sap-assessments/policy-match/', [$sap, 'policyMatch'])
+        ->name('sis.sap_assessments.policy_match');
     $router->map(
         ['POST'],
         '/sis/sap-assessments/coursework/',

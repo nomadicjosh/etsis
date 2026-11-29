@@ -52,7 +52,7 @@ window.createSapCoursework = function (ui) {
             ...['repeat_completed', 'repeat_gpa', 'withdrawal_gpa'].map(key => text(`${L[key]}: ${L[rules[key]]}`)),
             text(L.policy_help));
     }
-    function measurements({ form, body, student, d, voided, controls, policies, call }) {
+    function measurements({ form, body, student, d, voided, controls, policies, call, selectionValues }) {
         const enabled = check(form, L.use, !!d?.coursework), qualified = check(form, L.qualify);
         let hash = voided ? d?.coursework?.source_hash : null, revision = 0;
         const preview = node('div', { 'aria-live': 'polite' });
@@ -79,7 +79,7 @@ window.createSapCoursework = function (ui) {
             reset(); form.dispatchEvent(new Event('input', { bubbles: true }));
             const n = revision, [policy_id, version] = controls.policy.value.split(':');
             if (!policy_id || !controls.pursuit_id.value || !controls.term_id.value) throw new Error(L.choose_scope);
-            const evidence = await call(body, 'coursework/', 'POST', { student_id: student,
+            const evidence = await call(body, 'coursework/', 'POST', { ...selectionValues(), student_id: student,
                 pursuit_id: controls.pursuit_id.value, term_id: controls.term_id.value, policy_id, policy_version: Number(version) });
             if (!body.isConnected || n !== revision || !enabled.checked) return;
             hash = evidence.source_hash;

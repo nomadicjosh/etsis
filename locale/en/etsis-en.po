@@ -9650,3 +9650,213 @@ msgstr "Voided award; excluded"
 
 msgid "Withdrawal GPA treatment"
 msgstr "Withdrawal GPA treatment"
+
+msgid "A program schedule retains exact policy publications. A later policy revision does not move the schedule. Review applicability and all other SAP requirements before confirming."
+msgstr "A program schedule retains exact policy publications. A later policy revision does not move the schedule. Review applicability and all other SAP requirements before confirming."
+
+msgid "Active schedule"
+msgstr "Active schedule"
+
+msgid "Add progression band"
+msgstr "Add progression band"
+
+msgid "Add schedule period"
+msgstr "Add schedule period"
+
+msgid "Applied SAP progression band"
+msgstr "Applied SAP progression band"
+
+msgid "Applies below credits"
+msgstr "Applies below credits"
+
+msgid "Back to SAP policies"
+msgstr "Back to SAP policies"
+
+msgid "Back to program SAP schedule"
+msgstr "Back to program SAP schedule"
+
+msgid "Back to program schedules"
+msgstr "Back to program schedules"
+
+msgid "Band minimum GPA"
+msgstr "Band minimum GPA"
+
+msgid "Band pace denominator"
+msgstr "Band pace denominator"
+
+msgid "Band pace numerator"
+msgstr "Band pace numerator"
+
+msgid "Base GPA and pace apply before the first credit boundary. Each band applies from its boundary until the next. These are cumulative credit bands, not completed academic years."
+msgstr "Base GPA and pace apply before the first credit boundary. Each band applies from its boundary until the next. These are cumulative credit bands, not completed academic years."
+
+msgid "Choose a credit basis and one to twenty SAP progression bands."
+msgstr "Choose a credit basis and one to twenty SAP progression bands."
+
+msgid "Choose a current policy for this program or retain an original scheduled publication."
+msgstr "Choose a current policy for this program or retain an original scheduled publication."
+
+msgid "Choose the pursuit and completed review period first."
+msgstr "Choose the pursuit and completed review period first."
+
+msgid "Complete the review period before matching a SAP policy."
+msgstr "Complete the review period before matching a SAP policy."
+
+msgid "Confirm program SAP schedule"
+msgstr "Confirm program SAP schedule"
+
+msgid "Cumulative SAP attempted credits"
+msgstr "Cumulative SAP attempted credits"
+
+msgid "Cumulative SAP completed credits"
+msgstr "Cumulative SAP completed credits"
+
+msgid "Enable this program schedule"
+msgstr "Enable this program schedule"
+
+msgid "Find and review the applicable SAP policy before continuing."
+msgstr "Find and review the applicable SAP policy before continuing."
+
+msgid "Find applicable SAP policy"
+msgstr "Find applicable SAP policy"
+
+msgid "Keep this assessment’s original selection"
+msgstr "Keep this assessment’s original selection"
+
+msgid "Match the program schedule"
+msgstr "Match the program schedule"
+
+msgid "More policy publications"
+msgstr "More policy publications"
+
+msgid "More programs"
+msgstr "More programs"
+
+msgid "No SAP schedule period covers this review-period end. Review the schedule or select a policy manually."
+msgstr "No SAP schedule period covers this review-period end. Review the schedule or select a policy manually."
+
+msgid "No program SAP schedule has been published."
+msgstr "No program SAP schedule has been published."
+
+msgid "No upper boundary"
+msgstr "No upper boundary"
+
+msgid "Order SAP schedule periods without overlapping inclusive dates."
+msgstr "Order SAP schedule periods without overlapping inclusive dates."
+
+msgid "Policy selection method"
+msgstr "Policy selection method"
+
+msgid "Private publication reason"
+msgstr "Private publication reason"
+
+msgid "Program SAP schedules"
+msgstr "Program SAP schedules"
+
+msgid "Program schedule name"
+msgstr "Program schedule name"
+
+msgid "Program schedule selection"
+msgstr "Program schedule selection"
+
+msgid "Progression band"
+msgstr "Progression band"
+
+msgid "Progression credit basis"
+msgstr "Progression credit basis"
+
+msgid "Publish an active SAP program schedule before matching a policy."
+msgstr "Publish an active SAP program schedule before matching a policy."
+
+msgid "Publish one to twenty ordered SAP schedule periods."
+msgstr "Publish one to twenty ordered SAP schedule periods."
+
+msgid "Publish program SAP schedule"
+msgstr "Publish program SAP schedule"
+
+msgid "Publish the program-wide policy periods first. Matching uses the completed review period’s end date. Category-specific policies still require a deliberate manual selection."
+msgstr "Publish the program-wide policy periods first. Matching uses the completed review period’s end date. Category-specific policies still require a deliberate manual selection."
+
+msgid "Remove progression band"
+msgstr "Remove progression band"
+
+msgid "Remove schedule period"
+msgstr "Remove schedule period"
+
+msgid "Required completion pace"
+msgstr "Required completion pace"
+
+msgid "Required cumulative GPA"
+msgstr "Required cumulative GPA"
+
+msgid "Retain only this assessment’s original program schedule selection."
+msgstr "Retain only this assessment’s original program schedule selection."
+
+msgid "Retain the actual program schedule and applicable SAP publication."
+msgstr "Retain the actual program schedule and applicable SAP publication."
+
+msgid "Retained program schedules"
+msgstr "Retained program schedules"
+
+msgid "Retired schedule"
+msgstr "Retired schedule"
+
+msgid "Review program SAP schedule"
+msgstr "Review program SAP schedule"
+
+msgid "Review-period end on or after"
+msgstr "Review-period end on or after"
+
+msgid "Review-period end on or before (optional)"
+msgstr "Review-period end on or before (optional)"
+
+msgid "Revise program SAP schedule"
+msgstr "Revise program SAP schedule"
+
+msgid "SAP progression standards"
+msgstr "SAP progression standards"
+
+msgid "Schedule period"
+msgstr "Schedule period"
+
+msgid "Scheduled policy publication"
+msgstr "Scheduled policy publication"
+
+msgid "Select a publication manually"
+msgstr "Select a publication manually"
+
+msgid "Selection checked on"
+msgstr "Selection checked on"
+
+msgid "Sort by start date"
+msgstr "Sort by start date"
+
+msgid "Sort by starting credits"
+msgstr "Sort by starting credits"
+
+msgid "Starting credits (inclusive)"
+msgstr "Starting credits (inclusive)"
+
+msgid "The applicable SAP policy changed. Match and review it again."
+msgstr "The applicable SAP policy changed. Match and review it again."
+
+msgid "The base GPA and pace apply below the first band. Maximum timeframe stays program-wide."
+msgstr "The base GPA and pace apply below the first band. Maximum timeframe stays program-wide."
+
+msgid "The scheduled SAP policy is retired. Review the program schedule."
+msgstr "The scheduled SAP policy is retired. Review the program schedule."
+
+msgid "This SAP policy information is no longer available to your account."
+msgstr "This SAP policy information is no longer available to your account."
+
+msgid "Use credit-based progression standards"
+msgstr "Use credit-based progression standards"
+
+msgid "Use increasing positive credit boundaries, valid GPA and exact pace ratios."
+msgstr "Use increasing positive credit boundaries, valid GPA and exact pace ratios."
+
+msgid "Use nonnegative values with at most three decimal places."
+msgstr "Use nonnegative values with at most three decimal places."
+
+msgid "View program SAP schedule"
+msgstr "View program SAP schedule"

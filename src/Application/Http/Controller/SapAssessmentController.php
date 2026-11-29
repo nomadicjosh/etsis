@@ -56,12 +56,28 @@ final readonly class SapAssessmentController
     public function coursework(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json($this->service->courseworkPreview($f->id('student_id'), [
+        return $this->json($this->service->courseworkPreview($f->id('student_id'), [...$this->selection($f),
             'pursuit_id' => $f->id('pursuit_id')->value,
             'term_id' => $f->id('term_id')->value,
             'policy_id' => $f->id('policy_id')->value,
             'policy_version' => $f->integer('policy_version'),
         ]));
+    }
+
+    public function schedule(ServerRequest $request): ResponseInterface
+    {
+        $f = new FormInput($request->getQueryParams());
+        return $this->json($this->service->schedule($f->id('program_id')));
+    }
+
+    public function policyMatch(ServerRequest $request): ResponseInterface
+    {
+        $f = FormInput::from($request);
+        return $this->json($this->service->policyMatch(
+            $f->id('student_id'),
+            $f->id('pursuit_id'),
+            $f->id('term_id')
+        ));
     }
 
     private function values(FormInput $f): array
@@ -70,7 +86,8 @@ final readonly class SapAssessmentController
             return [...($f->optionalText('coursework_hash', 64) === null ? [] : [
                 'coursework_hash' => $f->text('coursework_hash', 64),
                 'source_qualified' => $f->requiredBoolean('source_qualified'),
-            ]), 'pursuit_id' => $f->id('pursuit_id')->value, 'term_id' => $f->id('term_id')->value,
+            ]), ...$this->selection($f),
+                'pursuit_id' => $f->id('pursuit_id')->value, 'term_id' => $f->id('term_id')->value,
                 'voided' => $f->requiredBoolean('voided'),
                 'policy_id' => $f->id('policy_id')->value, 'policy_version' => $f->integer('policy_version'),
                 'attempted_milli' => $f->integer('attempted_milli'),
@@ -87,6 +104,15 @@ final readonly class SapAssessmentController
                          'evaluated_on',
                          10
                      )];
+        }
+        if ($f->optionalText('record_kind', 12) === 'schedule') {
+            return ['record_kind' => 'schedule', 'program_id' => $f->id('program_id')->value,
+                'name' => $f->text('name', 120), 'active' => $f->requiredBoolean('active'),
+                'entries' => array_map(static fn(FormInput $e): array => [
+                    'from' => $e->date('from')->format('Y-m-d'),
+                    'through' => $e->requiredNullableDate('through')?->format('Y-m-d'),
+                    'policy_id' => $e->id('policy_id')->value, 'policy_version' => $e->integer('policy_version', 1, 64),
+                ], $f->items('entries', 20))];
         }
         $outcomes = $f->boolean('outcomes_enabled') ? ['outcomes' => [
             'warnings_allowed' => $f->requiredBoolean('warnings_allowed'),
@@ -105,6 +131,15 @@ final readonly class SapAssessmentController
                 'withdrawal_gpa' => $f->text('withdrawal_gpa', 20),
             ];
         }
+        if ($f->boolean('progression_enabled')) {
+            $outcomes['progression'] = ['basis' => $f->text('progression_basis', 20),
+                'bands' => array_map(static fn(FormInput $b): array => [
+                    'from_milli' => $b->integer('from_milli', 1, 10000000),
+                    'minimum_gpa_milli' => $b->integer('minimum_gpa_milli', 0, 10000),
+                    'pace_numerator' => $b->integer('pace_numerator', 1, 1000),
+                    'pace_denominator' => $b->integer('pace_denominator', 1, 1000),
+                ], $f->items('progression_bands', 20))];
+        }
         return $outcomes + ['name' => $f->text('name', 120), 'program_id' => $f->id('program_id')->value,
             'level' => $f->text('level', 16), 'unit' => $f->text('unit', 8),
             'program_length_milli' => $f->integer('program_length_milli'),
@@ -116,6 +151,14 @@ final readonly class SapAssessmentController
 
             'frequency' => $f->text('frequency', 16), 'policy_reference' => $f->text('policy_reference', 100),
             'active' => $f->requiredBoolean('active')];
+    }
+
+    private function selection(FormInput $f): array
+    {
+        return $f->optionalText('selection_mode', 12) === null ? [] : [
+            'selection_mode' => $f->text('selection_mode', 12),
+            'selection_hash' => $f->optionalText('selection_hash', 64),
+        ];
     }
 
     public function review(ServerRequest $request): ResponseInterface
