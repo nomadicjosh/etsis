@@ -2,6 +2,8 @@
 
 Maintenance pauses general access while keeping sign-in available to **current super administrators**. They can use the normal administration screens to perform maintenance. An ordinary administrator, a custom role with broad permissions, or a stale `super` value in an account/cookie does not qualify. The protected, current database role assignment is authoritative.
 
+The optional [browser operations console](operations-console.md) now provides reviewed maintenance enable/reopen controls and bounded integrity/readiness checks for current super administrators. Deployment setup selects a fixed CLI interpreter; private receipts preserve outcomes and prevent accepted retries from repeating a change. The existing CLI remains available for recovery when browser authentication or the database is unavailable.
+
 ## Enable, inspect and reopen
 
 Run commands from the project root through the configured interpreter, as the application service account. This checkout uses `/usr/local/bin/php84`; other deployments should use their configured path.
@@ -38,7 +40,7 @@ New application/background command launches return exit code **75** while mainte
 
 The exact-name recovery allowlist retains:
 
-- `sis:maintenance` and the bounded, read-only `sis:history:verify` tool;
+- `sis:maintenance`, the bounded read-only `sis:history:verify` tool and the closed `sis:operations:run` browser-operation runner;
 - the existing, console-only `sis:access:bootstrap` recovery command, which retains its own transactional/audited safeguards and refuses a new bootstrap when a super account already exists;
 - `migrate`, `migrate:check`, `migrate:status`, `migrate:up`, `migrate:down` and `migrate:rollback`;
 - command help/listing, route listing and schedule listing.

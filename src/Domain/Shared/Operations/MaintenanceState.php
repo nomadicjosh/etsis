@@ -35,6 +35,13 @@ final readonly class MaintenanceState
         return new self('unavailable', 300, null);
     }
 
+    public function revision(): string
+    {
+        return hash('sha256', json_encode([
+            $this->status, $this->retryAfter, $this->startedAt?->format('c'),
+        ], JSON_THROW_ON_ERROR));
+    }
+
     public function paused(): bool
     {
         return $this->status !== 'up';

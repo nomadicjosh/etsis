@@ -14,7 +14,8 @@ final class MaintenanceCommandPolicyTest extends TestCase
     public function testOnlyNamedRecoveryCommandsAndRealHelpBypassThePause(): void
     {
         foreach (
-            ['', 'list', 'help sis:moodle:sync', 'sis:maintenance up', 'sis:history:verify --json',
+            ['sis:operations:run --apply --operation=01K00000000000000000000001',
+            '', 'list', 'help sis:moodle:sync', 'sis:maintenance up', 'sis:history:verify --json',
             'sis:admissions:storage --mode=cache --apply',
             'sis:admissions:storage --mode=verify --apply',
             'sis:admissions:storage --mode offload --help',
@@ -29,7 +30,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
             self::assertTrue(MaintenanceCommandPolicy::permits(new StringInput($command)), $command);
         }
         foreach (
-            ['sis:admissions:storage --mode=offload --apply',
+            ['sis:operations:r --apply', 'sis:admissions:storage --mode=offload --apply',
             'sis:admissions:storage --mode offload --apply',
             'sis:admissions:stor --mode=cache --apply',
             'sis:communications:send --apply', 'sis:accounts:send-setup --apply',

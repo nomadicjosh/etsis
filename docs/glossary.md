@@ -601,3 +601,7 @@ A reviewed institutional presentation definition with its academic-level and off
 ## Encrypted document placement and offline copies
 
 A **placement receipt** identifies the exact encrypted object and version used for a private uploaded document. It is protected operational storage information, separate from an academic decision or publication version. An **offline copy** contains the same original ciphertext, checked against that receipt, so a verified backup can restore access without contacting the cloud provider. See [Private S3 documents](private-s3-documents.md).
+
+## Browser operation receipt
+
+A private encrypted record of an explicitly reviewed server maintenance or integrity operation. It keeps the original account, purpose and bounded outcome so a retry cannot repeat a maintenance change. An uncertain result requires inspection. It is separate from academic history and does not contain command output. See [Operations console](operations-console.md).

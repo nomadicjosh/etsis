@@ -90,12 +90,13 @@ final readonly class FileMaintenanceMode implements MaintenanceMode
         return MaintenanceState::down($data['retry_after'], $started);
     }
 
-    public function down(int $retryAfter = 300): MaintenanceState
+    public function down(int $retryAfter = 300, ?string $expectedRevision = null): MaintenanceState
     {
         // Validate before creating or locking any operational file.
         MaintenanceState::down($retryAfter, $this->clock->now());
-        return $this->change(function () use ($retryAfter): MaintenanceState {
+        return $this->change(function () use ($retryAfter, $expectedRevision): MaintenanceState {
             $this->safeMarker();
+            $this->expect($expectedRevision);
             $current = $this->status();
             $state = MaintenanceState::down(
                 $retryAfter,
@@ -135,16 +136,24 @@ final readonly class FileMaintenanceMode implements MaintenanceMode
         });
     }
 
-    public function up(): MaintenanceState
+    public function up(?string $expectedRevision = null): MaintenanceState
     {
-        return $this->change(function (): MaintenanceState {
+        return $this->change(function () use ($expectedRevision): MaintenanceState {
             $this->safeMarker();
+            $this->expect($expectedRevision);
             $path = $this->directory . '/down.json';
             if (file_exists($path) && !@unlink($path)) {
                 throw new RuntimeException('Maintenance state could not be removed.');
             }
             return MaintenanceState::up();
         });
+    }
+
+    private function expect(?string $revision): void
+    {
+        if ($revision !== null && !hash_equals($revision, $this->status()->revision())) {
+            throw new \Domain\Shared\Exception\ConcurrentModificationException('Review maintenance state again.');
+        }
     }
 
     private function safeMarker(): void

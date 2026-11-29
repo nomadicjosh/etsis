@@ -95,6 +95,7 @@ try {
                 'check-sap-outcomes',
                 'check-sap-assessments',
                 'check-document-storage',
+                'check-operations-console',
                 'check-transcript-layouts',
                 'check-attendance-costs',
                 'check-term-need',
@@ -593,6 +594,19 @@ try {
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/S3DocumentBootChecks.php';
             $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-operations-console') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/ConsoleOperationsFixture.php';
+            $operationsFixture = new \Tests\Support\ConsoleOperationsFixture();
+            try {
+                $httpSis = $operationsFixture->sis;
+                $httpUseConfiguredDocumentStorage = true;
+                require __DIR__ . '/SisHttpFixture.php';
+                require __DIR__ . '/OperationsConsoleBootChecks.php';
+                $status = 0;
+            } finally {
+                $operationsFixture->cleanup();
+            }
         } elseif (($argv[1] ?? '') === 'check-transcript-layouts') {
             $kernel->bootstrap();
             require_once __DIR__ . '/TranscriptFixture.php';

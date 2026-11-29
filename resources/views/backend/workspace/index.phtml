@@ -51,6 +51,9 @@ $navigation = [
         ["websitenewsletters", trans("Newsletter connections"), "envelope-plus", "sis:website:forms:integrations"],
     ],
 ];
+if ($consoleAvailable ?? false) {
+    $navigation['BUILD & EXPLORE'][] = ['operations', trans('Operations console'), 'terminal', ''];
+}
 $externalNavigation = [
     'website' => '/admin/manager',
     'websiteinbox' => '/sis/website/form-inbox/view/',
@@ -69,6 +72,8 @@ foreach ($navigation as $group => $items) {
     }
 }
 $client = [
+    'console_available' => $consoleAvailable ?? false,
+    'console_labels' => require __DIR__ . '/operations-console-labels.php',
     "section" => $section,
     "permissions" => $permissions,
     "name" => $displayName,
@@ -314,6 +319,7 @@ $client = [
         <script defer src="/assets/js/transcript-copies.js"></script>
         <script defer src="/assets/js/workspace-transcripts.js"></script>
         <script defer src="/assets/js/campus-content-audience.js"></script>
+        <script defer src="/assets/js/operations-console.js"></script>
         <script defer src="/assets/js/workspace.js"></script>
     </head>
     <body>
@@ -662,6 +668,17 @@ $client = [
                     <?php $this->insert("framework::backend/workspace/rules"); ?>
                     <?php $this->insert("framework::backend/workspace/access"); ?>
                     <?php $this->insert("framework::backend/workspace/moodle"); ?>
+                    <?php if ($consoleAvailable ?? false): ?>
+                        <section data-panel="operations" hidden aria-labelledby="operations-console-heading">
+                            <div class="page-heading">
+                                <div>
+                                    <h1 id="operations-console-heading"><?= trans_html('Operations console') ?></h1>
+                                    <p><?= trans_html('Review maintenance and integrity work before running it on the server.') ?></p>
+                                </div>
+                            </div>
+                            <div id="operations-console"></div>
+                        </section>
+                    <?php endif; ?>
                     <section data-panel="holds" hidden aria-labelledby="holds-heading">
                         <h1 id="holds-heading">Holds &amp; restrictions</h1>
                         <div id="hold-queue"></div>

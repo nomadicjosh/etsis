@@ -48,6 +48,20 @@ final class FileMaintenanceModeTest extends TestCase
         rmdir($this->root);
     }
 
+    public function testReviewedChangesCompareTheCurrentMarkerUnderItsControlLock(): void
+    {
+        $up = $this->mode->status()->revision();
+        $this->mode->down(400);
+        try {
+            $this->mode->up($up);
+            self::fail('A stale maintenance review reopened admission.');
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertSame('down', $this->mode->status()->status);
+            self::assertSame(400, $this->mode->status()->retryAfter);
+        }
+        self::assertSame('up', $this->mode->up($this->mode->status()->revision())->status);
+    }
+
     public function testStatusIsReadOnlyAndControlsPreserveTheStartWhileUpdatingRetry(): void
     {
         self::assertSame('up', $this->mode->status()->status);

@@ -184,6 +184,7 @@ return [
         \Application\Console\Commands\ExportReportsCommand::class,
         \Application\Console\Commands\ProcessAdmissionDocumentsCommand::class,
         \Application\Console\Commands\ArchiveAdmissionDocumentsCommand::class,
+        \Application\Console\Commands\RunBrowserOperationCommand::class,
         \Application\Console\Commands\SendAccountSetupCommand::class,
         \Application\Console\Commands\PruneAccountSetupCommand::class,
         \Application\Console\Commands\EmailVerificationCommand::class,

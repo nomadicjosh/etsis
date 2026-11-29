@@ -362,6 +362,7 @@ if ($path === '/admin/profile/') {
     return;
 }
 echo $loader->render('framework::backend/workspace/index', [
+    'consoleAvailable' => $path === '/admin/workspace/operations/',
     'title' => 'Fictional campus · Workspace test',
     'section' => preg_match('~^/admin/workspace/([^/]+)/?$~', (string) $path, $workspaceMatch) === 1
         ? $workspaceMatch[1] : 'overview',

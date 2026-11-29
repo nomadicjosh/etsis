@@ -19504,3 +19504,209 @@ msgstr ""
 
 msgid "through"
 msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:8
+#: resources/views/backend/workspace/index.phtml:55
+#: resources/views/backend/workspace/index.phtml:675
+msgid "Operations console"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:10
+msgid ""
+"Run one reviewed server operation at a time. Only current super "
+"administrators can use this optional console."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:13
+msgid "Maintenance"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:14
+msgid "Off"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:15
+msgid "On"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:18
+msgid ""
+"The server CLI interpreter is not configured. Ask the deployment operator to "
+"finish console setup."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:21
+msgid "Operation"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:22
+msgid "Reason for this operation"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:23
+msgid "Retry interval in seconds"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:24
+msgid "Enable maintenance"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:25
+msgid "Reopen normal access"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:26
+msgid "Check protected history"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:27
+msgid "Check document backup readiness"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:29
+msgid ""
+"History checks examine one stream and up to 100 rows per batch. Document "
+"checks use a three-second, 64 MiB, 1,000-receipt budget."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:32
+msgid "Review operation"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:33
+msgid "Reviewed operation"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:34
+msgid "Run reviewed operation"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:35
+msgid "I reviewed this operation and its effect."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:36
+msgid ""
+"Running on the server. The result will be saved even if this screen closes."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:37
+msgid "Refresh status"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:38
+msgid "Your recent operations"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:39
+msgid "You have no saved operations."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:40
+msgid "View result"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:41
+msgid "Back to operations"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:42
+msgid "Older operations"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:43
+msgid "Newer operations"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:44
+msgid "Review next history batch"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:45
+msgid "This check continues your earlier saved batch."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:46
+msgid "Outcome"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:47
+msgid "Accepted; awaiting execution"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:49
+msgid "Did not complete"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:50
+msgid "Outcome needs operator review"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:51
+msgid "Execution started; refresh to check the saved result"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:52
+msgid "Available inventory checked"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:53
+msgid "Batch limit reached; more remains"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:54
+msgid "Encrypted document copies are ready within this check"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:55
+msgid "Not verified. Inspect current state before reviewing another operation."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:56
+msgid ""
+"No final result has been recorded. Do not repeat an uncertain operation."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:58
+msgid ""
+"Maintenance pauses general access. Coordinate active workers and "
+"administrator changes before taking a backup."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:61
+msgid "Streams completed"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:62
+msgid "Events checked"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:63
+msgid "Inventory rows checked"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:64
+msgid "Receipts checked"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:65
+msgid "Receipt events checked"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:66
+msgid "Review the operation again after changing its details."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:67
+msgid "Operation result"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php:69
+msgid ""
+"Record the maintenance purpose without student details, credentials or "
+"private file paths."
+msgstr ""
+
+#: resources/views/backend/workspace/index.phtml:676
+msgid "Review maintenance and integrity work before running it on the server."
+msgstr ""

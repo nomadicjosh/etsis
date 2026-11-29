@@ -118,13 +118,13 @@ final class AccountRecoveryFixture implements MaintenanceMode
         };
     }
 
-    public function down(int $retryAfter = 300): MaintenanceState
+    public function down(int $retryAfter = 300, ?string $expectedRevision = null): MaintenanceState
     {
         $this->mode = 'down';
         return $this->status();
     }
 
-    public function up(): MaintenanceState
+    public function up(?string $expectedRevision = null): MaintenanceState
     {
         $this->mode = 'up';
         return $this->status();

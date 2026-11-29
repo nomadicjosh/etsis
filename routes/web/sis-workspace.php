@@ -74,6 +74,12 @@ return static function (Psr7Router $router): void {
     $router->get('/sis/people/{id}/notification-preferences/email/', [$notificationEmail, 'view']);
     $router->post('/sis/people/{id}/notification-preferences/email/', [$notificationEmail, 'save']);
 
+    $console = \Application\Http\Controller\OperationsConsoleController::class;
+    $router->get('/sis/operations-console/', [$console, 'listing']);
+    $router->post('/sis/operations-console/review/', [$console, 'review']);
+    $router->post('/sis/operations-console/execute/', [$console, 'execute']);
+    $router->get('/sis/operations-console/{id}/', [$console, 'show']);
+
     $website = \Application\Http\Controller\WebsitePublicationController::class;
     $router->get('/sis/website/pages/', [$website, 'pages']);
     $router->get('/sis/website/pages/{id}/', [$website, 'page']);

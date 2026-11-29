@@ -180,11 +180,11 @@ final class BackupFixture
                     new \DateTimeImmutable("2026-11-27T00:00:00Z"),
                 );
             }
-            public function down(int $retryAfter = 300): MaintenanceState
+            public function down(int $retryAfter = 300, ?string $expectedRevision = null): MaintenanceState
             {
                 return $this->status();
             }
-            public function up(): MaintenanceState
+            public function up(?string $expectedRevision = null): MaintenanceState
             {
                 return MaintenanceState::up();
             }

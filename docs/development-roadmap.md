@@ -802,7 +802,7 @@ External student-progress AI remains deferred by project direction; catalog-auth
 - [x] [Publish private transcript processing outcomes](workspace-notifications.md#private-transcript-updates): atomically coalesce accepted preparation/recorded-delivery notices by request, pin original canonical ownership, keep reviews/previews/pending cancellations silent, and preserve deletion on original accepted retries. Store no transcript, recipient or delivery evidence and add no external delivery worker or historical backfill.
 - [x] [Connect owner transcript notices and current request status](workspace-notifications.md#private-transcript-updates) across the compact workspace/portal bell: bounded indexed pages, exact revision acknowledgement, minimal owner-only detail, preserved return navigation, physical deletion and visible-only unread counts. Preserve source documents/requests/academic facts and keep settings in their person-owned editor.
 - [x] [Connect confirmed standing changes to private updates](academic-standing.md#private-standing-updates): atomic latest-per-pursuit notices for manual and confirmed GPA/load decisions and closed-pursuit corrections; strict current ownership, protected minimal detail, exact revision reading, physical deletion, indexed paging and preserved Back navigation in both bells. Keep reviews, retries and replay silent, preserve original academic facts and withhold staff evidence; add no delivery worker or historical backfill.
-- [ ] Optional secure browser console access to authorized console operations for self-hosters without SSH access.
+- [x] [Optional secure browser operations console](operations-console.md) for self-hosters: disabled-by-default current-super access, actor-bound reasoned reviews, bounded fixed-argument server execution, maintenance compare-and-set, read-only history continuation/document readiness and encrypted private results. Original retries never repeat effects; uncertain work requires inspection. Shell/SQL/schema/key/repair operations and deployment security acceptance remain outside this catalog.
 - [ ] 1098-T's for students
 - [x] [Protected SSN entry and correction on canonical person profiles](person-ssns.md): independent staff viewing/correction duties, saved last-four masks with no reveal, double-entry reviewed replacements/clearing, protected reasoned history, atomic concurrency/retries and encrypted mask-only projection in the existing journal.
 - [ ] Data Protection (if not already implemented): Use strong encryption (such as AES-256 at rest and TLS 1.2+ in transit).
@@ -908,6 +908,9 @@ retention, engine/load and institutional cutover qualification remain explicit o
 optional live-document placement milestone, including deferred clean-file transfers, exact-version
 disposal, bounded migration/cache work and complete offline backup/restore. Live destination
 qualification remains with operations acceptance.
+[Reviewed browser operations](operations-console.md) now complete the optional console milestone for
+maintenance and bounded integrity/readiness checks, with current super authority, private server
+receipts and explicit uncertainty handling. Deployment security acceptance remains separate.
 [Reviewed payment connections and clearing assets](payment-gateways.md) now complete the next substantial
 finance setup milestone, including named Stripe connections, purpose/currency routing and retained gross
 student-account receipt assignments. [Balance-limited hosted card capture](payment-capture.md) now completes

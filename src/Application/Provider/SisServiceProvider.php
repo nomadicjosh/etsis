@@ -582,6 +582,24 @@ final class SisServiceProvider extends CodefyServiceProvider
                 $config->getConfigKey('person_photos.gravatar_enabled', false) === true,
             );
         });
+        $this->codefy->delegate(\Domain\Shared\Operations\ConsolePolicy::class, function () {
+            return new \Domain\Shared\Operations\ConsolePolicy(
+                $this->codefy->configContainer->getConfigKey('operations_console.enabled', false) === true,
+            );
+        });
+        $this->codefy->delegate(\Domain\Shared\Operations\ConsoleReceiptStorage::class, function () {
+            return new \Infrastructure\Operations\PrivateConsoleReceipts(
+                $this->codefy->make(\Domain\Communications\Service\MessageCipher::class),
+                \Codefy\Framework\Helpers\storage_path('app/operations-console'),
+            );
+        });
+        $this->codefy->delegate(\Domain\Shared\Operations\ConsoleLauncher::class, function () {
+            return new \Infrastructure\Operations\PhpConsoleLauncher(
+                $this->codefy->configContainer->string('operations_console.php_binary', ''),
+                $this->codefy->basePath(),
+                \Codefy\Framework\Helpers\storage_path('app/operations-console'),
+            );
+        });
         $this->codefy->delegate(\Infrastructure\Admissions\S3DocumentStores::class, function () {
             return new \Infrastructure\Admissions\S3DocumentStores(
                 $this->codefy->configContainer->getConfigKey('admission_documents.storage', []),

@@ -439,7 +439,8 @@
     datasets.equivalencies.columns = [['External course', 'external_code'], ['Institutional course', 'course_code'], ['Credits', 'credits_milli'], ['Effective', 'starts_on']];
     datasets.sections.columns = datasets.teaching.columns = [['Section', 'code'], ['Course', 'course_code'], ['Term', 'term_code'], ['Seats', 'capacity']];
     datasets.journals.action = 'Post a journal';
-    const pageNames = { holds: 'Holds & restrictions', overview: 'Overview', forms: 'Application forms', imports: 'Import data', rules: 'Rules & audiences', access: 'Roles & access', moodle: 'Moodle integration', apply: 'Application', ...Object.fromEntries(Object.entries(datasets).map(([key, value]) => [key, value.title])) };
+    const operationsConsole = window.createOperationsConsole({ node, request, icon, task, openDrawer, labels: config.console_labels, root: $one('#operations-console') });
+    const pageNames = { operations: config.console_labels.title, holds: 'Holds & restrictions', overview: 'Overview', forms: 'Application forms', imports: 'Import data', rules: 'Rules & audiences', access: 'Roles & access', moodle: 'Moodle integration', apply: 'Application', ...Object.fromEntries(Object.entries(datasets).map(([key, value]) => [key, value.title])) };
     const catalogTabs = [['courses', 'Courses'], ['sections', 'Sections'], ['programs', 'Programs'], ['terms', 'Terms'], ['grades', 'Grade definitions']];
 
     function navigationParent(section) {
@@ -455,6 +456,7 @@
         if (!teachingStudio.canLeave()) return;
         if (dirty && current === 'forms' && section !== 'forms') { pendingNavigation = () => navigate(section, push); leaveModal.show(); return; }
         if (section !== 'moodle') moodleStudio.leave();
+        if (section !== 'operations') operationsConsole.leave();
         if (current !== section) $one('#directory-search').value = '';
         drawer.hide();
         current = section;
@@ -499,6 +501,7 @@
         else if (section === 'holds') loading = restrictionStudio.load();
         else if (section === 'access') loading = loadAccess();
         else if (section === 'moodle') loading = moodleStudio.load();
+        else if (section === 'operations' && config.console_available) loading = operationsConsole.load();
         else if (section === 'apply') loading = loadApplicantSelect();
         // Announce navigation once; a late response must not steal focus from a menu or editor.
         if (!navigationWasOpen) focusMain();

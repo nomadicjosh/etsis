@@ -18,8 +18,12 @@ use function Codefy\Framework\Helpers\view;
 
 final readonly class SisWorkspaceController
 {
-    public function __construct(private WorkspaceService $service, private Gate $gate, private Psr7Router $router)
-    {
+    public function __construct(
+        private WorkspaceService $service,
+        private Gate $gate,
+        private Psr7Router $router,
+        private \Domain\Shared\Operations\ConsoleOperationService $console
+    ) {
     }
 
     public function dashboard(): ResponseInterface
@@ -35,7 +39,7 @@ final readonly class SisWorkspaceController
             'employees', 'timesheets', 'accounts', 'journals',
             'reports', 'campaigns',
             'sharedreports', 'grades', 'teaching', 'billing', 'ledger', 'institutions', 'external', 'equivalencies',
-            'transcripts', 'portal', 'forms', 'imports', 'rules', 'access', 'moodle', 'apply'];
+            'transcripts', 'portal', 'forms', 'imports', 'rules', 'access', 'moodle', 'operations', 'apply'];
         if (!in_array($section, $sections, true)) {
             throw new InvalidArgumentException('Unknown workspace.');
         }
@@ -49,9 +53,14 @@ final readonly class SisWorkspaceController
         if ($section === 'moodle' && !in_array('sis:moodle:manage', $permissions, true)) {
             throw new AccessDeniedException('Moodle administration permission is required.');
         }
+        $consoleAvailable = $this->console->available();
+        if ($section === 'operations' && !$consoleAvailable) {
+            throw new AccessDeniedException();
+        }
         $user = $this->gate->current();
 
         return view('framework::backend/workspace/index', [
+            'consoleAvailable' => $consoleAvailable,
             'title' => 'etsis · Campus workspace', 'section' => $section, 'permissions' => $permissions,
             'loginUrl' => $this->router->url('auth.login'),
             'displayName' => is_object($user) && is_string($user->first_name ?? null) ? $user->first_name : 'there',
