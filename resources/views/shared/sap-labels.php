@@ -105,10 +105,42 @@ return [
     'policy_rules' => [
         'schedules' => trans('Program SAP schedules'),
         'schedule_help' => trans(
-            'Publish the program-wide policy periods first. Matching uses the completed ' .
-            'review period’s end date. Category-specific policies still require a ' .
-            'deliberate manual selection.'
+            'Match exact policy publications by the completed review period’s end date, ' .
+            'with optional retained catalog-cohort and recorded enrollment-load categories.'
         ),
+        'categories' => trans('Applicable student categories'),
+        'choose_category' => trans('Choose a catalog cohort or enter a load-classification code.'),
+        'changed' => trans(
+            'Recorded SAP evidence changed. Review the catalog cohort and coursework ' .
+            'before making a new outcome decision.'
+        ),
+        'applied_categories' => trans('Retained category evidence'),
+        'enable_categories' => trans('Limit this period to student categories'),
+        'cohort' => trans('Catalog cohort'),
+        'any_cohort' => trans('Any catalog cohort'),
+        'any_load' => trans('Any enrollment-load classification'),
+        'load_code' => trans('Enrollment-load classification code'),
+        'category_help' => trans(
+            'Choose a catalog cohort, enter an exact published load-classification code, or use both. ' .
+            'Blank fields accept any value. At least one category is required. ' .
+            'Overlapping dates must target distinct categories; there is no priority fallback.'
+        ),
+        'recorded_load' => trans('Recorded enrollment-load determination'),
+        'use_load' => trans('Use a recorded enrollment-load category'),
+        'load_help' => trans(
+            'Select the actual determination for this pursuit and period that your written SAP policy uses. ' .
+            'It retains its original credits and classification after later withdrawals. ' .
+            'This does not establish a federal census or attendance determination.'
+        ),
+        'load_records' => trans('Load recorded determinations'),
+        'more_loads' => trans('More recorded determinations'),
+        'no_loads' => trans(
+            'No classified determination is available on this page. ' .
+            'Record one in Enrollment load, or check more pages.'
+        ),
+        'load_date' => trans('Load determination date'),
+        'load_credits' => trans('Retained registered credits'),
+        'more_cohorts' => trans('More catalog cohorts'),
         'schedule_name' => trans('Program schedule name'),
         'active_schedule' => trans('Enable this program schedule'),
         'no_schedule' => trans('No program SAP schedule has been published.'),

@@ -76,7 +76,19 @@ final readonly class SapAssessmentController
         return $this->json($this->service->policyMatch(
             $f->id('student_id'),
             $f->id('pursuit_id'),
-            $f->id('term_id')
+            $f->id('term_id'),
+            $f->optionalId('load_id')
+        ));
+    }
+
+    public function loadChoices(ServerRequest $request): ResponseInterface
+    {
+        $f = new FormInput($request->getQueryParams());
+        return $this->json($this->service->loadChoices(
+            $f->id('student_id'),
+            $f->id('pursuit_id'),
+            $f->id('term_id'),
+            $f->optionalId('after')
         ));
     }
 
@@ -109,6 +121,10 @@ final readonly class SapAssessmentController
             return ['record_kind' => 'schedule', 'program_id' => $f->id('program_id')->value,
                 'name' => $f->text('name', 120), 'active' => $f->requiredBoolean('active'),
                 'entries' => array_map(static fn(FormInput $e): array => [
+                    ...($e->boolean('categories_enabled') ? ['categories' => [
+                        'cohort_year_id' => $e->optionalId('cohort_year_id')?->value,
+                        'load_code' => $e->optionalText('load_code', 32),
+                    ]] : []),
                     'from' => $e->date('from')->format('Y-m-d'),
                     'through' => $e->requiredNullableDate('through')?->format('Y-m-d'),
                     'policy_id' => $e->id('policy_id')->value, 'policy_version' => $e->integer('policy_version', 1, 64),
@@ -158,6 +174,8 @@ final readonly class SapAssessmentController
         return $f->optionalText('selection_mode', 12) === null ? [] : [
             'selection_mode' => $f->text('selection_mode', 12),
             'selection_hash' => $f->optionalText('selection_hash', 64),
+            ...($f->text('selection_mode', 12) === 'automatic' && $f->optionalId('load_id') !== null ?
+                ['load_id' => $f->id('load_id')->value] : []),
         ];
     }
 

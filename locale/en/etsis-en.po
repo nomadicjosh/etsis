@@ -10286,3 +10286,119 @@ msgstr "Reviewed; no effect for this year"
 
 msgid "Year being reviewed"
 msgstr "Year being reviewed"
+
+
+msgid "Any catalog cohort"
+msgstr "Any catalog cohort"
+
+
+msgid "Any enrollment-load classification"
+msgstr "Any enrollment-load classification"
+
+
+msgid "Applicable student categories"
+msgstr "Applicable student categories"
+
+
+msgid "Catalog cohort"
+msgstr "Catalog cohort"
+
+
+msgid "Choose a catalog cohort or enter a load-classification code."
+msgstr "Choose a catalog cohort or enter a load-classification code."
+
+
+msgid "Choose a catalog cohort, enter an exact published load-classification code, or use both. Blank fields accept any value. At least one category is required. Overlapping dates must target distinct categories; there is no priority fallback."
+msgstr "Choose a catalog cohort, enter an exact published load-classification code, or use both. Blank fields accept any value. At least one category is required. Overlapping dates must target distinct categories; there is no priority fallback."
+
+
+msgid "Choose the recorded enrollment-load determination required by this SAP schedule."
+msgstr "Choose the recorded enrollment-load determination required by this SAP schedule."
+
+
+msgid "Enrollment-load classification code"
+msgstr "Enrollment-load classification code"
+
+
+msgid "Limit this period to student categories"
+msgstr "Limit this period to student categories"
+
+
+msgid "Load determination date"
+msgstr "Load determination date"
+
+
+msgid "Load recorded determinations"
+msgstr "Load recorded determinations"
+
+
+msgid "Match exact policy publications by the completed review period’s end date, with optional retained catalog-cohort and recorded enrollment-load categories."
+msgstr "Match exact policy publications by the completed review period’s end date, with optional retained catalog-cohort and recorded enrollment-load categories."
+
+
+msgid "More catalog cohorts"
+msgstr "More catalog cohorts"
+
+
+msgid "More recorded determinations"
+msgstr "More recorded determinations"
+
+
+msgid "No SAP schedule period covers this review date and category. Review the schedule or select a policy manually."
+msgstr "No SAP schedule period covers this review date and category. Review the schedule or select a policy manually."
+
+
+msgid "No classified determination is available on this page. Record one in Enrollment load, or check more pages."
+msgstr "No classified determination is available on this page. Record one in Enrollment load, or check more pages."
+
+
+msgid "Order SAP schedule periods by start date; overlapping dates require disjoint categories."
+msgstr "Order SAP schedule periods by start date; overlapping dates require disjoint categories."
+
+
+msgid "Overlapping SAP periods must target different catalog cohorts or load classifications."
+msgstr "Overlapping SAP periods must target different catalog cohorts or load classifications."
+
+
+msgid "Record the pursuit’s catalog cohort before matching a cohort-specific SAP policy."
+msgstr "Record the pursuit’s catalog cohort before matching a cohort-specific SAP policy."
+
+
+msgid "Recorded SAP evidence changed. Review the catalog cohort and coursework before making a new outcome decision."
+msgstr "Recorded SAP evidence changed. Review the catalog cohort and coursework before making a new outcome decision."
+
+
+msgid "Recorded enrollment-load determination"
+msgstr "Recorded enrollment-load determination"
+
+
+msgid "Retained category evidence"
+msgstr "Retained category evidence"
+
+
+msgid "Retained registered credits"
+msgstr "Retained registered credits"
+
+
+msgid "Select the actual determination for this pursuit and period that your written SAP policy uses. It retains its original credits and classification after later withdrawals. This does not establish a federal census or attendance determination."
+msgstr "Select the actual determination for this pursuit and period that your written SAP policy uses. It retains its original credits and classification after later withdrawals. This does not establish a federal census or attendance determination."
+
+
+msgid "The recorded SAP evidence changed. Review the cohort and coursework before deciding an outcome."
+msgstr "The recorded SAP evidence changed. Review the cohort and coursework before deciding an outcome."
+
+
+msgid "This SAP schedule does not use a load determination."
+msgstr "This SAP schedule does not use a load determination."
+
+
+msgid "Use a recorded enrollment-load category"
+msgstr "Use a recorded enrollment-load category"
+
+
+msgid "Use the exact uppercase enrollment-load classification code, up to 32 characters."
+msgstr "Use the exact uppercase enrollment-load classification code, up to 32 characters."
+
+
+msgid "Verify the catalog cohort and recorded load required by the SAP schedule."
+msgstr "Verify the catalog cohort and recorded load required by the SAP schedule."

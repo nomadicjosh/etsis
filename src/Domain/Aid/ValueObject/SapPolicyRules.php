@@ -34,7 +34,11 @@ final class SapPolicyRules
         }
         $previous = null;
         foreach ($d['entries'] as $index => $entry) {
-            LedgerSchema::keys($entry, ['from', 'through', 'policy', 'policy_name']);
+            LedgerSchema::keys($entry, ['from', 'through', 'policy', 'policy_name',
+                ...(array_key_exists('categories', $entry) ? ['categories'] : [])]);
+            if (array_key_exists('categories', $entry)) {
+                SapApplicabilityRules::categories($entry['categories']);
+            }
             SapRules::text($entry['policy_name'], 120);
             SapOutcomeRules::date($entry['from']);
             if ($entry['through'] !== null) {
@@ -42,14 +46,24 @@ final class SapPolicyRules
             }
             if (
                 ($entry['through'] !== null && $entry['through'] < $entry['from']) ||
-                ($index > 0 && ($previous === null || $entry['from'] <= $previous))
+                ($index > 0 && $entry['from'] < $previous)
             ) {
                 throw new \InvalidArgumentException(trans(
-                    'Order SAP schedule periods without overlapping inclusive dates.'
+                    'Order SAP schedule periods by start date; overlapping dates require disjoint categories.'
                 ));
             }
             self::reference($entry['policy']);
-            $previous = $entry['through'];
+            foreach (array_slice($d['entries'], 0, $index) as $earlier) {
+                if (
+                    ($earlier['through'] === null || $entry['from'] <= $earlier['through']) &&
+                    SapApplicabilityRules::intersect($entry, $earlier)
+                ) {
+                    throw new \InvalidArgumentException(trans(
+                        'Overlapping SAP periods must target different catalog cohorts or load classifications.'
+                    ));
+                }
+            }
+            $previous = $entry['from'];
         }
     }
 
@@ -63,12 +77,27 @@ final class SapPolicyRules
         }
     }
 
-    public static function entry(array $d, string $periodEnd): ?array
+    public static function entry(array $d, string $periodEnd, ?array $context = null): ?array
     {
         self::schedule($d);
         SapOutcomeRules::date($periodEnd);
         foreach ($d['entries'] as $entry) {
             if ($periodEnd >= $entry['from'] && ($entry['through'] === null || $periodEnd <= $entry['through'])) {
+                foreach (['cohort' => 'cohort_year_id', 'load_code' => 'load_code'] as $key => $field) {
+                    $expected = $key === 'cohort' ? ($entry['categories'][$key]['id'] ?? null) :
+                    ($entry['categories'][$key] ?? null);
+                    if ($expected === null) {
+                        continue;
+                    }
+                    if (($context[$field] ?? null) === null) {
+                        throw new \InvalidArgumentException(trans(
+                            'Verify the catalog cohort and recorded load required by the SAP schedule.'
+                        ));
+                    }
+                    if ($context[$field] !== $expected) {
+                        continue 2;
+                    }
+                }
                 return $entry;
             }
         }
@@ -128,13 +157,21 @@ final class SapPolicyRules
 
     public static function selection(array $selection, #[\SensitiveParameter] array $assessment): void
     {
-        LedgerSchema::keys($selection, ['schedule', 'checked_on']);
+        LedgerSchema::keys($selection, ['schedule', 'checked_on',
+            ...(array_key_exists('applicability', $selection) ? ['applicability'] : [])]);
         SapOutcomeRules::date($selection['checked_on']);
+        if (array_key_exists('applicability', $selection)) {
+            SapApplicabilityRules::snapshot($selection['applicability'], $assessment, $selection['checked_on']);
+        }
         $s = $selection['schedule'];
         LedgerSchema::keys($s, ['id', 'version', 'event_id', 'definition']);
         self::reference(array_intersect_key($s, array_flip(['id', 'version', 'event_id'])));
         self::schedule($s['definition']);
-        $entry = self::entry($s['definition'], $assessment['term']['ends_on']);
+        $entry = self::entry(
+            $s['definition'],
+            $assessment['term']['ends_on'],
+            SapApplicabilityRules::context($selection['applicability'] ?? null)
+        );
         $reference = array_intersect_key($assessment['policy'], array_flip(['id', 'version', 'event_id']));
         if (
             !$s['definition']['active'] || $s['definition']['program']['id'] !== $assessment['program']['id'] ||

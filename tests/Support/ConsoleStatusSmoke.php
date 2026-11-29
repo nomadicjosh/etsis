@@ -89,6 +89,7 @@ try {
                 'check-sap-appeals',
                 'check-sap-coursework',
                 'check-sap-policies',
+                'check-sap-applicability',
                 'check-sap-outcomes',
                 'check-sap-assessments',
                 'check-attendance-costs',
@@ -502,6 +503,16 @@ try {
             $httpSis = $isirFixture->sis;
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/IsirBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-sap-applicability') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/SapApplicabilityFixture.php';
+            $applicabilityFixture = new \Tests\Support\SapApplicabilityFixture();
+            $applicabilityCohort = $applicabilityFixture->cohort();
+            $applicabilityLoad = $applicabilityFixture->load();
+            $httpSis = $applicabilityFixture->f->sap->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/SapApplicabilityBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-sap-policies') {
             $kernel->bootstrap();

@@ -7,6 +7,24 @@ window.createSapPolicies = function (ui) {
     const button = (label, run, icon = 'arrow-right') => node('button', { type: 'button', class: 'btn btn-outline-primary',
         onclick: e => task(run, e.currentTarget) }, node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
     const card = (title, ...items) => node('section', { class: 'card card-body bg-white border mb-3' }, node('h3', { class: 'h6' }, title), ...items);
+    function categories(c) {
+        if (!c) return node('div');
+        return card(L.categories, text(`${L.cohort}: ${c.cohort?.code || L.any_cohort}`),
+            text(`${L.load_code}: ${c.load_code || L.any_load}`));
+    }
+    function applicability(c) {
+        if (!c) return node('div');
+        return card(L.applied_categories, ...(c.cohort_code ? [text(`${L.cohort}: ${c.cohort_code}`)] : []),
+            ...(c.load ? [text(`${L.load_code}: ${c.load.label} (${c.load.code})`),
+                text(`${L.load_date}: ${c.load.as_of_date}`), text(`${L.load_credits}: ${decimal(c.load.credits_milli)}`)] : []));
+    }
+    function visible(s) {
+        const d = s?.load?.definition, bands = d?.policy.definition.bands;
+        const credits = d?.sources.reduce((total, row) => total + row.credits_milli, 0);
+        const classification = bands?.filter(b => b.min_credits_milli <= credits).at(-1);
+        return s ? { cohort_code: s.cohort?.catalog.year_code || null,
+            load: d ? { ...classification, as_of_date: d.as_of_date, credits_milli: credits } : null } : null;
+    }
     const check = (form, label, checked = false) => {
         const id = `sap-policy-${++serial}`, c = node('input', { id, type: 'checkbox', class: 'form-check-input', checked });
         form.append(node('div', { class: 'form-check mb-3' }, c, node('label', { class: 'form-check-label', for: id }, label))); return c;
@@ -36,9 +54,12 @@ window.createSapPolicies = function (ui) {
             text(`${L.minimum_gpa}: ${decimal(b.minimum_gpa_milli)}`), text(`${L.pace}: ${b.pace_numerator}/${b.pace_denominator}`)));
         if (d.selection) {
             const window = d.selection.window || d.selection.schedule.definition.entries.find(e =>
-                e.from <= d.term.ends_on && (e.through === null || e.through >= d.term.ends_on));
+                e.from <= d.term.ends_on && (e.through === null || e.through >= d.term.ends_on) &&
+                (!e.categories?.cohort || e.categories.cohort.id === d.selection.applicability?.cohort?.catalog.year_id) &&
+                (!e.categories?.load_code || e.categories.load_code === visible(d.selection.applicability)?.load?.code));
             wrap.append(card(L.selected, text(`${L.checked_on}: ${d.selection.checked_on}`),
-                text(`${L.from_date}: ${window.from}`), text(`${L.through_date}: ${window.through || L.unbounded}`)));
+                text(`${L.from_date}: ${window.from}`), text(`${L.through_date}: ${window.through || L.unbounded}`),
+                applicability(d.selection.categories || visible(d.selection.applicability))));
         }
         return wrap;
     }
@@ -88,39 +109,71 @@ window.createSapPolicies = function (ui) {
             .map(value => ({ value, label: L[value] })), d?.selection ? 'retained' : 'manual');
         let hash = null, generation = 0;
         const note = node('div', { 'aria-live': 'polite' });
+        const loadBox = card(L.recorded_load, text(L.load_help));
+        const useLoad = check(loadBox, L.use_load), loadControls = node('div'); loadBox.append(loadControls);
+        const load = select(loadControls, L.recorded_load, [], '');
+        let loadGeneration = 0, loadNext = null;
+        const loadNote = node('p', { role: 'status', class: 'small text-body-secondary' });
+        const loadMore = button(L.more_loads, () => fetchLoads(loadNext), 'chevron-right');
+        async function fetchLoads(after = null) {
+            if (!controls.pursuit_id.value || !controls.term_id.value) throw new Error(L.choose_scope);
+            const n = ++loadGeneration;
+            const query = new URLSearchParams({ student_id: student, pursuit_id: controls.pursuit_id.value, term_id: controls.term_id.value });
+            if (after) query.set('after', after);
+            const r = await call(body, `load-choices/?${query}`);
+            if (!body.isConnected || n !== loadGeneration || mode.value !== 'automatic' || !useLoad.checked) return;
+            if (!after) load.replaceChildren(node('option', { value: '' }, L.choose));
+            for (const v of r.items) load.append(node('option', { value: v.id },
+                `${v.as_of_date} · ${v.classification.label} (${v.classification.code}) · ${decimal(v.credits_milli)}`));
+            loadNext = r.next_after; loadMore.hidden = !loadNext; loadNote.textContent = load.options.length < 2 ? L.no_loads : L.load_help;
+            hash = null; note.replaceChildren(); changed(form);
+        }
+        loadControls.append(button(L.load_records, () => fetchLoads(), 'arrow-clockwise'), loadMore, loadNote); loadMore.hidden = true;
+        const invalidateLoad = () => { ++loadGeneration; load.replaceChildren(node('option', { value: '' }, L.choose));
+            loadNext = null; loadMore.hidden = true; loadNote.textContent = ''; };
         const match = button(L.match, async () => {
             const n = ++generation; hash = null; note.replaceChildren(); changed(form);
             if (!controls.pursuit_id.value || !controls.term_id.value) throw new Error(L.choose_scope);
             const r = await call(body, 'policy-match/', 'POST', { student_id: student,
-                pursuit_id: controls.pursuit_id.value, term_id: controls.term_id.value });
+                pursuit_id: controls.pursuit_id.value, term_id: controls.term_id.value,
+                ...(useLoad.checked && load.value ? { load_id: load.value } : {}) });
             if (!body.isConnected || n !== generation || mode.value !== 'automatic') return;
             const p = r.policy, key = `${p.id}:${p.version}`; policies.set(key, p);
             if (![...controls.policy.options].some(o => o.value === key)) controls.policy.append(node('option', { value: key }, `${p.definition.program.code} · ${p.definition.name} · ${p.version}`));
             controls.policy.value = key; controls.policy.dispatchEvent(new Event('change', { bubbles: true })); hash = r.selection_hash;
-            note.append(card(L.selected, text(p.definition.name), text(`${L.from_date}: ${r.window.from}`), text(`${L.through_date}: ${r.window.through || L.unbounded}`)));
+            note.append(card(L.selected, text(p.definition.name), text(`${L.from_date}: ${r.window.from}`), text(`${L.through_date}: ${r.window.through || L.unbounded}`),
+                applicability(visible(r.applicability))));
         }, 'calendar-check');
         function sync(reset = true) {
             if (reset) { ++generation; hash = null; note.replaceChildren(); }
             controls.policy.disabled = voided || mode.value !== 'manual'; match.hidden = voided || mode.value !== 'automatic'; mode.disabled = voided;
+            loadBox.hidden = voided || mode.value !== 'automatic' || !ui.can('sis:load:determine');
+            loadControls.hidden = !useLoad.checked; load.disabled = loadBox.hidden || !useLoad.checked;
+            load.required = !load.disabled;
             if (mode.value === 'retained') { controls.policy.value = `${d.policy.id}:${d.policy.version}`;
-                if (reset) controls.policy.dispatchEvent(new Event('change', { bubbles: true })); }
+                if (reset) controls.policy.dispatchEvent(new Event('change', { bubbles: true }));
+                if (d.selection.applicability) note.replaceChildren(applicability(visible(d.selection.applicability))); }
         }
         for (const key of ['pursuit_id', 'term_id']) controls[key].addEventListener?.('change', () => {
+            invalidateLoad();
             ++generation; hash = null; note.replaceChildren(); if (mode.value === 'automatic') controls.policy.value = '';
         });
         controls.policy.addEventListener('change', () => { hash = null; note.replaceChildren(); ++generation; });
-        mode.addEventListener('change', () => sync());
-        form.append(match, note, text(L.selection_help)); sync(false);
+        useLoad.addEventListener('change', () => { invalidateLoad(); sync(); changed(form); });
+        load.addEventListener('change', () => { ++generation; hash = null; note.replaceChildren(); changed(form); });
+        mode.addEventListener('change', () => { invalidateLoad(); sync(); });
+        form.append(loadBox, match, note, text(L.selection_help)); sync(false);
         return () => {
             if (mode.value === 'manual') return {};
             if (mode.value === 'retained') return { selection_mode: 'retained', selection_hash: null };
             if (!hash) throw new Error(L.match_first);
-            return { selection_mode: 'automatic', selection_hash: hash };
+            return { selection_mode: 'automatic', selection_hash: hash,
+                ...(useLoad.checked && load.value ? { load_id: load.value } : {}) };
         };
     }
     function scheduleDetails(d) {
         return card(d.name, text(d.active ? L.active : L.retired), ...d.entries.map(e => card(e.policy_name,
-            text(`${L.publication}: ${e.policy.version}`), text(`${L.from_date}: ${e.from}`), text(`${L.through_date}: ${e.through || L.unbounded}`))));
+            text(`${L.publication}: ${e.policy.version}`), text(`${L.from_date}: ${e.from}`), text(`${L.through_date}: ${e.through || L.unbounded}`), categories(e.categories))));
     }
     async function programs(back, after = null) {
         const body = ui.open(L.schedules); body.append(button(L.back_policies, back, 'arrow-left'), text(L.schedule_help));
@@ -150,8 +203,20 @@ window.createSapPolicies = function (ui) {
             target.append(node('div', { class: 'mb-3' }, node('label', { class: 'form-label', for: id }, label), c)); return c;
         }
         const name = field(form, L.schedule_name, old.definition?.name || ''), active = check(form, L.active_schedule, old.definition?.active ?? true);
-        const rows = [], available = new Map(), container = node('div');
+        const rows = [], available = new Map(), cohorts = new Map(), container = node('div');
         for (const e of old.definition?.entries || []) available.set(`${e.policy.id}:${e.policy.version}`, { name: e.policy_name });
+        for (const e of old.definition?.entries || []) if (e.categories?.cohort) cohorts.set(e.categories.cohort.id, e.categories.cohort.code);
+        function fillCohorts(c) {
+            const value = c.value; c.replaceChildren(node('option', { value: '' }, L.any_cohort));
+            for (const [id, code] of cohorts) c.append(node('option', { value: id }, code)); c.value = value;
+        }
+        async function loadCohorts(after = null) {
+            const r = await call(body, `choices/?kind=cohorts${after ? `&after=${encodeURIComponent(after)}` : ''}`);
+            if (!body.isConnected) return;
+            for (const c of r.items) cohorts.set(c.id, c.code);
+            for (const row of rows) fillCohorts(row.cohort);
+            if (r.next_after) { const more = button(L.more_cohorts, async () => { await loadCohorts(r.next_after); more.remove(); }); form.append(more); }
+        }
         function fill(c) { const value = c.value; c.replaceChildren(node('option', { value: '' }, L.choose));
             for (const [key, p] of available) c.append(node('option', { value: key }, `${p.name} · ${key.split(':')[1]}`)); c.value = value; }
         async function load(after = null) {
@@ -160,7 +225,7 @@ window.createSapPolicies = function (ui) {
             for (const row of rows) fill(row.policy);
             if (r.next_after) { const more = button(L.more_policies, async () => { await load(r.next_after); more.remove(); }); form.append(more); }
         }
-        await load(); form.append(container);
+        await load(); await loadCohorts(); form.append(container);
         function sync() { rows.forEach((r, i) => { r.title.textContent = `${L.period} ${i + 1}`; r.remove.setAttribute('aria-label', `${L.remove_period} ${i + 1}`); }); addButton.disabled = rows.length >= 20; }
         function add(e = {}) {
             if (rows.length >= 20) return;
@@ -168,7 +233,15 @@ window.createSapPolicies = function (ui) {
             const from = field(box, L.from_date, e.from || '', 'date'), through = field(box, L.through_date, e.through || '', 'date', false);
             const id = `sap-schedule-${++serial}`, policy = node('select', { id, class: 'form-select', required: true }); fill(policy); policy.value = e.policy ? `${e.policy.id}:${e.policy.version}` : '';
             box.append(node('div', { class: 'mb-3' }, node('label', { class: 'form-label', for: id }, L.policy), policy));
-            const row = { box, title, from, through, policy }; row.remove = button(L.remove_period, () => { rows.splice(rows.indexOf(row), 1); box.remove(); sync(); changed(form); }, 'trash');
+            const enabled = check(box, L.enable_categories, !!e.categories), categoryBox = node('div'); box.append(categoryBox);
+            categoryBox.append(text(L.category_help));
+            const cohortId = `sap-schedule-${++serial}`, cohort = node('select', { id: cohortId, class: 'form-select' }); fillCohorts(cohort); cohort.value = e.categories?.cohort?.id || '';
+            categoryBox.append(node('div', { class: 'mb-3' }, node('label', { class: 'form-label', for: cohortId }, L.cohort), cohort));
+            const code = field(categoryBox, L.load_code, e.categories?.load_code || '', 'text', false);
+            code.maxLength = 32; code.pattern = '[A-Z0-9][A-Z0-9_.\\/\\-]{0,31}';
+            const categorySync = () => { categoryBox.hidden = !enabled.checked; cohort.disabled = code.disabled = !enabled.checked; };
+            enabled.addEventListener('change', categorySync); categorySync();
+            const row = { box, title, from, through, policy, enabled, cohort, code }; row.remove = button(L.remove_period, () => { rows.splice(rows.indexOf(row), 1); box.remove(); sync(); changed(form); }, 'trash');
             row.remove.className = 'btn btn-outline-danger'; box.append(row.remove); rows.push(row); container.append(box); sync();
         }
         const addButton = button(L.add_period, () => { add(); changed(form); }, 'plus-circle');
@@ -186,7 +259,11 @@ window.createSapPolicies = function (ui) {
                 if (!rows.length) throw new Error(L.add_period);
                 const data = { id: old.id, version: old.version, record_kind: 'schedule', student_id: null,
                     program_id: old.program.id, name: name.value, active: active.checked, reason: reason.value,
-                    entries: rows.map(r => { const [policy_id, version] = r.policy.value.split(':'); return {
+                    entries: rows.map(r => { const [policy_id, version] = r.policy.value.split(':');
+                        if (r.enabled.checked && !r.cohort.value && !r.code.value) throw new Error(L.choose_category);
+                        return {
+                        categories_enabled: r.enabled.checked, ...(r.enabled.checked ? { cohort_year_id: r.cohort.value || null,
+                            load_code: r.code.value || null } : {}),
                         from: r.from.value, through: r.through.value || null, policy_id, policy_version: Number(version) }; }) };
                 const n = ++generation; review.replaceChildren(); const result = await call(body, 'review/', 'POST', data);
                 if (!body.isConnected || n !== generation) return;

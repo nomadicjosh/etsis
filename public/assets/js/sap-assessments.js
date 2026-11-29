@@ -63,7 +63,7 @@ window.createSapAssessments = function (ui) {
         if (d.kind === 'schedule') return policyStudio.schedule(d.program, back);
         const again = () => show(id, back);
         body.append(details(d));
-        if (r.coursework_current === false) body.append(node('p', { class: 'alert alert-warning', role: 'status' }, L.coursework.changed));
+        if (r.sources_current === false) body.append(node('p', { class: 'alert alert-warning', role: 'status' }, L.policy_rules.changed));
         if (outcomeStudio && d.kind === 'student') body.append(button(L.outcomes.title, () => outcomeStudio.list(d.student_id || ui.student, again), 'journal-check'));
         if (ui.staff) {
             if (allowed(d.kind === 'policy' ? 'sis:aid:sap:manage' : 'sis:aid:sap:evaluate')) body.append(button(

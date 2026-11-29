@@ -70,7 +70,16 @@ final class SapAssessmentFixture
                 $s->clock,
                 new SqlStudentRecordRepository($s->sql)
             ),
-            new \Domain\Aid\Service\SapPolicySelector($this->ledger)
+            new \Domain\Aid\Service\SapPolicySelector($this->ledger, new \Domain\Aid\Service\SapApplicability(
+                new \Infrastructure\Persistence\Repository\SqlAcademicCalendarRepository($s->sql),
+                $s->programStatusLedger(),
+                new \Domain\Student\Service\LoadDeterminationLedger(
+                    new \Infrastructure\Persistence\Repository\SqlLoadDeterminationRepository($s->sql),
+                    \EventStoreFixture::history($s->connection->queryBuilder())
+                ),
+                new \Infrastructure\Persistence\Repository\SqlLoadDeterminationRepository($s->sql),
+                $s->clock
+            ))
         );
     }
     public function save(

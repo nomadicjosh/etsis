@@ -57,6 +57,7 @@ final readonly class SqlSapAssessmentRepository implements SapAssessmentReposito
     {
         $table = match ($kind) {
             'programs' => 'sis_programs', 'terms' => 'sis_terms', 'pursuits' => 'sis_student_programs',
+            'cohorts' => 'sis_academic_years',
             default => throw new \InvalidArgumentException(),
         };
         if (($kind === 'pursuits') !== ($student !== null)) {

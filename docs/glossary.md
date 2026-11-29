@@ -542,7 +542,11 @@ A **recorded SAP coursework calculation** retains verified academic attempts and
 
 ### SAP program schedule
 
-A published program-wide set of inclusive review-period-end windows, each retaining an exact SAP policy publication. Matching uses the completed period’s end, not the day a staff member evaluates it. See [SAP policy schedules](sap-policy-schedules-and-progression.md).
+A published program set of inclusive review-period-end windows, optionally limited to retained catalog cohorts and recorded enrollment-load codes, each retaining an exact SAP policy publication. Overlapping windows must target disjoint categories; missing evidence has no fallback. Matching uses the completed period’s end, not the day a staff member evaluates it. See [SAP policy schedules](sap-policy-schedules-and-progression.md).
+
+### SAP category evidence
+
+The genuine assigned catalog cohort and explicitly selected recorded enrollment-load determination used to match a SAP policy. The cohort identifies the retained curriculum year, not elapsed attendance. A load record retains its original classification after later withdrawals; staff choose the appropriate actual record under the institution's policy. Neither supplies a federal census or second-year qualification. See [SAP applicability](sap-policy-schedules-and-progression.md#match-catalog-cohorts-and-recorded-load-categories).
 
 ### SAP progression band
 

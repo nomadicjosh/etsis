@@ -4,18 +4,20 @@ declare(strict_types=1);
 
 namespace Domain\Aid\Service;
 
+use Domain\Aid\ValueObject\SapApplicabilityRules;
 use Domain\Aid\ValueObject\SapPolicyRules;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\StudentProgram;
 
 use function Codefy\Framework\Helpers\trans;
 
 /** Internal immutable schedule reader; the assessment coordinator authorizes and holds the transaction. */
 final readonly class SapPolicySelector
 {
-    public function __construct(private SapAssessmentLedger $ledger)
+    public function __construct(private SapAssessmentLedger $ledger, public SapApplicability $applicability)
     {
     }
 
@@ -37,8 +39,9 @@ final readonly class SapPolicySelector
         }
     }
 
-    public function match(EntityId $program, array $term): array
+    public function match(StudentProgram $pursuit, array $term, ?EntityId $load = null): array
     {
+        $program = $pursuit->programId;
         $budget = SapCourseworkService::budget();
         $r = $this->ledger->load(SapPolicyRules::scheduleId($program), $budget);
         if ($r !== null && $r['definition']['kind'] !== 'schedule') {
@@ -50,10 +53,11 @@ final readonly class SapPolicySelector
             ));
         }
         $this->verifySchedule($r['definition'], $budget);
-        $entry = SapPolicyRules::entry($r['definition'], $term['ends_on']);
+        $categories = $this->applicability->collect($r['definition'], $pursuit, $term, $load, $budget);
+        $entry = SapPolicyRules::entry($r['definition'], $term['ends_on'], SapApplicabilityRules::context($categories));
         if ($entry === null) {
             throw new \InvalidArgumentException(trans(
-                'No SAP schedule period covers this review-period end. Review the schedule or ' .
+                'No SAP schedule period covers this review date and category. Review the schedule or ' .
                 'select a policy manually.'
             ));
         }
@@ -69,7 +73,9 @@ final readonly class SapPolicySelector
             'definition' => $r['definition']];
         return ['policy' => ['id' => $p['id'], 'version' => $pub['version'], 'definition' => $pub['definition']],
             'schedule' => $snapshot, 'window' => ['from' => $entry['from'], 'through' => $entry['through']],
-            'selection_hash' => LedgerSchema::hash([$snapshot, $term, $entry['policy'], $p['version']])];
+            ...($categories === null ? [] : ['applicability' => $categories]),
+            'selection_hash' => LedgerSchema::hash([$snapshot, $term, $entry['policy'], $p['version'],
+                ...($categories === null ? [] : [$categories])])];
     }
 
     public function publication(EntityId $program, ?array $old, array $input): array
@@ -81,7 +87,8 @@ final readonly class SapPolicySelector
         $loaded = [];
         $entries = $basis = [];
         foreach ($input as $entry) {
-            LedgerSchema::keys($entry, ['from', 'through', 'policy_id', 'policy_version']);
+            LedgerSchema::keys($entry, ['from', 'through', 'policy_id', 'policy_version',
+                ...(array_key_exists('categories', $entry) ? ['categories'] : [])]);
             $p = $loaded[$entry['policy_id']] ??= $this->ledger->load(new EntityId($entry['policy_id']), $budget);
             $pub = $p['history'][$entry['policy_version'] - 1] ?? throw new \InvalidArgumentException();
             $ref = ['id' => $p['id'], 'version' => $pub['version'], 'event_id' => $pub['event_id']];
@@ -97,9 +104,23 @@ final readonly class SapPolicySelector
                     'publication.'
                 ));
             }
-            $entries[] = ['from' => $entry['from'], 'through' => $entry['through'], 'policy' => $ref,
+            $categories = [];
+            if (array_key_exists('categories', $entry)) {
+                $categories = ['categories' => $this->applicability->categories($entry['categories'])];
+                foreach ($old['entries'] ?? [] as $earlier) {
+                    $c = $earlier['categories'] ?? null;
+                    if (
+                        $c !== null && ($c['cohort']['id'] ?? null) === $entry['categories']['cohort_year_id'] &&
+                        $c['load_code'] === $entry['categories']['load_code']
+                    ) {
+                        $categories = ['categories' => $c];
+                        break;
+                    }
+                }
+            }
+            $entries[] = $categories + ['from' => $entry['from'], 'through' => $entry['through'], 'policy' => $ref,
                 'policy_name' => $pub['definition']['name']];
-            $basis[] = [$ref, $p['version']];
+            $basis[] = [$ref, $p['version'], ...($categories === [] ? [] : [$categories])];
         }
         return [$entries, $basis];
     }

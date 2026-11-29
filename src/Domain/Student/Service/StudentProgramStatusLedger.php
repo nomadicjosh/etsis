@@ -215,6 +215,29 @@ final readonly class StudentProgramStatusLedger
             "earlier_history_unknown" => $root->cohortEarlierUnknown($loaded["binding"]["version"] ?? -1),
         ];
     }
+
+    /** A genuine recorded cohort at an actual stream position, independent of later cohort decisions. */
+    public function recordedCohort(
+        StudentProgram $assignment,
+        ?int $position = null,
+        ?HistoryReadBudget $budget = null,
+    ): array {
+        $loaded = $this->load($assignment, budget: $budget, cohortPosition: $position);
+        $source = $loaded['cohort_source'];
+        if ($source === null || $source['catalog'] === null) {
+            throw new \InvalidArgumentException(\Codefy\Framework\Helpers\trans(
+                'Record the pursuit’s catalog cohort before matching a cohort-specific SAP policy.'
+            ));
+        }
+        if ($position === null) {
+            foreach ($source['catalog'] as $field => $value) {
+                if (($loaded['catalog'][$field] ?? null) !== $value) {
+                    throw new CorruptHistoryException();
+                }
+            }
+        }
+        return $source;
+    }
     /** @param array<string,mixed> $catalog
      * @return array<string,mixed>
      */
@@ -430,15 +453,22 @@ final readonly class StudentProgramStatusLedger
         ?EntityId $operation = null,
         ?EntityId $actor = null,
         ?HistoryReadBudget $budget = null,
+        ?int $cohortPosition = null,
     ): array {
         $budget ??= new HistoryReadBudget();
         $root = StudentProgramStatus::root(new StudentProgramStatusId($assignment->id->value));
         $cursor = null;
         $receipt = null;
+        $cohortSource = null;
         do {
             $page = $budget->page($this->history, $this->stream($assignment->id), $cursor);
             foreach ($page->events as $stored) {
                 $root->acceptHistorical($stored->event);
+                if ($cohortPosition === null || $cohortPosition === $root->playhead()) {
+                    $recorded = $root->cohort() ?? ($root->assignmentSource()['cohort'] ?? null);
+                    $cohortSource = ['position' => $root->playhead(), 'catalog' => $recorded === null ? null :
+                        array_intersect_key($recorded, array_flip(['catalog_id', 'year_id', 'year_code', 'revision']))];
+                }
                 if (
                     ($stored->event instanceof StudentProgramStatusWasChanged ||
                         $stored->event instanceof StudentProgramWasReplaced ||
@@ -518,7 +548,8 @@ final readonly class StudentProgramStatusLedger
                 }
             }
         }
-        return ["root" => $root, "receipt" => $receipt, "binding" => $binding, "catalog" => $catalog];
+        return ["root" => $root, "receipt" => $receipt, "binding" => $binding, "catalog" => $catalog,
+            'cohort_source' => $cohortSource];
     }
     /** @return array<string,mixed> */
     private function cohortResult(StudentProgramStatus $root, EntityId $operation, string $at): array

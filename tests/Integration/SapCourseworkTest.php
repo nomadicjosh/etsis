@@ -34,7 +34,7 @@ final class SapCourseworkTest extends TestCase
         self::assertTrue($f->sap->service->recordedSourcesCurrent($r['definition']));
         self::assertSame($money, [$s->sql->rows('sis_journals'), $s->sql->rows('sis_student_accounts')]);
         $s->clock->time = $s->clock->time->modify('+1 day');
-        self::assertTrue($f->sap->service->show($id)['coursework_current']);
+        self::assertTrue($f->sap->service->show($id)['sources_current']);
         $f->sap->aid->asOwner();
         $owner = json_encode($f->sap->service->show($id, 'owner'), JSON_THROW_ON_ERROR);
         self::assertStringNotContainsString('source_hash', $owner);
@@ -130,11 +130,11 @@ final class SapCourseworkTest extends TestCase
         $id = new EntityId($f->sap->save(null, 0, $student, $f->assessment())['id']);
         $f->grade('A', 2);
         $old = $f->sap->service->show($id);
-        self::assertFalse($old['coursework_current']);
+        self::assertFalse($old['sources_current']);
         self::assertSame(0, $old['definition']['measures']['gpa_milli']);
         $f->sap->save($id, 1, $student, $f->assessment());
         $new = $f->sap->service->show($id);
-        self::assertTrue($new['coursework_current']);
+        self::assertTrue($new['sources_current']);
         self::assertSame(0, $new['history'][0]['definition']['measures']['gpa_milli']);
         self::assertSame(4000, $new['definition']['measures']['gpa_milli']);
     }

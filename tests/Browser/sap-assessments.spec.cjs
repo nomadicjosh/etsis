@@ -25,7 +25,8 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
         const measures = Object.fromEntries(['attempted_milli', 'completed_milli', 'remaining_milli', 'gpa_milli', 'evaluated_on', 'complete_review', 'evidence_reference'].map(k => [k, data[k]]));
         return { kind: 'student', voided: data.voided || false, name: policy.definition.name, program, term, student_id: student.id, pursuit_id: id(5),
             policy: { id: policy.id, version: 1, definition: policy.definition }, measures,
-            ...((data.selection_mode === 'automatic' || data.selection_mode === 'retained' || extended) ? { selection: { checked_on: '2026-12-21', schedule: s.schedule || schedule } } : {}),
+            ...((data.selection_mode === 'automatic' || data.selection_mode === 'retained' || extended) ? { selection: { checked_on: '2026-12-21', schedule: s.schedule || schedule,
+                ...(s.applicability ? { applicability: s.applicability } : {}) } } : {}),
             ...(data.coursework_hash ? { coursework: evidence } : {}),
             result: { status: data.voided ? 'voided' : 'standards_met', gpa_met: true, pace_met: true, timeframe_met: true, ...(policy.definition.progression ? { progression: { ...policy.definition.progression.bands[0], until_milli: null, basis: 'attempted_milli', credits_milli: measures.attempted_milli } } : {}) } };
     }
@@ -56,14 +57,19 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
         if (path.includes('/sap-assessments/')) {
             if (s.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
             if (path.endsWith('/choices/')) {
-                result.items = u.searchParams.get('kind') === 'terms' ? [term] : u.searchParams.get('kind') === 'programs' ? [program] : [{ id: id(5), program_id: program.id, program, status: 'active' }];
+                result.items = u.searchParams.get('kind') === 'terms' ? [term] : u.searchParams.get('kind') === 'programs' ? [program] :
+                    u.searchParams.get('kind') === 'cohorts' ? [{ id: id(17), code: '2026-2027' }] : [{ id: id(5), program_id: program.id, program, status: 'active' }];
             } else if (path.endsWith('/schedule/')) result = s.schedule || { id: schedule.id, version: 0, program, definition: null, history: [] };
-            else if (path.endsWith('/policy-match/')) result = { policy, schedule: s.schedule || schedule, window: { from: '2026-01-01', through: null }, selection_hash: 'b'.repeat(64) };
+            else if (path.endsWith('/load-choices/')) result = { items: [{ id: id(18), as_of_date: '2026-08-10', credits_milli: 3000,
+                classification: { code: 'FULL', label: 'Full time' } }], next_after: null };
+            else if (path.endsWith('/policy-match/')) result = { policy, schedule: s.schedule || schedule, window: { from: '2026-01-01', through: null }, selection_hash: 'b'.repeat(64),
+                ...(s.applicability ? { applicability: s.applicability } : {}) };
             else if (path.endsWith('/coursework/')) result = evidence;
             else if (path.endsWith('/review/')) {
                 s.proposal = data.student_id ? studentDefinition(data) : { ...policy.definition, ...data, kind: 'policy', program };
                 if (data.record_kind === 'schedule') s.proposal = { kind: 'schedule', program, name: data.name, active: data.active,
-                    entries: data.entries.map(e => ({ from: e.from, through: e.through, policy: { id: e.policy_id, version: e.policy_version, event_id: id(16) }, policy_name: policy.definition.name })) };
+                    entries: data.entries.map(e => ({ from: e.from, through: e.through, policy: { id: e.policy_id, version: e.policy_version, event_id: id(16) }, policy_name: policy.definition.name,
+                        ...(e.categories_enabled ? { categories: { cohort: e.cohort_year_id ? { id: e.cohort_year_id, code: '2026-2027' } : null, load_code: e.load_code } } : {}) })) };
                 if (!data.student_id && data.progression_enabled) s.proposal.progression = { basis: data.progression_basis, bands: data.progression_bands };
                 if (!data.student_id && data.coursework_enabled) s.proposal.coursework = { repeat_completed: data.repeat_completed,
                     repeat_gpa: data.repeat_gpa, withdrawal_gpa: data.withdrawal_gpa };
@@ -364,5 +370,63 @@ test('owners see applied standards and selection dates with no private schedule 
     expect(await page.locator('#campus-dialog').textContent()).not.toContain('Fictional program schedule');
     expect((await new AxeBuilder({ page }).include('#campus-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+test('category schedule cards retain cohort and load selectors with keyboard review and proof invalidation', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const s = await fixture(page, 'policy'); await editSchedule(page);
+    await page.getByLabel('Limit this period to student categories', { exact: true }).check();
+    await page.getByLabel('Catalog cohort', { exact: true }).selectOption(id(17));
+    await page.getByLabel('Enrollment-load classification code', { exact: true }).fill('FULL');
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.ETSIS_CATEGORY_SCREENSHOT) await page.screenshot({ path: process.env.ETSIS_CATEGORY_SCREENSHOT });
+    const review = page.getByRole('button', { name: 'Review program SAP schedule', exact: true });
+    await review.focus(); await page.keyboard.press('Enter');
+    await expect(page.getByText('Catalog cohort: 2026-2027', { exact: true })).toBeVisible();
+    await page.getByLabel('Enrollment-load classification code', { exact: true }).fill('PART');
+    await expect(page.getByRole('button', { name: 'Confirm program SAP schedule', exact: true })).toHaveCount(0);
+    await review.click(); await page.getByRole('button', { name: 'Confirm program SAP schedule', exact: true }).click();
+    const posted = s.calls.filter(c => c.path.endsWith('/confirm/')).at(-1).data.entries[0];
+    expect(posted.categories_enabled).toBe(true); expect(posted.cohort_year_id).toBe(id(17)); expect(posted.load_code).toBe('PART');
+    await expect(page.getByText('Enrollment-load classification code: PART', { exact: true })).toBeVisible();
+    expect(s.errors).toEqual([]);
+});
+
+test('recorded load choices bind an automatic match and scope changes clear the evidence', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 1000 });
+    const s = await fixture(page);
+    s.applicability = { cohort: { position: 1, catalog: { catalog_id: id(19), year_id: id(17), year_code: '2026-2027', revision: 1 } },
+        load: { id: id(18), event_id: id(20), definition: { as_of_date: '2026-08-10',
+            policy: { definition: { bands: [{ code: 'FULL', label: 'Full time', min_credits_milli: 0 }] } }, sources: [{ credits_milli: 3000 }] } } };
+    await measurements(page);
+    await page.getByLabel('Policy selection method', { exact: true }).selectOption('automatic');
+    await page.getByLabel('Use a recorded enrollment-load category', { exact: true }).check();
+    await page.getByRole('button', { name: 'Load recorded determinations', exact: true }).click();
+    const load = page.getByLabel('Recorded enrollment-load determination', { exact: true });
+    await load.selectOption(id(18));
+    await page.getByRole('button', { name: 'Find applicable SAP policy', exact: true }).click();
+    await expect(page.getByText('Load determination date: 2026-08-10', { exact: true })).toBeVisible();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    await load.selectOption('');
+    await expect(page.getByRole('button', { name: 'Confirm SAP record', exact: true })).toHaveCount(0);
+    await load.selectOption(id(18));
+    await page.getByRole('button', { name: 'Find applicable SAP policy', exact: true }).click();
+    await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm SAP record', exact: true }).click();
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/')).at(-1).data.load_id).toBe(id(18));
+    await expect(page.getByText('Retained registered credits: 3', { exact: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Correct SAP assessment', exact: true }).click();
+    await page.getByLabel('Policy selection method', { exact: true }).selectOption('automatic');
+    await page.getByLabel('Use a recorded enrollment-load category', { exact: true }).check();
+    await page.getByRole('button', { name: 'Load recorded determinations', exact: true }).click();
+    await load.selectOption(id(18));
+    // Correction scope controls are frozen, so switching selection methods must still clear a pending choice.
+    await page.getByLabel('Policy selection method', { exact: true }).selectOption('manual');
+    await page.getByLabel('Policy selection method', { exact: true }).selectOption('automatic');
+    await expect(load).toHaveValue('');
     expect(s.errors).toEqual([]);
 });

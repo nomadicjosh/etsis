@@ -138,7 +138,7 @@ final readonly class SapOutcomeService
             $d = $s['definition'];
             if (!$this->assessmentService->recordedSourcesCurrent($d)) {
                 throw new ConcurrentModificationException(trans(
-                    'The recorded coursework changed. Correct the SAP assessment before deciding an outcome.'
+                    'The recorded SAP evidence changed. Review the cohort and coursework before deciding an outcome.'
                 ));
             }
             if (

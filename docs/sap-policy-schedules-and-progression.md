@@ -1,8 +1,8 @@
 # SAP policy schedules and progression standards
 
-An institution can publish one program-wide SAP schedule, match an assessment to the exact applicable policy publication, and vary cumulative GPA and pace thresholds by cumulative credits. This completes **policy publication → program schedule → matching → applied progression band → assessment/correction → private student view**. It connects to the existing [recorded coursework](sap-recorded-coursework.md), [outcome and notice](sap-outcomes-and-notices.md), and [appeal and academic-plan](sap-appeals-and-plans.md) workflows.
+An institution can publish one program SAP schedule, match an assessment to the exact applicable policy publication, and vary cumulative GPA and pace thresholds by cumulative credits. This completes **policy publication → program schedule → matching → applied progression band → assessment/correction → private student view**. It connects to the existing [recorded coursework](sap-recorded-coursework.md), [outcome and notice](sap-outcomes-and-notices.md), and [appeal and academic-plan](sap-appeals-and-plans.md) workflows.
 
-These are institutional policy tools. Staff must still qualify the program, student category, credit unit, applicable coursework, evaluation cadence and remaining requirements. Matching does not establish federal eligibility or authorize funding. Policies for additional student categories require deliberate manual selection.
+These are institutional policy tools. Staff must still qualify the program, student category, credit unit, applicable coursework, evaluation cadence and remaining requirements. Matching does not establish federal eligibility or authorize funding. Catalog-cohort and recorded enrollment-load categories can be matched explicitly as described below. Other category types still require deliberate manual selection.
 
 ## Publish progression standards
 
@@ -27,22 +27,44 @@ Every assessment retains its applied band, exact thresholds and basis total. Exi
 From **SAP policies → Program SAP schedules**, select a program and choose **Publish program SAP schedule**. Supply a schedule name, availability and one to twenty periods. Each period contains:
 
 - **Review-period end on or after**: the inclusive lower date.
-- **Review-period end on or before (optional)**: the inclusive upper date, or blank for an open-ended final period.
+- **Review-period end on or before (optional)**: the inclusive upper date, or blank for an open-ended period.
 - **Scheduled policy publication**: an exact available publication for this program.
 
-Order periods by start date. Inclusive periods cannot overlap, and only the final period may be open-ended. Gaps are allowed, but matching refuses a review period in a gap. No policy is guessed from the evaluation date, latest edit or another program. Use **Sort by start date** when deliberately rearranging draft rows.
+Order periods by start date. Inclusive periods may overlap only when their category scopes are disjoint. Several disjoint categories may each have an open-ended period. Gaps are allowed, but matching refuses a review period in a gap. No policy is guessed from the evaluation date, latest edit or another program. Use **Sort by start date** when deliberately rearranging draft rows.
 
 For example, a period ending December 20, 2026 matches a schedule window covering that date even when staff evaluate it in January 2027. The schedule retains the original policy revision and name. Publishing a later revision of that policy does **not** move the schedule. Revise the schedule explicitly to use the new publication. New entries require a current active publication for the program; a revision may keep its previously scheduled publication.
 
 Review and confirm with a private publication reason. Any form edit invalidates the review. **Revise program SAP schedule** can change future windows or retire the schedule by clearing **Enable this program schedule**. Retiring the schedule, or retiring the selected policy, prevents fresh matches. Earlier selections and assessments remain readable. Retained schedules show the original periods and publication names.
 
-There is one schedule per program. This milestone handles program-wide date applicability; it does not select among demographic, enrollment-category, special-program or other category-specific policies. Use the documented manual assessment process for those cases.
+There is one schedule per program. Each period can apply to everyone in the program or to the explicit categories below. Demographic, special-program and other category types remain outside automatic matching.
+
+## Match catalog cohorts and recorded load categories
+
+Within a schedule period, enable **Limit this period to student categories**. Select a **Catalog cohort**, enter an exact **Enrollment-load classification code**, or use both. The cohort is the academic year retained by the student's assigned program curriculum; it is not the student's current year of attendance or the year of the review period. The choices use the actual academic-year identities and labels. The load code must agree with the institution's published enrollment-load bands, such as an institution-defined `FULL` or `PART`. Codes are case-sensitive; the schedule does not invent thresholds or translate labels into codes. Confirmation requires at least one category, and matching requires actual qualifying evidence.
+
+Blank selectors mean any value for that dimension. For example:
+
+| Same review-date window | Catalog cohort | Load code | Result |
+| --- | --- | --- | --- |
+| 2026-01-01 onward | 2024–25 | FULL | Exact policy A |
+| 2026-01-01 onward | 2024–25 | PART | Exact policy B |
+| 2026-01-01 onward | 2025–26 | Any | Exact policy C |
+
+These rows are disjoint. An overlapping unrestricted row would intersect them and is rejected. There is no priority, specificity ranking or silent fallback. A missing category, uncovered code, unknown earlier cohort or unmatched date requires review.
+
+The cohort must come from a genuine recorded program assignment or cohort change. A current curriculum row or entry-term date alone cannot establish missing earlier history. Record a reviewed cohort decision in the student's program pursuit when needed. Matching uses the genuinely recorded cohort assigned at the time of this review and retains its actual stream position and catalog identity. It does not infer which cohort applied on an earlier period-end date; earlier cohort decisions remain verifiable after later changes.
+
+If the matching schedule requires a load classification, staff with current **`sis:load:determine`** authority enable **Use a recorded enrollment-load category**, select **Load recorded determinations**, and choose the actual retained determination for the same student, pursuit, program and review period. Ten-record pages include the actual date, classification and registered credits. Unclassified determinations cannot supply a category. Both period identity and original start/end dates must agree; a determination from another student, pursuit or period cannot be borrowed.
+
+The institution decides which actual determination its written SAP policy uses. The system does not choose the latest determination automatically, infer a census, recalculate an earlier classification from today's registrations, or certify attendance. The selected record retains its original credits, policy bands and classification after later drops or policy revisions. Retain or deliberately select the appropriate evidence when correcting an assessment.
+
+The matching preview and confirmed assessment show **Retained category evidence**. Changing the pursuit, period, selection method or selected load clears the pending match and review. Matching, review and confirmation recheck actual source history and current SQL duties. Unrestricted schedules continue to work without cohort evidence or load authority.
 
 ## Match, review and correct an assessment
 
 Open a student → **More → Satisfactory academic progress → Record SAP assessment**. Choose the program pursuit and completed review period, then set **Policy selection method** to **Match the program schedule**. Select **Find applicable SAP policy**. The publication control becomes read-only, and the result displays the selected policy and date window. Changing the pursuit, period or selection method clears the match; obtain a fresh match before reviewing.
 
-The server matches the completed period's retained end date, verifies the actual program schedule and policy history, and rechecks them during assessment review and confirmation. Missing, retired, changed or corrupt sources block acceptance. A matching preview records an access audit, not a domain decision. Complete the measurements, remaining-requirement review, evidence reference, attestation and reason as described in [SAP assessments](satisfactory-academic-progress.md). Recorded coursework can supply qualified totals; manual measurements remain available. The resulting band feeds the normal assessment results and connected warning, outcome and plan workflows.
+The server matches the completed period's retained end date and configured categories, verifies the actual program schedule, policy and category history, and rechecks them during assessment review and confirmation. Missing, retired, changed or corrupt sources block acceptance. A matching preview records an access audit, not a domain decision. Complete the measurements, remaining-requirement review, evidence reference, attestation and reason as described in [SAP assessments](satisfactory-academic-progress.md). Recorded coursework can supply qualified totals; manual measurements remain available. The resulting band feeds the normal assessment results and connected warning, outcome and plan workflows.
 
 On **Correct SAP assessment**, **Keep this assessment’s original selection** is the default when it has one. It retains the exact original schedule, policy publication and actual selection date, including after retirement. Supply fresh assessment review evidence and a reason. Alternatively, deliberately match the current schedule or choose a publication manually. Every previous selection remains in history. A mistaken-record void keeps the original facts; an accepted request retry returns the original receipt without recalculating or restoring an earlier state.
 
@@ -54,10 +76,12 @@ Existing SAP read duties cover program schedules. Existing `sis:aid:sap:manage` 
 
 Schedules use the existing `SapAssessment` model, `SapAssessmentWasRecorded` event, protected `sis_history_events` journal and `sis_sap_assessments` routing projection. A deterministic program schedule identity prevents competing first publications. Assessments retain genuine schedule and policy publications; reads verify history and routing headers. No migration, new table, permission grant, event backfill, second journal, report or notification category is needed.
 
-Existing expected-version concurrency, idempotent operation receipts, source-bound twenty-minute review proofs, required audits and atomic final source/authority/expiry checks protect writes. Preview/read responses remain private/no-store, mutations retain CSRF and debug collectors stay suppressed. History reads enforce event, byte and time limits; lists use twenty-row paging. Very large histories can require a narrower workflow rather than unbounded loading. Private drafts and matching proofs are never saved in browser storage.
+Existing expected-version concurrency, idempotent operation receipts, source-bound twenty-minute review proofs, required audits and atomic final source/authority/expiry checks protect writes. Preview/read responses remain private/no-store, mutations retain CSRF and debug collectors stay suppressed. History reads enforce event, byte and time limits; policy and cohort lists use twenty-row paging; recorded load choices use ten-row paging. Category verification shares bounded history allowances (6,000 events / 4 MiB / three seconds for the coordinated read). Very large histories can require a narrower workflow rather than unbounded loading. Private drafts and matching proofs are never saved in browser storage.
+
+A later cohort change leaves the original assessment readable and correctable with **Keep this assessment’s original selection**. It makes that assessment's category evidence stale for a new outcome or plan decision until staff deliberately review and record the appropriate current selection. An unrelated status change does not change the retained cohort identity. Corrections and original accepted retries preserve earlier facts; retries using load evidence still require the current independent load duty. Owners see only cohort labels, the actual load date/classification and credit total, without private source identifiers or registration evidence.
 
 ## Regulatory scope
 
-[34 CFR 668.34](https://www.ecfr.gov/current/title-34/subtitle-B/chapter-VI/part-668/subpart-C/section-668.34) requires consistent institutional policies, qualitative/quantitative standards and appropriate review cadence. The [2026–27 FSA Handbook, Volume 1, chapter 1](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol1/ch1-school-determined-requirements) explains graduated standards under the institution's written policy. These sources were reviewed November 28, 2026.
+[34 CFR 668.34](https://www.ecfr.gov/current/title-34/subtitle-B/chapter-VI/part-668/subpart-C/section-668.34) requires consistent institutional policies, qualitative/quantitative standards and appropriate review cadence. The [2026–27 FSA Handbook, Volume 1, chapter 1](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol1/ch1-school-determined-requirements) explains graduated standards under the institution's written policy. These sources were reviewed November 29, 2026. Section 668.34(a)(2) permits institution-established student categories while requiring consistent application within a category. These selectors implement explicit institutional applicability, not a separate SAP position for each Title IV funding program.
 
-Credit bands do not identify completed academic years. In particular, this feature does not certify the separate second-academic-year C/equivalent or graduation-consistent standing requirement. Complete program/calendar/category qualification, automatic derivation of remaining requirements, special-program rules, institution-qualified notice delivery, general eligibility and federal packaging/disbursement acceptance remain open in the [roadmap](development-roadmap.md).
+Credit bands do not identify completed academic years. In particular, this feature does not certify the separate second-academic-year C/equivalent or graduation-consistent standing requirement. Complete program/calendar and additional-category qualification, automatic derivation of remaining requirements, special-program rules, institution-qualified notice delivery, general eligibility and federal packaging/disbursement acceptance remain open in the [roadmap](development-roadmap.md).
