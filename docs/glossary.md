@@ -318,7 +318,11 @@ An **invoice refund policy** defines dated percentages and eligible tuition/cour
 
 ### Financial journal (general ledger)
 
-A **financial journal** records balanced debit and credit lines. The **general ledger**, or **GL**, organizes those postings by financial account. This is a different use of *journal* from the shared business-event journal. [Student-account accounting](student-ledger-accounting.md) now connects future accepted account transactions to their retained mapping and ledger journals; existing-record opening-position conversion remains separate.
+A **financial journal** records balanced debit and credit lines. The **general ledger**, or **GL**, organizes those postings by financial account. This is a different use of *journal* from the shared business-event journal. [Student-account accounting](student-ledger-accounting.md) connects new accepted account transactions to their retained mapping and ledger journals. Existing balances use a separate reviewed opening-position conversion.
+
+### Opening-position conversion
+
+**Opening-position conversion** connects existing verified student balances to a newly configured general ledger. Finance reviews an approved source worksheet, confirms accounts in pages, reconciles both amounts owed and credit balances, then activates accounting. It establishes an opening accounting position without charging the student again, collecting cash or inventing earlier transactions. See [bring existing balances into accounting](student-ledger-opening-positions.md).
 
 ### Receivable control account / counterpart
 

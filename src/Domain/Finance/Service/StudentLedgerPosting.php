@@ -38,6 +38,18 @@ final readonly class StudentLedgerPosting
         if ($book === null) {
             return;
         }
+        if (($book['definition']['conversion']['status'] ?? 'active') !== 'active') {
+            foreach ($events as $event) {
+                if (
+                    !$event instanceof \Domain\Finance\Event\AccountPaymentCaptureProgressWasRecorded
+                    && !$event instanceof \Domain\Finance\Event\AccountPaymentDetailsWereChanged
+                ) {
+                    $this->control->assertActive($book);
+                }
+            }
+            // Preserve actual provider observations and receipt details while new money/reservations are paused.
+            return;
+        }
         $date = $this->clock->now()
             ->setTimezone(new DateTimeZone($book['definition']['timezone']))
             ->format('Y-m-d');

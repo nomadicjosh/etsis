@@ -1638,6 +1638,18 @@ return static function (Psr7Router $router): void {
         ->map(['POST'], '/sis/accounting/periods/{id}/review/', [$accounting, 'closing'])
         ->name('sis.accounting.closing');
     $router->map(['POST'], '/sis/accounting/confirm/', [$accounting, 'confirm'])->name('sis.accounting.confirm');
+    $opening = \Application\Http\Controller\SisOpeningPositionController::class;
+    $router->map(['GET'], '/sis/accounting/opening/', [$opening, 'overview'])->name('sis.accounting.opening');
+    $router->map(['GET'], '/sis/accounting/opening/positions/', [$opening, 'positions'])->name(
+        'sis.accounting.opening.positions'
+    );
+    foreach (['start', 'page', 'totals', 'activate'] as $action) {
+        $router->map(['POST'], '/sis/accounting/opening/' . $action . '/review/', [$opening, $action])
+            ->name('sis.accounting.opening.' . $action);
+    }
+    $router->map(['POST'], '/sis/accounting/opening/confirm/', [$opening, 'confirm'])->name(
+        'sis.accounting.opening.confirm'
+    );
     $router
         ->map(['POST'], '/sis/accounting/periods/{id}/reconcile/', [$accounting, 'reconcile'])
         ->name('sis.accounting.reconcile');

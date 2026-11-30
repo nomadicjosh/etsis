@@ -137,6 +137,9 @@ final readonly class StudentLedgerService
         ) {
             throw new AccountingControlException(AccountingControlIssue::OpeningPosition);
         }
+        if ($book !== null) {
+            $this->control->assertActive($book);
+        }
         $definition = [
             "currency" => $currency,
             "timezone" => $timezone,
@@ -156,6 +159,9 @@ final readonly class StudentLedgerService
         ];
         if (isset($book['definition']['service_fees'])) {
             $definition['service_fees'] = $book['definition']['service_fees'];
+        }
+        if (isset($book['definition']['conversion'])) {
+            $definition['conversion'] = $book['definition']['conversion'];
         }
         $mappingDefinitions = [
             "charge_sources" => [$sources, ChargeSource::class],
@@ -202,6 +208,7 @@ final readonly class StudentLedgerService
         throw new DomainException(
             "Publish the student-account mapping first.",
         );
+        $this->control->assertActive($book);
         $definition = [
             "book_id" => $book["id"],
             "currency" => $currency,
@@ -239,6 +246,7 @@ final readonly class StudentLedgerService
     ): array {
         $actor = $this->actor(true);
         $current = $this->control->period($period->value);
+        $this->control->assertActive($this->control->book($current['definition']['currency']));
         $definition = $current["definition"];
         if ($definition["closed"] !== $reopen) {
             throw new DomainException(
@@ -246,19 +254,7 @@ final readonly class StudentLedgerService
             );
         }
         if (!$reopen) {
-            $scan = $this->open($reconciliation ?? "", "scan", $actor);
-            if (
-                $scan["id"] !== $period->value ||
-                $scan["position"] !== $current["position"] ||
-                !$scan["done"] ||
-                $scan["digest"] !== $definition["digest"] ||
-                $scan["ar_net"] !== $definition["ar_net"] ||
-                $scan["after"] !== $definition["movement_count"]
-            ) {
-                throw new ConcurrentModificationException(
-                    "Complete a current reconciliation before closing this period.",
-                );
-            }
+            $this->assertReconciled($period, $reconciliation ?? '');
         }
         $book =
         $this->control->book($definition["currency"]) ??
@@ -280,6 +276,7 @@ final readonly class StudentLedgerService
         $actor = $this->actor();
         $this->commands->assertActor($actor, 'sis:fees:configure');
         $book = $this->control->book($currency) ?? throw new DomainException('Publish the currency mapping first.');
+        $this->control->assertActive($book);
         \Domain\Finance\ValueObject\LedgerSchema::keys(
             $input,
             ['cash', 'liability', 'expense', 'application', 'transcript', 'recognition']
@@ -473,6 +470,9 @@ final readonly class StudentLedgerService
             }
             $this->open($token, "review", $actor);
             $book = $this->control->book($definition["currency"]);
+            if ($book !== null) {
+                $this->control->assertActive($book);
+            }
             if (($book["position"] ?? 0) !== $claim["book_position"]) {
                 throw new ConcurrentModificationException(
                     "The ledger mapping or period catalog changed. Review again.",
@@ -651,6 +651,24 @@ final readonly class StudentLedgerService
                 "position" => $claim["position"] + 1,
             ];
         });
+    }
+
+    /** Shared complete-period proof for deliberate closing and opening-position activation. */
+    public function assertReconciled(EntityId $period, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->actor(true);
+        $current = $this->control->period($period->value);
+        $definition = $current['definition'];
+        $scan = $this->open($token, 'scan', $actor);
+        if (
+            $scan['id'] !== $period->value || $scan['position'] !== $current['position'] || !$scan['done']
+            || $scan['digest'] !== $definition['digest'] || $scan['ar_net'] !== $definition['ar_net']
+            || $scan['after'] !== $definition['movement_count']
+        ) {
+            throw new ConcurrentModificationException('Complete a current reconciliation before continuing.');
+        }
+        $this->fresh($actor, true);
+        return $current;
     }
 
     private function checkAccount(array $expected, string $currency): void

@@ -81,6 +81,7 @@ try {
                 'check-internal-transfers',
                 'check-moodle-grades',
                 'check-student-ledger',
+                'check-ledger-opening',
                 'check-tuition',
                 'check-tuition-refunds',
                 'check-payment-plans',
@@ -724,6 +725,11 @@ try {
             $httpSis = $tuitionFixture->sis;
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/TuitionBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-ledger-opening') {
+            $kernel->bootstrap();
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/OpeningPositionBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-student-ledger') {
             $kernel->bootstrap();

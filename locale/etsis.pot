@@ -20131,3 +20131,171 @@ msgstr ""
 
 msgid "BigBlueButton uses the assigned instructor's SIS identity."
 msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:8
+msgid "Opening-position conversion"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:9
+msgid "Bring existing recorded student balances into the general ledger through reviewed opening positions. Student charges, payments and balances stay unchanged."
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:10
+msgid "Review conversion setup"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:11
+msgid "Independently reconcile every existing student account and the earlier general ledger before starting. Choose an asset or equity opening counterpart and the counterparts that will govern later corrections to converted entries. Confirmation pauses financial writes for this currency until conversion and reconciliation are complete. Retained opening journals cannot be deleted or silently canceled."
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:12
+msgid "Check the complete source population, separate amounts owed and credit balances, accounts, date and reason. Opening positions record this conversion decision; they do not create earlier transactions. Editing any field requires another review."
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:13
+msgid "Back to opening conversion"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:14
+msgid "Opening balance counterpart"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:15
+msgid "Reviewed source worksheet reference"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:16
+msgid "Existing source population"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:17
+msgid "{count} recorded student accounts in this currency, including zero and credit balances."
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:18
+msgid "This currency does not need an opening conversion, or accounting is already configured. Use the ordinary mapping controls for a new currency."
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:19
+msgid "Converted accounts / reviewed accounts"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:20
+msgid "Converted amounts owed / reviewed total"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:21
+msgid "Converted credit balances / reviewed total"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:22
+msgid "Independently verified total amounts owed"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:23
+msgid "Independently verified total credit balances"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:24
+msgid "I independently reviewed the complete account population, separate debit and credit totals, existing ledger positions and correction counterparts."
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:25
+msgid "Review next accounts"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:26
+msgid "Maximum accounts in this page"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:27
+msgid "Student account"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:28
+msgid "Verified account version"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:29
+msgid "Recorded balance"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:30
+msgid "Conversion progress"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:31
+msgid "Completed and active"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:32
+msgid "Conversion in progress"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:33
+msgid "Financial writes in this currency are paused. Finish the reviewed account pages and opening-period reconciliation before activation. Other currencies and private record reads remain available."
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:34
+msgid "The reviewed opening positions are retained. New transactions use ordinary accounting controls; converted entries retain their reviewed correction basis."
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:35
+msgid "Review revised source totals"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:36
+msgid "Reconcile opening period"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:37
+msgid "Opening-position accounting period"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:38
+msgid "Review accounting activation"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:39
+msgid "Recorded opening positions"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:40
+msgid "Names and term labels identify current records. Balances, account versions and counterpart selections are retained conversion facts."
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:42
+msgid "No opening positions have been accepted on this page."
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:43
+msgid "Next opening positions"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:44
+msgid "First opening positions"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:45
+msgid "Receivables and correction counterparts"
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:46
+msgid "Opening date and first accounting period"
+msgstr ""
+
+#: src/Application/Http/Middleware/SisPrivacyMiddleware.php:111
+msgid "New financial postings in this currency are paused during opening-position conversion. Ask the finance office to complete the conversion and reconciliation."
+msgstr ""
+
+#: src/Application/Http/Middleware/SisPrivacyMiddleware.php:115
+msgid "Complete every account page and reconcile the separate amounts owed and credit-balance totals. An authorized officer can record revised independently reviewed source totals when needed."
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:65
+msgid "Explicit retained receipt, invoice and aid counterparts take precedence. Reviewed conversion defaults apply where an entry has no retained counterpart."
+msgstr ""
+
+#: resources/views/backend/workspace/accounting-labels.php:69
+msgid "Back to opening positions"
+msgstr ""

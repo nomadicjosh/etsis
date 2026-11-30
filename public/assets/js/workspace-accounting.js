@@ -29,7 +29,7 @@ window.createWorkspaceStudentLedger = function (ui) {
         const fraction = places ? decimal + String(absolute % divisor).padStart(places, "0") : "";
         return `${currency} ${minor < 0n ? "−" : ""}${whole}${fraction}`;
     }
-    function reviewPanel(body, form, fields, endpoint, values, after) {
+    function reviewPanel(body, form, fields, endpoint, values, after, options = {}) {
         const preview = node("div", { "aria-live": "polite" });
         const submit = node("button", { type: "submit", class: "btn btn-primary" }, L.review);
         form.append(submit);
@@ -67,10 +67,11 @@ window.createWorkspaceStudentLedger = function (ui) {
                 if (d.minor) details.append(node("dt", {}, L.expense_amount), node("dd", {}, amount(d.minor, d.currency)));
                 for (const key of ["reference", "posted_on"]) if (d[key]) details.append(node("dt", {}, L[key]), node("dd", {}, d[key]));
                 details.append(node("dt", {}, L.reason), node("dd", {}, draft.reason));
+                const extra = options.render ? options.render(details, reviewed) : null;
                 const confirm = button(L.confirm, async () => {
                     if (!proof) return;
                     try {
-                        const accepted = await call(body, "/sis/accounting/confirm/", "POST", { review_token: proof });
+                        const accepted = await call(body, options.confirmPath || "/sis/accounting/confirm/", "POST", { review_token: proof });
                         if (body.isConnected) { ui.notify(L.saved); await after(accepted); }
                     } catch (error) {
                         proof = null;
@@ -78,7 +79,7 @@ window.createWorkspaceStudentLedger = function (ui) {
                         throw error;
                     }
                 }, "check2-circle", true);
-                preview.replaceChildren(card(L.review_title, text(L.review_help), details, confirm));
+                preview.replaceChildren(card(L.review_title, text(options.help || L.review_help), details, extra, confirm));
                 confirm.focus();
             }, submit);
         });
@@ -165,7 +166,7 @@ window.createWorkspaceStudentLedger = function (ui) {
         reviewPanel(body, form, fields, `/sis/accounting/periods/${period.id}/review/`, (value) => ({ ...value,
             action: period.definition.closed ? "reopen" : "close", ...(scan ? { reconciliation: scan.continuation } : {}) }), after);
     }
-    async function verification(period, currency, back, state = null, validate = false) {
+    async function verification(period, currency, back, state = null, validate = false, onVerified = null) {
         const body = openDrawer(L.verification, L.kicker);
         body.append(button(L.back, back, "arrow-left"), card(period.definition.label, text(L.scan_help)));
         const panel = node("div", { "aria-live": "polite" });
@@ -185,20 +186,172 @@ window.createWorkspaceStudentLedger = function (ui) {
             const rows = current.items.map((item) => [item.reference, item.posted_on, amount(item.ar_effect_minor, currency),
                 button(L.view_journal, () => openRecord("journals", { id: item.journal_id, reference: item.reference,
                     posted_on: item.posted_on, currency }, { backLabel: L.back_scan,
-                    back: () => verification(period, currency, back, current, true) }), "journal-text")]);
+                    back: () => verification(period, currency, back, current, true, onVerified) }), "journal-text")]);
             if (rows.length) panel.append(node("div", { class: "table-responsive" }, table([L.journal, L.date, L.effect, L.actions], rows, L.verification)));
             else panel.append(text(current.total === 0 ? L.empty : L.verified));
             if (current.done) {
                 panel.append(node("p", { class: "alert alert-success", role: "status" }, L.verified));
-                if (!period.definition.closed && can("sis:finance:close")) panel.append(button(L.close,
+                if (onVerified) panel.append(button(L.open_activate, () => onVerified(current), "check2-circle", true));
+                else if (!period.definition.closed && can("sis:finance:close")) panel.append(button(L.close,
                     () => closing(period, current, currency, back), "lock", true));
             } else panel.append(button(L.scan_next, () => load(current.continuation), "arrow-right", true));
-            panel.append(button(L.scan_restart, () => verification(period, currency, back), "arrow-clockwise"));
+            panel.append(button(L.scan_restart, () => verification(period, currency, back, null, false, onVerified), "arrow-clockwise"));
         }
         if (current && validate) {
             await call(body, `/sis/accounting/periods/${period.id}/reconcile/`, "POST", { continuation: current.continuation });
             if (body.isConnected) render();
         } else await load();
+    }
+    function openingOptions(currency) {
+        return { confirmPath: "/sis/accounting/opening/confirm/", help: L.open_review_help,
+            render(details, reviewed) {
+                details.classList.add("payment-setup-details");
+                const c = reviewed.definition.conversion;
+                for (const [label, value] of [[L.open_counterpart, `${c.counterpart.code} · ${c.counterpart.title}`],
+                    [L.open_reference, c.reference], [L.posted_on, c.posted_on],
+                    [L.open_count, `${c.accounts} / ${c.expected_accounts}`],
+                    [L.open_debits, `${amount(c.debits, currency)} / ${amount(c.expected_debits, currency)}`],
+                    [L.open_credits, `${amount(c.credits, currency)} / ${amount(c.expected_credits, currency)}`]]) {
+                    details.append(node("dt", {}, label), node("dd", { class: "text-break" }, value));
+                }
+                if (reviewed.rows.length) return node("div", { class: "table-responsive mb-3", tabindex: "0", role: "region", "aria-label": L.open_page }, table([L.open_account, L.open_term, L.open_source_position, L.open_balance],
+                        reviewed.rows.map(row => [row.label || `${L.open_account} …${row.account_id.slice(-6)}`, row.term_code,
+                            String(row.account_position), amount(row.balance_minor, currency)]), L.open_page));
+                return null;
+            } };
+    }
+    function totalsFields() {
+        return [["debit_total", L.open_debit_total], ["credit_total", L.open_credit_total],
+            ["reference", L.open_reference], ["source_reviewed", L.open_attestation, "checkbox"],
+            ["reason", L.reason, "textarea"]];
+    }
+    function totalsInputs(form, currency) {
+        const places = new Intl.NumberFormat(undefined, { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
+        for (const key of ["debit_total", "credit_total"]) {
+            form.elements[key].inputMode = "decimal";
+            form.elements[key].pattern = places ? `[0-9]+(?:\\.[0-9]{1,${places}})?` : "[0-9]+";
+            form.elements[key].maxLength = 32;
+        }
+        function minor(value) {
+            const [whole, fraction = ""] = value.trim().split(".");
+            return BigInt(whole + fraction.padEnd(places, "0")).toString();
+        }
+        return value => {
+            const output = { ...value, expected_debits: minor(value.debit_total), expected_credits: minor(value.credit_total) };
+            delete output.debit_total; delete output.credit_total;
+            return output;
+        };
+    }
+    async function openingForm(saved, currency, after, action, scan = null) {
+        const body = openDrawer(L[`open_${action}`], L.kicker);
+        body.append(button(L.open_back, after, "arrow-left"), text(action === "start" ? L.open_start_help : L.open_review_help));
+        if (action === "start") body.append(text(L.open_retained_help));
+        const c = saved.book?.definition.conversion;
+        let fields, preset = {}, values = value => value;
+        if (action === "start") {
+            fields = [["timezone", L.timezone], ["receivable_code", L.ar_code], ["receivable_title", L.ar_title],
+                ["charge", L.charge, "lookup", "ledger"], ["payment", L.payment, "lookup", "ledger"],
+                ["refund", L.refund, "lookup", "ledger"], ["counterpart", L.open_counterpart, "lookup", "ledger"],
+                ["posted_on", L.posted_on, "date"], ["period_label", L.label],
+                ["starts_on", L.start, "date"], ["ends_on", L.end, "date"], ...totalsFields()];
+            preset = { timezone: saved.default_timezone, receivable_code: `AR.${currency}`, receivable_title: L.ar_default,
+                posted_on: saved.default_date, starts_on: saved.default_date };
+        } else if (action === "totals") {
+            fields = totalsFields();
+            preset.reference = c.reference;
+        } else if (action === "page") {
+            fields = [["size", L.open_page_size, "choice", [1, 5, 10, 20].map(n => ({ value: String(n), label: String(n) }))],
+                ["reason", L.reason, "textarea"]];
+            preset.size = "20";
+        } else {
+            fields = [["reason", L.reason, "textarea"]];
+        }
+        const form = await buildForm(fields, preset);
+        if (!body.isConnected) return;
+        if (action === "start") {
+            body.append(text(L.open_population.replace("{count}", saved.account_count)));
+            const groups = [[L.open_mapping_group, ["timezone", "receivable_code", "receivable_title", "charge", "payment", "refund", "counterpart"]],
+                [L.open_date_group, ["posted_on", "period_label", "starts_on", "ends_on"]],
+                [L.open_source, ["debit_total", "credit_total", "reference", "source_reviewed", "reason"]]];
+            for (const [title, keys] of groups) {
+                const grid = node("div", { class: "row" }), group = node("fieldset", {
+                    class: "border rounded-3 bg-white p-3 mb-3" }, node("legend", { class: "float-none w-auto px-2 h6" }, title), grid);
+                for (const key of keys) {
+                    const container = form.elements[key].closest(".mb-4");
+                    container.classList.add("col-12");
+                    if (!["reason", "source_reviewed", "receivable_title", "reference"].includes(key)) container.classList.add("col-md-6");
+                    grid.append(container);
+                }
+                form.append(group);
+            }
+        }
+        if (["start", "totals"].includes(action)) {
+            const convert = totalsInputs(form, currency);
+            form.elements.source_reviewed.required = true;
+            form.elements.reference.pattern = "[A-Z0-9][A-Z0-9._\\x2D\\x2F]{0,79}";
+            values = value => convert(value);
+        }
+        reviewPanel(body, form, fields, `/sis/accounting/opening/${action}/review/`, value => ({
+            ...values(value), currency,
+            ...(action === "start" ? { expected_accounts: saved.account_count } : {}),
+            ...(action === "page" ? { size: Number(value.size) } : {}),
+            ...(action === "activate" ? { reconciliation: scan.continuation } : {}),
+        }), after, openingOptions(currency));
+    }
+    async function opening(currency, returnTo) {
+        const body = openDrawer(L.open_title, L.kicker);
+        body.append(button(L.back, returnTo, "arrow-left"), text(L.open_help));
+        const saved = await call(body, `/sis/accounting/opening/?currency=${encodeURIComponent(currency)}`);
+        if (!body.isConnected) return;
+        const back = () => opening(currency, returnTo), c = saved.book?.definition.conversion;
+        if (!c) {
+            body.append(card(L.open_source, text(L.open_population.replace("{count}", saved.account_count))));
+            if (saved.requires_conversion) body.append(button(L.open_start,
+                () => openingForm(saved, currency, back, "start"), "diagram-3", true));
+            else body.append(text(L.open_unneeded));
+            return;
+        }
+        const list = node("dl", { class: "detail-list payment-setup-details" });
+        for (const [label, value] of [[L.status, c.status === "active" ? L.open_active : L.open_pending],
+            [L.open_count, `${c.accounts} / ${c.expected_accounts}`], [L.open_reference, c.reference],
+            [L.open_debits, `${amount(c.debits, currency)} / ${amount(c.expected_debits, currency)}`],
+            [L.open_credits, `${amount(c.credits, currency)} / ${amount(c.expected_credits, currency)}`],
+            [L.posted_on, c.posted_on]]) list.append(node("dt", {}, label), node("dd", { class: "text-break" }, value));
+        body.append(card(L.open_progress, list));
+        body.append(button(L.open_positions, () => positions(currency, back), "list-ul"));
+        if (c.status === "active") { body.append(text(L.open_complete)); return; }
+        body.append(node("p", { class: "alert alert-warning", role: "status" }, L.open_paused));
+        const actions = controls();
+        if (c.accounts < c.expected_accounts) actions.append(button(L.open_page,
+            () => openingForm(saved, currency, back, "page"), "list-check", true));
+        actions.append(button(L.open_totals, () => openingForm(saved, currency, back, "totals"), "pencil-square"));
+        if (c.accounts === c.expected_accounts) {
+            const period = { id: c.period_id, definition: { closed: false, label: L.open_period } };
+            actions.append(button(L.open_reconcile, () => verification(period, currency, back, null, false,
+                scan => openingForm(saved, currency, back, "activate", scan)), "check2-square", true));
+        }
+        body.append(actions);
+    }
+    async function positions(currency, back, after = null) {
+        const body = openDrawer(L.open_positions, L.kicker);
+        body.append(button(L.open_back, back, "arrow-left"), text(L.open_labels));
+        const data = await call(body, `/sis/accounting/opening/positions/?currency=${encodeURIComponent(currency)}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
+        if (!body.isConnected) return;
+        for (const row of data.items) {
+            const list = node("dl", { class: "detail-list" });
+            for (const [label, value] of [[L.open_term, row.term_code], [L.open_balance, amount(row.balance_minor, currency)],
+                [L.open_source_position, String(row.account_position)], [L.posted_on, row.posted_on],
+                [L.open_reference, row.reference], [L.open_counterpart, `${row.counterpart.code} · ${row.counterpart.title}`]])
+                list.append(node("dt", {}, label), node("dd", { class: "text-break" }, value));
+            const actions = controls(button(L.source_account, () => openRecord("accounts", { id: row.account_id }, {
+                backLabel: L.open_positions_back, back: () => positions(currency, back, after) }), "wallet2"));
+            if (row.journal_id) actions.append(button(L.view_journal, () => openRecord("journals", { id: row.journal_id }, {
+                backLabel: L.open_positions_back, back: () => positions(currency, back, after) }), "journal-text"));
+            body.append(card(row.label || `${L.open_account} …${row.account_id.slice(-6)}`, list, actions));
+        }
+        if (!data.items.length) body.append(text(L.open_no_positions));
+        if (data.next_after) body.append(button(L.open_next_positions, () => positions(currency, back, data.next_after), "arrow-right"));
+        if (after) body.append(button(L.open_first_positions, () => positions(currency, back), "arrow-left"));
     }
     async function open(currency = "USD", after = null) {
         const body = openDrawer(L.title, L.kicker);
@@ -213,6 +366,12 @@ window.createWorkspaceStudentLedger = function (ui) {
         const saved = await call(body, `/sis/accounting/?currency=${encodeURIComponent(currency)}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
         if (!body.isConnected) return;
         const back = () => open(currency, after);
+        if (can("sis:finance:close") && can("sis:finance:read")) body.append(card(L.open_title,
+            text(L.open_help), button(L.open_title, () => opening(currency, back), "arrow-repeat")));
+        if (saved.book?.definition.conversion?.status === "pending") {
+            body.append(node("p", { class: "alert alert-warning", role: "status" }, L.open_paused));
+            return;
+        }
         if (!saved.book) body.append(node("p", { class: "alert alert-info" }, L.inactive));
         const mappingCard = card(L.mapping, text(L.mapping_help));
         if (saved.book) {

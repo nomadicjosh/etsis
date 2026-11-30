@@ -5,6 +5,68 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'open_title' => trans('Opening-position conversion'),
+    'open_help' => trans('Bring existing recorded student balances into the general ledger through '
+        . 'reviewed opening positions. Student charges, payments and balances stay '
+        . 'unchanged.'),
+    'open_start' => trans('Review conversion setup'),
+    'open_start_help' => trans('Independently reconcile every existing student account and the earlier '
+        . 'general ledger before starting. Choose an asset or equity opening counterpart '
+        . 'and the counterparts that will govern later corrections to converted entries. '
+        . 'Confirmation pauses financial writes for this currency until conversion and '
+        . 'reconciliation are complete. Retained opening journals cannot be deleted or '
+        . 'silently canceled.'),
+    'open_review_help' => trans('Check the complete source population, separate amounts owed and credit '
+        . 'balances, accounts, date and reason. Opening positions record this conversion '
+        . 'decision; they do not create earlier transactions. Editing any field requires '
+        . 'another review.'),
+    'open_back' => trans('Back to opening conversion'),
+    'open_counterpart' => trans('Opening balance counterpart'),
+    'open_reference' => trans('Reviewed source worksheet reference'),
+    'open_source' => trans('Existing source population'),
+    'open_population' => trans(
+        '{count} recorded student accounts in this currency, including zero and credit balances.'
+    ),
+    'open_unneeded' => trans('This currency does not need an opening conversion, or accounting is already '
+        . 'configured. Use the ordinary mapping controls for a new currency.'),
+    'open_count' => trans('Converted accounts / reviewed accounts'),
+    'open_debits' => trans('Converted amounts owed / reviewed total'),
+    'open_credits' => trans('Converted credit balances / reviewed total'),
+    'open_debit_total' => trans('Independently verified total amounts owed'),
+    'open_credit_total' => trans('Independently verified total credit balances'),
+    'open_attestation' => trans('I independently reviewed the complete account population, separate debit and '
+        . 'credit totals, existing ledger positions and correction counterparts.'),
+    'open_page' => trans('Review next accounts'),
+    'open_page_size' => trans('Maximum accounts in this page'),
+    'open_account' => trans('Student account'),
+    'open_source_position' => trans('Verified account version'),
+    'open_balance' => trans('Recorded balance'),
+    'open_progress' => trans('Conversion progress'),
+    'open_active' => trans('Completed and active'),
+    'open_pending' => trans('Conversion in progress'),
+    'open_paused' => trans('Financial writes in this currency are paused. Finish the reviewed account '
+        . 'pages and opening-period reconciliation before activation. Other currencies '
+        . 'and private record reads remain available.'),
+    'open_complete' => trans('The reviewed opening positions are retained. New transactions use ordinary '
+        . 'accounting controls; converted entries retain their reviewed correction basis.'),
+    'open_totals' => trans('Review revised source totals'),
+    'open_reconcile' => trans('Reconcile opening period'),
+    'open_period' => trans('Opening-position accounting period'),
+    'open_activate' => trans('Review accounting activation'),
+    'open_positions' => trans('Recorded opening positions'),
+    'open_labels' => trans('Names and term labels identify current records. Balances, account versions '
+        . 'and counterpart selections are retained conversion facts.'),
+    'open_term' => trans('Term'),
+    'open_no_positions' => trans('No opening positions have been accepted on this page.'),
+    'open_next_positions' => trans('Next opening positions'),
+    'open_first_positions' => trans('First opening positions'),
+    'open_mapping_group' => trans('Receivables and correction counterparts'),
+    'open_date_group' => trans('Opening date and first accounting period'),
+    'open_retained_help' => trans(
+        'Explicit retained receipt, invoice and aid counterparts take precedence. '
+        . 'Reviewed conversion defaults apply where an entry has no retained counterpart.'
+    ),
+    'open_positions_back' => trans('Back to opening positions'),
     'fees' => trans('Service-fee accounting'),
     'fee_configure' => trans('Review service-fee accounting'),
     'fee_help' => trans(

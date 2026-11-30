@@ -174,4 +174,96 @@ final readonly class SqlLedgerControlRepository implements LedgerControlReposito
         }
         return $rows[0]["journal_id"] ?? null;
     }
+
+    public function openingAccounts(string $currency, ?string $after = null, int $limit = 20): array
+    {
+        if ($limit < 1 || $limit > 20) {
+            throw new \InvalidArgumentException('Use an opening-position page of one to twenty accounts.');
+        }
+        $q = $this->sql->quote(...);
+        return $this->sql->fetch(
+            'SELECT * FROM ' . $q('sis_student_accounts')
+            . ' WHERE ' . $q('currency') . ' = ?'
+            . ($after === null ? '' : ' AND ' . $q('id') . ' > ?') . ' ORDER BY ' . $q('id'),
+            $after === null ? [$currency] : [$currency, $after],
+            $limit
+        );
+    }
+
+    public function openingAccountCount(string $currency): int
+    {
+        $q = $this->sql->quote(...);
+        return (int) $this->sql->fetch('SELECT COUNT(*) AS ' . $q('total') . ' FROM '
+            . $q('sis_student_accounts') . ' WHERE ' . $q('currency') . ' = ?', [$currency], 1)[0]['total'];
+    }
+
+    public function assertOpeningPopulation(string $currency): void
+    {
+        $q = $this->sql->quote(...);
+        $rows = $this->sql->fetch('SELECT a.' . $q('id') . ' FROM ' . $q('sis_student_accounts')
+            . ' a LEFT JOIN ' . $q('sis_history_streams') . ' h ON h.' . $q('aggregate_id') . ' = a.' . $q('id')
+            . ' AND h.' . $q('stream_type') . ' = ? LEFT JOIN ' . $q('sis_account_balances')
+            . ' b ON b.' . $q('id') . ' = a.' . $q('id') . ' WHERE a.' . $q('currency') . ' = ? AND (h.'
+            . $q('id') . ' IS NULL OR b.' . $q('id') . ' IS NULL OR h.' . $q('version') . ' <> b.'
+            . $q('position') . ')', ['student_account', $currency], 1);
+        if ($rows !== []) {
+            throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+        }
+        $journals = $this->sql->fetch('SELECT j.' . $q('id') . ' FROM ' . $q('sis_journals')
+            . ' j LEFT JOIN ' . $q('sis_history_streams') . ' h ON h.' . $q('aggregate_id') . ' = j.' . $q('id')
+            . ' AND h.' . $q('stream_type') . ' = ? WHERE j.' . $q('currency') . ' = ? AND h.'
+            . $q('id') . ' IS NULL', ['journal', $currency], 1);
+        if ($journals !== []) {
+            throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+        }
+    }
+
+    public function opening(string $account): ?array
+    {
+        return $this->sql->current('sis_gl_openings', $account);
+    }
+
+    public function openings(string $book, ?string $after = null): array
+    {
+        $q = $this->sql->quote(...);
+        return $this->sql->fetch(
+            'SELECT * FROM ' . $q('sis_gl_openings') . ' WHERE ' . $q('book_id') . ' = ?'
+            . ($after === null ? '' : ' AND ' . $q('id') . ' > ?') . ' ORDER BY ' . $q('id'),
+            $after === null ? [$book] : [$book, $after],
+            21
+        );
+    }
+
+    public function openingLabel(string $account): array
+    {
+        $q = $this->sql->quote(...);
+        $rows = $this->sql->fetch('SELECT p.' . $q('given_name') . ', p.' . $q('family_name')
+            . ', i.' . $q('institutional_id') . ', t.' . $q('code') . ' AS ' . $q('term_code')
+            . ' FROM ' . $q('sis_student_accounts') . ' a LEFT JOIN ' . $q('sis_students') . ' s ON s.'
+            . $q('id') . ' = a.' . $q('student_id') . ' LEFT JOIN ' . $q('sis_persons') . ' p ON p.' . $q('id')
+            . ' = s.' . $q('person_id') . ' LEFT JOIN ' . $q('sis_person_identifiers') . ' i ON i.' . $q('person_id')
+            . ' = p.' . $q('id') . ' LEFT JOIN ' . $q('sis_terms') . ' t ON t.' . $q('id') . ' = a.' . $q('term_id')
+            . ' WHERE a.' . $q('id') . ' = ?', [$account], 1);
+        $row = $rows[0] ?? throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+        return ['label' => trim(($row['given_name'] ?? '') . ' ' . ($row['family_name'] ?? '') . ' · '
+            . ($row['institutional_id'] ?? '')), 'term_code' => $row['term_code'] ?? ''];
+    }
+
+    public function saveOpening(array $row): void
+    {
+        $this->sql->insert('sis_gl_openings', $row);
+    }
+
+    public function verifyOpeningAccount(\Domain\Finance\StudentAccount $account, array $events): void
+    {
+        $row = $this->sql->one('sis_student_accounts', ['id' => (string) $account->aggregateId()]);
+        if (
+            $row['student_id'] !== $account->studentId()->value || $row['term_id'] !== $account->termId()->value
+            || $row['currency'] !== $account->balance()->currency
+        ) {
+            throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+        }
+        new \Infrastructure\Projection\SqlAccountBalanceProjection($this->sql)->verify($account);
+        new \Infrastructure\Projection\SqlAccountEntryProjection($this->sql)->verify($account, $events);
+    }
 }

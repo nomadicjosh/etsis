@@ -46,6 +46,7 @@ final class EventClassMap
             \Domain\Tuition\Event\TuitionAssignmentWasRecorded::class,
             \Domain\Tuition\Event\TuitionBillActionWasRecorded::class,
             \Domain\Finance\Event\LedgerBookWasPublished::class,
+            \Domain\Finance\Event\LedgerOpeningWasRecorded::class,
             \Domain\Finance\Event\LedgerPeriodWasRecorded::class,
             \Domain\ServiceFee\Event\ServiceFeeDecisionWasRecorded::class,
             \Domain\Graduation\Event\GraduationDecisionWasRecorded::class,

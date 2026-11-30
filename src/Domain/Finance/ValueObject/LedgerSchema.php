@@ -39,7 +39,14 @@ final class LedgerSchema
             "payment_methods",
             "periods",
             ...(array_key_exists('service_fees', $data) ? ['service_fees'] : []),
+            ...(array_key_exists('conversion', $data) ? ['conversion'] : []),
         ]);
+        if (array_key_exists('conversion', $data)) {
+            OpeningPosition::conversion($data['conversion']);
+            if ($data['conversion']['counterpart']['id'] === $data['receivable']['id']) {
+                throw new InvalidArgumentException('The opening counterpart must differ from receivables.');
+            }
+        }
         if (array_key_exists('service_fees', $data)) {
             \Domain\ServiceFee\ValueObject\FeeAccounting::mapping($data['service_fees']);
         }
@@ -228,6 +235,12 @@ final class LedgerSchema
         if (($data['source']['kind'] ?? null) === 'processor_settlement') {
             self::keys($data['source'], ['kind', 'settlement_id', 'event_id']);
             new EntityId($data['source']['settlement_id']);
+            new EntityId($data['source']['event_id']);
+            return;
+        }
+        if (($data['source']['kind'] ?? null) === 'opening_position') {
+            self::keys($data['source'], ['kind', 'account_id', 'event_id']);
+            new EntityId($data['source']['account_id']);
             new EntityId($data['source']['event_id']);
             return;
         }

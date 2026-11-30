@@ -19,6 +19,8 @@ Explore the [development roadmap](docs/development-roadmap.md) to see what is av
 
 Use the [etSIS system glossary](docs/glossary.md) for plain-language definitions of academic, financial and technical terms used throughout these guides.
 
+The [etSIS knowledge base](public/docs/index.html) brings everyday tasks, administrator settings and console guidance together in a searchable website. An installation serves it at `/docs/`.
+
 ## Version 10 - A New Beginning
 
 Configure optional [application and official transcript fees](docs/service-fees.md), including confirmed payment, staff receipts and reasoned waivers. Both fees start disabled.
@@ -225,7 +227,7 @@ Download the [connector 0.7.0-alpha ZIP](dist/moodle/local_etsis-0.7.0-alpha.zip
 
 [Service-fee income and processing expenses](docs/service-fee-accounting.md) covers prospective retained accounting, recognition choices, gross receipt/refund journals, period controls and reviewed actual processor costs without reducing student payments.
 
-[Student-account accounting](docs/student-ledger-accounting.md) covers reviewed ledger mappings, automatic balanced journals, bounded reconciliation, accounting-period closing/reopening and the separate activation requirements for existing financial records.
+[Student-account accounting](docs/student-ledger-accounting.md) connects student transactions to financial accounts and supports reconciliation and period closing. [Bring existing balances into accounting](docs/student-ledger-opening-positions.md) explains the reviewed process for an institution already using student accounts, while preserving its earlier transactions.
 
 [Student-account reports](docs/workflow-review.md#student-account-reports) now use the same Report Studio for outstanding balances, available credit and billing-term charge/payment/refund summaries. Current balances update atomically with financial events, so report reads need no replay. Currency separation, safe joins and independent finance/student permissions apply to live, shared and fixed reports. [Financial posting reports](docs/workflow-review.md#financial-posting-reports) add original/replacement detail, reversed-posting filters, payment totals and latest payment-posting choices through atomic read models in the same workflow. [Complete exports](docs/workflow-review.md#complete-report-exports) prepare CSVs in the background, with private status/cancellation/download and 24-hour encrypted artifact retention.
 

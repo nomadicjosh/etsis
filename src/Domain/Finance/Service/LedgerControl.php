@@ -35,6 +35,7 @@ use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
+use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use DomainException;
 
@@ -88,6 +89,158 @@ final readonly class LedgerControl
             throw new CorruptHistoryException();
         }
         return $stored;
+    }
+
+    public function assertActive(array $book): void
+    {
+        if (($book['definition']['conversion']['status'] ?? 'active') !== 'active') {
+            throw new AccountingControlException(AccountingControlIssue::ConversionPending);
+        }
+    }
+
+    public function openingSnapshot(array $row, array $definition, HistoryReadBudget $budget): array
+    {
+        $id = new AccountId($row['id']);
+        $stream = new StreamReference($id, 'student_account');
+        $cursor = null;
+        $events = [];
+        $last = null;
+        do {
+            $page = $budget->page($this->history, $stream, $cursor);
+            foreach ($page->events as $stored) {
+                $events[] = $stored->event;
+                $last = $stored;
+            }
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
+        if ($last === null) {
+            throw new CorruptHistoryException();
+        }
+        if ((string) $this->history->latest($stream)?->event->eventId() !== (string) $last->event->eventId()) {
+            throw new ConcurrentModificationException('An opening source changed. Review again.');
+        }
+        $account = StudentAccount::reconstituteFromEventStream(new \Codefy\Domain\EventSourcing\EventStream(
+            $id,
+            $events
+        ));
+        if (
+            !$account instanceof StudentAccount || $account->playhead() !== $last->event->playhead()
+            || $account->studentId()->value !== $row['student_id'] || $account->termId()->value !== $row['term_id']
+            || $account->balance()->currency !== $definition['currency'] || $row['currency'] !== $definition['currency']
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $this->records->verifyOpeningAccount($account, $events);
+        if ((string) $this->history->latest($stream)?->event->eventId() !== (string) $last->event->eventId()) {
+            throw new ConcurrentModificationException('An opening source changed. Review again.');
+        }
+        // Preserve explicit original receipt/invoice/aid counterparts. The conversion's
+        // reviewed defaults supply a new basis only where no retained counterpart exists.
+        $bases = [];
+        foreach ($events as $event) {
+            $budget->checkTime();
+            $payload = $event->payload();
+            if ($event instanceof AccountEntryWasPosted) {
+                $mapped = $this->sourceLines($event, $definition) ?? throw new CorruptHistoryException();
+                $bases[$payload['operation_id']] = $mapped['entry_basis'];
+            } elseif ($event instanceof AccountEntryWasCorrected || $event instanceof AccountChargeWasCredited) {
+                $prior = $bases[$payload['source_operation_id']] ?? throw new CorruptHistoryException();
+                $bases[$payload['operation_id']] = [
+                    'type' => $event instanceof AccountChargeWasCredited ? 'charge_credit' : $prior['type'],
+                    'minor' => $payload['minor'], 'counterpart_id' => $prior['counterpart_id'],
+                ];
+            }
+        }
+        $entries = [];
+        foreach ($account->entries() as $entry) {
+            if ($entry['reversed'] || isset($entry['corrected_by_operation_id'])) {
+                continue;
+            }
+            $basis = $bases[$entry['operation_id']] ?? throw new CorruptHistoryException();
+            if ($basis['type'] !== $entry['type'] || $basis['minor'] !== $entry['minor']) {
+                throw new CorruptHistoryException();
+            }
+            $entries[$entry['operation_id']] = $basis;
+        }
+        $conversion = $definition['conversion'];
+        $result = ['book_id' => (string) LedgerBookId::forCurrency($definition['currency']),
+            'account_id' => $row['id'], 'student_id' => $row['student_id'], 'term_id' => $row['term_id'],
+            'currency' => $definition['currency'], 'account_position' => $account->playhead(),
+            'source_event_id' => (string) $last->event->eventId(), 'balance_minor' => $account->balance()->minor,
+            'entries' => $entries, 'receivable' => $definition['receivable'],
+                'counterpart' => $conversion['counterpart'],
+            'charge' => $definition['charge'], 'payment' => $definition['payment'], 'refund' => $definition['refund'],
+            'posted_on' => $conversion['posted_on'], 'reference' => $conversion['reference'], 'journal_id' => null];
+        // The caller gives a nonzero position its stable, reviewed journal identity.
+        $budget->checkTime();
+        return $result;
+    }
+
+    public function saveOpening(array $definition, EventContext $context): StoredEvent
+    {
+        \Domain\Finance\ValueObject\OpeningPosition::validate($definition);
+        $operation = EntityId::generate();
+        $stream = new StreamReference(new \Domain\Finance\ValueObject\LedgerOpeningId(
+            $definition['account_id']
+        ), 'ledger_opening');
+        $event = \Domain\Finance\Event\LedgerOpeningWasRecorded::occur(
+            $stream->aggregateId,
+            ['definition' => $definition, 'operation_id' => $operation->value,
+                'intent' => LedgerSchema::hash([$definition, $context->reason])],
+            [Metadata::AGGREGATE_TYPE => $stream->type]
+        )->withPlayhead(1);
+        $this->history->append($stream, $operation, 0, $context, [$event]);
+        $this->records->saveOpening(['id' => $definition['account_id'], 'book_id' => $definition['book_id'],
+            'event_id' => (string) $event->eventId(), 'journal_id' => $definition['journal_id']]);
+        return $this->evidence->recordedEvent(new EntityId((string) $event->eventId()));
+    }
+
+    public function opening(string $account): ?array
+    {
+        $row = $this->records->opening($account);
+        $stored = $this->history->latest(new StreamReference(new \Domain\Finance\ValueObject\LedgerOpeningId(
+            $account
+        ), 'ledger_opening'));
+        if ($row === null && $stored === null) {
+            return null;
+        }
+        if ($row === null || $stored === null) {
+            throw new CorruptHistoryException();
+        }
+        $this->validateOpening($stored);
+        $d = $stored->event->payload()['definition'];
+        if (
+            $row['id'] !== $account || $d['account_id'] !== $account || $row['book_id'] !== $d['book_id']
+            || $row['event_id'] !== (string) $stored->event->eventId() || $row['journal_id'] !== $d['journal_id']
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return ['event_id' => $row['event_id'], 'definition' => $d];
+    }
+
+    private function validateOpening(StoredEvent $stored): void
+    {
+        $p = $stored->event->payload();
+        if (
+            !$stored->event instanceof \Domain\Finance\Event\LedgerOpeningWasRecorded ||
+                $stored->event->playhead() !== 1 ||
+            $stored->context->origin !== 'command' ||
+            $stored->context->actor === null ||
+                $stored->context->reason === null ||
+            (string) $stored->event->aggregateId() !== $p['definition']['account_id'] ||
+            !hash_equals($p['intent'], LedgerSchema::hash([$p['definition'], $stored->context->reason]))
+        ) {
+            throw new CorruptHistoryException();
+        }
+        \Domain\Finance\ValueObject\OpeningPosition::validate($p['definition']);
+        $source = $this->evidence->recordedEvent(new EntityId($p['definition']['source_event_id']));
+        if (
+            !$source->event->aggregateId() instanceof AccountId
+            || (string) $source->event->aggregateId() !== $p['definition']['account_id']
+            || $source->event->playhead() !== $p['definition']['account_position']
+        ) {
+            throw new CorruptHistoryException();
+        }
     }
 
     public function period(string $id): array
@@ -225,6 +378,9 @@ final readonly class LedgerControl
         if ($book === null) {
             return null;
         }
+        if (($source['kind'] ?? null) !== 'opening_position') {
+            $this->assertActive($book);
+        }
         $match = array_find(
             $book["definition"]["periods"],
             static fn(array $p): bool => $p["starts_on"] <= $date &&
@@ -251,9 +407,15 @@ final readonly class LedgerControl
         string $operation,
         string $currency,
     ): array {
-        $journal =
-        $this->records->sourceJournal($account, $operation) ??
-        throw new CorruptHistoryException();
+        $journal = $this->records->sourceJournal($account, $operation);
+        if ($journal === null) {
+            $opening = $this->opening($account);
+            $basis = $opening['definition']['entries'][$operation] ?? null;
+            if ($opening === null || $opening['definition']['currency'] !== $currency || $basis === null) {
+                throw new CorruptHistoryException();
+            }
+            return $basis;
+        }
         $stored = $this->history->latest(
             new StreamReference(new JournalId($journal), "journal"),
         );
@@ -616,6 +778,49 @@ final readonly class LedgerControl
         $sourceEvent = $this->evidence->recordedEvent(
             new EntityId($source["event_id"]),
         );
+        if (($source['kind'] ?? null) === 'opening_position') {
+            $d = $sourceEvent->event->payload()['definition'] ?? null;
+            if (
+                !$sourceEvent->event instanceof \Domain\Finance\Event\LedgerOpeningWasRecorded
+                || !$configuration->event instanceof LedgerBookWasPublished
+                || (string) $sourceEvent->event->aggregateId() !== $source['account_id']
+                || (string) $configuration->event->aggregateId() !== $accounting['book_id']
+                || $d['book_id'] !== $accounting['book_id'] || $d['account_id'] !== $source['account_id']
+                || $d['journal_id'] !== (string) $journal->aggregateId()
+                || $d['currency'] !== $journal->currency() || $d['posted_on'] !== $journal->postedOn()
+                || $stored->context->describe() !== $sourceEvent->context->describe()
+                || $net !== $d['balance_minor']
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->validateOpening($sourceEvent);
+            $this->validateDecision($configuration);
+            $definition = $configuration->event->payload()['definition'];
+            $conversion = $definition['conversion'] ?? throw new CorruptHistoryException();
+            $period = array_find($definition['periods'], static fn(
+                array $p): bool => $p['id'] === $accounting['period_id']);
+            if (
+                $conversion['status'] !== 'pending' || $conversion['period_id'] !== $accounting['period_id']
+                || $conversion['posted_on'] !== $d['posted_on'] || $conversion['reference'] !== $d['reference']
+                || $period === null || $d['posted_on'] < $period['starts_on'] || $d['posted_on'] > $period['ends_on']
+            ) {
+                throw new CorruptHistoryException();
+            }
+            foreach (['receivable', 'charge', 'payment', 'refund'] as $key) {
+                if ($d[$key] !== $definition[$key]) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            if ($d['counterpart'] !== $conversion['counterpart']) {
+                throw new CorruptHistoryException();
+            }
+            $facts = static fn(array $lines): array => array_map(static fn(LedgerLine $line): array =>
+                [$line->accountId->value, $line->amount->minor], $lines);
+            if ($facts($journal->lines()) !== $facts(\Domain\Finance\ValueObject\OpeningPosition::lines($d))) {
+                throw new CorruptHistoryException();
+            }
+            return $net;
+        }
         if (($source['kind'] ?? null) === 'processor_settlement') {
             $d = $sourceEvent->event->payload()['definition'] ?? null;
             if (

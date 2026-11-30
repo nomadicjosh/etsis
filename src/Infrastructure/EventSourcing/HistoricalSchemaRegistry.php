@@ -707,6 +707,11 @@ final readonly class HistoricalSchemaRegistry
                 "root" => \Domain\Finance\LedgerBook::class,
                 "fields" => ["definition", "operation_id", "intent"],
             ],
+            \Domain\Finance\Event\LedgerOpeningWasRecorded::class => [
+                'type' => 'ledger_opening',
+                'root' => \Domain\Finance\LedgerOpening::class,
+                'fields' => ['definition', 'operation_id', 'intent'],
+            ],
             \Domain\Finance\Event\LedgerPeriodWasRecorded::class => [
                 "type" => "ledger_period",
                 "root" => \Domain\Finance\LedgerPeriod::class,
@@ -835,6 +840,17 @@ final readonly class HistoricalSchemaRegistry
                 \Domain\Payments\ValueObject\CaptureState::progress($payload);
             }
             $definition = $this->definition($class);
+            if ($class === \Domain\Finance\Event\LedgerOpeningWasRecorded::class) {
+                \Domain\Finance\ValueObject\OpeningPosition::validate($payload['definition']);
+                new EntityId($payload['operation_id']);
+                if (
+                    $version !== 1 || (string) $stream->aggregateId !== $payload['definition']['account_id']
+                    || !is_string($payload['intent'])
+                    || !preg_match('/^[a-f0-9]{64}$/D', $payload['intent'])
+                ) {
+                    throw new CorruptHistoryException();
+                }
+            }
             if (
                 in_array(
                     $class,
@@ -1426,6 +1442,7 @@ final readonly class HistoricalSchemaRegistry
                     \Domain\Finance\Event\LedgerBookWasPublished::class,
                     \Domain\Finance\Event\LedgerPeriodWasRecorded::class,
                     \Domain\ServiceFee\Event\ServiceFeeDecisionWasRecorded::class,
+                    \Domain\Finance\Event\LedgerOpeningWasRecorded::class,
                     \Domain\Person\Event\PersonPhotoWasRecorded::class,
                     \Domain\Person\Event\PersonSsnWasRecorded::class,
                     \Domain\Registration\Event\EnrollmentWasReinstated::class,
@@ -2365,6 +2382,7 @@ final readonly class HistoricalSchemaRegistry
             \Domain\Finance\BillingRule::class => "billing_rule",
             \Domain\Finance\Journal::class => "journal",
             \Domain\Finance\LedgerBook::class => 'ledger_book',
+            \Domain\Finance\LedgerOpening::class => 'ledger_opening',
             \Domain\Finance\LedgerPeriod::class => 'ledger_period',
             \Domain\User\User::class => "user",
             default => throw new CorruptHistoryException(),
@@ -2454,6 +2472,7 @@ final readonly class HistoricalSchemaRegistry
             "journal" => new \Domain\Finance\ValueObject\JournalId($id),
             'ledger_book' => new \Domain\Finance\ValueObject\LedgerBookId($id),
             'ledger_period' => new \Domain\Finance\ValueObject\LedgerPeriodId($id),
+            'ledger_opening' => new \Domain\Finance\ValueObject\LedgerOpeningId($id),
             "user" => new \Domain\User\ValueObject\UserId($id),
             default => throw new CorruptHistoryException(),
         };

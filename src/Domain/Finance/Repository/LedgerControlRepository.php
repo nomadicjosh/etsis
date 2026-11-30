@@ -27,4 +27,12 @@ interface LedgerControlRepository
     public function addMovement(array $row): void;
     public function movements(string $period, int $after, int $through): array;
     public function sourceJournal(string $account, string $operation): ?string;
+    public function openingAccounts(string $currency, ?string $after = null, int $limit = 20): array;
+    public function openingAccountCount(string $currency): int;
+    public function assertOpeningPopulation(string $currency): void;
+    public function opening(string $account): ?array;
+    public function openings(string $book, ?string $after = null): array;
+    public function openingLabel(string $account): array;
+    public function saveOpening(array $row): void;
+    public function verifyOpeningAccount(\Domain\Finance\StudentAccount $account, array $events): void;
 }

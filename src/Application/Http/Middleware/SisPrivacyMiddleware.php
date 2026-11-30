@@ -108,6 +108,14 @@ final class SisPrivacyMiddleware implements MiddlewareInterface
                     'This currency has existing financial records. A reviewed opening-position conversion '
                     . 'is required before automatic mapping can be activated.'
                 ),
+                \Domain\Finance\Enum\AccountingControlIssue::ConversionPending => trans(
+                    'New financial postings in this currency are paused during opening-position conversion. '
+                    . 'Ask the finance office to complete the conversion and reconciliation.'
+                ),
+                \Domain\Finance\Enum\AccountingControlIssue::OpeningTotals => trans(
+                    'Complete every account page and reconcile the separate amounts owed and credit-balance totals. '
+                    . 'An authorized officer can record revised independently reviewed source totals when needed.'
+                ),
                 \Domain\Finance\Enum\AccountingControlIssue::ManualReceivable => trans(
                     'Use the student account to change receivables. Manual journals cannot post to its control account.'
                 ),
