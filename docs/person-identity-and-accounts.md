@@ -75,7 +75,7 @@ Workspace cookie/session checks run before CSRF validation, so expiry does not b
 Configure an HTTPS `APP_BASE_URL` and the existing mail settings, including `SIS_MAIL_ENABLED`, `SIS_MAIL_FROM` and the configured SMTP transport. The application can queue invitations while delivery is disabled. When delivery is enabled, the scheduler sends at most ten queued notices per minute. Configure the normal Codefy scheduler in your environment. A manual bounded batch is:
 
 ```sh
-ddev codex sis:accounts:send-setup --apply
+php codex sis:accounts:send-setup --apply
 ```
 
 Without `--apply`, the command only describes its usage. This command sends real mail when run against a configured institution; use fictional addresses and an injected transport in automated tests.
@@ -234,7 +234,7 @@ Verification passed **50 PHP tests / 305 assertions** and **8 browser checks**, 
 
 ## Operator profile integrity check
 
-Trusted deployment operators can use `ddev codex sis:history:verify --person='<sis_persons.id>' --events=500 --json` to compare current identity/privacy/identifier facts, linked account names, contact details, dated addresses, emergency contacts and education with one bounded protected profile replay. The result names components and counts without printing personal values. Earlier untracked profiles and contact facts remain explicit history gaps; the check writes no observation, audit, repair or credential change. Read the [operator limits, outcomes and scope](event-history-foundation.md#selected-person-profile-verification) before using the result. Profile rebuilding, independent checkpoints and retention/disposition remain separate work.
+Trusted deployment operators can use `php codex sis:history:verify --person='<sis_persons.id>' --events=500 --json` to compare current identity/privacy/identifier facts, linked account names, contact details, dated addresses, emergency contacts and education with one bounded protected profile replay. The result names components and counts without printing personal values. Earlier untracked profiles and contact facts remain explicit history gaps; the check writes no observation, audit, repair or credential change. Read the [operator limits, outcomes and scope](event-history-foundation.md#selected-person-profile-verification) before using the result. Profile rebuilding, independent checkpoints and retention/disposition remain separate work.
 
 ## Employment and time review
 

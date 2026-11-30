@@ -135,9 +135,10 @@ window.createPersonNotificationPreferences = ({ node, request, labels, player })
                     node('div', { class: 'd-flex flex-wrap gap-2' }, test, save, cancel));
                 const previewStatus = node('p', { class: 'form-text', role: 'status' });
                 const emailHost = node('div');
+                const smsHost = node('div');
                 const deny = () => {
                     generation++; player?.stopPreview();
-                    form.remove(); emailHost.replaceChildren();
+                    form.remove(); emailHost.replaceChildren(); smsHost.replaceChildren();
                     status.setAttribute('role', 'alert'); status.textContent = text('preferences_failed'); status.focus();
                 };
                 let previewTurn = 0;
@@ -175,8 +176,12 @@ window.createPersonNotificationPreferences = ({ node, request, labels, player })
                     }
                 });
                 status.textContent = '';
-                host.replaceChildren(form, previewStatus, status, emailHost);
+                host.replaceChildren(form, previewStatus, status, emailHost, smsHost);
                 await emailSettings(emailHost, endpoint + 'email/', () => host.isConnected && emailHost.isConnected && turn === generation, deny);
+                if (host.isConnected && turn === generation && window.createPersonSmsPreferences) {
+                    await window.createPersonSmsPreferences({ node, request, labels }).mount(smsHost, endpoint + 'sms/',
+                        () => host.isConnected && smsHost.isConnected && turn === generation, deny);
+                }
             } catch {
                 if (host.isConnected && turn === generation) {
                     status.setAttribute('role', 'alert'); status.textContent = text('preferences_failed'); host.append(open);

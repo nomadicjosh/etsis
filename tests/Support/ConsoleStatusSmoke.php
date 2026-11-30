@@ -98,6 +98,7 @@ try {
                 'check-document-storage',
                 'check-operations-console',
                 'check-online-meetings',
+                'check-sms',
                 'check-transcript-layouts',
                 'check-attendance-costs',
                 'check-term-need',
@@ -595,6 +596,14 @@ try {
             $httpUseConfiguredDocumentStorage = true;
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/S3DocumentBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-sms') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/SmsFixture.php';
+            $smsFixture = new \Tests\Support\SmsFixture();
+            $httpSis = $smsFixture->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/SmsBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-online-meetings') {
             $kernel->bootstrap();

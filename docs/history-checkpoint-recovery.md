@@ -15,13 +15,13 @@ Use paths visible to the PHP interpreter running the command. Each destination d
 3. Generate an independent checkpoint key once in a private recovery directory:
 
    ```sh
-   ddev codex sis:history:anchor --action=keygen --key-file=/private-recovery/checkpoint.key
+   php codex sis:history:anchor --action=keygen --key-file=/private-recovery/checkpoint.key
    ```
 
 4. Capture a new checkpoint using a different new file for each backup boundary:
 
    ```sh
-   ddev codex sis:history:anchor --action=capture \
+   php codex sis:history:anchor --action=capture \
        --key-file=/private-recovery/checkpoint.key \
        --file=/private-checkpoints/pre-upgrade.anchor \
        --scope=campus-production --rows=2000 --json
@@ -36,7 +36,7 @@ The new key is an authenticated-encryption key for checkpoints only. Key generat
 Restore into isolated output and configure that copy with the required original application/event keys. Do not expose it to users or resume workers while checking it. Supply the independently retained checkpoint, its key and the original installation scope:
 
 ```sh
-ddev codex sis:history:anchor --action=compare \
+php codex sis:history:anchor --action=compare \
     --key-file=/private-recovery/checkpoint.key \
     --file=/private-checkpoints/pre-upgrade.anchor \
     --scope=campus-production --rows=2000 --json

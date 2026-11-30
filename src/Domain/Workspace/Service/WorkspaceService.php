@@ -136,6 +136,8 @@ final readonly class WorkspaceService
         "sis:reporting:run",
         "sis:communications:manage",
         "sis:communications:admin",
+        'sis:communications:sms:manage',
+        'sis:communications:sms:send',
         "sis:portal:manage",
         "sis:import:manage",
         "sis:forms:manage",

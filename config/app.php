@@ -131,6 +131,7 @@ return [
             "user.session" => Application\Http\Middleware\StartLoginSessionMiddleware::class,
             "auth.session.authority" => Application\Http\Middleware\LoginSessionAuthorityMiddleware::class,
             "moodle.session.channel" => Application\Http\Middleware\MoodleSessionChannelMiddleware::class,
+            "sms.provider.channel" => Application\Http\Middleware\TwilioSmsWebhookMiddleware::class,
             "sis.json" => Application\Http\Middleware\WorkspaceJsonBodyMiddleware::class,
             "sis.privacy" => Application\Http\Middleware\SisPrivacyMiddleware::class,
             "php.debugbar" => Application\Http\Middleware\PrivateRouteDebugBarMiddleware::class,
@@ -147,6 +148,7 @@ return [
     */
     "base_middlewares" => array_merge(
         [
+            "sms.provider.channel",
             "maintenance",
             "sis.privacy",
             "moodle.session.channel",

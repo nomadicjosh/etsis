@@ -20299,3 +20299,427 @@ msgstr ""
 #: resources/views/backend/workspace/accounting-labels.php:69
 msgid "Back to opening positions"
 msgstr ""
+
+#: resources/views/shared/sms-labels.php:9
+msgid "Delivery-service result: {status}"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:10
+msgid "Delivery-service receipt or institutional case reference"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:11
+msgid "A confirmed send needs a delivery-service receipt or institutional evidence reference. Record a short reason and reference; keep message text, addresses, credentials and raw provider responses out of these notes. Closing the review leaves an already claimed send free to finish. These actions never send or retry a message."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:17
+msgid "Sending stopped before a new send could be claimed. Check current permissions, recipient accounts, verified mobile consent where applicable and institutional delivery settings before reviewing the remaining queue."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:22
+msgid "Delivery stopped. Review access, recipients and institutional delivery settings."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:25
+msgid "Text messages"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:26
+msgid "Refresh text delivery receipts"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:27
+msgid "Queued texts keep their original mobile consent. If that consent changes or expires, prepare and review a fresh message; an old queue cannot switch to a new number or consent."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:31
+msgid "Choose whether your institution may send you operational text messages. This setting does not change your profile phone number."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:35
+msgid "Verified mobile consent is active."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:36
+msgid "Text messages are off or mobile verification needs renewal."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:37
+msgid "Your institution has not enabled text messaging. You can still stop an earlier consent."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:40
+msgid "Only this person can verify a number and opt in. Staff may stop delivery."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:41
+msgid "Your mobile number"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:42
+msgid "Include the international prefix and omit spaces, for example +15555550123."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:43
+msgid "I control this number and request one verification text. Message and data rates may apply."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:46
+msgid "Send verification code"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:47
+msgid "Verification code"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:48
+msgid "I agree to receive operational text messages from my institution. Frequency varies. Message and data rates may apply. Reply STOP to opt out. Consent is optional."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:52
+msgid "Verify and opt in"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:53
+msgid "Stop text messages"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:54
+msgid "Refresh text settings"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:55
+msgid "Use another number or request a new code"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:56
+msgid "Loading mobile consent…"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:57
+msgid "Updating mobile consent…"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:58
+msgid "Mobile consent updated."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:59
+msgid "Enter the code sent to your mobile number. Verification alone does not opt you in."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:60
+msgid "The code was not approved. Check the code and try again before it expires."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:61
+msgid "Mobile consent changed. Refresh before continuing."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:62
+msgid "This action could not be completed. Check the number, code and consent choices; requests also have a short cooldown and an hourly limit."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:66
+msgid "The provider outcome is uncertain. No text will be resent automatically and consent is not active. Wait at least a minute before deliberately requesting another code."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:70
+msgid "Your previous number was opted out with the provider. Reply START in that conversation to lift its block, then verify and opt in here again. START alone does not enable this account."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:74
+msgid "Mobile verification must be renewed every {days} days. A new number or changed messaging policy requires fresh verification and consent."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:78
+msgid "Text messaging settings"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:79
+msgid "Refresh text messaging settings"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:82
+msgid "Text message (SMS)"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:83
+msgid "Select up to 25 people with current verified mobile consent. You will review the complete text, including institution and opt-out wording. Queueing does not send."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:87
+msgid "Awaiting provider acceptance"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:88
+msgid "Accepted by text provider"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:89
+msgid "Sending through text provider"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:90
+msgid "Sent by text provider"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:91
+msgid "Provider reports delivered"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:92
+msgid "Provider reports failed"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:93
+msgid "Provider reports undelivered"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:94
+msgid "Provider reports cancelled"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:95
+msgid "Conflicting provider receipts need review"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:96
+msgid "Back to Communications"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:97
+msgid "Configure Twilio Verify for mobile ownership and a Messaging Service for operational texts. Saving settings sends no messages. Real provider and institutional qualification are required before use."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:102
+msgid "Enable institutional text messaging"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:103
+msgid "Twilio services"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:104
+msgid "Recipient safeguards"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:105
+msgid "Account SID"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:106
+msgid "Verify Service SID"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:107
+msgid "Messaging Service SID"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:108
+msgid "Authentication token"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:109
+msgid "Enter a token for initial setup or replacement. Leave blank to keep the saved token. Saved tokens are never displayed."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:113
+msgid "Institution name in texts"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:114
+msgid "Allowed dialing prefixes"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:115
+msgid "Comma-separated international prefixes, for example +1, +44. New verification requests are limited to these destinations."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:119
+msgid "Re-verify mobile ownership after this many days"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:120
+msgid "Advanced Opt-Out incoming-message webhook"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:121
+msgid "In the Messaging Service, enable Advanced Opt-Out and use this HTTPS POST URL for incoming messages. STOP suppresses current consent; START alone never opts an account in."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:125
+msgid "I configured and tested the Verify service, Messaging Service sender, dialing prefixes and Advanced Opt-Out callback for this institution."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:129
+msgid "Review text settings"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:130
+msgid "Confirm text settings"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:131
+msgid "Back to settings"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:132
+msgid "Settings changed. Review them again before confirming."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:133
+msgid "Text settings could not be saved. Check service identifiers, the token, dialing prefixes and qualification."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:137
+msgid "Text messaging settings saved."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:138
+msgid "The complete text, including institution and opt-out wording, has a limit of 160 text units and may use up to three SMS segments. The subject is a staff-only label."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:142
+msgid "Complete text sent to recipients"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:143
+msgid "Use a brief operational notice and direct recipients to their campus account for details. Keep grades, balances, personal identifiers and private case information out of text messages."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:147
+msgid "{used} of {maximum} text units"
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:148
+msgid "Shorten the complete text before saving."
+msgstr ""
+
+#: resources/views/shared/sms-labels.php:149
+msgid "Text messaging is unavailable or its policy changed. Refresh the editor after institutional setup is reviewed."
+msgstr ""
+
+#: src/Application/Http/Controller/SmsController.php:41
+msgid "Choose a mobile consent action."
+msgstr ""
+
+#: src/Domain/Communications/Service/CampaignService.php:589
+msgid "The message delivery channel is unavailable."
+msgstr ""
+
+#: src/Domain/Communications/Service/CampaignService.php:594
+msgid "Text messaging is unavailable."
+msgstr ""
+
+#: src/Domain/Communications/Service/CampaignBackgroundService.php:70
+msgid "Configure the selected institutional delivery channel before confirming background delivery."
+msgstr ""
+
+#: src/Domain/Communications/Service/CampaignBackgroundService.php:228
+msgid "Record a delivery-service receipt or institutional case reference for this confirmation."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsSettingsService.php:57
+msgid "Institutional text messaging is not available."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsSettingsService.php:96
+msgid "Choose whether institutional text messaging is enabled."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsSettingsService.php:103
+msgid "Provide valid Twilio account and service identifiers."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsSettingsService.php:109
+msgid "Provide a valid Twilio authentication token."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsSettingsService.php:114
+msgid "Use an institutional sender label of up to 50 characters."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsSettingsService.php:119
+msgid "Choose up to twelve allowed international dialing prefixes."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsSettingsService.php:123
+msgid "Use international dialing prefixes such as +1 or +44."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsSettingsService.php:130
+msgid "Choose a mobile re-verification interval between 30 and 365 days."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsSettingsService.php:151
+msgid "Complete and qualify the Twilio services, sender, consent and opt-out setup before enabling texts."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsSettingsService.php:221
+msgid "The protected text-messaging record is unavailable."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsCampaigns.php:31
+msgid "Reply STOP to opt out."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsCampaigns.php:36
+msgid "Keep the complete text, including institution and opt-out wording, within 160 text units."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsCampaigns.php:59
+msgid "Text-messaging settings changed. Edit and review this draft again."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsCampaigns.php:83
+msgid "Every text recipient must have current verified mobile consent. Review their notification settings."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsCampaigns.php:94
+msgid "Choose between one and 25 text recipients."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsCampaigns.php:137
+msgid "The text audience changed or expired. Review recipients again."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsCampaigns.php:165
+msgid "This queued text needs its original current recipient consent."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsCampaigns.php:183
+msgid "The text delivery receipt is unavailable."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsCampaigns.php:187
+msgid "The text delivery receipt needs institutional review."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsPreferencesService.php:111
+msgid "Enter your own mobile number in international format and request one verification text."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsPreferencesService.php:125
+msgid "This international dialing prefix is not enabled by your institution."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsPreferencesService.php:137
+msgid "This mobile number is unavailable for this account. Contact your institution."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsPreferencesService.php:153
+msgid "Please wait before requesting another verification text."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsPreferencesService.php:203
+msgid "Enter your verification code and explicitly agree to institutional text messages."
+msgstr ""
+
+#: src/Domain/Communications/Service/SmsPreferencesService.php:220
+msgid "Request a current verification code before opting in."
+msgstr ""
+
+#: src/Application/Http/Controller/SisCampaignController.php:212
+msgid "Choose email or text delivery."
+msgstr ""

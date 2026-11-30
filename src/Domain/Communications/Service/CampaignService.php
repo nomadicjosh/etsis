@@ -7,6 +7,7 @@ namespace Domain\Communications\Service;
 use DomainException;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Campaign;
+use Domain\Communications\Enum\CampaignChannel;
 use Domain\Communications\Enum\RecordRecipientSource;
 use Domain\Communications\Enum\TemplateLibraryScope;
 use Domain\Communications\Repository\CampaignRepository;
@@ -19,6 +20,8 @@ use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Throwable;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class CampaignService
 {
     public function __construct(
@@ -27,53 +30,75 @@ final readonly class CampaignService
         private MailTransport $transport,
         private StudentAccess $access,
         private UnitOfWork $transactions,
-        private AuditTrail $audit
+        private AuditTrail $audit,
+        private ?SmsCampaigns $sms = null,
     ) {
     }
 
-    public function create(#[\SensitiveParameter] string $subject, #[\SensitiveParameter] string $body): Campaign
-    {
-        return $this->createMessage($subject, $body, 'draft');
+    public function create(
+        #[\SensitiveParameter] string $subject,
+        #[\SensitiveParameter] string $body,
+        CampaignChannel $channel = CampaignChannel::Email,
+    ): Campaign {
+        return $this->createMessage($subject, $body, 'draft', $channel);
     }
 
     public function createTemplate(
         #[\SensitiveParameter] string $subject,
-        #[\SensitiveParameter] string $body
+        #[\SensitiveParameter] string $body,
+        CampaignChannel $channel = CampaignChannel::Email,
     ): Campaign {
-        return $this->createMessage($subject, $body, 'template');
+        return $this->createMessage($subject, $body, 'template', $channel);
     }
 
     private function createMessage(
         #[\SensitiveParameter] string $subject,
         #[\SensitiveParameter] string $body,
-        string $status
+        string $status,
+        CampaignChannel $channel,
     ): Campaign {
         $actor = $this->authorize();
         $campaign = new Campaign(
             EntityId::generate(),
             $actor,
-            $this->encrypted($subject, $body),
+            $this->encrypted($subject, $body, $channel),
             $status
         );
-        $this->transactions->run(function () use ($campaign, $actor): void {
+        $this->transactions->run(function () use ($campaign, $actor, $channel): void {
             $this->repository->add($campaign);
             $this->audit->record($actor, $campaign->status === 'template'
                 ? 'campaign.template_created' : 'campaign.created', $campaign->id);
             $this->owned($campaign->id, $actor);
+            if ($channel === CampaignChannel::Sms) {
+                $this->smsAuthority($actor);
+                $this->sms()->ready(json_decode(
+                    $this->cipher->open($campaign->encryptedContent),
+                    true,
+                    flags: JSON_THROW_ON_ERROR
+                ));
+            }
         });
 
         return $campaign;
     }
 
-    private function encrypted(#[\SensitiveParameter] string $subject, #[\SensitiveParameter] string $body): string
-    {
+    private function encrypted(
+        #[\SensitiveParameter] string $subject,
+        #[\SensitiveParameter] string $body,
+        CampaignChannel $channel = CampaignChannel::Email,
+    ): string {
         if (
             trim($subject) === '' || mb_strlen($subject) > 191 || preg_match('/[\x00-\x1F\x7F]/', $subject)
             || trim($body) === '' || strlen($body) > 100000 || str_contains($body, "\0")
         ) {
             throw new InvalidArgumentException('A valid subject and bounded text message are required.');
         }
-        return $this->cipher->seal(json_encode(['subject' => $subject, 'body' => $body], JSON_THROW_ON_ERROR));
+        $content = ['subject' => $subject, 'body' => $body];
+        if ($channel === CampaignChannel::Sms) {
+            $this->smsAuthority();
+            $content += $this->sms()->composition($body);
+        }
+        return $this->cipher->seal(json_encode($content, JSON_THROW_ON_ERROR));
     }
 
     public function edit(
@@ -84,8 +109,7 @@ final readonly class CampaignService
     ): void {
         $actor = $this->authorize();
         $this->owned($id, $actor);
-        $encrypted = $this->encrypted($subject, $body);
-        $this->transactions->run(function () use ($id, $encrypted, $expectedVersion, $actor): void {
+        $this->transactions->run(function () use ($id, $subject, $body, $expectedVersion, $actor): void {
             $this->repository->lock($id);
             $campaign = $this->owned($id, $actor);
             if (!in_array($campaign->status, ['draft', 'template'], true)) {
@@ -94,6 +118,8 @@ final readonly class CampaignService
             if ($campaign->version !== $expectedVersion) {
                 throw new ConcurrentModificationException('The campaign changed. Reload before editing.');
             }
+            $content = json_decode($this->cipher->open($campaign->encryptedContent), true, flags: JSON_THROW_ON_ERROR);
+            $encrypted = $this->encrypted($subject, $body, $this->channel($content));
             $this->repository->save(new Campaign(
                 $id,
                 $campaign->ownerUserId,
@@ -104,6 +130,10 @@ final readonly class CampaignService
             $this->audit->record($actor, $campaign->status === 'template'
                 ? 'campaign.template_updated' : 'campaign.updated', $id);
             $this->owned($id, $actor);
+            if ($this->channel($content) === CampaignChannel::Sms) {
+                $this->smsAuthority($actor);
+                $this->sms()->ready(json_decode($this->cipher->open($encrypted), true, flags: JSON_THROW_ON_ERROR));
+            }
         });
     }
 
@@ -232,22 +262,43 @@ final readonly class CampaignService
      * @param list<EntityId> $recipients
      * @return list<EntityId>
      */
-    public function queue(EntityId $id, array $recipients, int $expectedVersion): array
-    {
+    public function queue(
+        EntityId $id,
+        array $recipients,
+        int $expectedVersion,
+        #[\SensitiveParameter] ?string $smsReview = null,
+    ): array {
         $actor = $this->authorizeRecipients();
         $recipients = $this->uniqueRecipients($recipients);
         $this->owned($id, $actor);
 
-        return $this->transactions->run(function () use ($id, $recipients, $actor, $expectedVersion): array {
+        return $this->transactions->run(function () use (
+            $id,
+            $recipients,
+            $actor,
+            $expectedVersion,
+            $smsReview
+        ): array {
             $this->repository->lock($id);
             $campaign = $this->owned($id, $actor);
             $this->reviewable($campaign, $expectedVersion);
             $this->repository->audience($recipients);
+            $content = json_decode($this->cipher->open($campaign->encryptedContent), true, flags: JSON_THROW_ON_ERROR);
             $deliveries = $this->repository->enqueue($id, $recipients);
+            if ($this->channel($content) === CampaignChannel::Sms) {
+                $this->smsAuthority($actor);
+                $this->sms()->bind($id, $actor, $expectedVersion, $recipients, $deliveries, $content, $smsReview);
+            }
             $this->repository->save($campaign->transition('queued'), $campaign->version);
             $this->audit->record($actor, 'campaign.queued', $id);
             $this->owned($id, $actor);
             $this->authorizeRecipients($actor);
+            if ($this->channel($content) === CampaignChannel::Sms) {
+                foreach ($recipients as $index => $recipient) {
+                    $this->sms()->claim($deliveries[$index], $recipient, $content);
+                }
+                $this->smsAuthority($actor);
+            }
 
             return $deliveries;
         });
@@ -342,11 +393,18 @@ final readonly class CampaignService
         $actor = $this->authorizeRecipients();
         $campaign = $this->owned($id, $actor);
         $this->reviewable($campaign, $expectedVersion);
-        $people = $this->repository->audience($this->uniqueRecipients($recipients));
+        $recipients = $this->uniqueRecipients($recipients);
+        $people = $this->repository->audience($recipients);
         $content = json_decode($this->cipher->open($campaign->encryptedContent), true, flags: JSON_THROW_ON_ERROR);
+        $sms = [];
+        if ($this->channel($content) === CampaignChannel::Sms) {
+            $this->smsAuthority($actor);
+            $sms = ['channel' => 'sms', 'delivery_text' => $content['sms_text'],
+                'sms_review' => $this->sms()->review($id, $actor, $expectedVersion, $recipients, $content)];
+        }
         $this->reviewable($this->owned($id, $actor), $expectedVersion);
         $this->authorizeRecipients($actor);
-        return ['subject' => $content['subject'], 'body' => $content['body'],
+        return $sms + ['subject' => $content['subject'], 'body' => $content['body'],
             'version' => $campaign->version, 'recipients' => $people];
     }
 
@@ -406,16 +464,25 @@ final readonly class CampaignService
         if ($expectedCampaign->value !== $campaignId->value) {
             throw new ConcurrentModificationException('The reviewed delivery belongs to another message.');
         }
-        $this->owned($campaignId, $actor);
+        $message = $this->owned($campaignId, $actor);
+        $content = json_decode($this->cipher->open($message->encryptedContent), true, flags: JSON_THROW_ON_ERROR);
+        $isSms = $this->channel($content) === CampaignChannel::Sms;
         if ($delivery['status'] === 'queued') {
-            $this->transport->assertReady();
+            if ($isSms) {
+                $this->smsAuthority($actor);
+                $this->sms()->ready($content);
+            } else {
+                $this->transport->assertReady();
+            }
         }
         $claimed = $this->transactions->run(function () use (
             $campaignId,
             $deliveryId,
             $actor,
             $campaignVersion,
-            $deliveryVersion
+            $deliveryVersion,
+            $isSms,
+            $content,
         ): ?array {
             $this->repository->lock($campaignId);
             $campaign = $this->owned($campaignId, $actor);
@@ -433,6 +500,10 @@ final readonly class CampaignService
             }
             // Known recipient problems stop before a claim, without creating an uncertain-send state.
             $address = $this->repository->recipient(new EntityId($delivery['recipient_user_id']));
+            if ($isSms) {
+                $this->smsAuthority($actor);
+                $this->sms()->claim($deliveryId, new EntityId($delivery['recipient_user_id']), $content);
+            }
             $this->repository->transitionDelivery($deliveryId, 'sending', $delivery['version']);
             $this->owned($campaignId, $actor);
 
@@ -444,12 +515,12 @@ final readonly class CampaignService
         try {
             $campaign = $this->repository->get($campaignId);
             $content = json_decode($this->cipher->open($campaign->encryptedContent), true, flags: JSON_THROW_ON_ERROR);
-            $this->transport->send(
-                $deliveryId,
-                $claimed['address'],
-                $content['subject'],
-                $content['body']
-            );
+            if ($isSms) {
+                $this->smsAuthority($actor);
+                $this->sms()->send($deliveryId, new EntityId($claimed['recipient_user_id']), $content);
+            } else {
+                $this->transport->send($deliveryId, $claimed['address'], $content['subject'], $content['body']);
+            }
         } catch (Throwable) {
             $this->repository->transitionDelivery($deliveryId, 'needs_review', $claimed['version'] + 1);
             throw new DomainException('Delivery could not be confirmed and requires reconciliation.');
@@ -477,16 +548,59 @@ final readonly class CampaignService
         $ready = !in_array($campaign->status, Campaign::TEMPLATE_STATES, true);
         if ($ready) {
             try {
-                $this->transport->assertReady();
-            } catch (DomainException) {
+                if ($this->channel($content) === CampaignChannel::Sms) {
+                    $this->smsAuthority($actor);
+                    $this->sms()->ready($content);
+                } else {
+                    $this->transport->assertReady();
+                }
+            } catch (DomainException | AccessDeniedException) {
                 $ready = false;
             }
+        }
+        $receipts = [];
+        if (
+            $this->channel($content) === CampaignChannel::Sms
+            && !in_array($campaign->status, ['draft', ...Campaign::TEMPLATE_STATES], true)
+        ) {
+            $receipts = $this->sms()->statuses(array_column($this->repository->deliveries($id), 'id'));
         }
         $this->owned($id, $actor, allowShared: true);
 
         return ['id' => $id->value, 'status' => $campaign->status, 'can_dispatch' => $ready,
             'subject' => $content['subject'], 'body' => $content['body'], 'version' => $campaign->version,
-            'is_owner' => $campaign->ownerUserId->value === $actor->value];
+            'is_owner' => $campaign->ownerUserId->value === $actor->value,
+            'channel' => $this->channel($content)->value,
+            'sms_receipts' => $receipts,
+            'delivery_text' => $content['sms_text'] ?? $content['body']];
+    }
+
+    public function smsPolicy(): array
+    {
+        $actor = $this->smsAuthority();
+        $result = $this->sms()->policy();
+        $this->smsAuthority($actor);
+        return $result;
+    }
+
+    private function channel(array $content): CampaignChannel
+    {
+        return CampaignChannel::tryFrom($content['channel'] ?? 'email')
+        ?? throw new DomainException(trans('The message delivery channel is unavailable.'));
+    }
+
+    private function sms(): SmsCampaigns
+    {
+        return $this->sms ?? throw new DomainException(trans('Text messaging is unavailable.'));
+    }
+
+    private function smsAuthority(?EntityId $expected = null): EntityId
+    {
+        $actor = $this->authorize($expected);
+        if ($this->access->requirePermission('sis:communications:sms:send')->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        return $actor;
     }
 
     private function owned(EntityId $id, EntityId $actor, bool $allowShared = false): Campaign

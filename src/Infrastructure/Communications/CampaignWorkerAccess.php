@@ -45,6 +45,12 @@ final readonly class CampaignWorkerAccess implements StudentAccess
     public function requirePermission(string $permission): EntityId
     {
         $actor = $this->authenticatedUserId();
+        if ($permission === 'sis:communications:sms:send') {
+            if (!$this->permissions->allows($actor->value, $permission)) {
+                throw new AccessDeniedException('Current text-message delivery authority is required.');
+            }
+            return $actor;
+        }
         if ($permission !== 'sis:communications:manage') {
             throw new AccessDeniedException('This worker may only deliver the authorized campaign.');
         }

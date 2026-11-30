@@ -48,7 +48,7 @@ The configured host PHP interpreter lacked PDO PostgreSQL. A compatible extensio
     -d memory_limit=96M codex COMMAND
 ```
 
-The compiled module is local runtime material and must be rebuilt for a changed PHP ABI. DDEV's PHP 8.4 already provides PDO PostgreSQL, so normal `ddev codex` commands need no extra extension flag. When running host PHP, the container hostname is unavailable: override only the DSN with the published endpoint, leaving credentials in `.env`:
+The compiled module is local runtime material and must be rebuilt for a changed PHP ABI. DDEV's PHP 8.4 already provides PDO PostgreSQL, so normal `php codex` commands need no extra extension flag. When running host PHP, the container hostname is unavailable: override only the DSN with the published endpoint, leaving credentials in `.env`:
 
 ```sh
 DB_DSN='pgsql:host=127.0.0.1;port=54329;dbname=nomadicjosh_sis' \

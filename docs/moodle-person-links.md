@@ -50,7 +50,7 @@ Upgrade the Moodle connector to **0.3.2-alpha**, configure its restricted provis
 After installing and configuring the new connector/service, run:
 
 ```sh
-ddev codex sis:moodle:provision
+php codex sis:moodle:provision
 ```
 
 Without DDEV, use `codex sis:moodle:provision` with the application's configured PHP runtime. Schedule this bounded command once per minute through an institution-managed scheduler when ready. It processes at most one request per invocation and makes no network/queue request when disabled. No scheduler is enabled automatically by this change.

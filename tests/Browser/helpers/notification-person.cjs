@@ -3,7 +3,10 @@ const { expect } = require('@playwright/test');
 const installAudio = require('./notification-audio.cjs');
 const person = '01K00000000000000000000010', user = '01K00000000000000000000011';
 module.exports = async function notificationPerson(page, options = {}) {
-    const errors = [], posts = [], emailPosts = [];
+    const errors = [], posts = [], emailPosts = [], smsPosts = [];
+    let sms = { version: 0, own: !options.other || options.portal, available: Boolean(options.smsEnabled),
+        enabled: false, state: 'off', blocked: false, phone_mask: null, sender_label: 'Eastbound', consent_days: 90,
+        ...(options.sms || {}) };
     let preferences = { sound: false, sound_id: 'tone', keep_visible: false }, revision = 0;
     let email = { version: options.emailEnabled ? 1 : 0, own: !options.other || options.portal,
         enabled: Boolean(options.emailEnabled), current: Boolean(options.emailEnabled), verified: !options.unverified,
@@ -23,6 +26,16 @@ module.exports = async function notificationPerson(page, options = {}) {
         students: [], employees: [], accounts: [], applications: [] };
         else if (path === '/portal/api/me/') result = { person: { id: person, given_name: 'Fictional', family_name: 'Person', institutional_id: 'S-FICTIONAL' },
             contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], programs: [], applications: [], holds: [], accounts: [], transcript: [], registrations: [], transcript_requests: [] };
+        else if (path.endsWith('/notification-preferences/sms/')) {
+            if (data) {
+                smsPosts.push({ path, data, csrf: req.headers()['x-csrf-token'] });
+                if (options.smsStale) return route.fulfill({ status: 409, json: { error: 'Consent changed.' } });
+                if (data.action === 'start') sms = { ...sms, version: sms.version + 2, state: 'pending', enabled: false, phone_mask: '•••• 0006' };
+                if (data.action === 'confirm') sms = { ...sms, version: sms.version + 2, state: 'verified', enabled: true };
+                if (data.action === 'stop') sms = { ...sms, version: sms.version + 1, state: 'off', enabled: false, phone_mask: null };
+            }
+            result = sms;
+        }
         else if (path.endsWith('/notification-preferences/email/')) {
             if (data) {
                 emailPosts.push({ path, data, csrf: req.headers()['x-csrf-token'] });
@@ -64,5 +77,5 @@ module.exports = async function notificationPerson(page, options = {}) {
         if (!options.stale) await expect(page.getByText('Notification preferences saved.', { exact: true })).toBeVisible();
     }
     if (!options.portal) await page.goto('/admin/');
-    return { errors, posts, emailPosts, open, save, values: () => preferences };
+    return { errors, posts, emailPosts, smsPosts, open, save, values: () => preferences, sms: () => sms };
 };

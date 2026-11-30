@@ -67,7 +67,9 @@ final readonly class CampaignBackgroundService
         }
         $message = $this->campaigns->show($id);
         if (!$message['can_dispatch']) {
-            throw new DomainException('Configure institutional mail delivery before confirming background delivery.');
+            throw new DomainException(\Codefy\Framework\Helpers\trans(
+                'Configure the selected institutional delivery channel before confirming background delivery.'
+            ));
         }
         $token = $this->cipher->seal(json_encode([
             'kind' => 'campaign-background', 'campaign_id' => $id->value, 'actor_id' => $actor->value,
@@ -81,6 +83,7 @@ final readonly class CampaignBackgroundService
         $this->recipientAuthority($actor);
         $this->campaigns->deliveryState($id, $actor);
         return ['review_token' => $token, 'subject' => $message['subject'], 'body' => $message['body'],
+            'channel' => $message['channel'], 'delivery_text' => $message['delivery_text'],
             'send_after' => $this->timing($notBefore),
             'recipients' => array_values(array_map(static fn(array $r): array => [
                 'name' => trim(($r['given_name'] ?? '') . ' ' . ($r['family_name'] ?? ''))
@@ -222,7 +225,9 @@ final readonly class CampaignBackgroundService
             || ($evidence !== null && (mb_strlen($evidence) > 191 || preg_match('/[\x00-\x1F\x7F]/', $evidence)))
         ) {
             throw new ValidationException([['field' => 'evidence',
-                'message' => 'Record a mail-service receipt or institutional case reference for this confirmation.']]);
+                'message' => \Codefy\Framework\Helpers\trans(
+                    'Record a delivery-service receipt or institutional case reference for this confirmation.'
+                )]]);
         }
         $data = ['kind' => 'campaign-delivery-decision', 'campaign_id' => $id->value,
             'delivery_id' => $delivery->value, 'actor_id' => $actor->value,

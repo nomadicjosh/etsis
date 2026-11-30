@@ -26,7 +26,8 @@ final readonly class AuthorizedCampaignExecutor implements CampaignDeliveryExecu
         private MailTransport $transport,
         private UnitOfWork $transactions,
         private AuditTrail $audit,
-        private Clock $clock
+        private Clock $clock,
+        private ?\Domain\Communications\Service\SmsCampaigns $sms = null,
     ) {
     }
 
@@ -38,7 +39,8 @@ final readonly class AuthorizedCampaignExecutor implements CampaignDeliveryExecu
             $this->transport,
             new CampaignWorkerAccess($delivery, $this->jobs, $this->permissions, $this->clock),
             $this->transactions,
-            $this->audit
+            $this->audit,
+            $this->sms,
         );
         $service->dispatch(
             $delivery->delivery,

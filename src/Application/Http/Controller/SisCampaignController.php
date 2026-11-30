@@ -7,6 +7,7 @@ namespace Application\Http\Controller;
 use Application\Http\FormInput;
 use Domain\Communications\Service\CampaignService;
 use Domain\Communications\Enum\RecordRecipientSource;
+use Domain\Communications\Enum\CampaignChannel;
 use Domain\Communications\Service\CampaignBackgroundService;
 use Domain\Communications\Enum\TemplateLibraryScope;
 use Domain\Communications\Enum\DeliveryReviewDecision;
@@ -25,10 +26,12 @@ final readonly class SisCampaignController
     public function create(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        $campaign = $this->service->create($f->text('subject'), $f->bodyText('body'));
+        $channel = $this->channel($f);
+        $campaign = $this->service->create($f->text('subject'), $f->bodyText('body'), $channel);
 
         return new JsonResponse([
             'id' => $campaign->id->value, 'status' => $campaign->status, 'version' => $campaign->version,
+            'channel' => $channel->value,
         ], 201);
     }
 
@@ -43,7 +46,7 @@ final readonly class SisCampaignController
     public function createTemplate(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        $template = $this->service->createTemplate($f->text('subject'), $f->bodyText('body'));
+        $template = $this->service->createTemplate($f->text('subject'), $f->bodyText('body'), $this->channel($f));
         return new JsonResponse(['id' => $template->id->value, 'status' => $template->status], 201);
     }
 
@@ -83,7 +86,12 @@ final readonly class SisCampaignController
     public function queue(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
-        $deliveries = $this->service->queue(new EntityId($id), $this->recipients($f), $f->integer('version'));
+        $deliveries = $this->service->queue(
+            new EntityId($id),
+            $this->recipients($f),
+            $f->integer('version'),
+            $f->optionalText('sms_review', 32768)
+        );
 
         return new JsonResponse(['delivery_ids' => array_map(
             static fn (EntityId $d): string => $d->value,
@@ -196,5 +204,11 @@ final readonly class SisCampaignController
             new EntityId($delivery),
             FormInput::from($request)->text('review_token', 65536)
         ));
+    }
+
+    private function channel(FormInput $form): CampaignChannel
+    {
+        return CampaignChannel::tryFrom($form->optionalText('channel', 5) ?? 'email')
+        ?? throw new InvalidArgumentException(\Codefy\Framework\Helpers\trans('Choose email or text delivery.'));
     }
 }

@@ -687,6 +687,8 @@
         if (['bookings', 'rooms', 'buildings', 'sections'].includes(section) && can('sis:scheduling:manage') && can('sis:scheduling:online'))
             tools.append(tool(config.online_meeting_labels.connections, () => onlineMeetings.connections(), config.online_meeting_labels.connections, 'camera-video'));
         if (section === 'campaigns' && can('sis:communications:manage')) tools.append(tool('Message templates', () => operations.campaignTemplates(), 'My message templates', 'chat-square-text'));
+        if (section === 'campaigns' && can('sis:communications:sms:manage')) tools.append(tool(config.notification_labels.sms_settings,
+            () => operations.textMessagingSettings(), config.notification_labels.sms_settings, 'phone'));
         if (['reports', 'sharedreports'].includes(section)) {
             const requests = [
                 { label: 'Request a report', icon: 'plus-circle', run: () => reportRequests.create() },
@@ -902,6 +904,7 @@
         if (section === 'campaigns') {
             form.elements.subject.maxLength = 191;
             form.elements.body.maxLength = 100000;
+            window.configureCampaignSmsComposer(form, { node, request, labels: config.notification_labels, can });
         }
         if (section === 'portal') { body.append(form); await campusContentForm(form); if (!body.isConnected) return; }
         if (section === 'terms') {
@@ -918,6 +921,7 @@
         form.addEventListener('submit', event => { event.preventDefault(); task(async () => {
             if (!form.reportValidity()) return;
             const data = { ...formData(form, definition.fields), ...(operation ? { operation_id: operation } : {}) };
+            if (section === 'campaigns') data.channel = form.elements.channel.value;
             if (section === 'portal') {
                 data.content_format = form.elements.content_format.value;
                 data.audience_roles = form.campusAudience.read(true);

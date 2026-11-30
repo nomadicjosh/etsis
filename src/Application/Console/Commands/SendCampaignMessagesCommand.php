@@ -34,7 +34,9 @@ final class SendCampaignMessagesCommand extends ConsoleCommand
         try {
             $r = $this->codefy->make(CampaignBackgroundService::class)->run((int) $limit);
         } catch (\Throwable) {
-            $this->terminalError('Background delivery stopped. Review protected mail settings and campaign progress.');
+            $this->terminalError(
+                'Background delivery stopped. Review institutional delivery settings and campaign progress.'
+            );
             return self::FAILURE;
         }
         $this->terminalRaw('Examined ' . $r['examined'] . '; sent ' . $r['sent']

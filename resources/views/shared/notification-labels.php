@@ -5,6 +5,7 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    ...require __DIR__ . '/sms-labels.php',
     'email_title' => trans_html('Notification emails'),
     'email_help' => trans_html(
         'Opt in to a generic email when a new private admissions, registration, waitlist, advising, grade, '

@@ -32,8 +32,8 @@ Verification belongs to the current canonical person/account and the actual reco
 The normal scheduler sends batches of at most ten queued notices every minute when mail is enabled, and clears expired challenge material hourly in batches of fifty. Run the scheduler on the server using the existing deployment arrangement. The dedicated commands also support bounded explicit operation:
 
 ```sh
-ddev codex sis:accounts:email-verification --send --apply --limit=10
-ddev codex sis:accounts:email-verification --prune --apply --limit=50
+php codex sis:accounts:email-verification --send --apply --limit=10
+php codex sis:accounts:email-verification --prune --apply --limit=50
 ```
 
 Without `--apply`, the command shows usage and performs no database or mail work. Select exactly one mode. Send limits are 1–20; cleanup limits are 1–100. Output contains fixed counters or generic failures, never recipients, tokens, message bodies or transport errors. Cleanup remains available during maintenance and does not resolve the mail transport; sending remains paused by maintenance policy.

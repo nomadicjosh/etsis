@@ -21,6 +21,7 @@ window.createWorkspaceOperations = function (ui) {
         openRecord,
         createRecord,
     } = ui;
+    const smsSettings = window.createWorkspaceSmsSettings?.(ui);
     const button = (label, callback, style = "btn-outline-primary") =>
         node(
             "button",
@@ -1591,7 +1592,8 @@ window.createWorkspaceOperations = function (ui) {
         const label = person => [person.given_name, person.family_name].filter(Boolean).join(" ")
             + (person.institutional_id ? ` · ${person.institutional_id}` : ` · Person …${person.id.slice(-6)}`);
         const picker = node("section", {}, button("Back to message", back, "btn-link mb-3"),
-            node("p", { class: "form-text" }, "Select up to 500 people with enabled linked accounts. Review the saved message and complete recipient list before queueing. Queueing does not send mail."),
+            node("p", { class: "form-text" }, draft.channel === 'sms' ? ui.notificationLabels.sms_audience_help
+                : "Select up to 500 people with enabled linked accounts. Review the saved message and complete recipient list before queueing. Queueing does not send mail."),
             searchForm, status, results, more, selection);
         const reviewButton = button("Review message and recipients", async () => {
             const serial = ++generation;
@@ -1612,13 +1614,14 @@ window.createWorkspaceOperations = function (ui) {
                     people.append(button("Next reviewed recipients", () => { page++; draw(); }));
             };
             review.replaceChildren(heading, node("h3", { class: "h5 private-text" }, reviewed.subject),
-                node("p", { class: "message-preview" }, reviewed.body), people,
+                node("p", { class: "message-preview" }, reviewed.delivery_text || reviewed.body), people,
                 node("p", { class: "form-text" }, "Confirming queues this exact draft revision. Current linked accounts and delivery addresses are checked again. Sending remains a separate action."),
                 button("Back to recipient selection", () => {
                     generation++; review.hidden = true; picker.hidden = false; reviewButton.focus();
                 }), button("Confirm recipient queue", async () => {
                     await request(`/sis/campaigns/${row.id}/queue/`, "POST", {
                         version: reviewed.version, recipients: reviewed.recipients.map(person => ({ user_id: person.user_id })),
+                        ...(reviewed.sms_review ? { sms_review: reviewed.sms_review } : {}),
                     });
                     if (!body.isConnected) return;
                     notify(ui.notificationLabels?.recipients_queued || "Recipients queued. No messages have been sent.",
@@ -1719,11 +1722,12 @@ window.createWorkspaceOperations = function (ui) {
             button(retired ? "Show active templates" : "Show retired templates", () => campaignTemplates(retired ? "mine" : "retired")),
             button("Create reusable template", async () => {
                 const form = await flow("Save reusable template", messageFields,
-                    "/sis/campaigns/templates/create/", null, () => campaignTemplates(), {},
+                    "/sis/campaigns/templates/create/", values => ({ ...values, channel: form.elements.channel.value }), () => campaignTemplates(), {},
                     "Save plain-text wording for future messages. This creates a private template, not a delivery queue.",
                     { layout: "campaigns" });
                 form.elements.subject.maxLength = 191;
                 form.elements.body.maxLength = 100000;
+                window.configureCampaignSmsComposer(form, { node, request, labels: ui.notificationLabels, can });
             }, "btn-primary"));
         body.append(result.items.length ? scrollTable(["Template", "Action"], result.items.map(item => {
             const open = button("Open template", () => openRecord("campaigns", { id: item.id }));
@@ -1809,7 +1813,7 @@ window.createWorkspaceOperations = function (ui) {
             reviewed = result;
             page = 0;
             preview.replaceChildren(node("h2", { class: "h4 private-text" }, reviewed.subject),
-                node("p", { class: "message-preview" }, reviewed.body),
+                node("p", { class: "message-preview" }, reviewed.delivery_text || reviewed.body),
                 node("p", { class: "fw-semibold" }, reviewed.send_after
                     ? `Send after ${reviewed.send_after.display}` : "Send as soon as the background worker runs."), people);
             draw();
@@ -1838,7 +1842,7 @@ window.createWorkspaceOperations = function (ui) {
         const transportLabels = { queued: "Queued", sending: "In progress or interrupted", needs_review: "Unconfirmed", sent: "Confirmed sent" };
         body.append(button("Back to campaign", back, "btn-link mb-3"), node("h2", { class: "h4 private-text" }, label),
             node("p", { class: "text-break" }, `Delivery reference: ${state.delivery_id}`),
-            node("p", {}, `Mail-service result: ${transportLabels[state.transport_status] || state.transport_status}`));
+            node("p", {}, ui.notificationLabels.delivery_service_result.replace('{status}', transportLabels[state.transport_status] || state.transport_status)));
         if (state.decision) {
             const saved = state.decision;
             body.append(node("h3", { class: "h5" }, saved.decision === "confirmed_sent" ? "Staff confirmed sending" : "Closed without resending"),
@@ -1860,7 +1864,7 @@ window.createWorkspaceOperations = function (ui) {
         if (state.transport_status === "needs_review") options.push({ value: "confirmed_sent", label: "Confirm sent using evidence" });
         const decisionFields = [
             ["decision", "Decision", "choice", options], ["reason", "Reason for this decision", "textarea"],
-            ["evidence", "Mail-service receipt or institutional case reference", "text", "", false],
+            ["evidence", ui.notificationLabels.delivery_evidence_label, "text", "", false],
         ];
         const form = await buildForm(decisionFields, { decision: "closed" });
         if (!body.isConnected) return;
@@ -1896,7 +1900,7 @@ window.createWorkspaceOperations = function (ui) {
             }, submit);
         });
         body.append(node("p", { class: "form-text" },
-            "A confirmed send needs a mail-service receipt or institutional evidence reference. Record a short reason and reference; keep message text, addresses, credentials and raw provider responses out of these notes. Closing the review leaves an already claimed send free to finish. These actions never send or retry a message."), form, preview);
+            ui.notificationLabels.delivery_evidence_help), form, preview);
     }
     async function campaignProgress(body, row, data, back) {
         const progress = section("Sending progress");
@@ -1922,7 +1926,7 @@ window.createWorkspaceOperations = function (ui) {
             active: "Sending in the background when the server worker runs. You can leave this screen and return later.",
             completed: "Background delivery has finished. Confirmed sends are retained below.",
             held: "Sending stopped because a delivery could not be confirmed. Held messages will not be retried automatically.",
-            blocked: "Sending stopped before a new send could be claimed. Check current permissions, recipient accounts and institutional mail settings before reviewing the remaining queue.",
+            blocked: ui.notificationLabels.delivery_channel_blocked,
             cancelled: "Background delivery was cancelled. Remaining queued recipients require a new review and confirmation.",
         };
         async function load(automatic) {
@@ -1937,7 +1941,7 @@ window.createWorkspaceOperations = function (ui) {
                 const copy = {
                     completed: ['delivery_completed', 'Delivery processing finished. Review confirmed sends and closed outcomes.'],
                     held: ['delivery_held', 'Delivery needs review. Unconfirmed messages will not be retried automatically.'],
-                    blocked: ['delivery_blocked', 'Delivery stopped. Review access, recipients and institutional mail settings.'],
+                    blocked: ['delivery_settings_blocked', ui.notificationLabels.delivery_settings_blocked],
                 }[state.status];
                 notify(ui.notificationLabels?.[copy[0]] || copy[1],
                     { tone: state.status === 'completed' ? 'success' : 'warning' });
@@ -1997,12 +2001,19 @@ window.createWorkspaceOperations = function (ui) {
             "aria-label": template ? "Template tasks" : "Message tasks",
         });
         const more = [];
-        const content = section("Message", node("p", { class: "message-preview" }, data.body));
+        const content = section("Message", node("p", { class: "message-preview" }, data.delivery_text || data.body));
+        if (data.channel === 'sms') content.prepend(
+            node('p', { class: 'form-text' }, ui.notificationLabels.sms_maximum),
+            node('p', { class: 'form-text' }, ui.notificationLabels.sms_queued_consent),
+            ...(!template && data.status !== 'draft'
+                ? [button(ui.notificationLabels.sms_refresh_receipts, back)] : []),
+        );
         body.append(
             node("h3", { class: "message-subject private-text" }, data.subject),
             recordSummary([
                 ["Status", badge(template ? templateLabels[data.status] : data.status)],
                 ["Type", template ? "Reusable template" : "Message"],
+                ...(data.channel === 'sms' ? [[ui.notificationLabels.sms_method, ui.notificationLabels.sms_channel]] : []),
             ]),
             actions,
         );
@@ -2028,6 +2039,7 @@ window.createWorkspaceOperations = function (ui) {
                     );
                     form.elements.subject.maxLength = 191;
                     form.elements.body.maxLength = 100000;
+                    window.configureCampaignSmsComposer(form, { node, request, labels: ui.notificationLabels, can, channel: data.channel || 'email' });
                 }),
             );
         if (can("sis:audit:read"))
@@ -2197,7 +2209,7 @@ window.createWorkspaceOperations = function (ui) {
                 rows.map((item) => [
                     [item.given_name, item.family_name].filter(Boolean).join(" ") ||
                         `Account …${item.recipient_user_id.slice(-8)}`,
-                    badge(
+                    node('div', {}, badge(
                         item.status === "sent"
                             ? "sent"
                             : item.disposition === "confirmed_sent"
@@ -2205,7 +2217,9 @@ window.createWorkspaceOperations = function (ui) {
                               : item.disposition === "closed"
                                 ? "Closed without resending"
                                 : item.status,
-                    ),
+                    ), ...(data.channel === 'sms' && data.sms_receipts?.[item.id]
+                        ? [node('div', { class: 'form-text' }, ui.notificationLabels[`sms_receipt_${data.sms_receipts[item.id]}`])]
+                        : [])),
                     can("sis:communications:admin") &&
                     can("sis:person:manage") &&
                     (item.resolution_id || ["sending", "needs_review"].includes(item.status))
@@ -2549,6 +2563,7 @@ window.createWorkspaceOperations = function (ui) {
         billingBatch,
         openAccount,
         campaignTemplates,
+        textMessagingSettings: () => smsSettings?.open(),
         composeMessage,
         messageRecord,
         flow,

@@ -128,6 +128,11 @@ return static function (Psr7Router $router): void {
         ->name('portal.notification-email');
     $router->post('/portal/api/notification-preferences/email/', [$notificationEmail, 'save'])
         ->name('portal.notification-email.save');
+    $sms = \Application\Http\Controller\SmsController::class;
+    $router->get('/portal/api/notification-preferences/sms/', [$sms, 'preferences'])
+        ->name('portal.notification-sms');
+    $router->post('/portal/api/notification-preferences/sms/', [$sms, 'savePreferences'])
+        ->name('portal.notification-sms.save');
 
     $graduateApproval = \Application\Http\Controller\SisGraduateApprovalController::class;
     $router->post('/portal/api/students/{student}/graduate-courses/{section}/current/', [$graduateApproval, 'view'])

@@ -11,7 +11,7 @@ This is a console recovery tool, separate from ordinary student reporting and th
 3. Build an isolated stage:
 
    ```sh
-   ddev codex sis:projections:account --action=stage --account=ACCOUNT_ULID --events=500 --json
+   php codex sis:projections:account --action=stage --account=ACCOUNT_ULID --events=500 --json
    ```
 
    Retain the returned `stage_reference`. Database writes are unnecessary for staging and checking. These actions work with a read-only database connection. Ordinary concurrent activity can make a stage stale; it never becomes an accepted partial reconstruction.
@@ -19,7 +19,7 @@ This is a console recovery tool, separate from ordinary student reporting and th
 4. Check the stage against fresh history and the original current projections:
 
    ```sh
-   ddev codex sis:projections:account --action=check --stage=STAGE_ULID --events=500 --json
+   php codex sis:projections:account --action=check --stage=STAGE_ULID --events=500 --json
    ```
 
    `ready` means that the exact original rows and reconstructed output still match the stage at this observation. `requires_repair` distinguishes disagreement from an already healthy account. Checking does not reserve the account or authorize a later stale promotion.
@@ -31,8 +31,8 @@ Staging captures the original three projection tables and their fully calculated
 Quiesce workers and other deployment/database writers. Enable maintenance through the existing command:
 
 ```sh
-ddev codex sis:maintenance down
-ddev codex sis:projections:account --action=apply --stage=STAGE_ULID --events=500 --json
+php codex sis:maintenance down
+php codex sis:projections:account --action=apply --stage=STAGE_ULID --events=500 --json
 ```
 
 The tool requires maintenance to be **available and down**, both before and after its writes. Unavailable maintenance cannot authorize recovery. It never changes maintenance itself. Super administrators can still sign in under the existing maintenance policy; coordinate their work. Use deployment connection statement/lock timeouts as well as an outer process deadline so blocked SQL cannot wait indefinitely.
@@ -50,8 +50,8 @@ If a response was lost, repeat **apply with the same stage reference**. `already
 After reviewing the result, run the selected read-only financial check again and follow the deployment's normal reopening procedure. Discard the disposable stage explicitly:
 
 ```sh
-ddev codex sis:projections:account --action=discard --stage=STAGE_ULID
-ddev codex sis:maintenance up
+php codex sis:projections:account --action=discard --stage=STAGE_ULID
+php codex sis:maintenance up
 ```
 
 Discard physically removes only the named private file, is harmless when that file is absent, and needs no database connection. It preserves protected history and completed receipts. Expiry prevents use; it does **not** automatically delete files. Keep expired/abandoned stages under a deliberate private-artifact cleanup policy. Preserve the application key needed for retained operational receipts when planning key lifecycle and backups. These files use application encryption; they are not independently keyed integrity anchors.

@@ -528,3 +528,8 @@ and return observations precede source-linked journals. Accepted applications/re
 clearance references, receipts and independent refunds remain facts. Current private source/owner
 checks, expected versions, required audit and final route fences remain; no schema, event family,
 parallel journal, report, notification category or historical backfill is added.
+
+
+## Operational SMS consent and delivery
+
+[Optional text messaging](text-messaging.md) uses encrypted, revision-checked operational configuration, current owner-controlled consent and minimal original-consent delivery bindings/receipts. It reuses existing encrypted campaign compositions, authorization jobs and per-recipient claims; it adds no authoritative stream, parallel journal, historical profile phone change or inferred consent. Required actor/action audits commit with owner/staff changes. Authenticated provider STOP clears current consent without fabricating a human decision; provider observations never resend or rewrite original campaign transport outcomes. Original consent evidence remains encrypted with its delivery binding, while stopping purges the current number/proof and releases its lookup reservation. Current ownership, permission, configuration and consent are checked before claims, with external sends outside transactions and unknown outcomes held for explicit review. Historical academic/profile/financial facts and event bytes remain unchanged.

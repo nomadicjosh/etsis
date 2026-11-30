@@ -1,16 +1,16 @@
 # Sign-in and Moodle launch reference retention
 
-`ddev codex sis:auth:prune-sessions` previews one bounded batch of expired authentication support records. The default preview changes no records. These records connect browser sign-ins to Moodle access; they are separate from academic history and the authoritative event store.
+`php codex sis:auth:prune-sessions` previews one bounded batch of expired authentication support records. The default preview changes no records. These records connect browser sign-ins to Moodle access; they are separate from academic history and the authoritative event store.
 
 ```sh
 # Preview, using a 24-hour grace period after the original sign-in expiry.
-ddev codex sis:auth:prune-sessions
+php codex sis:auth:prune-sessions
 
 # Explicitly remove one eligible batch.
-ddev codex sis:auth:prune-sessions --apply
+php codex sis:auth:prune-sessions --apply
 
 # Example of a longer institutional retention window and a smaller batch.
-ddev codex sis:auth:prune-sessions --limit=50 --grace-hours=168
+php codex sis:auth:prune-sessions --limit=50 --grace-hours=168
 ```
 
 Without DDEV, use `codex sis:auth:prune-sessions` with the application's configured runtime. The command extends Codefy's `ConsoleCommand` and is registered through the application configuration. It has no browser or API route. Its storage dependencies are resolved only after valid options are supplied, so registering the command or asking for help adds no retention database work.

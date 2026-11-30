@@ -87,7 +87,7 @@ Supply the restricted token securely. The URL is the Moodle site base, including
 Run:
 
 ```sh
-ddev codex sis:moodle:check
+php codex sis:moodle:check
 ```
 
 Without DDEV, invoke `codex sis:moodle:check` using the project's configured PHP interpreter. No token or endpoint options are accepted on the command line.
@@ -132,8 +132,8 @@ Deployment operators can inspect one explicit Moodle-owned user or course ID bef
 
 ```sh
 # Fictional examples; use an explicitly authorized Moodle record ID.
-ddev codex sis:moodle:inspect user 123
-ddev codex sis:moodle:inspect course 456
+php codex sis:moodle:inspect user 123
+php codex sis:moodle:inspect course 456
 ```
 
 The command extends Codefy's `ConsoleCommand` and has no browser route. It accepts only `user` or `course` and a canonical positive Moodle numeric ID. These are external references; etSIS people and sections retain their ULID primary keys. It never searches by email, username, course name or institution-assigned ID, and it cannot list all records.
@@ -154,7 +154,7 @@ The optional [connector ZIP](../dist/moodle/local_etsis-0.7.0-alpha.zip) is read
 After an administrator installs and explicitly enables the plugin and restricted service, an etSIS deployment operator can run:
 
 ```sh
-ddev codex sis:moodle:instance
+php codex sis:moodle:instance
 ```
 
 The command extends Codefy's `ConsoleCommand`. Disabled etSIS configuration causes no network call. Otherwise it verifies the canonical site handshake, requires the advertised `local_etsis_get_instance_info` function and requests only protocol/installation identity. It accepts only protocol 1 and a lowercase 128-bit hexadecimal ID, rejects unexpected fields and discards results if configuration changes during the operation. It uses the same bounded TLS transport as single-ID preflight, with up to two requests and no automatic retry. It prints a SHA-256 fingerprint and fixed messages, never the raw identifier or upstream response. No database binding, identity matching, student lookup or synchronization occurs.
@@ -205,7 +205,7 @@ Before enabling the worker:
 2. Enable the restricted **etSIS section synchronization** service, authorize the integration account and issue its token. Store it securely as `SIS_MOODLE_TOKEN`. The service combines installation/lookup, account and roster functions so one token can support the complete workflow; provisioning still has its own opt-ins and capabilities. A custom service must include `local_etsis_get_roster_policy` and `local_etsis_sync_roster_member` in addition to the existing site, instance and exact-course lookup functions. An older service token cannot call new functions merely because the plugin was upgraded.
 3. Retain approved Moodle person links for the students and instructors. Staff may use existing-account linking or the existing reviewed account-creation worker. Missing links are reported as `account_setup_required`; opt-in automatic first-use creation is described below.
 4. Set `SIS_MOODLE_SYNC_ACTOR` to an existing SIS user ULID with current database grants for `sis:moodle:manage`, `sis:catalog:manage`, `sis:student:read` and `sis:person:manage`. Use a dedicated institutional service principal. Enable `SIS_MOODLE_SECTION_SYNC_ENABLED=true` only after fictional-account acceptance. `SIS_MOODLE_ENABLED` must also be true.
-5. Run `ddev codex sis:moodle:sync --limit=10` or schedule that command through the institution's scheduler. The limit is 1–20 membership steps; a run checks a 30-second budget between steps and completes its current bounded request before stopping. It never runs continuously. Each section pauses at least 60 seconds between complete scans. Size the schedule against the actual roster and measured upstream latency; a single ten-step run does not process thousands of members immediately.
+5. Run `php codex sis:moodle:sync --limit=10` or schedule that command through the institution's scheduler. The limit is 1–20 membership steps; a run checks a 30-second budget between steps and completes its current bounded request before stopping. It never runs continuously. Each section pauses at least 60 seconds between complete scans. Size the schedule against the actual roster and measured upstream latency; a single ten-step run does not process thousands of members immediately.
 
 Access defaults to the published instructional start/end dates, inclusive, in the institution's configured timezone. `SIS_MOODLE_ACCESS_BEFORE_DAYS` (0–365) and `SIS_MOODLE_ACCESS_AFTER_DAYS` (0–3650) extend that institutional window. Student course access uses that date window. An eligible published instructor can prepare the linked course before student access opens, through the configured end/grace date. Current database `student`/`faculty` role assignments are required; an administrator role alone does not grant teaching or student access. The selected publication determines the instructor. Current student activity and journal-backed registration determine student access. The worker verifies bounded history for one member, releases local database locks before HTTP, then checks source authority again before recording completion.
 

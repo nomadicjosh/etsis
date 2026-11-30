@@ -11,7 +11,7 @@ Trusted deployment operators can check one retained document without rendering i
 grades, accessing a mail provider or writing any audit/history record:
 
 ```sh
-ddev codex sis:history:verify --transcript-document='<sis_transcript_documents.id>' --json
+php codex sis:history:verify --transcript-document='<sis_transcript_documents.id>' --json
 ```
 
 Use the document identifier, not the transcript-request identifier. This selector is exclusive: do not combine it

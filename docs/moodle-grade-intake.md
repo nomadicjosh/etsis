@@ -23,7 +23,7 @@ Approve the institutional installation, publish/select the section offering, ret
 Schedule the dedicated server worker through the existing scheduler:
 
 ```sh
-ddev codex sis:moodle:grades --limit=10
+php codex sis:moodle:grades --limit=10
 ```
 
 Use the deployment's usual console entry point outside DDEV. Each invocation takes at most twenty steps and stops starting new steps after thirty seconds. One step processes one enrollment or finishes a batch; the network read has a shared ten-second deadline. A browser does not run the worker. Roster synchronization and grade intake have separate enablement and commands.

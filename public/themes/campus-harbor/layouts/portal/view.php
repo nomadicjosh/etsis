@@ -51,7 +51,8 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
             <link rel="stylesheet" href="/assets/css/notifications.css" />
             <script defer src="/assets/js/student-updates.js"></script>
             <script defer src="/assets/js/campus-announcements.js"></script>
-            <script defer src="/assets/js/person-notification-preferences.js"></script>
+    <script defer src="/assets/js/person-sms-preferences.js"></script>
+    <script defer src="/assets/js/person-notification-preferences.js"></script>
             <script defer src="/assets/js/notification-feed.js"></script>
             <script defer src="/assets/js/workspace-notifications.js"></script>
         <?php endif; ?>

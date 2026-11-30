@@ -84,6 +84,13 @@ return static function (Psr7Router $router): void {
     $notificationEmail = \Application\Http\Controller\NotificationEmailController::class;
     $router->get('/sis/people/{id}/notification-preferences/email/', [$notificationEmail, 'view']);
     $router->post('/sis/people/{id}/notification-preferences/email/', [$notificationEmail, 'save']);
+    $sms = \Application\Http\Controller\SmsController::class;
+    $router->get('/sis/people/{id}/notification-preferences/sms/', [$sms, 'preferences']);
+    $router->post('/sis/people/{id}/notification-preferences/sms/', [$sms, 'savePreferences']);
+    $router->get('/sis/communications/sms/settings/', [$sms, 'settings']);
+    $router->get('/sis/communications/sms/composer/', [$sms, 'composer']);
+    $router->post('/sis/communications/sms/settings/review/', [$sms, 'reviewSettings']);
+    $router->post('/sis/communications/sms/settings/confirm/', [$sms, 'confirmSettings']);
 
     $console = \Application\Http\Controller\OperationsConsoleController::class;
     $router->get('/sis/operations-console/', [$console, 'listing']);

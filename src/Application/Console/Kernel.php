@@ -75,10 +75,11 @@ final class Kernel extends ConsoleKernel
             $schedule->command('sis:accounts:send-setup --apply')->everyMinute()->onlyOneInstance();
             $schedule->command('sis:accounts:email-verification --send --apply --limit=10')
                 ->everyMinute()->onlyOneInstance();
-            $schedule->command('sis:communications:send --apply --limit=10')->everyMinute()->onlyOneInstance();
             $schedule->command('sis:payments:receipts --apply --limit=1')->everyMinute()->onlyOneInstance();
             $schedule->command('sis:notifications:email --apply --limit=1')->everyMinute()->onlyOneInstance();
         }
+        // Campaigns choose email or SMS independently; the worker rechecks each selected channel.
+        $schedule->command('sis:communications:send --apply --limit=10')->everyMinute()->onlyOneInstance();
         $schedule->command('sis:meetings:sync --apply')->everyMinute()->onlyOneInstance();
         $schedule->command('sis:admissions:documents --apply --limit=1')->everyMinute()->onlyOneInstance();
         $schedule->command('sis:reports:prune --apply --limit=50')->hourly()->onlyOneInstance();

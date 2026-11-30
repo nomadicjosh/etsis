@@ -39,8 +39,8 @@ operation returns the original person without recreating or sending an invitatio
 Run these commands as a trusted deployment operator:
 
 ```sh
-ddev codex sis:accounts:prune-setup --json
-ddev codex sis:accounts:prune-setup --apply --limit=50 --grace-hours=24 --json
+php codex sis:accounts:prune-setup --json
+php codex sis:accounts:prune-setup --apply --limit=50 --grace-hours=24 --json
 ```
 
 The default is a read-only preview. `--apply` explicitly permits clearing. The options are:

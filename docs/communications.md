@@ -1,5 +1,7 @@
 # Communications
 
+[Optional text messaging](text-messaging.md) now adds institution-configured Twilio SMS to this same reviewed composer, template library and background worker. Recipients verify their own number and explicitly opt in; staff can stop consent but cannot opt somebody in. SMS has independent settings/sending duties, a complete transmitted-text preview, a 25-person audience and authenticated STOP/delivery observations. The email instructions below retain their existing mail requirements and 500-person audience. WhatsApp and automatic reminders remain separate roadmap work.
+
 Open **Communications** in the staff workspace. Message content is plain text and encrypted at rest. Creating a draft, maintaining a template and reviewing recipients never sends mail. All reads and writes require `sis:communications:manage`; opening or changing a private composition also requires ownership or `sis:communications:admin`. Approved institutional templates may be read and copied by other Communications staff; this grants no editing or recipient-directory access.
 
 ## Message from a person, student or application
@@ -60,7 +62,7 @@ Choose **Draft a message**, or start from a reusable template or a [published pu
 
 **Choose recipients** also requires `sis:person:manage`, matching staff person-directory access. Search by name or institutional ID, select people with checkboxes and keep those selections while searching or loading more matches. Search returns at most fifty minimal person/account labels per page, without opening private profiles or returning email addresses. Disabled accounts and people without a linked account are unavailable.
 
-**Review message and recipients** shows the saved message and complete selected audience, twenty recipients per page. **Confirm recipient queue** requires that exact draft revision and rechecks all selected person/account links and delivery addresses. A changed message requires a fresh review; an unavailable recipient stops the whole queue operation. Duplicate selections create one delivery per account. The audience is limited to 500 people. Validation uses a bounded batch; inserts store only delivery identities, campaign/account references, status and revision.
+**Review message and recipients** shows the saved message and complete selected audience, twenty recipients per page. **Confirm recipient queue** requires that exact draft revision and rechecks all selected person/account links and delivery addresses. A changed message requires a fresh review; an unavailable recipient stops the whole queue operation. Duplicate selections create one delivery per account. Email audiences are limited to 500 people; SMS audiences are limited to 25 people with current verified mobile consent. Validation uses a bounded batch; inserts store only delivery identities, campaign/account references, status and revision.
 
 ### Start from a saved student report
 
@@ -94,7 +96,7 @@ The campaign's delivery table offers **Review delivery** to staff with `sis:comm
 
 First cancel an active background authorization. Pausing alone leaves an authorization available to resume, so it does not permit a delivery decision. Then choose one outcome and record a reason:
 
-- **Confirm sent using evidence** requires a mail-service receipt or institutional evidence reference. It is available only after the send attempt returned an uncertain result. A send still recorded as in progress cannot be manually confirmed.
+- **Confirm sent using evidence** requires a delivery-service receipt or institutional evidence reference. It is available only after the send attempt returned an uncertain result. A send still recorded as in progress cannot be manually confirmed.
 - **Close without resending** closes the review without making another send attempt. It records no claim that the recipient did or did not receive the message. A previously claimed send may still finish.
 
 Choose **Review decision**, check the outcome, reason and evidence, then **Confirm delivery decision**. Changing wording through **Back to decision** requires another review. Reviews expire after twenty minutes and are tied to the same actor, delivery, campaign revision, transport result and authorization. Changed results or permissions stop confirmation. Repeating the same accepted confirmation returns its retained decision without another send or duplicate audit entry. A different decision cannot overwrite it.
@@ -107,7 +109,7 @@ Neither outcome sends, retries or requeues a message. If other recipients remain
 
 ### Server setup
 
-Apply migrations `20261115000016_CreateSisCampaignDispatches.php`, `20261115000017_AddSisCampaignSchedules.php` and `20261115000018_AddSisDeliveryReviews.php`. They add the authorization table, its nullable UTC schedule/due-work index and nullable delivery-decision metadata. Earlier authorizations retain their original scope and send-as-soon-as-possible meaning. Existing delivery status/version and message/event records are preserved. Live delivery requires `sis.mail_enabled`, a valid institutional sender and mail debugging disabled.
+Apply migrations `20261115000016_CreateSisCampaignDispatches.php`, `20261115000017_AddSisCampaignSchedules.php` and `20261115000018_AddSisDeliveryReviews.php`. They add the authorization table, its nullable UTC schedule/due-work index and nullable delivery-decision metadata. Earlier authorizations retain their original scope and send-as-soon-as-possible meaning. Existing delivery status/version and message/event records are preserved. Live email delivery requires `sis.mail_enabled`, a valid institutional sender and mail debugging disabled. SMS uses the independently reviewed encrypted settings in [Text messaging](text-messaging.md), not the mail enable flag. Its additive migration is `20261130000002_CreateSisSmsMessaging.php`.
 
 Configure the server to run Codefy's scheduler once a minute using the institution's PHP 8.4+ executable, for example:
 
@@ -115,9 +117,9 @@ Configure the server to run Codefy's scheduler once a minute using the instituti
 * * * * * cd /path/to/etsis && /path/to/php84 codex schedule:run >> /dev/null 2>&1
 ```
 
-The application registers `sis:communications:send --apply --limit=10` every minute when institutional mail is enabled. Codefy's `onlyOneInstance()` prevents overlapping scheduled runs. Each invocation examines at most ten active authorizations, attempts at most ten deliveries by default (configurable from one through twenty) and stops starting new work after thirty seconds. Paused campaigns are excluded from the indexed pending-job query. Transport connection timeouts still apply to an individual in-progress send.
+The application registers `sis:communications:send --apply --limit=10` every minute independently of the mail enable flag. The worker checks each campaign's selected channel and current authority; registering the worker never enables SMS or authorizes a draft. Codefy's `onlyOneInstance()` prevents overlapping scheduled runs. Each invocation examines at most ten active authorizations, attempts at most ten deliveries by default (configurable from one through twenty) and stops starting new work after thirty seconds. Paused campaigns are excluded from the indexed pending-job query. Transport connection timeouts still apply to an individual in-progress send.
 
-For a deliberate manual worker invocation, use `php84 codex sis:communications:send --apply --limit=10`, or `ddev codex sis:communications:send --apply --limit=10` in the existing DDEV environment. Omitting `--apply` shows usage without sending or inspecting institutional messages. Worker output contains aggregate counts only. The browser progress bar does not run this command; a missing server scheduler leaves confirmed messages queued.
+For a deliberate manual worker invocation, use `php codex sis:communications:send --apply --limit=10`, where `php` means the institution's configured PHP 8.4+ CLI executable. Omitting `--apply` shows usage without sending or inspecting institutional messages. Worker output contains aggregate counts only. The browser progress bar does not run this command; a missing server scheduler leaves confirmed messages queued.
 
 The service rechecks current authority, the active authorization and expected revisions after locks and before claiming delivery. The existing delivery engine and per-recipient claim are shared by the worker; no second sender, event journal or login session is created.
 

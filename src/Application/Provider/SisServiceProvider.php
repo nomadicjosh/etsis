@@ -449,6 +449,12 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Persistence\Repository\SqlCatalogImportRepository::class,
             \Domain\Communications\Repository\CampaignRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlCampaignRepository::class,
+            \Domain\Communications\Repository\SmsRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlSmsRepository::class,
+            \Domain\Communications\Service\SmsGateway::class =>
+                \Infrastructure\Communications\TwilioSmsGateway::class,
+            \Infrastructure\Communications\TwilioSmsHttp::class =>
+                \Infrastructure\Communications\CurlTwilioSmsHttp::class,
             \Domain\Communications\Repository\CampaignDispatchRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlCampaignDispatchRepository::class,
             \Domain\Communications\Service\CampaignDeliveryExecutor::class =>
@@ -540,6 +546,28 @@ final class SisServiceProvider extends CodefyServiceProvider
         foreach ($bindings as $port => $adapter) {
             $this->codefy->alias($port, $adapter);
         }
+        $this->codefy->delegate(\Domain\Communications\Service\CampaignService::class, fn () =>
+            new \Domain\Communications\Service\CampaignService(
+                $this->codefy->make(\Domain\Communications\Repository\CampaignRepository::class),
+                $this->codefy->make(\Domain\Communications\Service\MessageCipher::class),
+                $this->codefy->make(\Domain\Communications\Service\MailTransport::class),
+                $this->codefy->make(\Domain\Shared\Security\StudentAccess::class),
+                $this->codefy->make(\Domain\Shared\Persistence\UnitOfWork::class),
+                $this->codefy->make(\Domain\Audit\Repository\AuditTrail::class),
+                $this->codefy->make(\Domain\Communications\Service\SmsCampaigns::class),
+            ));
+        $this->codefy->delegate(\Infrastructure\Communications\AuthorizedCampaignExecutor::class, fn () =>
+            new \Infrastructure\Communications\AuthorizedCampaignExecutor(
+                $this->codefy->make(\Domain\Communications\Repository\CampaignRepository::class),
+                $this->codefy->make(\Domain\Communications\Repository\CampaignDispatchRepository::class),
+                $this->codefy->make(\Domain\Access\Repository\AccessRepository::class),
+                $this->codefy->make(\Domain\Communications\Service\MessageCipher::class),
+                $this->codefy->make(\Domain\Communications\Service\MailTransport::class),
+                $this->codefy->make(\Domain\Shared\Persistence\UnitOfWork::class),
+                $this->codefy->make(\Domain\Audit\Repository\AuditTrail::class),
+                $this->codefy->make(\Domain\Shared\Service\Clock::class),
+                $this->codefy->make(\Domain\Communications\Service\SmsCampaigns::class),
+            ));
         $this->codefy->delegate(\Infrastructure\Conferencing\MeetingGateways::class, static fn() =>
             new \Infrastructure\Conferencing\MeetingGateways());
         $this->codefy->delegate(\Infrastructure\Operations\LocalOnlineMeetingLocks::class, static fn() =>

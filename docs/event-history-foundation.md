@@ -78,7 +78,7 @@ An append checks the head and tail without rescanning the entire stream. A paged
 Use one **academic credit ULID** for either institutional work or a transfer award:
 
 ```sh
-ddev codex sis:history:verify --credit='<sis_academic_credits.id>' --events=500 --json
+php codex sis:history:verify --credit='<sis_academic_credits.id>' --events=500 --json
 ```
 
 For retained early drops, use the original credit reference retained in academic stream routing; current enrollment and credit rows may correctly be absent. For transfers, use the credit reference, **not** the transfer award, equivalency, course, student or institutional number. A missing/unroutable credit is unverified, never a verified empty history. Operators need trusted deployment access to the database and history keys.
@@ -100,8 +100,8 @@ This is a selected source observation, not a projection repair, academic approva
 Trusted operators can compare one pursuit's advisor assignments or selected degree baseline with protected history:
 
 ```sh
-ddev codex sis:history:verify --advisors=PURSUIT_ULID --events=500 --json
-ddev codex sis:history:verify --requirements=PURSUIT_ULID --events=500 --json
+php codex sis:history:verify --advisors=PURSUIT_ULID --events=500 --json
+php codex sis:history:verify --requirements=PURSUIT_ULID --events=500 --json
 ```
 
 These are mutually exclusive selected modes, including with other subject selectors. Use `--events=1..2000`; global `--streams` and continuation cursors do not apply. Both commands are read-only, resolve dependencies lazily and return the existing minimized selected-decision result. Neither invokes projectors, repairs a row, grants advisor access, assigns a baseline or evaluates graduation eligibility. A selected mismatch exits 1; empty/changed/limited observations exit 3, while verified results exit 0.
@@ -121,7 +121,7 @@ Staff can run the same selected checks from **Academic advisors → Check adviso
 A trusted operator can verify one accepted degree-progress observation:
 
 ```sh
-ddev codex sis:history:verify --progress-record=RECORD_ULID --events=500 --json
+php codex sis:history:verify --progress-record=RECORD_ULID --events=500 --json
 ```
 
 Use the saved review's reference, not the student or pursuit ID. This mode accepts 1–2,000 replay events, shares the existing 4 MiB/five-second cooperative replay allowance, and rejects other selected targets, `--streams` and continuation cursors. The accepted observation contains exactly one protected event; a valid selected check normally reads one event and compares one index row. Exit 0 means verified, 3 means changed/limited, 1 means missing/unverified/unavailable, and 2 means invalid input. A missing record is not a verified empty historical review.
@@ -139,7 +139,7 @@ The originating requirements modal closes before the support drawer opens. **Bac
 Trusted operators can check one retained request with the existing command:
 
 ```sh
-ddev codex sis:history:verify --waitlist-entry=REQUEST_ULID --events=500 --json
+php codex sis:history:verify --waitlist-entry=REQUEST_ULID --events=500 --json
 ```
 
 Use the retained request's ULID, not a student, enrollment or section ID. This selector is exclusive: do not combine it with another selected subject, `--streams` or `--cursor`. The default allowance is 500 events; `--events` accepts 1–2,000. Invalid input is rejected before resolving storage. The command remains a `ConsoleCommand` with plain untranslated console strings. Exit 0 means verified; 3 means changed or limited; 1 means missing/unverified/unavailable; 2 means invalid input.
@@ -227,8 +227,8 @@ The [staff workflow](graduate-course-registration.md#check-retained-policy-and-a
 Deployment operators can check protected event chains with the existing console runner:
 
 ```sh
-ddev codex sis:history:verify
-ddev codex sis:history:verify --streams=10 --events=500 --json
+php codex sis:history:verify
+php codex sis:history:verify --streams=10 --events=500 --json
 ```
 
 This command reads indexed stream heads and verifies their events through the journal's existing authenticated paging. It checks protected head bindings, contiguous positions, event bindings, registered schemas and hash chains, and rejects event positions outside the committed head. It then independently pages through event references and checks that each referenced stream head and retry receipt exists and belongs to the same stream. This catches orphan events that head-only traversal cannot see, including a journal with events but no heads, and missing or incorrectly linked retry receipts.
@@ -244,7 +244,7 @@ A receipt is an atomic verification unit containing at most 50 associated events
 JSON output contains `status`, `streams_completed`, `events_checked`, `inventory_rows_checked`, `receipts_checked`, `receipt_events_checked` and `next_cursor`. Counts describe that invocation. `inventory_rows_checked` counts event-to-head/receipt checks; `receipt_events_checked` counts associated events authenticated again while validating receipts. The sum of `events_checked`, `inventory_rows_checked` and `receipts_checked` never exceeds `--events`. A partially checked stream is counted as completed only in the batch that finishes it. Continuation resumes its stage without replaying already completed chains or receipts. When the status is `limited`, pass the exact opaque `next_cursor` into the same command:
 
 ```sh
-ddev codex sis:history:verify --streams=10 --events=500 --json --cursor='<next_cursor from the preceding JSON output>'
+php codex sis:history:verify --streams=10 --events=500 --json --cursor='<next_cursor from the preceding JSON output>'
 ```
 
 The continuation is encrypted and purpose-bound. It retains the current stage and last traversed row, plus the current stream's verified position and captured upper version/hash when checking a chain. Text output omits it; only explicit `--json` output supplies it. Treat operator output and shell history as private maintenance information. A cursor grants no database or application access and is not a durable integrity attestation. No new checkpoint table or file is created. Cursors issued before the inventory stage was added are rejected; start a fresh pass after updating this alpha version.
@@ -267,7 +267,7 @@ This stage verifies chains reached through recorded heads, visible event referen
 Use the same command to compare **one** student account's identity, balance and posting read models with its authenticated recorded history:
 
 ```sh
-ddev codex sis:history:verify --account='<sis_student_accounts.id>' --events=500 --json
+php codex sis:history:verify --account='<sis_student_accounts.id>' --events=500 --json
 ```
 
 The account reference is its internal ULID, not the student's institutional ID. This mode is for trusted deployment operators with access to the application database and history keys. It adds no workspace screen, browser endpoint, migration, event type, repair job or scheduled worker. It cannot be combined with `--streams` or `--cursor`. Invalid references/limits are rejected before resolving storage.
@@ -301,7 +301,7 @@ On 2026-11-19, the configured DDEV MariaDB application correctly returned an unv
 The same operator command can check one student's available registration, institutional-credit and transfer-award sources against protected history:
 
 ```sh
-ddev codex sis:history:verify --student='<sis_students.id>' --events=500 --json
+php codex sis:history:verify --student='<sis_students.id>' --events=500 --json
 ```
 
 Use the canonical student ULID, not an assigned institutional number. This mode requires trusted deployment access to the application database and history keys. It rejects `--account`, `--person`, `--streams` and `--cursor` combinations before resolving storage. It adds no browser endpoint, ordinary reporting source, scheduled worker, schema, academic decision or repair operation.
@@ -331,7 +331,7 @@ Fictional fixtures verify recorded institutional and transfer work, earlier unkn
 A separate selected check protects the SSN stream without broadening ordinary profile verification:
 
 ```sh
-ddev codex sis:history:verify --ssn-person='<sis_persons.id>' --events=500 --json
+php codex sis:history:verify --ssn-person='<sis_persons.id>' --events=500 --json
 ```
 
 Use the canonical person ULID. The option is exclusive with every other selected subject, `--streams` and `--cursor`. Its event allowance is 1–500, default 500. Invalid selections fail before storage resolution. This is a trusted deployment operation with database/decryption-key access; the command extends `ConsoleCommand` and uses plain console strings.
@@ -362,7 +362,7 @@ The existing support facade records only its ordinary minimized operational rece
 Use the same operator command to compare **one canonical person** across their shared profile areas:
 
 ```sh
-ddev codex sis:history:verify --person='<sis_persons.id>' --events=500 --json
+php codex sis:history:verify --person='<sis_persons.id>' --events=500 --json
 ```
 
 Use the person ULID, not an institutional number, account ID, student ID or employment ID. This is a trusted deployment operation requiring database and history/decryption-key access. It adds no browser route, ordinary reporting field or staff permission. Exactly one of `--person`, `--student` and `--account` may be supplied; selected checks reject `--streams` and `--cursor` before resolving storage.
@@ -420,7 +420,7 @@ Grade-definition normalization retains all `GradingScaleWasChanged` schema-1 eve
 Trusted deployment operators can run one read-only check:
 
 ```sh
-ddev codex sis:history:verify --application='<sis_applications.id>' --events=500 --json
+php codex sis:history:verify --application='<sis_applications.id>' --events=500 --json
 ```
 
 This reuses the admissions ledger's actual submission, decision, offer/review-state, retained answer-revision and matriculation validation. It compares current application identity/status/version/intake with those recorded facts and checks the original submission's intake projection using the same deterministic field mapping as its writer. Retained form definitions, original answer fingerprints and later submitted artifacts retain their existing protected validation. No artifact is filled, decrypted into the output or rewritten. Working requests, document contents/scanning, casework, every retry receipt and downstream student/program projections are outside this selected check; use their own checks and controls.
@@ -438,8 +438,8 @@ Validation: **70 focused PHP tests / 558 assertions**, including actual provider
 The existing `sis:history:verify` command now checks either a program pursuit's standing or one retained enrollment-load determination:
 
 ```sh
-ddev codex sis:history:verify --standing='<sis_student_programs.id>' --events=500 --json
-ddev codex sis:history:verify --load='<sis_load_determinations.id>' --events=500 --json
+php codex sis:history:verify --standing='<sis_student_programs.id>' --events=500 --json
+php codex sis:history:verify --load='<sis_load_determinations.id>' --events=500 --json
 ```
 
 Use the internal pursuit/determination ULID, not an institutional student number. Each invocation accepts exactly one selected mode, optional `--events=1..2000` and optional `--json`. It rejects other selected modes, `--streams` and `--cursor` before resolving storage. Trusted deployment access and the existing history keys are required. Console output uses plain strings through `ConsoleCommand`.
@@ -493,9 +493,9 @@ Applied **`20261121000004_CreateSisHistoryChecks`** on inspected configured `nom
 The same selected verifiers are available through the existing command. Supply one target and an explicit bounded allowance when needed:
 
 ```sh
-ddev codex sis:history:verify --primary-position='<sis_employees.id>' --events=500 --json
-ddev codex sis:history:verify --position='<sis_employee_positions.id>' --events=500 --json
-ddev codex sis:history:verify --time-entry='<sis_timesheets.id>' --events=500 --json
+php codex sis:history:verify --primary-position='<sis_employees.id>' --events=500 --json
+php codex sis:history:verify --position='<sis_employee_positions.id>' --events=500 --json
+php codex sis:history:verify --time-entry='<sis_timesheets.id>' --events=500 --json
 ```
 
 These modes accept 1–2,000 events, a 4 MiB payload allowance and five cooperative replay seconds. They reject combining selected targets, `--streams` or `--cursor`. Exit 0 means verified; 3 means an empty observation, earlier-history gap, changed boundary or exhausted allowance; 1 means unverified/unavailable; invalid input exits 2. Outputs contain selected references, stream position, compared-record/event counts and fixed issue codes. They contain no HR reasons, names, compensation, work intervals, policies or raw payloads. Console strings remain plain operator text without translation helpers.
@@ -512,7 +512,7 @@ The separate [account projection recovery guide](account-projection-recovery.md)
 
 ## Selected retained transcript artifact verification
 
-Use `ddev codex sis:history:verify --transcript-document='<sis_transcript_documents.id>' --json` to check one retained encrypted PDF/HTML, its request reference and available release/delivery evidence. This exclusive selector accepts no replay options: it shares the original artifact reader and evaluates no current grade/catalog policy. Bounded ordinary SELECTs, captured-row rechecks and fixed private results keep it read-only, including with writes prohibited. It creates no support receipt, audit, business event or replacement document.
+Use `php codex sis:history:verify --transcript-document='<sis_transcript_documents.id>' --json` to check one retained encrypted PDF/HTML, its request reference and available release/delivery evidence. This exclusive selector accepts no replay options: it shares the original artifact reader and evaluates no current grade/catalog policy. Bounded ordinary SELECTs, captured-row rechecks and fixed private results keep it read-only, including with writes prohibited. It creates no support receipt, audit, business event or replacement document.
 
 The [transcript recovery guide](transcript-recovery.md) explains results, earlier unrecorded confirmations, size/time bounds and the exercised isolated database/application-key/event-key recovery scenario. Artifact consistency and protected-journal recovery are separate checks; neither alone proves historical issuance, archive completeness or institution-led restore acceptance.
 
@@ -521,7 +521,7 @@ The [transcript recovery guide](transcript-recovery.md) explains results, earlie
 A trusted deployment operator can check one section's published meeting plan without changing its timetable:
 
 ```sh
-ddev codex sis:history:verify --meeting-plan='SECTION_ULID' --events=500 --json
+php codex sis:history:verify --meeting-plan='SECTION_ULID' --events=500 --json
 ```
 
 Use the section ULID, rather than a room, booking or publication reference. Omit `--json` for a plain-text summary. This selector is exclusive: do not combine it with another subject, `--streams` or `--cursor`. Invalid input exits 2 before resolving storage and never echoes the supplied value. Console messages use plain operator text without translation helpers.
