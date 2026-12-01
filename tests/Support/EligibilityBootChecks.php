@@ -255,6 +255,32 @@ if (
     throw new RuntimeException('Recalculation route changed historical facts or exposed private source evidence.');
 }
 $eligibilityFixture->sap->sap->aid->asStaff();
+$yearList = $decode($read($base . 'year/?' . http_build_query(['student_id' => $student, 'year' => 2026])));
+$yearInput = ['student_id' => $student, 'year' => 2026, 'source_id' => $definition['source_id'],
+    'anchor_id' => $yearList['anchor_id'], 'inventory_hash' => $yearList['inventory_hash'],
+    'reference' => 'FICTIONAL.PRIVATE.YEAR.INVENTORY', 'complete_qualified' => true, 'qualified' => true,
+    'reason' => 'FICTIONAL.PRIVATE.YEAR.RECALCULATION'];
+foreach (['year/review/', 'year/confirm/'] as $path) {
+    $unsafeYear = $without->withUri(new \Laminas\Diactoros\Uri(
+        'https://campus.example.invalid' . $base . $path
+    ));
+    if ($app->router->match($unsafeYear)->getStatusCode() !== 403) {
+        throw new RuntimeException('Award-year review lost CSRF protection.');
+    }
+}
+$yearReview = $decode($teachingPost($base . 'year/review/', $yearInput));
+$yearSaved = $decode($teachingPost($base . 'year/confirm/', $yearInput + [
+    'operation_id' => $yearReview['operation_id'], 'review_token' => $yearReview['review_token'],
+]));
+if (count($yearSaved['items']) !== 1 || $yearSaved['items'][0]['version'] !== 9) {
+    throw new RuntimeException('Award-year route did not retain its actual term decision.');
+}
+$eligibilityFixture->sap->sap->aid->asOwner();
+$yearOwner = $decode($read('/portal/api/aid-eligibility/' . $saved['id'] . '/'));
+if (str_contains(json_encode($yearOwner, JSON_THROW_ON_ERROR), 'year_review')) {
+    throw new RuntimeException('Award-year route exposed private review inventory.');
+}
+$eligibilityFixture->sap->sap->aid->asStaff();
 $p = $sis->sql->one("sis_access_permissions", [
     "name" => \Domain\Aid\Service\EligibilityService::DECIDE,
 ]);

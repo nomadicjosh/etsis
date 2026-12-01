@@ -368,4 +368,52 @@ return [
         'This Pell calculation was revised using retained term evidence. The original eligibility review ' .
         'was not refreshed. Complete a fresh eligibility and payment-limit review before funding.',
     ),
+    'year_recalculation' => trans('Coordinate Pell award-year recalculation'),
+    'year_load' => trans('Load award-year cases'),
+    'year_reload' => trans('Reload award-year inventory'),
+    'year_open_case' => trans('Open recorded case'),
+    'year_period_count' => trans('Recorded terms in the coordinated review'),
+    'year_reference' => trans('Private complete-period inventory reference'),
+    'year_review' => trans('Review all Pell term recalculations'),
+    'year_confirm' => trans('Confirm all Pell term recalculations'),
+    'year_retained_evidence' => trans('Inspect retained eligibility, SAP and cost evidence'),
+    'year_previous_term' => trans('Previously displayed term basis (USD)'),
+    'year_included' => trans('Included in this recalculation'),
+    'year_excluded_voided' => trans('Excluded: voided case; verify that no applicable period is missing'),
+    'year_excluded_no_pell' => trans('Excluded: no recorded Pell review; verify actual applicability'),
+    'year_blocked' => trans('Blocked: resolve the incomplete or unsupported Pell case first'),
+    'year_no_cases' => trans('No supported recorded Pell terms are available for this year.'),
+    'year_current' => trans(
+        'The saved coordinated calculations match this recorded inventory, ISIR and calculation rules. ' .
+        'This does not verify unrecorded external changes or refresh eligibility for funding.',
+    ),
+    'year_needs_review' => trans(
+        'No coordinated review currently matches all recorded cases, annual ISIR inputs and calculation ' .
+        'rules. Resolve any blockers, review complete actual period evidence, and confirm together.',
+    ),
+    'year_help' => trans(
+        'Review every applicable Pell period at this institution for the selected student and award year, ' .
+        'across their program pursuits. All supported recorded Pell cases participate together. A missing ' .
+        'case or search result does not prove that no applicable period exists. Resolve missing evidence ' .
+        'and unsupported cases first. This preserves original eligibility, SAP, costs and enrollment ' .
+        'evidence and clears outdated payment ceilings; it does not authorize funding or process returns.',
+    ),
+    'year_complete' => trans(
+        'I reviewed every applicable Pell payment period at this institution for this award year. All ' .
+        'applicable periods are represented by supported recorded cases in this inventory; excluded cases ' .
+        'are outside this recalculation. The private reference documents this complete review.',
+    ),
+    'year_qualified' => trans(
+        'I verified the valid annual ISIR inputs and the applicable recalculation requirements for every ' .
+        'included term. Their retained eligibility, costs and enrollment evidence remain appropriate. I ' .
+        'understand that the original eligibility is not refreshed and payment ceilings are removed.',
+    ),
+    'year_confirm_help' => trans(
+        'Inspect every revised result and its retained evidence. Confirmation saves all included terms ' .
+        'together; a changed case, inventory, source or permission stops the entire recalculation.',
+    ),
+    'year_saved' => trans(
+        'All included term recalculations were recorded together. Their original eligibility was not ' .
+        'refreshed. Review actual settled payments and fresh eligibility before any funding decision.',
+    ),
 ];

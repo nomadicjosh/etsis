@@ -8,7 +8,7 @@ const pellCodes = ['pell_program', 'pell_isir', 'pell_enrollment', 'pell_costs',
 const pellLabels = Object.fromEntries(pellCodes.map(code => [code, ({ pell_program: 'Pell program qualification', pell_isir: 'Pell ISIR qualification', pell_enrollment: 'Pell enrollment qualification', pell_costs: 'Pell cost qualification', pell_lifetime: 'Current COD lifetime use', pell_coordination: 'Pell coordination qualification', pell_other: 'Other Pell qualifications' })[code]]));
 const codes = ['institution_program', 'education', 'citizenship', 'identity', 'aid_history', 'certifications', 'sap_qualification', 'other_conditions'];
 async function fixture(page, owner = false, seeded = false, pellSeed = false, costSeed = false, scheduledSeed = false, termSeed = false, paymentSeed = false, priorSeed = false, recalculationSeed = false) {
-    const s = { calls: [], errors: [], record: null, uncertain: false, changed: false, late: false, sequence: 10, accepted: new Map(), priorVersion: 1, paginatePrior: false };
+    const s = { calls: [], errors: [], record: null, uncertain: false, changed: false, late: false, sequence: 10, accepted: new Map(), priorVersion: 1, paginatePrior: false, yearRevision: 1, yearAccepted: new Map() };
     const program = { id: id(2), code: 'FICT.UG', title: 'Fictional undergraduate program' };
     const period = { id: id(7), code: 'FICT.SPRING', starts_on: '2027-01-05', ends_on: '2027-05-20' };
     const student = { id: id(1), primary_program_id: program.id, name: 'Alex Example', given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001', active: true };
@@ -45,6 +45,42 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
             scheduled_numerator: '739500', scheduled_denominator: '1', intensity_percent: 100,
             term_numerator: '369750', term_denominator: '1'
         })) : null;
+    }
+    const yearHash = () => (s.yearRevision === 1 ? 'a' : 'b').repeat(64);
+    function yearRecords() {
+        if (!s.yearRecords) {
+            const original = structuredClone(s.record.definition);
+            const prior = { ...original, period: priorPeriod, reviewed_on: '2026-12-01',
+                sources: { ...original.sources, sap: { ...original.sources.sap, period: priorPeriod } },
+                pell_review: { ...original.pell_review, payment_review: null, term_review: {
+                    ...original.pell_review.term_review, term_role: 'fall', enrolled_credits_milli: 12000,
+                    result: { ...original.pell_review.term_review.result, term_display_minor: 369750 } } } };
+            s.yearRecords = [{ id: id(6), version: s.record.version, definition: original },
+                { id: id(20), version: 1, definition: prior }];
+        }
+        return s.yearRecords;
+    }
+    function yearWorklist() {
+        const items = yearRecords().map(row => ({ id: row.id, version: row.version, summary: summary(row.definition),
+            status: s.yearBlocked && row.id === id(20) ? 'blocked' : 'included',
+            scheduled_minor: row.definition.pell_review.scheduled_review.result.scheduled_display_minor,
+            term_minor: row.definition.pell_review.term_review.result.term_display_minor }));
+        items.push({ id: id(21), version: 1, summary: { ...summary(s.record.definition),
+            period: { ...period, code: 'FICT.NO.PELL' } }, status: 'excluded_no_pell', scheduled_minor: null, term_minor: null });
+        return { year: 2026, items, coordinated_current: s.yearAppliedRevision === s.yearRevision, inventory_hash: yearHash(), anchor_id: s.yearBlocked ? null : id(6),
+            issue: s.yearBlocked ? 'Fictional incomplete Pell case requires review.' : null };
+    }
+    function yearProposal(data, operation) {
+        return { student_id: id(1), input: data, items: yearRecords().map(row => {
+            const original = row.definition, pell = original.pell_review;
+            return { id: row.id, version: row.version, definition: { ...original, pell_review: { ...pell,
+                payment_review: null, recalculation: { reviewed_on: '2026-12-21', basis: { version: row.version },
+                    isir: { number: 2, version: 5 }, year_review: { operation_id: operation, case_ids: [id(6), id(20)], reference: data.reference } },
+                scheduled_review: { ...pell.scheduled_review, result: { ...pell.scheduled_review.result, scheduled_display_minor: 639500 } },
+                term_review: { ...pell.term_review, result: { ...pell.term_review.result,
+                    term_display_minor: row.id === id(6) ? 239813 : 319750 } }
+            } } };
+        }) };
     }
     function paymentDefinition(data) {
         return { prior_reviews: priorSnapshots(data), scope: data.pell_payment_scope, annual_limit_percent: Number(data.pell_payment_annual_limit),
@@ -115,7 +151,28 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
         if (path === `/sis/students/${student.id}/record/`) result = { ...student, primary_program: program, entry_term: period };
         if (path === '/portal/api/me/') result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
         if (path.includes('/aid-eligibility/')) {
-            if (path.endsWith('/choices/')) {
+            if (path.endsWith('/year/')) {
+                if (s.denyYear) return route.fulfill({ status: 403, json: { error: 'Fictional denied year inventory.' } });
+                result = yearWorklist();
+            } else if (path.endsWith('/year/review/')) {
+                if (s.late) await new Promise(resolve => setTimeout(resolve, 250));
+                const operation = id(++s.sequence);
+                s.yearProposal = yearProposal(data, operation);
+                result = { proposal: s.yearProposal, operation_id: operation, review_token: 'fictional-year-proof' };
+            } else if (path.endsWith('/year/confirm/')) {
+                if (!s.yearAccepted.has(data.operation_id)) {
+                    if (data.inventory_hash !== yearHash()) return route.fulfill({ status: 409, json: { error: 'Fictional year inventory changed.' } });
+                    const items = s.yearProposal.items.map(item => {
+                        if (item.id === id(6)) save(item.definition);
+                        const row = yearRecords().find(row => row.id === item.id);
+                        row.definition = item.definition; row.version += 1;
+                        return { id: item.id, version: row.version };
+                    });
+                    s.yearAccepted.set(data.operation_id, { items }); s.yearAppliedRevision = s.yearRevision;
+                }
+                if (s.uncertain) { s.uncertain = false; return route.fulfill({ status: 503, json: { error: 'Fictional lost year reply.' } }); }
+                result = s.yearAccepted.get(data.operation_id);
+            } else if (path.endsWith('/choices/')) {
                 const kind = u.searchParams.get('kind');
                 if (kind === 'isir' && s.denyRecalculation) return route.fulfill({ status: 403, json: { error: 'Fictional denied calculation source.' } });
                 if (kind === 'prior_terms') {
@@ -715,5 +772,105 @@ test('Pell recalculation source denial removes private calculation controls', as
     await page.getByRole('button', { name: 'Recalculate the recorded Pell term', exact: true }).click();
     await expect(page.getByLabel('Reviewed ISIR for the Pell recalculation', { exact: true })).toHaveCount(0);
     await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveCount(0);
+    expect(s.record.version).toBe(1); expect(s.errors).toEqual([]);
+});
+
+const yearComplete = page => page.getByLabel('I reviewed every applicable Pell payment period', { exact: false });
+const yearQualified = page => page.getByLabel('I verified the valid annual ISIR inputs', { exact: false });
+async function openYear(page) {
+    const s = await fixture(page, false, true, true, true, true, true, true);
+    await page.getByRole('button', { name: 'Coordinate Pell award-year recalculation', exact: true }).click();
+    return s;
+}
+async function fillYear(page) {
+    await page.getByLabel('Reviewed ISIR for the Pell recalculation', { exact: true }).selectOption(id(8));
+    await page.getByLabel('Private complete-period inventory reference', { exact: true }).fill('FICTIONAL.PRIVATE.COMPLETE.<script>inventory</script>');
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional whole-year recalculation.');
+    await yearComplete(page).check(); await yearQualified(page).check();
+}
+async function reviewYear(page) {
+    await page.getByRole('button', { name: 'Review all Pell term recalculations', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm all Pell term recalculations', exact: true })).toBeVisible();
+}
+
+test('Pell award-year review includes every term, requires requalification, and retries one atomic operation', async ({ page }) => {
+    const s = await openYear(page);
+    await page.getByRole('button', { name: 'Load award-year cases', exact: true }).click();
+    await expect(page.getByText('Excluded: no recorded Pell review; verify actual applicability', { exact: true })).toBeVisible();
+    await fillYear(page); await reviewYear(page);
+    expect(s.calls.filter(c => c.path.endsWith('/year/review/'))[0].data.complete_qualified).toBe(true);
+    await expect(page.getByText('Previously displayed term basis (USD): $3,697.50', { exact: true })).toBeVisible();
+    const reference = page.getByLabel('Private complete-period inventory reference', { exact: true });
+    await reference.fill('FICTIONAL.PRIVATE.REVIEWED.AGAIN');
+    await expect(yearComplete(page)).not.toBeChecked(); await expect(yearQualified(page)).not.toBeChecked();
+    await expect(page.getByRole('button', { name: 'Confirm all Pell term recalculations', exact: true })).toHaveCount(0);
+    s.late = true;
+    await yearComplete(page).check(); await yearQualified(page).check();
+    const response = page.waitForResponse(r => r.url().endsWith('/year/review/'));
+    await page.getByRole('button', { name: 'Review all Pell term recalculations', exact: true }).click();
+    await reference.fill('FICTIONAL.PRIVATE.LATE.INPUT'); await response;
+    await expect(page.getByRole('button', { name: 'Confirm all Pell term recalculations', exact: true })).toHaveCount(0);
+    s.late = false;
+    await yearComplete(page).check(); await yearQualified(page).check(); await reviewYear(page); s.uncertain = true;
+    await page.getByRole('button', { name: 'Confirm all Pell term recalculations', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    await expect(page.getByText(/All included term recalculations were recorded together/)).toBeVisible();
+    expect(s.yearRecords.map(row => row.version)).toEqual([2, 2]);
+    expect(s.yearAccepted.size).toBe(1);
+    const confirmations = s.calls.filter(c => c.path.endsWith('/year/confirm/'));
+    expect(confirmations[0].data).toEqual(confirmations[1].data);
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell award-year inventory changes stop confirmation and require an explicit reload', async ({ page }) => {
+    const s = await openYear(page);
+    await page.getByRole('button', { name: 'Load award-year cases', exact: true }).click();
+    await fillYear(page); await reviewYear(page); s.yearRevision = 2;
+    await page.getByRole('button', { name: 'Confirm all Pell term recalculations', exact: true }).click();
+    await expect(yearComplete(page)).not.toBeChecked(); expect(s.record.version).toBe(1);
+    await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveValue('Fictional whole-year recalculation.');
+    await page.getByRole('button', { name: 'Reload award-year inventory', exact: true }).click();
+    await expect(page.getByLabel('Reviewed ISIR for the Pell recalculation', { exact: true })).toHaveValue('');
+    await fillYear(page); await reviewYear(page);
+    await page.getByRole('button', { name: 'Confirm all Pell term recalculations', exact: true }).click();
+    expect(s.yearRecords.map(row => row.version)).toEqual([2, 2]); expect(s.errors).toEqual([]);
+});
+
+test('Pell award-year blockers prevent partial review and owner pages offer no coordination action', async ({ page }) => {
+    const s = await openYear(page); s.yearBlocked = true;
+    await page.getByRole('button', { name: 'Load award-year cases', exact: true }).click();
+    await expect(page.getByText('Fictional incomplete Pell case requires review.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review all Pell term recalculations', exact: true })).toHaveCount(0);
+    expect(s.calls.some(c => c.path.endsWith('/year/review/'))).toBe(false);
+    const owner = await fixture(page, true, true, true, true, true, true, true);
+    await expect(page.getByRole('button', { name: 'Coordinate Pell award-year recalculation', exact: true })).toHaveCount(0);
+    expect(owner.calls.some(c => c.path.includes('/year/'))).toBe(false);
+});
+
+test('Pell award-year review supports narrow enlarged keyboard use and retained-evidence disclosure', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await openYear(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await page.getByRole('button', { name: 'Load award-year cases', exact: true }).click();
+    await page.getByLabel('Reviewed ISIR for the Pell recalculation', { exact: true }).selectOption(id(8));
+    const reference = page.getByLabel('Private complete-period inventory reference', { exact: true });
+    await reference.focus(); await page.keyboard.type('FICTIONAL.KEYBOARD.INVENTORY'); await page.keyboard.press('Tab');
+    await expect(page.getByLabel('Private staff reason', { exact: true })).toBeFocused();
+    await page.keyboard.type('Fictional keyboard year review.'); await page.keyboard.press('Tab');
+    await expect(yearComplete(page)).toBeFocused(); await page.keyboard.press('Space'); await page.keyboard.press('Tab');
+    await expect(yearQualified(page)).toBeFocused(); await page.keyboard.press('Space'); await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Confirm all Pell term recalculations', exact: true })).toBeVisible();
+    const disclosure = page.locator('details').filter({ has: page.getByText('Inspect retained eligibility, SAP and cost evidence', { exact: true }) }).first();
+    await disclosure.locator('summary').focus(); await page.keyboard.press('Enter'); await expect(disclosure).toHaveAttribute('open', '');
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell award-year read denial removes the private inventory and mutation controls', async ({ page }) => {
+    const s = await openYear(page); s.denyYear = true;
+    await page.getByRole('button', { name: 'Load award-year cases', exact: true }).click();
+    await expect(page.getByLabel('Private complete-period inventory reference', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Load award-year cases', exact: true })).toHaveCount(0);
     expect(s.record.version).toBe(1); expect(s.errors).toEqual([]);
 });

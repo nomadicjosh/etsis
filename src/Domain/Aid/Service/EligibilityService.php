@@ -8,17 +8,20 @@ use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Aid\ValueObject\EligibilityRules;
 use Domain\Aid\ValueObject\PellCosts;
+use Domain\Aid\ValueObject\AttendanceCosts;
 use Domain\Aid\ValueObject\PellPaymentLimits;
 use Domain\Aid\ValueObject\PellPriorTerms;
 use Domain\Aid\ValueObject\PellRecalculation;
 use Domain\Aid\ValueObject\PellReview;
 use Domain\Aid\ValueObject\PellScheduledAward;
 use Domain\Aid\ValueObject\PellTermAward;
+use Domain\Aid\ValueObject\PellYearReview;
 use Domain\Aid\ValueObject\SapRules;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -208,8 +211,14 @@ final readonly class EligibilityService
         return $definition;
     }
 
-    private function recalculate(array $record, array $input, array $scope, EntityId $actor): array
-    {
+    private function recalculate(
+        array $record,
+        array $input,
+        array $scope,
+        EntityId $actor,
+        ?array $yearReview = null,
+        ?HistoryReadBudget $budget = null
+    ): array {
         LedgerSchema::keys($input, ['kind', 'source_id', 'qualified']);
         if ($input['qualified'] !== true) {
             throw new \InvalidArgumentException();
@@ -217,15 +226,17 @@ final readonly class EligibilityService
         $this->costAccess($actor, true);
         $before = $record['definition'];
         $this->binding($before, $scope);
-        $this->sources->verify($before, EligibilitySources::budget());
+        $budget ??= EligibilitySources::budget();
+        $this->sources->verify($before, $budget);
         $source = $this->sources->capture([
             'pursuit_id' => $before['pursuit_id'], 'year' => $before['year'], 'source_id' => $input['source_id'],
-        ], $scope)['isir'];
+        ], $scope, $budget)['isir'];
         $fact = ['reviewed_on' => $this->clock->now()->format('Y-m-d'),
             'basis' => ['version' => $record['version'],
                 'event_id' => $record['history'][$record['version'] - 1]['event_id'],
                 'source_hash' => LedgerSchema::hash($before)],
-            'isir' => $source, 'calculation_source' => $this->sources->scheduledSource($source), 'qualified' => true];
+            'isir' => $source, 'calculation_source' => $this->sources->scheduledSource($source, $budget),
+            'qualified' => true, 'year_review' => $yearReview];
         if ($fact['calculation_source'] === null) {
             throw new \InvalidArgumentException(trans('Choose a reviewed ISIR with actual Pell calculation inputs.'));
         }
@@ -490,6 +501,353 @@ final readonly class EligibilityService
                 $this->costAccess($actor, true);
             }
             return $saved;
+        });
+    }
+
+    private function yearInventory(EntityId $student, int $year, array $scope, HistoryReadBudget $budget): array
+    {
+        EligibilityRules::catalog($year);
+        $rows = $this->ledger->records->year($student, $year);
+        if (count($rows) > 20) {
+            throw new \InvalidArgumentException(trans('This award-year inventory exceeds the supported review limit.'));
+        }
+        $records = $positions = [];
+        foreach ($rows as $row) {
+            $record = $this->ledger->load(new EntityId($row['id']), $budget) ?? throw new CorruptHistoryException();
+            $this->binding($record['definition'], $scope);
+            if ($record['definition']['year'] !== $year) {
+                throw new CorruptHistoryException();
+            }
+            $this->sources->verify($record['definition'], $budget);
+            $records[$record['id']] = $record;
+            $positions[] = PellYearReview::position($record);
+        }
+        return ['records' => $records, 'inventory' => $positions];
+    }
+
+    public function yearWorklist(EntityId $student, int $year): array
+    {
+        $actor = $this->actor();
+        $this->costAccess($actor);
+        return $this->transactions->run(function () use ($student, $year, $actor): array {
+            $this->roles->lock();
+            $scope = $this->scope($student, 'staff', $actor);
+            $inventory = $this->yearInventory($student, $year, $scope, EligibilitySources::budget());
+            $issue = null;
+            $cases = [];
+            try {
+                $cases = PellYearReview::targets($inventory['records']);
+            } catch (\InvalidArgumentException $error) {
+                $issue = $error->getMessage();
+            }
+            $current = $this->yearCurrent($inventory, $scope);
+            $items = [];
+            foreach ($inventory['records'] as $record) {
+                $d = $record['definition'];
+                $items[] = ['id' => $record['id'], 'version' => $record['version'], 'summary' => self::summary($d),
+                    'status' => PellYearReview::status($record),
+                    'scheduled_minor' => $d['pell_review']['scheduled_review']['result']
+                        ['scheduled_display_minor'] ?? null,
+                    'term_minor' => $d['pell_review']['term_review']['result']['term_display_minor'] ?? null];
+            }
+            $this->audit->record($actor, 'aid_eligibility.year_worklist_read', $student);
+            $this->actor(expected: $actor);
+            $this->costAccess($actor);
+            if (
+                $this->scope($student, 'staff', $actor) !== $scope ||
+                LedgerSchema::hash($inventory['inventory']) !== LedgerSchema::hash(
+                    $this->yearInventory($student, $year, $scope, EligibilitySources::budget())['inventory']
+                ) || $current !== $this->yearCurrent($inventory, $scope)
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            return ['year' => $year, 'items' => $items, 'issue' => $issue, 'anchor_id' => $cases[0] ?? null,
+                'inventory_hash' => LedgerSchema::hash($inventory['inventory']), 'coordinated_current' => $current];
+        });
+    }
+
+    private function yearCurrent(array $inventory, array $scope): bool
+    {
+        $cases = array_keys(array_filter($inventory['records'], static fn(array $record): bool =>
+            !$record['definition']['voided'] && ($record['definition']['pell_review'] ?? null) !== null));
+        sort($cases, SORT_STRING);
+        if ($cases === []) {
+            return false;
+        }
+        $first = $inventory['records'][$cases[0]]['definition'];
+        $fact = $first['pell_review']['recalculation'] ?? null;
+        $manifest = $fact['year_review'] ?? null;
+        if ($manifest === null || $manifest['case_ids'] !== $cases) {
+            return false;
+        }
+        $expected = array_column($manifest['inventory'], null, 'id');
+        foreach ($cases as $id) {
+            $record = $inventory['records'][$id];
+            $d = $record['definition'];
+            $c = $d['pell_review']['recalculation'] ?? null;
+            if (
+                $record['version'] !== $expected[$id]['version'] + 1 ||
+                LedgerSchema::hash($c['year_review'] ?? null) !== LedgerSchema::hash($manifest) ||
+                LedgerSchema::hash($c['isir'] ?? null) !== LedgerSchema::hash($fact['isir']) ||
+                LedgerSchema::hash($d['pell_review']['scheduled_review']['rules']) !==
+                    LedgerSchema::hash(PellScheduledAward::catalog($d['year'])) ||
+                LedgerSchema::hash($d['pell_review']['term_review']['rules']) !==
+                    LedgerSchema::hash(PellTermAward::catalog($d['year']))
+            ) {
+                return false;
+            }
+            $expected[$id] = PellYearReview::position($record);
+        }
+        if (LedgerSchema::hash(array_values($expected)) !== LedgerSchema::hash($inventory['inventory'])) {
+            return false;
+        }
+        try {
+            $current = $this->sources->capture(['pursuit_id' => $first['pursuit_id'], 'year' => $first['year'],
+                'source_id' => $fact['isir']['id']], $scope)['isir'];
+            return LedgerSchema::hash($current) === LedgerSchema::hash($fact['isir']);
+        } catch (\InvalidArgumentException | AccessDeniedException | RecordNotFoundException) {
+            return false;
+        }
+    }
+
+    private function validateYearInput(array $input, string $reason): void
+    {
+        LedgerSchema::keys($input, ['year', 'source_id', 'anchor_id', 'inventory_hash',
+            'reference', 'complete_qualified', 'qualified']);
+        SapRules::text($reason, 1000, multiline: true);
+        AttendanceCosts::text($input['reference'], 200);
+        new EntityId($input['source_id']);
+        new EntityId($input['anchor_id']);
+        if (
+            !is_int($input['year']) || $input['complete_qualified'] !== true || $input['qualified'] !== true ||
+            !is_string($input['inventory_hash']) || preg_match('/^[a-f0-9]{64}$/D', $input['inventory_hash']) !== 1
+        ) {
+            throw new \InvalidArgumentException();
+        }
+    }
+
+    private function yearProposal(
+        EntityId $student,
+        array $input,
+        string $reason,
+        EntityId $actor,
+        EntityId $operation
+    ): array {
+        $this->validateYearInput($input, $reason);
+        $this->costAccess($actor, true);
+        $scope = $this->scope($student, 'staff', $actor);
+        $budget = EligibilitySources::budget();
+        $inventory = $this->yearInventory($student, $input['year'], $scope, $budget);
+        if (LedgerSchema::hash($inventory['inventory']) !== $input['inventory_hash']) {
+            throw new ConcurrentModificationException();
+        }
+        $cases = PellYearReview::targets($inventory['records']);
+        if ($input['anchor_id'] !== $cases[0]) {
+            throw new ConcurrentModificationException();
+        }
+        $manifest = ['operation_id' => $operation->value, 'reference' => $input['reference'],
+            'complete_qualified' => true, 'inventory' => $inventory['inventory'], 'case_ids' => $cases];
+        $items = [];
+        foreach ($cases as $id) {
+            $record = $inventory['records'][$id];
+            $definition = $this->recalculate($record, ['kind' => 'recalculate_pell',
+                'source_id' => $input['source_id'], 'qualified' => true], $scope, $actor, $manifest, $budget);
+            $items[] = ['id' => $id, 'version' => $record['version'], 'definition' => $definition,
+                'basis_hash' => LedgerSchema::hash([$scope, $manifest]), 'input_hash' => LedgerSchema::hash($input)];
+        }
+        return ['student_id' => $student->value, 'input' => $input, 'reason' => $reason, 'items' => $items];
+    }
+
+    public function reviewYear(
+        EntityId $student,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason
+    ): array {
+        $actor = $this->actor(write: true);
+        return $this->transactions->run(function () use ($student, $input, $reason, $actor): array {
+            $operation = EntityId::generate();
+            $proposal = $this->yearProposal($student, $input, $reason, $actor, $operation);
+            $this->audit->record($actor, 'aid_eligibility.year_reviewed', $student);
+            $this->actor(write: true, expected: $actor);
+            if (
+                LedgerSchema::hash($proposal) !== LedgerSchema::hash(
+                    $this->yearProposal($student, $input, $reason, $actor, $operation)
+                )
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            return ['proposal' => $proposal, 'operation_id' => $operation->value,
+                'review_token' => $this->proof->issue(
+                    'pell_year_recalculation',
+                    'recalculate',
+                    $student,
+                    $actor,
+                    $operation,
+                    LedgerSchema::hash($proposal)
+                )];
+        });
+    }
+
+    private function acceptedYear(
+        EntityId $student,
+        array $input,
+        string $reason,
+        EntityId $actor,
+        EntityId $operation,
+        string $token,
+        array $scope
+    ): ?array {
+        $anchor = new EntityId($input['anchor_id']);
+        $record = $this->ledger->load($anchor) ?? throw new RecordNotFoundException();
+        $this->binding($record['definition'], $scope);
+        $child = PellYearReview::child($operation, $anchor);
+        foreach ($record['history'] as $item) {
+            if ($item['operation_id'] !== $child->value) {
+                continue;
+            }
+            $manifest = $item['definition']['pell_review']['recalculation']['year_review'] ?? null;
+            if ($manifest === null || $manifest['operation_id'] !== $operation->value) {
+                throw new CorruptHistoryException();
+            }
+            $items = $saved = [];
+            $budget = EligibilitySources::budget();
+            foreach ($manifest['case_ids'] as $id) {
+                $case = $this->ledger->load(new EntityId($id), $budget) ?? throw new CorruptHistoryException();
+                $this->binding($case['definition'], $scope);
+                $matching = array_values(array_filter($case['history'], static fn(array $h): bool =>
+                    $h['operation_id'] === PellYearReview::child($operation, new EntityId($id))->value));
+                $accepted = $matching[0] ?? throw new CorruptHistoryException();
+                if (
+                    count($matching) !== 1 || $accepted['actor_id'] !== $actor->value ||
+                    $accepted['reason'] !== $reason || $accepted['input_hash'] !== LedgerSchema::hash($input)
+                ) {
+                    throw new AccessDeniedException();
+                }
+                $this->sources->verify($accepted['definition'], $budget);
+                $items[] = ['id' => $id, 'version' => $accepted['version'] - 1,
+                    'definition' => $accepted['definition'], 'basis_hash' => $accepted['basis_hash'],
+                    'input_hash' => $accepted['input_hash']];
+                $saved[] = ['id' => $id, 'version' => $accepted['version'], 'event_id' => $accepted['event_id']];
+            }
+            $proposal = ['student_id' => $student->value, 'input' => $input, 'reason' => $reason, 'items' => $items];
+            $this->proof->validate(
+                $token,
+                'pell_year_recalculation',
+                'recalculate',
+                $student,
+                $actor,
+                $operation,
+                LedgerSchema::hash($proposal),
+                true
+            );
+            $this->actor(write: true, expected: $actor);
+            $this->costAccess($actor, true);
+            return ['items' => $saved];
+        }
+        return null;
+    }
+
+    public function confirmYear(
+        EntityId $student,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token
+    ): array {
+        $actor = $this->actor(write: true);
+        $this->costAccess($actor, true);
+        $this->validateYearInput($input, $reason);
+        return $this->transactions->run(function () use ($student, $input, $reason, $operation, $token, $actor): array {
+            $this->roles->lock();
+            $scope = $this->scope($student, 'staff', $actor);
+            $this->people->lockPerson(new EntityId($scope['person_id']));
+            $this->students->lock($student);
+            $accepted = $this->acceptedYear($student, $input, $reason, $actor, $operation, $token, $scope);
+            if ($accepted !== null) {
+                return $accepted;
+            }
+            $proposal = $this->yearProposal($student, $input, $reason, $actor, $operation);
+            $this->proof->validate(
+                $token,
+                'pell_year_recalculation',
+                'recalculate',
+                $student,
+                $actor,
+                $operation,
+                LedgerSchema::hash($proposal)
+            );
+            $periods = array_column(array_column($proposal['items'], 'definition'), 'period');
+            $ids = array_values(array_unique(array_column($periods, 'id')));
+            sort($ids, SORT_STRING);
+            foreach ($ids as $id) {
+                $this->ledger->records->lockTerm(new EntityId($id));
+            }
+            $saved = [];
+            foreach ($proposal['items'] as $item) {
+                $id = new EntityId($item['id']);
+                $saved[] = $this->ledger->record(
+                    $id,
+                    $item['definition'],
+                    $item['version'],
+                    $item['basis_hash'],
+                    $item['input_hash'],
+                    new EventContext(
+                        $actor,
+                        $this->clock->now(),
+                        PellYearReview::child($operation, $id),
+                        reason: $reason
+                    )
+                );
+                $this->audit->record($actor, 'aid_eligibility.recorded', $id);
+            }
+            $this->audit->record($actor, 'aid_eligibility.year_recalculated', $student);
+            $this->actor(write: true, expected: $actor);
+            $this->costAccess($actor, true);
+            $this->proof->validate(
+                $token,
+                'pell_year_recalculation',
+                'recalculate',
+                $student,
+                $actor,
+                $operation,
+                LedgerSchema::hash($proposal)
+            );
+            if ($this->scope($student, 'staff', $actor) !== $scope) {
+                throw new ConcurrentModificationException();
+            }
+            $budget = EligibilitySources::budget();
+            $after = $this->yearInventory($student, $input['year'], $scope, $budget);
+            $manifest = $proposal['items'][0]['definition']['pell_review']['recalculation']['year_review'];
+            $expected = array_column($manifest['inventory'], null, 'id');
+            foreach ($proposal['items'] as $index => $item) {
+                $id = $item['id'];
+                $current = $after['records'][$id] ?? throw new CorruptHistoryException();
+                $expected[$id] = ['id' => $id, 'version' => $saved[$index]['version'],
+                    'event_id' => $saved[$index]['event_id'], 'source_hash' => LedgerSchema::hash($item['definition'])];
+                $before = ['id' => $id, 'version' => $item['version'],
+                    'definition' => $current['history'][$item['version'] - 1]['definition'],
+                    'history' => $current['history']];
+                $fresh = $this->recalculate($before, ['kind' => 'recalculate_pell',
+                    'source_id' => $input['source_id'], 'qualified' => true], $scope, $actor, $manifest, $budget);
+                if (LedgerSchema::hash($fresh) !== LedgerSchema::hash($item['definition'])) {
+                    throw new ConcurrentModificationException();
+                }
+            }
+            if (LedgerSchema::hash(array_values($expected)) !== LedgerSchema::hash($after['inventory'])) {
+                throw new ConcurrentModificationException();
+            }
+            $this->actor(write: true, expected: $actor);
+            $this->costAccess($actor, true);
+            $this->proof->validate(
+                $token,
+                'pell_year_recalculation',
+                'recalculate',
+                $student,
+                $actor,
+                $operation,
+                LedgerSchema::hash($proposal)
+            );
+            return ['items' => $saved];
         });
     }
 

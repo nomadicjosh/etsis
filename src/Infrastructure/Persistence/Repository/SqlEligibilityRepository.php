@@ -40,6 +40,17 @@ final readonly class SqlEligibilityRepository implements EligibilityRepository
         }
     }
 
+    public function year(EntityId $student, int $year): array
+    {
+        $q = $this->sql->quote(...);
+        return $this->sql->fetch(
+            'SELECT * FROM ' . $q('sis_aid_eligibility') . ' WHERE ' . $q('student_id') . ' = ? AND ' .
+            $q('year') . ' = ? ORDER BY ' . $q('id'),
+            [$student->value, $year],
+            21
+        );
+    }
+
     public function term(EntityId $id): array
     {
         $row = $this->sql->one('sis_terms', ['id' => $id->value]);

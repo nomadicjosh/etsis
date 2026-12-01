@@ -1489,6 +1489,12 @@ return static function (Psr7Router $router): void {
         ->name('sis.aid_eligibility.choices');
     $router->map(['GET'], '/sis/aid-eligibility/context/', [$eligibility, 'context'])
         ->name('sis.aid_eligibility.context');
+    $router->map(['GET'], '/sis/aid-eligibility/year/', [$eligibility, 'yearWorklist'])
+        ->name('sis.aid_eligibility.year');
+    $router->map(['POST'], '/sis/aid-eligibility/year/review/', [$eligibility, 'reviewYear'])
+        ->name('sis.aid_eligibility.year.review');
+    $router->map(['POST'], '/sis/aid-eligibility/year/confirm/', [$eligibility, 'confirmYear'])
+        ->name('sis.aid_eligibility.year.confirm');
     $router->map(['POST'], '/sis/aid-eligibility/review/', [$eligibility, 'review'])
         ->name('sis.aid_eligibility.review');
     $router->map(['POST'], '/sis/aid-eligibility/confirm/', [$eligibility, 'confirm'])

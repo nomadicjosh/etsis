@@ -56,6 +56,7 @@ window.createAidEligibility = function (ui) {
         if (!c) return node('div');
         return card(L.recalculate_pell, text(L.recalculation_saved), text(`${L.pell_recalculated_on}: ${c.reviewed_on}`),
             text(`${L.recalculation_basis}: ${c.basis.version}`),
+            ...(c.year_review ? [text(`${L.year_period_count}: ${c.year_review.case_ids.length}`), text(`${L.year_reference}: ${c.year_review.reference}`)] : []),
             text(`${L.recalculation_isir}: ${c.isir.number} · ${L.version} ${c.isir.version}`));
     }
     function findings(d) {
@@ -353,6 +354,7 @@ window.createAidEligibility = function (ui) {
         if (!body.isConnected) return;
         const again = () => list(student, back, after);
         if (canDecide()) body.append(button(L.new, () => setup(student, again, null, r.years), 'plus-circle'));
+        if (canDecide() && canCosts()) body.append(button(L.year_recalculation, () => yearSetup(student, again, r.years), 'calendar-check'));
         if (!r.items.length) body.append(text(L.empty));
         for (const item of r.items) body.append(summary(item.summary), button(L.view, () => show(item.id, student, again), 'eye'));
         if (r.next_after) body.append(button(L.next, () => list(student, back, r.next_after), 'chevron-right'));
@@ -401,6 +403,104 @@ window.createAidEligibility = function (ui) {
         control.value = value;
         parent.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label text-break' }, label), control));
         return control;
+    }
+    async function yearSetup(student, back, years) {
+        const body = open(back), form = node('form'); body.append(form);
+        form.append(alert(L.year_help));
+        const year = select(form, L.year, years.map(y => ({ value: String(y), label: `${y}–${String(y + 1).slice(-2)}` })), String(years[0]));
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.year_load); form.append(submit);
+        form.addEventListener('submit', event => {
+            event.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const list = await call(body, `year/?${new URLSearchParams({ student_id: student, year: year.value })}`);
+                if (body.isConnected) await yearEditor(student, back, list);
+            }, submit);
+        });
+    }
+    async function yearEditor(student, back, worklist) {
+        const body = open(back), reload = async () => {
+            const list = await call(body, `year/?${new URLSearchParams({ student_id: student, year: worklist.year })}`);
+            if (body.isConnected) await yearEditor(student, back, list);
+        };
+        body.append(alert(L.year_help), alert(worklist.coordinated_current ? L.year_current : L.year_needs_review, worklist.coordinated_current ? 'success' : 'warning'),
+            button(L.year_reload, reload, 'arrow-clockwise'));
+        for (const item of worklist.items) body.append(card(`${item.summary.period.code} · ${L.version} ${item.version}`,
+            text(`${item.summary.program.code} · ${item.summary.period.starts_on} – ${item.summary.period.ends_on}`),
+            text(L[`year_${item.status}`]),
+            ...(item.summary.pell_recalculated_on ? [text(`${L.pell_recalculated_on}: ${item.summary.pell_recalculated_on}`)] : []),
+            ...(item.scheduled_minor == null ? [] : [text(`${L.scheduled_title}: ${usd(item.scheduled_minor)}`)]),
+            ...(item.term_minor == null ? [] : [text(`${L.pell_term_amount}: ${usd(item.term_minor)}`)]),
+            button(L.year_open_case, () => show(item.id, student, reload), 'eye')));
+        if (worklist.issue || !worklist.anchor_id) { body.append(alert(worklist.issue || L.year_no_cases, 'warning')); return; }
+        const form = node('form'); body.append(form);
+        const source = select(form, L.recalculation_isir, []);
+        const sourcePaging = node('div'); form.append(sourcePaging);
+        const loadSources = async (after = null) => {
+            const query = new URLSearchParams({ student_id: student, kind: 'isir', year: worklist.year });
+            if (after) query.set('after', after);
+            const r = await call(body, `choices/?${query}`);
+            if (!body.isConnected) return;
+            for (const item of r.items) source.append(node('option', { value: item.id },
+                `${item.year} · ${L.source_isir} ${item.number} · ${L[item.disposition]}`));
+            if (r.next_after) sourcePaging.replaceChildren(button(L.more, () => loadSources(r.next_after), 'plus-circle'));
+            else sourcePaging.replaceChildren();
+        };
+        await loadSources(); if (!body.isConnected) return;
+        const reference = field(form, L.year_reference, '', 'text', 200), reason = field(form, L.reason, '', 'textarea');
+        const complete = checkbox(form, L.year_complete), qualified = checkbox(form, L.year_qualified);
+        complete.required = qualified.required = true;
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary mb-3' }, L.year_review); form.append(submit);
+        const review = node('div', { 'aria-live': 'polite', tabIndex: -1 }); body.append(review);
+        let generation = 0;
+        const invalidate = event => {
+            ++generation; review.replaceChildren();
+            if (![complete, qualified].includes(event?.target)) complete.checked = qualified.checked = false;
+        };
+        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
+        form.addEventListener('submit', event => {
+            event.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const current = ++generation, draft = { student_id: student, year: worklist.year,
+                    source_id: source.value, anchor_id: worklist.anchor_id, inventory_hash: worklist.inventory_hash,
+                    reference: reference.value, reason: reason.value, complete_qualified: complete.checked, qualified: qualified.checked };
+                review.replaceChildren();
+                const r = await call(body, 'year/review/', 'POST', draft);
+                if (!body.isConnected || current !== generation) return;
+                const payload = { ...draft, operation_id: r.operation_id, review_token: r.review_token };
+                const freeze = disabled => { for (const control of form.elements) control.disabled = disabled; };
+                const confirm = async () => {
+                    if (current !== generation) return;
+                    freeze(true);
+                    try {
+                        const saved = await call(body, 'year/confirm/', 'POST', payload);
+                        if (!body.isConnected) return;
+                        body.replaceChildren(alert(L.year_saved, 'success'), button(L.back_list, back, 'arrow-left'),
+                            ...saved.items.map(item => button(`${L.year_open_case} · ${worklist.items.find(row => row.id === item.id)?.summary.period.code || L.term}`,
+                                () => show(item.id, student, back), 'eye')));
+                    } catch (error) {
+                        if (body.isConnected && current === generation && ![401, 403].includes(error.status)) {
+                            if (!error.status || error.status >= 500) review.replaceChildren(alert(L.uncertain, 'warning'),
+                                button(L.retry, confirm, 'arrow-clockwise'), button(L.check_saved, back, 'eye'));
+                            else { freeze(false); invalidate(); }
+                        }
+                        throw error;
+                    }
+                };
+                const previews = r.proposal.items.map(item => {
+                    const d = item.definition, previous = worklist.items.find(row => row.id === item.id);
+                    return card(`${d.period.code} · ${L.version} ${item.version} → ${item.version + 1}`,
+                        text(`${L.year_previous_term}: ${usd(previous.term_minor)}`),
+                        scheduledDetails(d.pell_review.scheduled_review), termDetails(d.pell_review.term_review),
+                        node('details', {}, node('summary', { class: 'mb-2' }, L.year_retained_evidence),
+                            evidence(d), findings(d), costDetails(d.pell_review.cost_review)));
+                });
+                review.replaceChildren(alert(L.year_confirm_help), text(`${L.year_reference}: ${draft.reference}`),
+                    card(L.reason, text(draft.reason)), ...previews,
+                    button(L.year_confirm, confirm, 'check2-circle'),
+                    button(L.revise_draft, () => { invalidate(); freeze(false); submit.focus(); }, 'pencil'));
+                review.focus();
+            }, submit);
+        });
     }
     async function setup(student, back, old, years) {
         const body = open(back, L.back_review), form = node('form', { class: 'card card-body bg-white border' });

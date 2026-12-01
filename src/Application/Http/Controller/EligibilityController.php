@@ -223,4 +223,44 @@ final readonly class EligibilityController
             $fields->text('review_token', 50000)
         ));
     }
+
+    public function yearWorklist(ServerRequest $request): ResponseInterface
+    {
+        $fields = new FormInput($request->getQueryParams());
+        return $this->json($this->service->yearWorklist(
+            $fields->id('student_id'),
+            $fields->integer('year', 2000, 2200)
+        ));
+    }
+
+    private function yearValues(FormInput $fields): array
+    {
+        return ['year' => $fields->integer('year', 2000, 2200), 'source_id' => $fields->id('source_id')->value,
+            'anchor_id' => $fields->id('anchor_id')->value, 'inventory_hash' => $fields->text('inventory_hash', 64),
+            'reference' => $fields->text('reference', 200),
+            'complete_qualified' => $fields->requiredBoolean('complete_qualified'),
+            'qualified' => $fields->requiredBoolean('qualified')];
+    }
+
+    public function reviewYear(ServerRequest $request): ResponseInterface
+    {
+        $fields = FormInput::from($request);
+        return $this->json($this->service->reviewYear(
+            $fields->id('student_id'),
+            $this->yearValues($fields),
+            $fields->bodyText('reason')
+        ));
+    }
+
+    public function confirmYear(ServerRequest $request): ResponseInterface
+    {
+        $fields = FormInput::from($request);
+        return $this->json($this->service->confirmYear(
+            $fields->id('student_id'),
+            $this->yearValues($fields),
+            $fields->bodyText('reason'),
+            $fields->id('operation_id'),
+            $fields->text('review_token', 8192)
+        ));
+    }
 }

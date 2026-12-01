@@ -42,7 +42,11 @@ final class PellRecalculation
 
     public static function validate(array $fact, array $general): void
     {
-        LedgerSchema::keys($fact, ['reviewed_on', 'basis', 'isir', 'calculation_source', 'qualified']);
+        LedgerSchema::keys($fact, ['reviewed_on', 'basis', 'isir', 'calculation_source', 'qualified',
+            ...(array_key_exists('year_review', $fact) ? ['year_review'] : [])]);
+        if (($fact['year_review'] ?? null) !== null) {
+            PellYearReview::validate($fact['year_review'], $fact['basis'], $general);
+        }
         EligibilityRules::date($fact['reviewed_on']);
         EligibilityRules::isirSource($fact['isir'], $general);
         LedgerSchema::keys($fact['basis'], ['version', 'event_id', 'source_hash']);

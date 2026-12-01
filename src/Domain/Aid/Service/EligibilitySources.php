@@ -7,6 +7,7 @@ namespace Domain\Aid\Service;
 use Domain\Aid\ValueObject\IsirCoordinationSnapshot;
 use Domain\Aid\ValueObject\PellScheduledAward;
 use Domain\Aid\ValueObject\PellPriorTerms;
+use Domain\Aid\ValueObject\PellYearReview;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
@@ -97,6 +98,29 @@ final readonly class EligibilitySources
         $recalculation = $definition['pell_review']['recalculation'] ?? null;
         if ($recalculation !== null) {
             $state = $this->verifyIsir($recalculation['isir'], $definition['person_id'], $budget);
+            $yearReview = $recalculation['year_review'] ?? null;
+            if ($yearReview !== null) {
+                $records = [];
+                foreach ($yearReview['inventory'] as $position) {
+                    $record = $this->eligibility->load(new EntityId($position['id']), $budget)
+                    ?? throw new CorruptHistoryException();
+                    $item = $record['history'][$position['version'] - 1] ?? throw new CorruptHistoryException();
+                    $d = $item['definition'];
+                    if (
+                        $item['event_id'] !== $position['event_id'] ||
+                        LedgerSchema::hash($d) !== $position['source_hash'] ||
+                        $d['student_id'] !== $definition['student_id'] ||
+                        $d['person_id'] !== $definition['person_id'] ||
+                        $d['year'] !== $definition['year']
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    $records[] = ['id' => $record['id'], 'version' => $item['version'], 'definition' => $d];
+                }
+                if (PellYearReview::targets($records) !== $yearReview['case_ids']) {
+                    throw new CorruptHistoryException();
+                }
+            }
         }
         $scheduled = $definition['pell_review']['scheduled_review'] ?? null;
         if (
