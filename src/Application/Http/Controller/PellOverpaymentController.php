@@ -7,7 +7,7 @@ namespace Application\Http\Controller;
 use Application\Http\FormInput;
 use Domain\Aid\Service\PellOverpaymentService;
 use Domain\Aid\ValueObject\PellOverpaymentRules;
-use Domain\Shared\ValueObject\EntityId;
+use Domain\Aid\ValueObject\PellOverpaymentNotices;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
@@ -53,6 +53,17 @@ final readonly class PellOverpaymentController
     private function input(FormInput $f): array
     {
         $kind = $f->text('kind', 20);
+        if (in_array($kind, PellOverpaymentNotices::KINDS, true)) {
+            $input = [];
+            foreach (PellOverpaymentNotices::fields($kind) as $key) {
+                $input[$key] = match ($key) {
+                    'qualified', 'content_qualified', 'information_qualified' => $f->requiredBoolean($key),
+                    'id', 'notice_id', 'objection_id' => $f->id($key)->value,
+                    default => $f->text($key, 200),
+                };
+            }
+            return $input;
+        }
         if ($kind === 'withdraw') {
             return ['kind' => $kind, 'qualified' => $f->requiredBoolean('qualified')];
         }
@@ -61,6 +72,12 @@ final readonly class PellOverpaymentController
             $input[$flag] = $f->requiredBoolean($flag);
         }
         return $input;
+    }
+
+    public function procedureContext(ServerRequest $request): ResponseInterface
+    {
+        $f = new FormInput($request->getQueryParams());
+        return $this->json($this->service->procedureContext($f->id('student_id'), $f->integer('year', 2000, 2200)));
     }
 
     public function review(ServerRequest $request): ResponseInterface

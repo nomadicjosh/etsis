@@ -461,20 +461,78 @@ window.createAidEligibility = function (ui) {
             if (r.definition) for (const member of r.definition.sources.members) body.append(button(`${L.year_open_case} · ${member.period.code}`,
                 () => show(member.id, student, again, member.version), 'eye'));
         }
+        const procedure = async (kind, notice = null, objection = null) => {
+            const context = await ovCall(body, `procedures/context/?${new URLSearchParams({ student_id: student, year })}`);
+            if (body.isConnected) await ovEditor(student, year, again, context, false, { kind,
+                fixed: { id: context.action_id, ...(notice ? { notice_id: notice.id } : {}),
+                    ...(objection ? { objection_id: objection.id } : {}) } });
+        };
+        if (latest && canSchool() && r.summary && !r.summary.withdrawn && r.summary.status === 'repayment_review' && r.sources_current) {
+            body.append(button(L.on_notice, () => procedure('notice'), 'envelope'));
+        }
+        body.append(ovNotices(r, latest && canSchool() ? procedure : null));
         if (r.history.length) body.append(card(L.history, ...r.history.map(h => button(`${L.history_version} ${h.version} · ${h.recorded_at}`,
             () => ovView(student, year, back, h.version), 'clock-history'))));
     }
-    async function ovEditor(student, year, back, context, withdrawn = false) {
-        const body = open(back), form = node('form'); body.append(alert(withdrawn ? L.ov_withdraw_help : L.ov_help), alert(L.ov_boundary), form);
+    function ovNotices(view, procedure = null) {
+        const notices = view.notices || [];
+        if (!notices.length) return node('div');
+        return card(L.on_title, text(L.on_boundary), ...notices.map((notice, i) => {
+            const actual = view.definition?.notices?.[i];
+            const block = card(`${L.on_notice_number} ${i + 1}`, text(L[notice.voided ? 'on_voided' : 'on_sent']),
+                text(L[notice.assessment_current ? 'on_basis_current' : 'on_basis_review']),
+                text(`${L.on_sent_on}: ${notice.sent_on}`), text(`${L.on_channel}: ${L[`on_${notice.channel}`]}`),
+                ...(!notice.deliveries.length ? [text(L.on_unknown)] : []),
+                ...notice.deliveries.map(d => text(`${d.on} · ${L[`on_${d.outcome}`]}`)),
+                ...notice.objections.map((o, j) => card(`${L.on_objection_number} ${j + 1}`, text(`${L.on_received_on}: ${o.received_on}`),
+                    text(L[`on_${o.outcome}`]), ...(o.considered_on ? [text(`${L.on_considered_on}: ${o.considered_on}`)] : []))));
+            if (actual) {
+                block.append(text(`${L.on_amount}: ${usd(actual.amount_minor)}`), text(`${L.on_reference}: ${actual.reference}`),
+                    text(`${L.on_dispatch_reference}: ${actual.dispatch_reference}`), text(`${L.version}: ${actual.basis.version}`),
+                    ...actual.actions.map(a => card(L[`on_${a.kind}`], text(`${L.on_on}: ${a.on}`), text(`${L.on_reference}: ${a.reference}`),
+                        ...(a.outcome ? [text(L[`on_${a.outcome}`])] : []))));
+                if (procedure) {
+                    for (const kind of ['delivery', 'objection']) block.append(button(L[`on_${kind}`], () => procedure(kind, actual)));
+                    for (const [j, objection] of actual.actions.filter(a => a.kind === 'objection').entries()) {
+                        block.append(button(`${L.on_consider} · ${L.on_objection_number} ${j + 1}`, () => procedure('consider', actual, objection)));
+                    }
+                    if (!notice.voided) block.append(button(L.on_void_notice, () => procedure('void_notice', actual), 'x-circle'));
+                }
+            }
+            return block;
+        }));
+    }
+    function ovProcedureFields(form, kind) {
+        const values = { on: field(form, L.on_on, '', 'date'), reference: field(form, L.on_reference, '', 'text', 200) };
+        if (kind === 'notice') {
+            values.channel = select(form, L.on_channel, ['paper', 'electronic'].map(v => ({ value: v, label: L[`on_${v}`] })), '');
+            values.dispatch_reference = field(form, L.on_dispatch_reference, '', 'text', 200);
+            values.content_qualified = checkbox(form, L.on_content_qualified);
+        }
+        if (['delivery', 'consider'].includes(kind)) {
+            values.outcome = select(form, L[`on_${kind}_outcome`], (kind === 'delivery' ? ['delivered', 'failed', 'unknown'] : ['warranted', 'unwarranted'])
+                .map(v => ({ value: v, label: L[`on_${v}`] })), '');
+        }
+        if (kind === 'consider') values.information_qualified = checkbox(form, L.on_information_qualified);
+        values.qualified = checkbox(form, L.on_qualified);
+        for (const control of Object.values(values)) control.required = true;
+        return values;
+    }
+    async function ovEditor(student, year, back, context, withdrawn = false, action = null) {
+        const body = open(back), form = node('form'); body.append(alert(action ? L[`on_${action.kind}`] : withdrawn ? L.ov_withdraw_help : L.ov_help),
+            alert(action ? L.on_help : L.ov_boundary), form);
         const values = {};
-        if (!withdrawn) {
+        if (action) {
+            form.append(ovDetails(context.definition), ovNotices(context));
+            Object.assign(values, ovProcedureFields(form, action.kind));
+        } else if (!withdrawn) {
             const preview = { sources: context.sources, result: context.result, reference: L.unknown,
                 rules: context.rules };
             form.append(ovDetails(preview));
             values.reference = field(form, L.ov_reference, '', 'text', 200);
         }
         const reason = field(form, L.reason, '', 'textarea');
-        for (const key of withdrawn ? ['qualified'] : ['complete_qualified', 'initial_qualified', 'responsibility_qualified', 'qualified']) {
+        for (const key of action ? [] : withdrawn ? ['qualified'] : ['complete_qualified', 'initial_qualified', 'responsibility_qualified', 'qualified']) {
             values[key] = checkbox(form, withdrawn ? L.ov_withdraw_qualified : L[`ov_${key}`]); values[key].required = true;
         }
         const submit = node('button', { type: 'submit', class: 'btn btn-primary mb-3' }, L.review); form.append(submit);
@@ -491,7 +549,7 @@ window.createAidEligibility = function (ui) {
             event.preventDefault(); if (!form.reportValidity()) return;
             task(async () => {
                 const current = ++generation, draft = { student_id: student, year, version: context.version,
-                    kind: withdrawn ? 'withdraw' : 'assess', reason: reason.value };
+                    kind: action?.kind || (withdrawn ? 'withdraw' : 'assess'), reason: reason.value, ...action?.fixed };
                 for (const [key, control] of Object.entries(values)) draft[key] = control.type === 'checkbox' ? control.checked : control.value;
                 review.replaceChildren(); const r = await ovCall(body, 'review/', 'POST', draft);
                 if (!body.isConnected || generation !== current) return;
@@ -511,7 +569,10 @@ window.createAidEligibility = function (ui) {
                     }
                 };
                 review.replaceChildren(alert(withdrawn ? L.ov_withdraw_help : L.confirm_help), ovSummary({ ...r.proposal.definition,
-                    status: r.proposal.definition.result.status }), ovDetails(r.proposal.definition), card(L.reason, text(draft.reason)),
+                    status: r.proposal.definition.result.status }), ovDetails(r.proposal.definition),
+                    ...(action ? [card(L[`on_${action.kind}`], ...Object.entries(values).filter(([, c]) => c.type !== 'checkbox')
+                        .map(([key, c]) => text(`${L[`on_${key}`] || L.on_on}: ${key === 'channel' || key === 'outcome' ? L[`on_${c.value}`] : c.value}`)))] : []),
+                    card(L.reason, text(draft.reason)),
                     button(L.confirm, confirm, 'check2-circle'), button(L.revise_draft, () => { invalidate(); freeze(false); submit.focus(); }, 'pencil'));
                 review.focus();
             }, submit);

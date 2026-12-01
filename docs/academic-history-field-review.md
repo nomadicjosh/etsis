@@ -1,5 +1,11 @@
 # Legacy academic data and historical field review
 
+[Written Pell notice and objection evidence](federal-aid-eligibility.md#record-written-pell-notice-and-objection-evidence)
+now retains actual external dispatch and exact original assessment amounts/bases in the existing protected annual stream.
+Delivery observations, received objections, reasoned consideration/reconsideration and voids append rather than replace facts.
+Current canonical owner and independent financial duties protect private views/actions; follow-up survives source staleness
+and withdrawal. No academic record, account/GL balance, eligibility decision, federal reporting or original event is changed.
+
 [Reviewed opening-position conversion](student-ledger-opening-positions.md) now retains genuine `ledger_opening` decisions and balanced nonzero opening journals in the sole protected event store. Verified original account versions, balances and active-entry correction counterparts are frozen; explicit original receipt/invoice/aid counterparts precede reviewed defaults. Original student transactions, prior journals and their protected bytes remain unchanged. Current finance duties, a currency-scoped pause, actor/source-bound reviews, expected versions, original accepted retries and atomic audit/source checks govern paged conversion and reconciled activation. Routing rows are reconstructible references, not a second balance ledger. No current-state row manufactures an earlier transaction; unknown sources and broader legacy qualification remain separate.
 
 [Reviewed browser operations](operations-console.md) now connect current-super maintenance controls and bounded journal/document-readiness checks to encrypted private operational receipts. These receipts retain execution outcomes and private continuations without adding business events, changing original facts, replaying handlers or exposing raw journal/command output. Current authority, expiring reviews, original retries, marker-lock comparison and process/resource limits protect the boundary; independent deployment/security acceptance remains separate.

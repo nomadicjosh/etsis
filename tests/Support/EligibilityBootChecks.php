@@ -424,6 +424,74 @@ $annualWithdrawReview = $decode($teachingPost($annualBase . 'review/', $annualWi
 $decode($teachingPost($annualBase . 'confirm/', $annualWithdraw + [
     'operation_id' => $annualWithdrawReview['operation_id'], 'review_token' => $annualWithdrawReview['review_token'],
 ]));
+$retainedReturn = array_replace($completedReturn, ['voided' => true,
+    'void_reason' => 'Fictional corrected external return allocation.']);
+$correctedReturn = array_replace($completedReturn, ['id' => $paymentContext['entry_ids'][2],
+    'amount_minor' => 9999, 'replaces_id' => $completedReturn['id'],
+    'source_reference' => 'FICTIONAL.PRIVATE.CORRECTED.RETURN']);
+$correctedPayments = array_replace($refreshedPayments, ['version' => 15,
+    'entries' => [$paymentObservation, $retainedReturn, $correctedReturn]]);
+$correctedReview = $decode($teachingPost($base . 'review/', $correctedPayments));
+$decode($teachingPost($base . 'confirm/', $correctedPayments + [
+    'operation_id' => $correctedReview['operation_id'], 'review_token' => $correctedReview['review_token'],
+]));
+$positiveAnnual = array_replace($annualInput, ['version' => 2]);
+$positiveReview = $decode($teachingPost($annualBase . 'review/', $positiveAnnual));
+$decode($teachingPost($annualBase . 'confirm/', $positiveAnnual + [
+    'operation_id' => $positiveReview['operation_id'], 'review_token' => $positiveReview['review_token'],
+]));
+$procedureContext = $decode($read($annualBase . 'procedures/context/' . $annualQuery));
+$noticeInput = ['student_id' => $student, 'year' => 2026, 'version' => 3, 'kind' => 'notice',
+    'id' => $procedureContext['action_id'], 'on' => $sis->clock->now()->format('Y-m-d'),
+    'channel' => 'paper', 'reference' => 'FICTIONAL.PRIVATE.WRITTEN.NOTICE',
+    'dispatch_reference' => 'FICTIONAL.PRIVATE.DISTINCT.DISPATCH', 'qualified' => true,
+    'content_qualified' => true, 'reason' => 'Fictional actual written notice.'];
+foreach (['review/', 'confirm/'] as $path) {
+    if (
+        $app->router->match($without->withUri(new \Laminas\Diactoros\Uri(
+            'https://campus.example.invalid' . $annualBase . $path
+        )))->getStatusCode() !== 403
+    ) {
+        throw new RuntimeException('Pell notice action lost CSRF protection.');
+    }
+}
+$noticeReview = $decode($teachingPost($annualBase . 'review/', $noticeInput));
+if ($noticeReview['proposal']['definition']['notices'][0]['amount_minor'] !== 1) {
+    throw new RuntimeException('Notice did not retain the genuine one-cent remaining amount.');
+}
+$noticePayload = $noticeInput + ['operation_id' => $noticeReview['operation_id'],
+    'review_token' => $noticeReview['review_token']];
+$noticeSaved = $decode($teachingPost($annualBase . 'confirm/', $noticePayload));
+if ($noticeSaved !== $decode($teachingPost($annualBase . 'confirm/', $noticePayload))) {
+    throw new RuntimeException('Pell notice original receipt changed.');
+}
+$objectionInput = ['student_id' => $student, 'year' => 2026, 'version' => 4, 'kind' => 'objection',
+    'id' => \Domain\Shared\ValueObject\EntityId::generate()->value, 'notice_id' => $noticeInput['id'],
+    'on' => $noticeInput['on'], 'reference' => 'FICTIONAL.PRIVATE.RECEIVED.OBJECTION',
+    'qualified' => true, 'reason' => 'Fictional objection receipt.'];
+$objectionReview = $decode($teachingPost($annualBase . 'review/', $objectionInput));
+$decode($teachingPost($annualBase . 'confirm/', $objectionInput + [
+    'operation_id' => $objectionReview['operation_id'], 'review_token' => $objectionReview['review_token'],
+]));
+$considerInput = array_replace($objectionInput, ['version' => 5, 'kind' => 'consider',
+    'id' => \Domain\Shared\ValueObject\EntityId::generate()->value, 'objection_id' => $objectionInput['id'],
+    'outcome' => 'warranted', 'information_qualified' => true]);
+$considerReview = $decode($teachingPost($annualBase . 'review/', $considerInput));
+$decode($teachingPost($annualBase . 'confirm/', $considerInput + [
+    'operation_id' => $considerReview['operation_id'], 'review_token' => $considerReview['review_token'],
+]));
+$eligibilityFixture->sap->sap->aid->asOwner();
+$noticeOwner = $decode($read('/portal/api/pell-overpayments/' . $annualQuery));
+$noticeOwnerJson = json_encode($noticeOwner, JSON_THROW_ON_ERROR);
+if (
+    $noticeOwner['notices'][0]['objections'][0]['outcome'] !== 'warranted' ||
+    $noticeOwner['notices'][0]['deliveries'] !== [] || str_contains($noticeOwnerJson, 'PRIVATE') ||
+    str_contains($noticeOwnerJson, 'amount_minor') || str_contains($noticeOwnerJson, 'source_hash') ||
+    $read($annualBase . 'procedures/context/' . $annualQuery)->getStatusCode() !== 403
+) {
+    throw new RuntimeException('Pell notice owner status lost privacy or inferred delivery.');
+}
+$eligibilityFixture->sap->sap->aid->asStaff();
 $p = $sis->sql->one("sis_access_permissions", [
     "name" => \Domain\Aid\Service\EligibilityService::DECIDE,
 ]);

@@ -9,7 +9,7 @@ use Domain\Shared\ValueObject\EntityId;
 
 use function Codefy\Framework\Helpers\trans;
 
-/** Complete initial student-data-correction assessments; no notice, collection or funding authorization. */
+/** Complete initial student-data-correction assessments and preserved external procedure evidence. */
 final class PellOverpaymentRules
 {
     public const array INPUTS = [
@@ -241,7 +241,9 @@ final class PellOverpaymentRules
             "rules",
             "result",
             ...self::INPUTS,
+            ...(array_key_exists('notices', $d) ? ['notices'] : []),
         ]);
+        PellOverpaymentNotices::validate($d['notices'] ?? []);
         new EntityId($d["student_id"]);
         new EntityId($d["person_id"]);
         EligibilityRules::date($d["reviewed_on"]);
@@ -284,6 +286,7 @@ final class PellOverpaymentRules
     public static function transition(?array $before, array $after): void
     {
         self::validate($after);
+        PellOverpaymentNotices::transition($before, $after);
         if ($before === null) {
             if ($after["withdrawn"]) {
                 throw new \InvalidArgumentException();
@@ -298,11 +301,12 @@ final class PellOverpaymentRules
         if (
             $after["action_on"] < $before["action_on"] ||
             ($after["withdrawn"] &&
-                ($before["withdrawn"] ||
-                    LedgerSchema::hash($after) !==
-                        LedgerSchema::hash(
-                            array_replace($before, ["withdrawn" => true, "action_on" => $after["action_on"]]),
-                        )))
+                LedgerSchema::hash($after) !== LedgerSchema::hash(array_replace($before, [
+                    'withdrawn' => true, 'action_on' => $after['action_on'],
+                    ...($before['withdrawn'] ? ['notices' => $after['notices'] ?? []] : []),
+                ]))) ||
+            ($after['withdrawn'] && $before['withdrawn'] &&
+                LedgerSchema::hash($before['notices'] ?? []) === LedgerSchema::hash($after['notices'] ?? []))
         ) {
             throw new \InvalidArgumentException();
         }

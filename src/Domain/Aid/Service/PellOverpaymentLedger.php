@@ -8,6 +8,7 @@ use Domain\Aid\Event\PellOverpaymentWasAssessed;
 use Domain\Aid\Repository\PellOverpaymentRepository;
 use Domain\Aid\ValueObject\PellOverpaymentId;
 use Domain\Aid\ValueObject\PellOverpaymentRules;
+use Domain\Aid\ValueObject\PellOverpaymentNotices;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
@@ -58,6 +59,11 @@ final readonly class PellOverpaymentLedger
                     throw new CorruptHistoryException();
                 }
                 PellOverpaymentRules::transition($before, $payload['definition']);
+                PellOverpaymentNotices::verifyHistory(
+                    $items,
+                    $payload['definition'],
+                    $context->effectiveAt->format('Y-m-d')
+                );
                 $before = $payload['definition'];
                 if (
                     $id->value !== self::id(

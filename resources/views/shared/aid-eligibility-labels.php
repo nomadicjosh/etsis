@@ -111,6 +111,62 @@ return [
         'Its earlier findings remain in history; reassess responsibility and completion against the new evidence.',
     ),
     'ov_title' => trans('Annual Pell overpayment assessment'),
+    'on_title' => trans('Written notice and objection evidence'),
+    'on_help' => trans(
+        'Record actual actions from the approved external process. Keep the notice and supplied information ' .
+        'in the authorized private evidence system. An assessment does not establish notice delivery.'
+    ),
+    'on_boundary' => trans(
+        'These dated records do not send a notice, change an amount or determine eligibility, ' .
+        'repayment arrangements, reporting or collection. Follow the original notice and contact the financial aid ' .
+        'office for instructions and time-sensitive obligations.'
+    ),
+    'on_notice' => trans('Record an externally sent repayment notice'),
+    'on_delivery' => trans('Record delivery evidence'),
+    'on_objection' => trans('Record a received objection'),
+    'on_consider' => trans('Record consideration of this objection'),
+    'on_void_notice' => trans('Void this notice record; retain its evidence'),
+    'on_on' => trans('Actual action date'),
+    'on_reference' => trans('Private approved evidence reference'),
+    'on_dispatch_reference' => trans('Private distinct notice dispatch reference'),
+    'on_channel' => trans('Actual written notice channel'),
+    'on_paper' => trans('Paper'),
+    'on_electronic' => trans('Electronic'),
+    'on_content_qualified' => trans(
+        'I verified the retained written notice requests repayment of the exact reviewed amount, ' .
+        'explains the Title IV eligibility consequence and applicable satisfactory arrangements, ' .
+        'and supplies the approved objection and response instructions. I independently checked any applicable ' .
+        'reporting, special-case and time-sensitive obligations.'
+    ),
+    'on_information_qualified' => trans(
+        'I considered all information supplied for this objection and retained the supported decision ' .
+        'and rationale in the approved private evidence system.'
+    ),
+    'on_qualified' => trans(
+        'I am authorized and qualified to record this actual external action and its evidence. ' .
+        'This record does not authorize collection, alter eligibility or establish federal acceptance.'
+    ),
+    'on_delivery_outcome' => trans('Actual delivery evidence outcome'),
+    'on_delivered' => trans('Evidence of delivery recorded'),
+    'on_failed' => trans('Evidence of failed delivery recorded'),
+    'on_unknown' => trans('Delivery remains unconfirmed'),
+    'on_consider_outcome' => trans('Supported objection determination'),
+    'on_warranted' => trans('Objection warranted; assessment correction requires separate review'),
+    'on_unwarranted' => trans('Objection considered and found unwarranted'),
+    'on_pending' => trans('Objection awaiting consideration'),
+    'on_sent' => trans('Written notice sending evidence recorded'),
+    'on_basis_current' => trans('The original notice basis matches the current recorded assessment and sources.'),
+    'on_basis_review' => trans(
+        'Review the original notice basis and subsequent changes. These retained facts ' .
+        'do not establish the current amount or a current eligibility determination.'
+    ),
+    'on_voided' => trans('Notice record voided; original evidence retained'),
+    'on_notice_number' => trans('Notice'),
+    'on_objection_number' => trans('Objection'),
+    'on_sent_on' => trans('Actual notice sending date'),
+    'on_received_on' => trans('Actual objection receipt date'),
+    'on_considered_on' => trans('Actual consideration date'),
+    'on_amount' => trans('Amount in the original notice (USD)'),
     'ov_load' => trans('Load annual assessment'),
     'ov_new' => trans('Review an annual student-responsibility assessment'),
     'ov_withdraw' => trans('Withdraw this annual assessment'),

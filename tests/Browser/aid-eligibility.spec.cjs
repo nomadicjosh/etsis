@@ -192,25 +192,44 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
                 review_minor: gross < 2500 ? 0 : gross - returned, currency: 'USD',
                 status: gross === returned ? 'no_balance' : gross < 2500 ? 'small_original' : 'repayment_review' };
             const rules = { edition: 'fictional-reviewed-student-overpayment-edition' };
+            const noticeSummary = notices => (notices || []).map(n => {
+                const objections = [];
+                for (const a of n.actions) {
+                    if (a.kind === 'objection') objections.push({ id: a.id, received_on: a.on, outcome: 'pending', considered_on: null });
+                    if (a.kind === 'consider') Object.assign(objections.find(o => o.id === a.objection_id), { outcome: a.outcome, considered_on: a.on });
+                }
+                return { sent_on: n.sent_on, channel: n.channel, voided: n.actions.some(a => a.kind === 'void_notice'),
+                    deliveries: n.actions.filter(a => a.kind === 'delivery').map(a => ({ on: a.on, outcome: a.outcome })),
+                    objections: objections.map(({ id, ...o }) => o) };
+            });
             const view = version => {
                 if (!s.ovRecord) return { id: id(90), version: 0, selected_version: 0, summary: null, history: [], sources_current: false };
                 const chosen = version ? s.ovRecord.history.find(h => h.version === Number(version)) : s.ovRecord;
                 const summary = d => ({ year: 2026, reviewed_on: d.reviewed_on, action_on: d.action_on, withdrawn: d.withdrawn, status: d.result.status });
                 return { id: id(90), version: s.ovRecord.version, selected_version: chosen.version, summary: summary(chosen.definition),
+                    notices: noticeSummary(chosen.definition.notices),
                     sources_current: !s.ovChanged && !chosen.definition.withdrawn, history: s.ovRecord.history.map(h => ({ version: h.version, recorded_at: '2027-01-06T12:00:00Z', summary: summary(h.definition) })),
                     ...(owner ? {} : { definition: chosen.definition, reason: 'FICTIONAL.PRIVATE.ANNUAL.REASON' }) };
             };
             if (s.ovDenied) return route.fulfill({ status: 403, json: { error: 'Fictional denied annual review.' } });
-            if (path.endsWith('/context/')) result = { ...view(), sources: source, result: calculated, rules };
+            if (path.endsWith('/procedures/context/')) result = { ...view(), action_id: id(++s.sequence), procedure_rules: rules };
+            else if (path.endsWith('/context/')) result = { ...view(), sources: source, result: calculated, rules };
             else if (path.endsWith('/review/')) {
                 if (s.late) await new Promise(resolve => setTimeout(resolve, 250));
-                s.ovProposal = data.kind === 'withdraw' ? { ...s.ovRecord.definition, withdrawn: true } : {
+                s.ovProposal = data.kind === 'withdraw' ? { ...s.ovRecord.definition, withdrawn: true } : data.kind === 'assess' ? {
                     year: 2026, reviewed_on: '2027-01-06', action_on: '2027-01-06', withdrawn: false, reference: data.reference,
-                    sources: source, rules, result: calculated
-                };
+                    sources: source, rules, result: calculated, notices: s.ovRecord?.definition.notices || []
+                } : structuredClone(s.ovRecord.definition);
+                if (data.kind === 'notice') s.ovProposal.notices.push({ id: data.id, sent_on: data.on, channel: data.channel,
+                    reference: data.reference, dispatch_reference: data.dispatch_reference, amount_minor: calculated.review_minor,
+                    basis: { version: s.ovRecord.version }, actions: [] });
+                else if (['delivery', 'objection', 'consider', 'void_notice'].includes(data.kind)) {
+                    s.ovProposal.notices.find(n => n.id === data.notice_id).actions.push(Object.fromEntries(Object.entries(data)
+                        .filter(([key]) => !['student_id', 'year', 'version', 'notice_id', 'reason'].includes(key))));
+                }
                 result = { proposal: { definition: s.ovProposal }, operation_id: id(++s.sequence), review_token: 'fictional-annual-assessment-proof' };
             } else if (path.endsWith('/confirm/')) {
-                if (s.ovChanged) return route.fulfill({ status: 409, json: { error: 'Fictional annual evidence changed.' } });
+                if (s.ovChanged && ['assess', 'notice'].includes(data.kind)) return route.fulfill({ status: 409, json: { error: 'Fictional annual evidence changed.' } });
                 s.ovAccepted ??= new Map();
                 if (!s.ovAccepted.has(data.operation_id)) {
                     const version = (s.ovRecord?.version || 0) + 1;
@@ -1334,6 +1353,117 @@ test('Pell annual assessment supports narrow enlarged keyboard review and access
     await page.addStyleTag({ content: 'html { font-size: 200% !important; }' }); await beginAnnualOverpayment(page); await fillAnnualOverpayment(page);
     const qualification = page.getByLabel(/^I am qualified and authorized to record this assessment/);
     await qualification.uncheck(); await qualification.focus(); await page.keyboard.press('Space'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toBeVisible();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true); expect(s.errors).toEqual([]);
+});
+
+async function acceptedAnnualAssessment(page) {
+    const s = await openAnnualOverpayment(page); await beginAnnualOverpayment(page); await fillAnnualOverpayment(page);
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    return s;
+}
+async function fillNoticeAction(page, kind, outcome = null) {
+    await page.getByLabel('Actual action date', { exact: true }).fill('2027-01-06');
+    await page.getByLabel('Private approved evidence reference', { exact: true }).fill('FICTIONAL.PRIVATE.EXTERNAL.EVIDENCE');
+    if (kind === 'notice') {
+        await page.getByLabel('Actual written notice channel', { exact: true }).selectOption('electronic');
+        await page.getByLabel('Private distinct notice dispatch reference', { exact: true }).fill('FICTIONAL.PRIVATE.UNIQUE.DISPATCH');
+    }
+    if (outcome) await page.getByLabel(kind === 'delivery' ? 'Actual delivery evidence outcome' : 'Supported objection determination', { exact: true }).selectOption(outcome);
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional supported external action.');
+    if (kind === 'notice') await page.getByLabel(/^I verified the retained written notice/).check();
+    if (kind === 'consider') await page.getByLabel(/^I considered all information supplied/).check();
+    await page.getByLabel(/^I am authorized and qualified to record this actual external action/).check();
+}
+async function confirmNoticeAction(page) {
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+}
+async function acceptedNotice(page) {
+    const s = await acceptedAnnualAssessment(page);
+    await page.getByRole('button', { name: 'Record an externally sent repayment notice', exact: true }).click();
+    await fillNoticeAction(page, 'notice'); await confirmNoticeAction(page);
+    return s;
+}
+
+test('Pell notice evidence preserves the exact uncertain operation and separately records failed delivery, objection and consideration', async ({ page }) => {
+    const s = await acceptedAnnualAssessment(page);
+    await page.getByRole('button', { name: 'Record an externally sent repayment notice', exact: true }).click();
+    await fillNoticeAction(page, 'notice'); await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    s.uncertain = true; await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    await expect(page.getByText('Delivery remains unconfirmed', { exact: true })).toBeVisible();
+    const sent = s.calls.filter(c => c.path.endsWith('/confirm/') && c.data.kind === 'notice');
+    expect(sent).toHaveLength(2); expect(sent[0].data).toEqual(sent[1].data); expect(sent[0].csrf).toBeTruthy();
+    await page.getByRole('button', { name: 'Record delivery evidence', exact: true }).click();
+    await fillNoticeAction(page, 'delivery', 'failed'); await confirmNoticeAction(page);
+    await page.getByRole('button', { name: 'Record a received objection', exact: true }).click();
+    await fillNoticeAction(page, 'objection'); await confirmNoticeAction(page);
+    await expect(page.getByText('Objection awaiting consideration', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /^Record consideration of this objection/ }).click();
+    await fillNoticeAction(page, 'consider', 'warranted'); await confirmNoticeAction(page);
+    expect(s.ovRecord.definition.notices[0].actions.map(a => a.kind)).toEqual(['delivery', 'objection', 'consider']);
+    expect(s.ovRecord.definition.result.review_minor).toBe(3000); expect(s.errors).toEqual([]);
+});
+
+test('Pell notice evidence rejects late draft proofs, renews qualifications and clears denied private context', async ({ page }) => {
+    const s = await acceptedAnnualAssessment(page);
+    await page.getByRole('button', { name: 'Record an externally sent repayment notice', exact: true }).click();
+    await fillNoticeAction(page, 'notice'); s.late = true;
+    const response = page.waitForResponse(r => r.url().endsWith('/pell-overpayments/review/'));
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByLabel('Private distinct notice dispatch reference', { exact: true }).fill('FICTIONAL.PRIVATE.CHANGED'); await response;
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel(/^I verified the retained written notice/)).not.toBeChecked();
+    s.late = false; await page.getByLabel(/^I verified the retained written notice/).check();
+    await page.getByLabel(/^I am authorized and qualified to record this actual external action/).check();
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click(); s.ovDenied = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByLabel('Private distinct notice dispatch reference', { exact: true })).toHaveCount(0);
+    expect(await page.locator('#record-drawer').innerText()).not.toContain('FICTIONAL.PRIVATE');
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell notice evidence remains available for received objections after withdrawal and preserves the voided notice', async ({ page }) => {
+    const s = await acceptedNotice(page);
+    await page.getByRole('button', { name: 'Withdraw this annual assessment', exact: true }).click();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional assessment withdrawal.');
+    await page.getByLabel(/^I am authorized to withdraw this assessment/).check(); await confirmNoticeAction(page);
+    await expect(page.getByRole('button', { name: 'Record an externally sent repayment notice', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Record a received objection', exact: true }).click();
+    await fillNoticeAction(page, 'objection'); await confirmNoticeAction(page);
+    await page.getByRole('button', { name: 'Void this notice record; retain its evidence', exact: true }).click();
+    await fillNoticeAction(page, 'void_notice'); await confirmNoticeAction(page);
+    await expect(page.getByText('Notice record voided; original evidence retained', { exact: true })).toBeVisible();
+    expect(s.ovRecord.definition.notices[0].actions.map(a => a.kind)).toEqual(['objection', 'void_notice']);
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell notice evidence owner sees dated notice and pending objection status without amounts, references or staff controls', async ({ page }) => {
+    const s = await fixture(page, true);
+    const definition = { year: 2026, reviewed_on: '2027-01-06', action_on: '2027-01-06', withdrawn: false,
+        result: { status: 'repayment_review', review_minor: 3000 }, notices: [{ id: id(90), sent_on: '2027-01-06', channel: 'paper',
+            amount_minor: 3000, reference: 'FICTIONAL.PRIVATE.NOTICE', dispatch_reference: 'FICTIONAL.PRIVATE.DISPATCH',
+            actions: [{ kind: 'objection', id: id(91), on: '2027-01-06', reference: 'FICTIONAL.PRIVATE.OBJECTION' }] }] };
+    s.ovRecord = { version: 3, definition, history: [{ version: 3, definition }] };
+    await page.getByRole('button', { name: 'Annual Pell overpayment assessment', exact: true }).click();
+    await page.getByRole('button', { name: 'Load annual assessment', exact: true }).click();
+    await expect(page.getByText('Objection awaiting consideration', { exact: true })).toBeVisible();
+    const drawer = await page.locator('#campus-dialog').innerText();
+    expect(drawer).not.toContain('PRIVATE'); expect(drawer).not.toContain('$30.00');
+    await expect(page.getByRole('button', { name: 'Record a received objection', exact: true })).toHaveCount(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell notice evidence supports narrow enlarged keyboard review and accessible explicit qualifications', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await acceptedAnnualAssessment(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await page.getByRole('button', { name: 'Record an externally sent repayment notice', exact: true }).click(); await fillNoticeAction(page, 'notice');
+    const q = page.getByLabel(/^I verified the retained written notice/); await q.focus(); await page.keyboard.press('Space');
+    await expect(q).not.toBeChecked(); await page.keyboard.press('Space');
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toBeVisible();
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true); expect(s.errors).toEqual([]);

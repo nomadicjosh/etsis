@@ -1484,6 +1484,8 @@ return static function (Psr7Router $router): void {
     $sapOutcomes = \Application\Http\Controller\SapOutcomeController::class;
     $eligibility = \Application\Http\Controller\EligibilityController::class;
     $overpayments = \Application\Http\Controller\PellOverpaymentController::class;
+    $router->map(['GET'], '/sis/pell-overpayments/procedures/context/', [$overpayments, 'procedureContext'])
+        ->name('sis.pell_overpayment.procedure_context');
     $router->map(['GET'], '/sis/pell-overpayments/', [$overpayments, 'show'])->name('sis.pell_overpayment.show');
     $router->map(['GET'], '/sis/pell-overpayments/context/', [$overpayments, 'context'])
         ->name('sis.pell_overpayment.context');
