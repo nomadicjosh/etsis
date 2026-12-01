@@ -7,7 +7,7 @@ const id = n => String(n).padStart(26, '0');
 const pellCodes = ['pell_program', 'pell_isir', 'pell_enrollment', 'pell_costs', 'pell_lifetime', 'pell_coordination', 'pell_other'];
 const pellLabels = Object.fromEntries(pellCodes.map(code => [code, ({ pell_program: 'Pell program qualification', pell_isir: 'Pell ISIR qualification', pell_enrollment: 'Pell enrollment qualification', pell_costs: 'Pell cost qualification', pell_lifetime: 'Current COD lifetime use', pell_coordination: 'Pell coordination qualification', pell_other: 'Other Pell qualifications' })[code]]));
 const codes = ['institution_program', 'education', 'citizenship', 'identity', 'aid_history', 'certifications', 'sap_qualification', 'other_conditions'];
-async function fixture(page, owner = false, seeded = false, pellSeed = false, costSeed = false, scheduledSeed = false) {
+async function fixture(page, owner = false, seeded = false, pellSeed = false, costSeed = false, scheduledSeed = false, termSeed = false) {
     const s = { calls: [], errors: [], record: null, uncertain: false, changed: false, late: false, sequence: 10, accepted: new Map() };
     const program = { id: id(2), code: 'FICT.UG', title: 'Fictional undergraduate program' };
     const period = { id: id(7), code: 'FICT.SPRING', starts_on: '2027-01-05', ends_on: '2027-05-20' };
@@ -26,8 +26,16 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
         if (data.kind === 'void') return { ...s.record.definition, voided: true, action_on: '2026-12-21', owner_message: data.owner_message };
         return { ...context, year: 2026, pursuit_id: id(5), reviewed_on: '2026-12-21', action_on: '2026-12-21',
             findings: Object.fromEntries(codes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])),
-            pell_review: data.include_pell ? { scheduled_review: data.include_scheduled ? { source: context.scheduled_source, rules: { edition: 'fictional-scheduled-edition', maximum_minor: 739500, minimum_minor: 74000 }, result: { route: 'maximum', scheduled_display_minor: 739500, coa_limited: false } } : null, cost_review: data.include_pell_costs ? costDefinition(data) : null, rules: context.pell_rules, leu_milli: Math.round(Number(data.pell_leu) * 1000), outcome: data.pell_outcome, findings: Object.fromEntries(pellCodes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])) } : null,
+            pell_review: data.include_pell ? { term_review: data.include_pell_term ? termDefinition(data) : null, scheduled_review: data.include_scheduled ? { source: context.scheduled_source, rules: { edition: 'fictional-scheduled-edition', maximum_minor: 739500, minimum_minor: 74000 }, result: { route: 'maximum', scheduled_display_minor: 739500, coa_limited: false } } : null, cost_review: data.include_pell_costs ? costDefinition(data) : null, rules: context.pell_rules, leu_milli: Math.round(Number(data.pell_leu) * 1000), outcome: data.pell_outcome, findings: Object.fromEntries(pellCodes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])) } : null,
             outcome: data.outcome, owner_message: data.owner_message, voided: false };
+    }
+    function termDefinition(data) {
+        return { scope: data.pell_term_scope, term_role: data.pell_term_role, fall_spring_weeks: Number(data.pell_term_fall_spring_weeks),
+            full_time_credits_milli: Number(data.pell_term_full_time) * 1000, enrolled_credits_milli: Number(data.pell_term_enrolled) * 1000,
+            evidence_on: data.pell_term_evidence_on, reference: data.pell_term_reference,
+            rules: { edition: 'fictional-reviewed-term-edition' },
+            result: { intensity_percent: 75, term_divisor: 2, annual_display_minor: 554625, term_display_minor: 277313,
+                term_numerator: '554625', term_denominator: '2' } };
     }
     function costDefinition(data) {
         const costs = Object.fromEntries(['tuition', 'fees', 'books', 'housing', 'food', 'transportation', 'personal', 'dependent_care', 'disability', 'loan_fees', 'licensing'].map(key => [key, Number(data[`pell_cost_${key}`] || 0)]));
@@ -49,12 +57,13 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
             Object.assign(out, { selected_version: h.version, summary: h.summary, definition: h.definition });
         }
         if (owner && out.definition.pell_review?.cost_review) out.pell_cost = { annual_display_minor: out.definition.pell_review.cost_review.result.annual_display_minor, currency: 'USD' };
+        if (owner && out.definition.pell_review?.term_review) out.pell_term = { annual_display_minor: 554625, term_display_minor: 277313, currency: 'USD' };
         if (owner && out.definition.pell_review?.scheduled_review) out.pell_scheduled = { scheduled_display_minor: out.definition.pell_review.scheduled_review.result.scheduled_display_minor, currency: 'USD' };
         if (owner) { delete out.definition; delete out.reason; delete out.blockers; }
         out.history = out.history.map(({ definition, ...h }) => h);
         return out;
     }
-    if (seeded || owner) save(definition({ include_scheduled: scheduledSeed, include_pell: pellSeed, include_pell_costs: costSeed, pell_cost_tuition: 900000, pell_cost_food: 50000, pell_cost_housing: 100000, pell_leu: '599.999', pell_outcome: 'clear',
+    if (seeded || owner) save(definition({ include_pell_term: termSeed, pell_term_scope: 'traditional_formula_one', pell_term_role: 'spring', pell_term_fall_spring_weeks: '30', pell_term_full_time: '12', pell_term_enrolled: '9', pell_term_evidence_on: '2026-12-21', pell_term_reference: 'FICTIONAL.PRIVATE.TERM.REVIEW', include_scheduled: scheduledSeed, include_pell: pellSeed, include_pell_costs: costSeed, pell_cost_tuition: 900000, pell_cost_food: 50000, pell_cost_housing: 100000, pell_leu: '599.999', pell_outcome: 'clear',
         ...Object.fromEntries(pellCodes.flatMap(code => [[`${code}_status`, 'satisfied'], [`${code}_date`, '2026-12-21'], [`${code}_reference`, 'FICTIONAL.PRIVATE.PELL']])), outcome: 'clear', owner_message: 'Your general review is complete.',
         ...Object.fromEntries(codes.flatMap(code => [[`${code}_status`, 'satisfied'], [`${code}_date`, '2026-12-21'], [`${code}_reference`, 'FICTIONAL.PRIVATE.REFERENCE']])) }));
     page.on('pageerror', e => s.errors.push(e.message));
@@ -116,7 +125,7 @@ async function begin(page) {
 async function fill(page) {
     const statuses = page.locator('select').filter({ has: page.locator('option[value="unknown"]') });
     for (const control of await statuses.all()) await control.selectOption('satisfied');
-    for (const control of await page.locator('input[type="date"]').all()) await control.fill('2026-12-21');
+    for (const control of await page.locator('input[type="date"]:enabled').all()) await control.fill('2026-12-21');
     for (const control of await page.locator('input[type="text"]:not([inputmode="decimal"]):enabled').all()) await control.fill('FICTIONAL.PRIVATE.<script>reference</script>');
     if (await page.getByLabel('Actual COD lifetime use (%)', { exact: true }).count()) {
         await page.getByLabel('Actual COD lifetime use (%)', { exact: true }).fill('599.999');
@@ -346,6 +355,73 @@ test('Scheduled Award editor supports narrow enlarged keyboard use and accessibl
     const enabled = page.getByLabel('Include a Pell Scheduled Award calculation', { exact: true });
     await enabled.check(); await enabled.focus(); await page.keyboard.press('Tab');
     await expect(page.getByLabel('I reviewed the actual ISIR indicators', { exact: false })).toBeFocused();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+async function termFields(page) {
+    await page.getByLabel('Include a Pell Formula 1 term calculation', { exact: true }).check();
+    await page.getByLabel('Supported term circumstances', { exact: true }).selectOption('traditional_formula_one');
+    await page.getByLabel('Covered term in the traditional calendar', { exact: true }).selectOption('spring');
+    for (const [label, value] of [['Actual instructional weeks from fall through spring', '30'],
+        ['Minimum eligible credits for full-time Pell enrollment', '12'], ['Reviewed eligible credits for this term', '9'],
+        ['Enrollment evidence date', '2026-12-21'], ['Private term and enrollment qualification reference', 'FICTIONAL.PRIVATE.<script>TERM</script>']]) {
+        await page.getByLabel(label, { exact: true }).fill(value);
+    }
+    await page.getByLabel('I verified the actual Formula 1 program/calendar', { exact: false }).check();
+    await scheduledFields(page);
+}
+
+test('Formula 1 term review invalidates changed evidence, retries its original operation and retains removal history', async ({ page }) => {
+    const s = await fixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page); await annualFields(page); await scheduledFields(page); await termFields(page); await review(page);
+    await expect(page.getByRole('heading', { name: 'Pell Formula 1 term calculation', exact: true })).toBeVisible();
+    await expect(page.getByText('Covered-term formula basis (USD): $2,773.13', { exact: true })).toBeVisible();
+    await page.getByLabel('Reviewed eligible credits for this term', { exact: true }).fill('7');
+    await expect(page.getByLabel('I verified the actual Formula 1 program/calendar', { exact: false })).not.toBeChecked();
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await termFields(page); await review(page); s.uncertain = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByLabel('Reviewed eligible credits for this term', { exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    const accepted = s.calls.filter(c => c.path.endsWith('/confirm/'));
+    expect(accepted[0].data).toEqual(accepted[1].data); expect(accepted[0].csrf).toBe('fictional-test-token');
+    await page.getByRole('button', { name: 'Record new review', exact: true }).click();
+    await page.getByRole('button', { name: 'Load review evidence', exact: true }).click();
+    await page.getByLabel('Include a Pell Formula 1 term calculation', { exact: true }).uncheck();
+    const remove = page.getByLabel('Remove the Pell term calculation and retain its history', { exact: true });
+    await expect(remove).toBeVisible(); expect(await remove.evaluate(el => el.required)).toBe(true); await remove.check();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional term calculation removal.');
+    await page.getByLabel('I am authorized and qualified', { exact: false }).check();
+    await scheduledFields(page); await review(page);
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    expect(s.record.definition.pell_review.term_review).toBeNull();
+    await page.getByRole('button', { name: /Review version 1/ }).click();
+    await expect(page.getByText('Covered-term formula basis (USD): $2,773.13', { exact: true })).toBeVisible();
+    expect(s.errors).toEqual([]);
+});
+
+test('Formula 1 owner result withholds enrollment evidence and explains remaining payment limits', async ({ page }) => {
+    const s = await fixture(page, true, true, true, true, true, true);
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await expect(page.getByText('Covered-term formula basis (USD): $2,773.13', { exact: true })).toBeVisible();
+    const text = await page.locator('#campus-dialog').innerText();
+    expect(text).not.toContain('PRIVATE'); expect(text).not.toContain('Enrollment evidence date');
+    expect(text).not.toContain('Rounded Pell enrollment intensity'); expect(text).toContain('before remaining annual-use and lifetime limits');
+    expect(s.errors).toEqual([]);
+});
+
+test('Formula 1 term editor supports narrow enlarged keyboard use and accessible evidence fields', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await fixture(page); await begin(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await page.getByLabel('Include an annual Pell cost calculation', { exact: true }).check();
+    await page.getByLabel('Include a Pell Scheduled Award calculation', { exact: true }).check();
+    await page.getByLabel('Include a Pell Formula 1 term calculation', { exact: true }).check();
+    await page.getByLabel('Supported term circumstances', { exact: true }).focus(); await page.keyboard.press('Tab');
+    await expect(page.getByLabel('Covered term in the traditional calendar', { exact: true })).toBeFocused();
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     expect(s.errors).toEqual([]);

@@ -10,6 +10,7 @@ use Domain\Aid\ValueObject\EligibilityRules;
 use Domain\Aid\ValueObject\PellCosts;
 use Domain\Aid\ValueObject\PellReview;
 use Domain\Aid\ValueObject\PellScheduledAward;
+use Domain\Aid\ValueObject\PellTermAward;
 use Domain\Aid\ValueObject\SapRules;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\LedgerSchema;
@@ -117,12 +118,18 @@ final readonly class EligibilityService
     {
         LedgerSchema::keys($input, [
             'kind', 'year', 'pursuit_id', 'period_id', 'source_id', 'findings', 'outcome', 'owner_message', 'qualified',
-            'pell_review', 'remove_pell', 'remove_pell_costs', 'remove_scheduled',
+            'pell_review', 'remove_pell', 'remove_pell_costs', 'remove_scheduled', 'remove_term_calculation',
         ]);
         if (!is_bool($input['remove_pell']) || ($input['remove_pell'] && $input['pell_review'] !== null)) {
             throw new \InvalidArgumentException();
         }
         $pell = $input['pell_review'];
+        if (
+            !is_bool($input['remove_term_calculation']) ||
+            ($input['remove_term_calculation'] && ($pell === null || ($pell['term_review'] ?? null) !== null))
+        ) {
+            throw new \InvalidArgumentException();
+        }
         if (
             !is_bool($input['remove_scheduled']) ||
             ($input['remove_scheduled'] && ($pell === null || ($pell['scheduled_review'] ?? null) !== null))
@@ -137,7 +144,7 @@ final readonly class EligibilityService
         }
         if ($pell !== null) {
             LedgerSchema::keys($pell, ['findings', 'leu_milli', 'outcome', 'qualified',
-                'cost_review', 'scheduled_review']);
+                'cost_review', 'scheduled_review', 'term_review']);
             if ($pell['cost_review'] !== null) {
                 $this->costAccess($this->access->authenticatedUserId(), true);
                 $pell['cost_review'] = PellCosts::create($pell['cost_review'], $input['year']);
@@ -164,6 +171,10 @@ final readonly class EligibilityService
                 $definition,
                 $this->sources->scheduledSource($sources['isir'])
             );
+        }
+        if (($pell['term_review'] ?? null) !== null) {
+            $this->costAccess($this->access->authenticatedUserId(), true);
+            $definition['pell_review']['term_review'] = PellTermAward::create($pell['term_review'], $definition);
         }
         EligibilityRules::validate($definition);
         return $definition;
@@ -216,6 +227,14 @@ final readonly class EligibilityService
             }
         } else {
             throw new \InvalidArgumentException();
+        }
+        if (
+            $input['kind'] === 'review' && ($old['definition']['pell_review']['term_review'] ?? null) !== null &&
+            ($definition['pell_review']['term_review'] ?? null) === null &&
+            !$input['remove_pell'] && !$input['remove_pell_costs'] && !$input['remove_scheduled'] &&
+            !$input['remove_term_calculation']
+        ) {
+            throw new \InvalidArgumentException(trans('Explicitly remove the current Pell term calculation.'));
         }
         if (
             $input['kind'] === 'review' && ($old['definition']['pell_review']['scheduled_review'] ?? null) !== null &&
@@ -397,6 +416,10 @@ final readonly class EligibilityService
 
     private function current(array $definition, array $scope): bool
     {
+        $term = $definition['pell_review']['term_review'] ?? null;
+        if ($term !== null && $term['rules']['edition'] !== PellTermAward::catalog($definition['year'])['edition']) {
+            return false;
+        }
         $scheduled = $definition['pell_review']['scheduled_review'] ?? null;
         if (
             $scheduled !== null && $scheduled['rules']['edition'] !==
@@ -471,7 +494,8 @@ final readonly class EligibilityService
                     } catch (AccessDeniedException) {
                         unset(
                             $result['definition']['pell_review']['cost_review'],
-                            $result['definition']['pell_review']['scheduled_review']
+                            $result['definition']['pell_review']['scheduled_review'],
+                            $result['definition']['pell_review']['term_review']
                         );
                         $result['cost_restricted'] = true;
                     }
@@ -479,6 +503,9 @@ final readonly class EligibilityService
             }
             if ($mode === 'owner' && ($definition['pell_review']['scheduled_review'] ?? null) !== null) {
                 $result['pell_scheduled'] = PellScheduledAward::visible($definition['pell_review']['scheduled_review']);
+            }
+            if ($mode === 'owner' && ($definition['pell_review']['term_review'] ?? null) !== null) {
+                $result['pell_term'] = PellTermAward::visible($definition['pell_review']['term_review']);
             }
             $this->actor($mode, expected: $actor);
             $this->scope(new EntityId($record['definition']['student_id']), $mode, $actor);

@@ -56,6 +56,7 @@ $decode(
 );
 $input = array_diff_key($definition, ["findings" => true, 'pell_review' => true]) + [
     'include_pell' => false, 'include_pell_costs' => false, 'include_scheduled' => false,
+    'include_pell_term' => false, 'remove_term_calculation' => false,
     "id" => null,
     "version" => 0,
     "student_id" => $student,
@@ -166,6 +167,16 @@ $scheduledProposal = $decode($teachingPost($base . 'review/', $scheduledInput));
 $decode($teachingPost($base . 'confirm/', array_replace($scheduledInput, [
     'operation_id' => $scheduledProposal['operation_id'], 'review_token' => $scheduledProposal['review_token'],
 ])));
+$termInput = array_replace($scheduledInput, [
+    'version' => 4, 'include_pell_term' => true, 'pell_term_scope' => 'traditional_formula_one',
+    'pell_term_role' => 'spring', 'pell_term_fall_spring_weeks' => 30,
+    'pell_term_full_time' => '12', 'pell_term_enrolled' => '9', 'pell_term_evidence_on' => '2026-12-21',
+    'pell_term_reference' => 'FICTIONAL.PRIVATE.ENROLLMENT', 'pell_term_qualified' => true,
+]);
+$termProposal = $decode($teachingPost($base . 'review/', $termInput));
+$decode($teachingPost($base . 'confirm/', array_replace($termInput, [
+    'operation_id' => $termProposal['operation_id'], 'review_token' => $termProposal['review_token'],
+])));
 $eligibilityFixture->sap->sap->aid->asOwner();
 $owner = $decode($read("/portal/api/aid-eligibility/" . $saved["id"] . "/"));
 if (
@@ -176,6 +187,10 @@ if (
     $owner['pell_cost']['annual_display_minor'] !== 2100000 ||
     str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'year_hours_milli') ||
     $owner['pell_scheduled']['scheduled_display_minor'] !== 739500 ||
+    $owner['pell_term']['annual_display_minor'] !== 554625 ||
+    $owner['pell_term']['term_display_minor'] !== 277313 ||
+    str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'enrolled_credits_milli') ||
+    str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'evidence_on') ||
     str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'iasg') ||
     str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'sai')
 ) {

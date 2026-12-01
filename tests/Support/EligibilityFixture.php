@@ -170,7 +170,7 @@ final class EligibilityFixture
             "pell_review" => null,
             "remove_pell" => false,
             'remove_pell_costs' => false,
-            'remove_scheduled' => false,
+            'remove_scheduled' => false, 'remove_term_calculation' => false,
         ];
     }
 

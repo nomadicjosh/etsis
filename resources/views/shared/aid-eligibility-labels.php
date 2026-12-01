@@ -219,7 +219,7 @@ return [
         'the reviewed fields; do not guess indicators or replace an earlier recorded transaction.',
     ),
     'scheduled_remove_costs' => trans(
-        'Removing annual costs also removes their Scheduled Award calculation from the new version.'
+        'Removing annual costs also removes their Scheduled Award and term calculations from the new version.'
     ),
     'scheduled_maximum' => trans('Maximum Pell basis'),
     'scheduled_minimum' => trans('Minimum Pell basis'),
@@ -236,4 +236,43 @@ return [
     'scheduled_cfh' => trans('CFH indicator'),
     'scheduled_version' => trans('OBBBA source version'),
     'scheduled_blank' => trans('Recorded blank'),
+    'include_pell_term' => trans('Include a Pell Formula 1 term calculation'),
+    'remove_term_calculation' => trans('Remove the Pell term calculation and retain its history'),
+    'pell_term_title' => trans('Pell Formula 1 term calculation'),
+    'pell_term_boundary' => trans(
+        'These annual and term formula bases are before remaining annual-use and lifetime limits. ' .
+        'They are not an aid offer, available funds or a payment authorization. Cent displays are previews; ' .
+        'later payments require a consistent rounding policy and cumulative limit checks.',
+    ),
+    'pell_term_help' => trans(
+        'Use reviewed eligible credits for this pursuit and term, rather than copying a general load category. ' .
+        'This stage covers ordinary at-least-half-time attendance in traditional, nonoverlapping semester ' .
+        'or quarter programs with at least 30 instructional weeks from fall through spring. Summer, ' .
+        'crossover, alternate division, nontraditional cohorts, subscription and other formulas need separate review.',
+    ),
+    'pell_term_scope' => trans('Supported term circumstances'),
+    'traditional_formula_one' => trans('Traditional Formula 1, ordinary attendance at least half time'),
+    'pell_term_role' => trans('Covered term in the traditional calendar'),
+    'pell_term_fall' => trans('Fall'),
+    'pell_term_winter' => trans('Winter quarter'),
+    'pell_term_spring' => trans('Spring'),
+    'pell_term_fall_spring_weeks' => trans('Actual instructional weeks from fall through spring'),
+    'pell_term_full_time' => trans('Minimum eligible credits for full-time Pell enrollment'),
+    'pell_term_enrolled' => trans('Reviewed eligible credits for this term'),
+    'pell_term_evidence_on' => trans('Enrollment evidence date'),
+    'pell_term_reference' => trans('Private term and enrollment qualification reference'),
+    'pell_term_qualified' => trans(
+        'I verified the actual Formula 1 program/calendar, consistent formula selection for this award year, ' .
+        'nonoverlapping terms, full-time minimum, eligible credits and applicable enrollment/recalculation ' .
+        'policy through the approved process. The reference identifies this term’s evidence and qualification. ' .
+        'General registration totals do not alone prove Pell eligibility or attendance.',
+    ),
+    'pell_term_remove_scheduled' => trans(
+        'Removing the Scheduled Award also removes its term calculation from the new version.'
+    ),
+    'pell_term_annual' => trans('Annual basis at the reviewed enrollment intensity (USD)'),
+    'pell_term_amount' => trans('Covered-term formula basis (USD)'),
+    'pell_term_intensity' => trans('Rounded Pell enrollment intensity'),
+    'pell_term_divisor' => trans('Traditional-calendar term divisor'),
+    'pell_term_exact' => trans('Exact term basis in USD cents'),
 ];

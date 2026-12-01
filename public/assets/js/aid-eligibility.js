@@ -92,7 +92,54 @@ window.createAidEligibility = function (ui) {
                 text(`${L.rule_edition}: ${c.rules.edition}`), scheduledSource(c.source),
                 ...(r.coa_limited ? [text(L.scheduled_coa_limited)] : [])] : []));
     }
-    function costEditor(parent, saved, values, savedScheduled, source) {
+    function termDetails(c) {
+        if (!c) return node('div');
+        const r = c.result || c;
+        return card(L.pell_term_title, text(`${L.pell_term_annual}: ${usd(r.annual_display_minor)}`),
+            text(`${L.pell_term_amount}: ${usd(r.term_display_minor)}`), text(L.pell_term_boundary),
+            ...(c.result ? [text(`${L.pell_term_role}: ${L[`pell_term_${c.term_role}`]}`),
+                text(`${L.pell_term_fall_spring_weeks}: ${c.fall_spring_weeks}`),
+                text(`${L.pell_term_full_time}: ${c.full_time_credits_milli / 1000}`),
+                text(`${L.pell_term_enrolled}: ${c.enrolled_credits_milli / 1000}`),
+                text(`${L.pell_term_evidence_on}: ${c.evidence_on}`),
+                text(`${L.pell_term_intensity}: ${r.intensity_percent}%`),
+                text(`${L.pell_term_divisor}: ${r.term_divisor}`),
+                text(`${L.pell_term_exact}: ${r.term_numerator}/${r.term_denominator}`),
+                text(`${L.rule_edition}: ${c.rules.edition}`), text(`${L.pell_term_reference}: ${c.reference}`)] : []));
+    }
+    function termEditor(parent, saved, values) {
+        const inclusion = node('div'), section = node('fieldset', { class: 'border rounded p-3 mb-3', style: 'min-width: 0' }), removal = node('div');
+        parent.append(inclusion, section, removal);
+        values.include_pell_term = checkbox(inclusion, L.include_pell_term, Boolean(saved));
+        section.append(node('legend', { class: 'float-none w-auto h6 px-1 text-break' }, L.pell_term_title),
+            text(L.pell_term_help), text(L.pell_term_boundary));
+        values.pell_term_scope = select(section, L.pell_term_scope,
+            [{ value: 'traditional_formula_one', label: L.traditional_formula_one }], saved?.scope || '');
+        values.pell_term_role = select(section, L.pell_term_role,
+            ['fall', 'winter', 'spring'].map(value => ({ value, label: L[`pell_term_${value}`] })), saved?.term_role || '');
+        values.pell_term_fall_spring_weeks = field(section, L.pell_term_fall_spring_weeks, saved ? String(saved.fall_spring_weeks) : '', 'text', 2);
+        values.pell_term_fall_spring_weeks.inputMode = 'numeric';
+        values.pell_term_fall_spring_weeks.pattern = '[1-9][0-9]';
+        for (const [key, stored] of [['full_time', 'full_time_credits_milli'], ['enrolled', 'enrolled_credits_milli']]) {
+            const c = field(section, L[`pell_term_${key}`], saved ? String(saved[stored] / 1000) : '', 'text', 7);
+            c.inputMode = 'decimal'; c.pattern = '(0|[1-9][0-9]{0,2})(\\.[0-9]{1,3})?';
+            values[`pell_term_${key}`] = c;
+        }
+        values.pell_term_evidence_on = field(section, L.pell_term_evidence_on, saved?.evidence_on || '', 'date');
+        values.pell_term_reference = field(section, L.pell_term_reference, saved?.reference || '', 'text', 200);
+        values.pell_term_qualified = checkbox(section, L.pell_term_qualified); values.pell_term_qualified.required = true;
+        values.remove_term_calculation = checkbox(removal, L.remove_term_calculation);
+        return active => {
+            inclusion.hidden = !active; values.include_pell_term.disabled = !active;
+            section.hidden = !active || !values.include_pell_term.checked;
+            for (const control of section.querySelectorAll('input, select')) control.disabled = section.hidden;
+            removal.hidden = !active || values.include_pell_term.checked || !saved;
+            values.remove_term_calculation.disabled = removal.hidden;
+            values.remove_term_calculation.required = !removal.hidden;
+            if (active && values.include_pell_term.checked) values.remove_term_calculation.checked = false;
+        };
+    }
+    function costEditor(parent, saved, values, savedScheduled, source, savedTerm) {
         values.include_pell_costs = checkbox(parent, L.include_pell_costs, Boolean(saved));
         const section = node('fieldset', { class: 'border rounded p-3 mb-3', style: 'min-width: 0' }), removal = node('div');
         parent.append(section, removal);
@@ -126,6 +173,8 @@ window.createAidEligibility = function (ui) {
         values.scheduled_qualified = checkbox(scheduled, L.scheduled_qualified);
         values.scheduled_qualified.required = true;
         values.remove_scheduled = checkbox(scheduledRemoval, L.remove_scheduled);
+        section.append(text(L.pell_term_remove_scheduled));
+        const restoreTerm = termEditor(section, savedTerm, values);
         const refresh = () => {
             const active = values.include_pell.checked && values.include_pell_costs.checked;
             section.hidden = !active;
@@ -138,7 +187,9 @@ window.createAidEligibility = function (ui) {
             scheduledRemoval.hidden = !active || values.include_scheduled.checked || !savedScheduled;
             values.remove_scheduled.required = !scheduledRemoval.hidden;
             if (active && values.include_scheduled.checked) values.remove_scheduled.checked = false;
+            restoreTerm(active && values.include_scheduled.checked);
         };
+        values.include_pell_term.addEventListener('change', refresh);
         values.include_scheduled.addEventListener('change', refresh);
         values.include_pell_costs.addEventListener('change', refresh); refresh();
         return refresh;
@@ -165,12 +216,12 @@ window.createAidEligibility = function (ui) {
         if (!body.isConnected) return;
         const again = () => show(id, student, back);
         const latest = r.version === r.selected_version;
-        body.append(summary(r.summary), costDetails(r.pell_cost), scheduledDetails(r.pell_scheduled));
+        body.append(summary(r.summary), costDetails(r.pell_cost), scheduledDetails(r.pell_scheduled), termDetails(r.pell_term));
         if (r.cost_restricted) body.append(alert(L.pell_cost_restricted));
         if (!latest) body.append(alert(L.historical), button(L.back_current, again, 'arrow-left'));
         else body.append(alert(r.sources_current ? L.current : L.changed, r.sources_current ? 'success' : 'warning'));
         if (ui.staff) {
-            body.append(evidence(r.definition), findings(r.definition), costDetails(r.definition.pell_review?.cost_review), scheduledDetails(r.definition.pell_review?.scheduled_review), card(L.reason, text(r.reason)));
+            body.append(evidence(r.definition), findings(r.definition), costDetails(r.definition.pell_review?.cost_review), scheduledDetails(r.definition.pell_review?.scheduled_review), termDetails(r.definition.pell_review?.term_review), card(L.reason, text(r.reason)));
             if (r.pell_blockers?.length) body.append(card(L.pell_follow_up, ...r.pell_blockers.map(k => text(L.pell_checks[k]))));
             if (r.blockers.length) body.append(card(L.blockers, ...r.blockers.map(k => text(L[`block_${k}`] || L.checks[k]))));
             if (latest && canDecide() && !r.cost_restricted && (!r.definition.pell_review?.cost_review || canCosts())) {
@@ -300,7 +351,7 @@ window.createAidEligibility = function (ui) {
                         ['follow_up', 'clear'].map(value => ({ value, label: L[`pell_${value}`] })), saved?.outcome || 'follow_up');
                     values.pell_qualified = checkbox(pellBox, L.pell_qualified);
                     values.pell_qualified.required = true;
-                    if (canCosts()) restoreCosts = costEditor(pellBox, saved?.cost_review, values, saved?.scheduled_review, context.scheduled_source);
+                    if (canCosts()) restoreCosts = costEditor(pellBox, saved?.cost_review, values, saved?.scheduled_review, context.scheduled_source, saved?.term_review);
                 }
                 // Disabled hidden controls cannot block native form validation.
                 for (const control of pellBox.querySelectorAll('input, select')) {
@@ -326,10 +377,11 @@ window.createAidEligibility = function (ui) {
         let generation = 0;
         const invalidate = event => {
             ++generation; review.replaceChildren();
-            if (![values.qualified, values.pell_qualified, values.pell_cost_qualified, values.scheduled_qualified].includes(event?.target)) {
+            if (![values.qualified, values.pell_qualified, values.pell_cost_qualified, values.scheduled_qualified, values.pell_term_qualified].includes(event?.target)) {
                 if (values.pell_qualified) values.pell_qualified.checked = false;
                 if (values.pell_cost_qualified) values.pell_cost_qualified.checked = false;
                 if (values.scheduled_qualified) values.scheduled_qualified.checked = false;
+                if (values.pell_term_qualified) values.pell_term_qualified.checked = false;
             }
         };
         form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
@@ -344,6 +396,8 @@ window.createAidEligibility = function (ui) {
                     draft.remove_pell_costs = Boolean(draft.include_pell && values.remove_pell_costs?.checked);
                     draft.include_scheduled = Boolean(draft.include_pell_costs && values.include_scheduled?.checked);
                     draft.remove_scheduled = Boolean(draft.include_pell_costs && values.remove_scheduled?.checked);
+                    draft.include_pell_term = Boolean(draft.include_scheduled && values.include_pell_term?.checked);
+                    draft.remove_term_calculation = Boolean(draft.include_scheduled && values.remove_term_calculation?.checked);
                     if (draft.include_pell_costs) for (const key of Object.keys(L.cost_components)) {
                         const value = values[`pell_cost_${key}`].value;
                         if (!/^(0|[1-9][0-9]{0,5})(?:\.[0-9]{1,2})?$/.test(value)) throw new Error(L.pell_cost_amount_error);
@@ -377,7 +431,7 @@ window.createAidEligibility = function (ui) {
                     }
                 };
                 review.replaceChildren(alert(L.confirm_help), summary(r.proposal.definition),
-                    evidence(r.proposal.definition), findings(r.proposal.definition), costDetails(r.proposal.definition.pell_review?.cost_review), scheduledDetails(r.proposal.definition.pell_review?.scheduled_review), card(L.reason, text(draft.reason)),
+                    evidence(r.proposal.definition), findings(r.proposal.definition), costDetails(r.proposal.definition.pell_review?.cost_review), scheduledDetails(r.proposal.definition.pell_review?.scheduled_review), termDetails(r.proposal.definition.pell_review?.term_review), card(L.reason, text(draft.reason)),
                     button(L.confirm, confirm, 'check2-circle'), button(L.revise_draft, async () => { invalidate(); freeze(false); submit.focus(); }, 'pencil'));
                 review.focus();
             }, submit);

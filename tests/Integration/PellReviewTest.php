@@ -30,7 +30,7 @@ final class PellReviewTest extends TestCase
         $input['pell_review'] = [
             'findings' => $findings, 'leu_milli' => 599999, 'outcome' => 'clear', 'qualified' => true,
             'cost_review' => null,
-            'scheduled_review' => null,
+            'term_review' => null, 'scheduled_review' => null,
         ];
         return $input;
     }

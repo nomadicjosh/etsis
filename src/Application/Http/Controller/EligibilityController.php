@@ -115,6 +115,16 @@ final readonly class EligibilityController
                 'leu_milli' => $percentage === null ? null : PellReview::percentage($percentage),
                 'outcome' => $fields->text('pell_outcome', 20),
                 'qualified' => $fields->requiredBoolean('pell_qualified'), 'cost_review' => null,
+                'term_review' => $fields->requiredBoolean('include_pell_term') ? [
+                    'scope' => $fields->text('pell_term_scope', 40),
+                    'term_role' => $fields->text('pell_term_role', 10),
+                    'fall_spring_weeks' => $fields->integer('pell_term_fall_spring_weeks', 30, 42),
+                    'full_time_credits_milli' => PellCosts::credits($fields->text('pell_term_full_time', 10)),
+                    'enrolled_credits_milli' => PellCosts::credits($fields->text('pell_term_enrolled', 10)),
+                    'evidence_on' => $fields->text('pell_term_evidence_on', 10),
+                    'reference' => $fields->text('pell_term_reference', 200),
+                    'qualified' => $fields->requiredBoolean('pell_term_qualified'),
+                ] : null,
                 'scheduled_review' => $fields->requiredBoolean('include_scheduled')
                     ? ['qualified' => $fields->requiredBoolean('scheduled_qualified')] : null];
             if ($fields->requiredBoolean('include_pell_costs')) {
@@ -143,6 +153,7 @@ final readonly class EligibilityController
             'pell_review' => $pell, 'remove_pell' => $fields->requiredBoolean('remove_pell'),
             'remove_pell_costs' => $fields->requiredBoolean('remove_pell_costs'),
             'remove_scheduled' => $fields->requiredBoolean('remove_scheduled'),
+            'remove_term_calculation' => $fields->requiredBoolean('remove_term_calculation'),
         ];
     }
 
