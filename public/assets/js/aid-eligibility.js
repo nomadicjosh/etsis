@@ -29,11 +29,12 @@ window.createAidEligibility = function (ui) {
         return body;
     }
     function summary(d) {
+        const pell = d.pell_outcome ?? d.pell_review?.outcome;
         return card(d.voided ? L.voided : L[d.outcome], text(`${d.program.code} · ${d.program.title}`),
             text(`${L.year}: ${d.year}–${String(d.year + 1).slice(-2)}`),
             text(`${L.term}: ${d.period.code} · ${d.period.starts_on} – ${d.period.ends_on}`),
             text(`${L.reviewed_on}: ${d.reviewed_on}`), ...(d.voided ? [text(`${L.action_on}: ${d.action_on}`)] : []),
-            text(d.owner_message));
+            text(d.owner_message), text(pell ? L[d.voided ? 'pell_voided' : `pell_${pell}`] : L.pell_absent));
     }
     function evidence(d) {
         const s = d.sources, sap = s.sap;
@@ -51,12 +52,15 @@ window.createAidEligibility = function (ui) {
             text(`${L.rule_edition}: ${d.rules.edition}`));
     }
     function findings(d) {
-        return node('div', {}, ...codes.map(code => {
-            const f = d.findings[code];
-            return card(d.rules.requirements[code], text(L[f.status]),
+        const blocks = [d, ...(d.pell_review ? [d.pell_review] : [])];
+        return node('div', {}, ...blocks.flatMap(block => Object.keys(block.rules.requirements).map(code => {
+            const f = block.findings[code];
+            return card(block.rules.requirements[code], text(L[f.status]),
                 ...(f.status === 'unknown' ? [] : [text(`${L.date}: ${f.reviewed_on}`), text(`${L.reference}: ${f.reference}`)]));
-        }));
+        })), ...(d.pell_review ? [card(L.pell, text(`${L.rule_edition}: ${d.pell_review.rules.edition}`),
+            text(`${L.pell_leu}: ${percentage(d.pell_review.leu_milli)}`))] : []));
     }
+    function percentage(value) { return value == null ? L.unknown : (value / 1000).toFixed(3); }
     async function list(student, back, after = null) {
         const body = open(back, ui.staff ? L.back_record : L.back_progress);
         const query = new URLSearchParams({ student_id: student });
@@ -83,6 +87,7 @@ window.createAidEligibility = function (ui) {
         else body.append(alert(r.sources_current ? L.current : L.changed, r.sources_current ? 'success' : 'warning'));
         if (ui.staff) {
             body.append(evidence(r.definition), findings(r.definition), card(L.reason, text(r.reason)));
+            if (r.pell_blockers?.length) body.append(card(L.pell_follow_up, ...r.pell_blockers.map(k => text(L.pell_checks[k]))));
             if (r.blockers.length) body.append(card(L.blockers, ...r.blockers.map(k => text(L[`block_${k}`] || L.checks[k]))));
             if (latest && canDecide()) {
                 body.append(button(L.revise, () => setup(student, again, r, [r.definition.year]), 'pencil-square'));
@@ -156,29 +161,72 @@ window.createAidEligibility = function (ui) {
             }, submit);
         });
     }
+    function findingFields(parent, rules, saved, values, today) {
+        for (const code of Object.keys(rules.requirements)) {
+            const f = saved?.findings[code], box = node('fieldset', { class: 'card card-body bg-white border mb-3' },
+                node('legend', { class: 'float-none w-auto h6 px-1' }, rules.requirements[code]));
+            const status = select(box, `${L.finding} · ${rules.requirements[code]}`,
+                (code === 'pell_lifetime' ? ['unknown', 'satisfied', 'not_satisfied'] : ['unknown', 'satisfied', 'not_satisfied', 'documented_exception']).map(value => ({ value, label: L[value] })), f?.status || 'unknown');
+            const date = field(box, `${L.date} · ${rules.requirements[code]}`, f?.reviewed_on || '', 'date'); date.max = today;
+            const reference = field(box, `${L.reference} · ${rules.requirements[code]}`, f?.reference || '', 'text', 200);
+            const update = () => {
+                const unknown = status.value === 'unknown'; date.disabled = reference.disabled = unknown;
+                date.required = reference.required = !unknown;
+                if (unknown) { date.value = ''; reference.value = ''; }
+            };
+            status.addEventListener('change', update); update(); parent.append(box);
+            values[`${code}_status`] = status; values[`${code}_date`] = date; values[`${code}_reference`] = reference;
+        }
+    }
+    function checkbox(parent, label, checked = false) {
+        const id = `eligibility-${++sequence}`, control = node('input', { id, type: 'checkbox', class: 'form-check-input', checked });
+        parent.append(node('div', { class: 'form-check mb-3' }, control, node('label', { for: id, class: 'form-check-label' }, label)));
+        return control;
+    }
     async function edit(student, back, old, context, voided = false) {
         const body = open(back, L.back_review), d = old?.definition;
         const form = node('form'), values = {};
+        let restorePell = () => {};
         body.append(form);
         if (voided) form.append(alert(L.void_help, 'warning'), summary(old.summary));
         else {
             form.append(evidence(context), alert(L.reference_help), text(L.exception_help));
-            for (const code of codes) {
-                const f = d?.findings[code], box = node('fieldset', { class: 'card card-body bg-white border mb-3' },
-                    node('legend', { class: 'float-none w-auto h6 px-1' }, context.rules.requirements[code]));
-                const status = select(box, `${L.finding} · ${context.rules.requirements[code]}`,
-                    ['unknown', 'satisfied', 'not_satisfied', 'documented_exception'].map(value => ({ value, label: L[value] })), f?.status || 'unknown');
-                const date = field(box, `${L.date} · ${context.rules.requirements[code]}`, f?.reviewed_on || '', 'date'); date.max = context.today;
-                const reference = field(box, `${L.reference} · ${context.rules.requirements[code]}`, f?.reference || '', 'text', 200);
-                const update = () => {
-                    const unknown = status.value === 'unknown'; date.disabled = reference.disabled = unknown;
-                    date.required = reference.required = !unknown;
-                    if (unknown) { date.value = ''; reference.value = ''; }
-                };
-                status.addEventListener('change', update); update(); form.append(box);
-                values[`${code}_status`] = status; values[`${code}_date`] = date; values[`${code}_reference`] = reference;
-            }
+            findingFields(form, context.rules, d, values, context.today);
             values.outcome = select(form, L.outcome, ['follow_up', 'clear'].map(value => ({ value, label: L[value] })), d?.outcome || 'follow_up');
+            values.include_pell = checkbox(form, L.include_pell, Boolean(d?.pell_review));
+            const pellBox = node('fieldset', { class: 'card card-body bg-white border mb-3' });
+            const removalBox = node('div');
+            form.append(pellBox, removalBox);
+            values.remove_pell = checkbox(removalBox, L.remove_pell);
+            const renderPell = () => {
+                pellBox.hidden = !values.include_pell.checked;
+                removalBox.hidden = values.include_pell.checked || !d?.pell_review;
+                values.remove_pell.required = !removalBox.hidden;
+                if (values.include_pell.checked) values.remove_pell.checked = false;
+                if (values.include_pell.checked && !pellBox.children.length) {
+                    const saved = d?.pell_review;
+                    pellBox.append(node('legend', { class: 'float-none w-auto h6 px-1' }, L.pell), text(L.pell_help));
+                    findingFields(pellBox, context.pell_rules, saved, values, context.today);
+                    values.pell_leu = field(pellBox, L.pell_leu, saved?.leu_milli == null ? '' : percentage(saved.leu_milli), 'text', 8);
+                    values.pell_leu.required = false;
+                    values.pell_leu.inputMode = 'decimal';
+                    values.pell_leu.pattern = '(0|[1-9][0-9]{0,3})(\\.[0-9]{1,3})?';
+                    pellBox.append(text(L.pell_leu_help));
+                    values.pell_outcome = select(pellBox, L.pell_outcome,
+                        ['follow_up', 'clear'].map(value => ({ value, label: L[`pell_${value}`] })), saved?.outcome || 'follow_up');
+                    values.pell_qualified = checkbox(pellBox, L.pell_qualified);
+                    values.pell_qualified.required = true;
+                }
+                // Disabled hidden controls cannot block native form validation.
+                for (const control of pellBox.querySelectorAll('input, select')) {
+                    control.disabled = !values.include_pell.checked || (control.type !== 'checkbox' &&
+                        [...Object.keys(L.pell_checks)].some(code =>
+                            [values[`${code}_date`], values[`${code}_reference`]].includes(control) && values[`${code}_status`].value === 'unknown'));
+                }
+            };
+            restorePell = renderPell;
+            values.include_pell.addEventListener('change', renderPell); renderPell();
+
         }
         values.owner_message = field(form, L.message, d?.owner_message || '', 'textarea');
         values.reason = field(form, L.reason, '', 'textarea');
@@ -190,21 +238,27 @@ window.createAidEligibility = function (ui) {
         const submit = node('button', { type: 'submit', class: 'btn btn-primary mb-3' }, L.review);
         const review = node('div', { 'aria-live': 'polite', tabIndex: -1 }); form.append(submit); body.append(review);
         let generation = 0;
-        const invalidate = () => { ++generation; review.replaceChildren(); };
+        const invalidate = event => {
+            ++generation; review.replaceChildren();
+            if (values.pell_qualified && event?.target !== values.pell_qualified) values.pell_qualified.checked = false;
+        };
         form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
         form.addEventListener('submit', event => {
             event.preventDefault(); if (!form.reportValidity()) return;
             task(async () => {
                 const current = ++generation, draft = { id: voided ? old.id : context.id,
                     version: voided ? old.version : context.version, student_id: student, kind: voided ? 'void' : 'review' };
-                for (const [key, control] of Object.entries(values)) draft[key] = control.type === 'checkbox' ? control.checked : control.value;
+                for (const [key, control] of Object.entries(values)) draft[key] = control.type === 'checkbox' ? control.checked : (control.value === '' ? null : control.value);
                 if (!voided) Object.assign(draft, { year: context.rules.year, pursuit_id: context.sources.pursuit.assignment_id,
                     period_id: context.period.id, source_id: context.sources.isir.id });
                 review.replaceChildren();
                 const r = await call(body, 'review/', 'POST', draft);
                 if (!body.isConnected || generation !== current) return;
                 const payload = { ...draft, id: r.proposal.id, operation_id: r.operation_id, review_token: r.review_token };
-                const freeze = disabled => { for (const control of form.elements) control.disabled = disabled; };
+                const freeze = disabled => {
+                    for (const control of form.elements) control.disabled = disabled;
+                    if (!disabled) restorePell();
+                };
                 const confirm = async () => {
                     if (generation !== current) return;
                     freeze(true);

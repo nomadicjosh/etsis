@@ -54,9 +54,9 @@ final class EligibilityRules
         }
     }
 
-    public static function findings(array $findings, string $reviewedOn): void
+    public static function findings(array $findings, string $reviewedOn, array $checks = self::CHECKS): void
     {
-        LedgerSchema::keys($findings, self::CHECKS);
+        LedgerSchema::keys($findings, $checks);
         foreach ($findings as $finding) {
             LedgerSchema::keys($finding, ['status', 'reviewed_on', 'reference']);
             if (!in_array($finding['status'], self::FINDINGS, true)) {
@@ -111,6 +111,7 @@ final class EligibilityRules
         LedgerSchema::keys($definition, [
             'student_id', 'person_id', 'pursuit_id', 'year', 'program', 'period', 'rules',
             'findings', 'sources', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on', 'qualified',
+            ...(array_key_exists('pell_review', $definition) ? ['pell_review'] : []),
         ]);
         foreach (['student_id', 'person_id', 'pursuit_id'] as $key) {
             new EntityId($definition[$key]);
@@ -249,6 +250,9 @@ final class EligibilityRules
             throw new \InvalidArgumentException(trans(
                 'Resolve every finding, current ISIR, SAP and notice requirement first.'
             ));
+        }
+        if (($definition['pell_review'] ?? null) !== null) {
+            PellReview::validate($definition['pell_review'], $definition);
         }
     }
 

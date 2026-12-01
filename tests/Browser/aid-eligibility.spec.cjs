@@ -4,8 +4,10 @@ const { recordAction } = require('./support/workspace-actions.cjs');
 const path = require('node:path');
 const assets = path.resolve(__dirname, '../../public/assets') + path.sep;
 const id = n => String(n).padStart(26, '0');
+const pellCodes = ['pell_program', 'pell_isir', 'pell_enrollment', 'pell_costs', 'pell_lifetime', 'pell_coordination', 'pell_other'];
+const pellLabels = Object.fromEntries(pellCodes.map(code => [code, ({ pell_program: 'Pell program qualification', pell_isir: 'Pell ISIR qualification', pell_enrollment: 'Pell enrollment qualification', pell_costs: 'Pell cost qualification', pell_lifetime: 'Current COD lifetime use', pell_coordination: 'Pell coordination qualification', pell_other: 'Other Pell qualifications' })[code]]));
 const codes = ['institution_program', 'education', 'citizenship', 'identity', 'aid_history', 'certifications', 'sap_qualification', 'other_conditions'];
-async function fixture(page, owner = false, seeded = false) {
+async function fixture(page, owner = false, seeded = false, pellSeed = false) {
     const s = { calls: [], errors: [], record: null, uncertain: false, changed: false, late: false, sequence: 10, accepted: new Map() };
     const program = { id: id(2), code: 'FICT.UG', title: 'Fictional undergraduate program' };
     const period = { id: id(7), code: 'FICT.SPRING', starts_on: '2027-01-05', ends_on: '2027-05-20' };
@@ -15,13 +17,15 @@ async function fixture(page, owner = false, seeded = false) {
         aid_history: 'Federal aid history and applicable restrictions', certifications: 'Required certifications and application requirements',
         sap_qualification: 'Complete federal SAP and institutional notice qualification', other_conditions: 'Other applicable general requirements and special circumstances' };
     const context = { id: id(6), version: 0, program, period, today: '2026-12-21', rules: { year: 2026, edition: 'fictional-reviewed-edition', requirements: labels },
+        pell_rules: { year: 2026, edition: 'fictional-pell-edition', requirements: pellLabels },
         sources: { pursuit: { assignment_id: id(5), status: 'active' }, isir: { id: id(8), number: 1, version: 3, disposition: 'reviewed', intake_ready: true },
             sap: { outcome: 'satisfactory', version: 2, period, notice_pending: false, plan_required: false, plan_active: false } } };
-    const summary = d => Object.fromEntries(['year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on'].map(k => [k, d[k]]));
+    const summary = d => ({ pell_outcome: d.pell_review?.outcome ?? null, ...Object.fromEntries(['year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on'].map(k => [k, d[k]])) });
     function definition(data) {
         if (data.kind === 'void') return { ...s.record.definition, voided: true, action_on: '2026-12-21', owner_message: data.owner_message };
         return { ...context, year: 2026, pursuit_id: id(5), reviewed_on: '2026-12-21', action_on: '2026-12-21',
             findings: Object.fromEntries(codes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])),
+            pell_review: data.include_pell ? { rules: context.pell_rules, leu_milli: Math.round(Number(data.pell_leu) * 1000), outcome: data.pell_outcome, findings: Object.fromEntries(pellCodes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])) } : null,
             outcome: data.outcome, owner_message: data.owner_message, voided: false };
     }
     function save(d) {
@@ -40,7 +44,8 @@ async function fixture(page, owner = false, seeded = false) {
         out.history = out.history.map(({ definition, ...h }) => h);
         return out;
     }
-    if (seeded || owner) save(definition({ outcome: 'clear', owner_message: 'Your general review is complete.',
+    if (seeded || owner) save(definition({ include_pell: pellSeed, pell_leu: '599.999', pell_outcome: 'clear',
+        ...Object.fromEntries(pellCodes.flatMap(code => [[`${code}_status`, 'satisfied'], [`${code}_date`, '2026-12-21'], [`${code}_reference`, 'FICTIONAL.PRIVATE.PELL']])), outcome: 'clear', owner_message: 'Your general review is complete.',
         ...Object.fromEntries(codes.flatMap(code => [[`${code}_status`, 'satisfied'], [`${code}_date`, '2026-12-21'], [`${code}_reference`, 'FICTIONAL.PRIVATE.REFERENCE']])) }));
     page.on('pageerror', e => s.errors.push(e.message));
     await page.route(/https?:\/\/(?!127\.0\.0\.1:8127)/, route => route.abort());
@@ -102,11 +107,16 @@ async function fill(page) {
     const statuses = page.locator('select').filter({ has: page.locator('option[value="unknown"]') });
     for (const control of await statuses.all()) await control.selectOption('satisfied');
     for (const control of await page.locator('input[type="date"]').all()) await control.fill('2026-12-21');
-    for (const control of await page.locator('input[type="text"]').all()) await control.fill('FICTIONAL.PRIVATE.<script>reference</script>');
+    for (const control of await page.locator('input[type="text"]:not([inputmode="decimal"])').all()) await control.fill('FICTIONAL.PRIVATE.<script>reference</script>');
+    if (await page.getByLabel('Actual COD lifetime use (%)', { exact: true }).count()) {
+        await page.getByLabel('Actual COD lifetime use (%)', { exact: true }).fill('599.999');
+        await page.getByLabel('Pell review outcome', { exact: true }).selectOption('clear');
+    }
     await page.getByLabel('General review outcome', { exact: true }).selectOption('clear');
     await page.getByLabel('Message visible to the student', { exact: true }).fill('Your general review is complete.');
     await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional qualified review.');
     await page.getByLabel('I am authorized and qualified', { exact: false }).check();
+    if (await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).count()) await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).check();
 }
 async function review(page) { await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click(); }
 
@@ -166,4 +176,51 @@ test('stale sources remain visible while a reasoned void preserves earlier revie
     await expect(page.getByRole('heading', { name: 'Review voided', exact: true })).toBeVisible();
     await page.getByRole('button', { name: /Review version 1/ }).click();
     await expect(page.getByText('Earlier recorded review.', { exact: false })).toBeVisible(); expect(s.errors).toEqual([]);
+});
+
+
+test('Pell findings review, correction and explicit removal retain the earlier outcome', async ({ page }) => {
+    const s = await fixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page); await review(page);
+    await expect(page.getByText('Pell review clear', { exact: true }).last()).toBeVisible();
+    await page.getByLabel('Actual COD lifetime use (%)', { exact: true }).fill('500.125');
+    await expect(page.getByLabel('I qualified the Pell-specific findings', { exact: false })).not.toBeChecked();
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).check();
+    await review(page); await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    expect(s.record.definition.pell_review.leu_milli).toBe(500125);
+    await page.getByRole('button', { name: 'Record new review', exact: true }).click();
+    await page.getByRole('button', { name: 'Load review evidence', exact: true }).click();
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).uncheck();
+    const remove = page.getByLabel('Remove the current Pell review and retain its earlier history', { exact: true });
+    await expect(remove).toBeVisible(); expect(await remove.evaluate(el => el.required)).toBe(true);
+    await remove.check(); await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional mistaken Pell association.');
+    await page.getByLabel('I am authorized and qualified', { exact: false }).check();
+    await review(page); await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByText('No Pell review recorded in this version', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /Review version 1/ }).click();
+    await expect(page.getByText('Pell review clear', { exact: true })).toBeVisible();
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell owner summary withholds lifetime use and private findings', async ({ page }) => {
+    const s = await fixture(page, true, true, true);
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await expect(page.getByText('Pell review clear', { exact: true })).toBeVisible();
+    const text = await page.locator('#campus-dialog').innerText();
+    expect(text).not.toContain('599.999'); expect(text).not.toContain('PRIVATE');
+    await expect(page.getByLabel('Actual COD lifetime use (%)', { exact: true })).toHaveCount(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell enlarged narrow editor is labeled and reflows', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await fixture(page); await begin(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await page.getByLabel('Actual COD lifetime use (%)', { exact: true }).focus();
+    await page.keyboard.press('Tab'); await expect(page.getByLabel('Pell review outcome', { exact: true })).toBeFocused();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(s.errors).toEqual([]);
 });

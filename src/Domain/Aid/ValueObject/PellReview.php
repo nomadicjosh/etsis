@@ -1,0 +1,110 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Domain\Aid\ValueObject;
+
+use Domain\Finance\ValueObject\LedgerSchema;
+
+use function Codefy\Framework\Helpers\trans;
+
+/** Qualified external Pell findings; no award or disbursement authority. */
+final class PellReview
+{
+    public const array CHECKS = [
+        'pell_program', 'pell_isir', 'pell_enrollment', 'pell_costs',
+        'pell_lifetime', 'pell_coordination', 'pell_other',
+    ];
+
+    public static function catalog(int $year): array
+    {
+        if ($year !== 2026) {
+            throw new \InvalidArgumentException(trans('No reviewed Pell rules exist for this award year.'));
+        }
+        return [
+            'year' => $year,
+            'edition' => 'fsa-2026-2027-pell-2026-11-30',
+            'reviewed_on' => '2026-11-30',
+            'requirements' => [
+                'pell_program' => trans('Pell program, prior credentials and any permitted pathway'),
+                'pell_isir' => trans('Pell ISIR indicators, SAI limit and any permitted special rule'),
+                'pell_enrollment' => trans('Pell coursework, enrollment and payment-period qualification'),
+                'pell_costs' => trans('Pell cost basis and non-federal grant or scholarship restriction'),
+                'pell_lifetime' => trans('Current COD lifetime eligibility used'),
+                'pell_coordination' => trans('Prior-school, concurrent, annual and year-round Pell coordination'),
+                'pell_other' => trans('Remaining Pell requirements, deadlines and special circumstances'),
+            ],
+            'references' => [
+                'https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol7',
+                'https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol3',
+            ],
+        ];
+    }
+
+    public static function percentage(string $value): int
+    {
+        if (preg_match('/^(0|[1-9][0-9]{0,3})(?:\.([0-9]{1,3}))?$/D', $value, $parts) !== 1) {
+            throw new \InvalidArgumentException(trans('Enter lifetime use as a percentage with up to three decimals.'));
+        }
+        return (int) $parts[1] * 1000 + (int) str_pad($parts[2] ?? '', 3, '0');
+    }
+
+    public static function blockers(array $review): array
+    {
+        $blocked = [];
+        foreach ($review['findings'] as $code => $finding) {
+            if (!in_array($finding['status'], ['satisfied', 'documented_exception'], true)) {
+                $blocked[] = $code;
+            }
+        }
+        if ($review['leu_milli'] === null || $review['leu_milli'] >= 600000) {
+            $blocked[] = 'pell_lifetime';
+        }
+        return array_values(array_unique($blocked));
+    }
+
+    public static function validate(array $review, array $general): void
+    {
+        LedgerSchema::keys($review, ['rules', 'findings', 'leu_milli', 'outcome', 'qualified']);
+        $rules = $review['rules'];
+        LedgerSchema::keys($rules, ['year', 'edition', 'reviewed_on', 'requirements', 'references']);
+        LedgerSchema::keys($rules['requirements'], self::CHECKS);
+        EligibilityRules::date($rules['reviewed_on']);
+        SapRules::text($rules['edition'], 100);
+        foreach ($rules['requirements'] as $label) {
+            SapRules::text($label, 200);
+        }
+        if (
+            $rules['year'] !== $general['year'] || $rules['reviewed_on'] > $general['reviewed_on'] ||
+            $review['qualified'] !== true || !in_array($review['outcome'], ['clear', 'follow_up'], true) ||
+            !is_array($rules['references']) || !array_is_list($rules['references']) ||
+            count($rules['references']) < 1 || count($rules['references']) > 5
+        ) {
+            throw new \InvalidArgumentException();
+        }
+        foreach ($rules['references'] as $reference) {
+            SapRules::text($reference, 300);
+        }
+        EligibilityRules::findings($review['findings'], $general['reviewed_on'], self::CHECKS);
+        $leu = $review['leu_milli'];
+        $finding = $review['findings']['pell_lifetime']['status'];
+        if (
+            ($leu !== null && (!is_int($leu) || $leu < 0 || $leu > 9999999)) ||
+            ($finding === 'unknown' ? $leu !== null : $leu === null) ||
+            $finding === 'documented_exception' ||
+            ($finding === 'satisfied' && $leu >= 600000) ||
+            ($finding === 'not_satisfied' && $leu < 600000)
+        ) {
+            throw new \InvalidArgumentException(trans('The lifetime finding must match the actual COD percentage.'));
+        }
+        if (
+            !$general['voided'] && $review['outcome'] === 'clear' &&
+            ($general['outcome'] !== 'clear' || EligibilityRules::blockers($general) !== [] ||
+                self::blockers($review) !== [])
+        ) {
+            throw new \InvalidArgumentException(trans(
+                'Resolve general and Pell findings before clearing the Pell review.'
+            ));
+        }
+    }
+}

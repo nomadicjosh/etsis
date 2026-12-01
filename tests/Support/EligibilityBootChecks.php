@@ -54,7 +54,8 @@ $decode(
             ]),
     ),
 );
-$input = array_diff_key($definition, ["findings" => true]) + [
+$input = array_diff_key($definition, ["findings" => true, 'pell_review' => true]) + [
+    'include_pell' => false,
     "id" => null,
     "version" => 0,
     "student_id" => $student,
@@ -101,11 +102,33 @@ $saved = $decode(
     ),
 );
 $decode($read($base . $saved["id"] . "/?version=1&before=65"));
+$pellInput = array_replace($input, [
+    'id' => $saved['id'], 'version' => 1, 'include_pell' => true,
+    'pell_leu' => '599.999', 'pell_outcome' => 'clear', 'pell_qualified' => true,
+]);
+foreach (\Domain\Aid\ValueObject\PellReview::CHECKS as $code) {
+    $pellInput[$code . '_status'] = 'satisfied';
+    $pellInput[$code . '_date'] = '2026-12-21';
+    $pellInput[$code . '_reference'] = 'FICTIONAL.PRIVATE.PELL';
+}
+$pellProposal = $decode($teachingPost($base . 'review/', $pellInput));
+$decode($teachingPost($base . 'confirm/', array_replace($pellInput, [
+    'operation_id' => $pellProposal['operation_id'], 'review_token' => $pellProposal['review_token'],
+])));
+if ($decode($read($base . $saved['id'] . '/'))['definition']['pell_review']['leu_milli'] !== 599999) {
+    throw new RuntimeException('The actual route changed the Pell percentage.');
+}
+$unknown = array_replace($pellInput, ['version' => 2, 'pell_outcome' => 'follow_up',
+    'pell_leu' => null, 'pell_lifetime_status' => 'unknown',
+    'pell_lifetime_date' => null, 'pell_lifetime_reference' => null]);
+$decode($teachingPost($base . 'review/', $unknown));
 $eligibilityFixture->sap->sap->aid->asOwner();
 $owner = $decode($read("/portal/api/aid-eligibility/" . $saved["id"] . "/"));
 if (
     isset($owner["definition"]) ||
-    str_contains(json_encode($owner, JSON_THROW_ON_ERROR), "PRIVATE")
+    str_contains(json_encode($owner, JSON_THROW_ON_ERROR), "PRIVATE") ||
+    str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'leu_milli') ||
+    $owner['summary']['pell_outcome'] !== 'clear'
 ) {
     throw new RuntimeException(
         "Owner eligibility exposed private source evidence.",

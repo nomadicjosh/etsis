@@ -17,7 +17,7 @@ return [
     ),
     'boundary' => trans(
         'This review does not award aid, calculate a federal award or authorize a payment. ' .
-        'Program-specific eligibility and packaging require separate review.',
+        'Pell findings record qualified evidence; federal packaging still requires separate review.',
     ),
     'new' => trans('Start eligibility review'),
     'revise' => trans('Record new review'),
@@ -136,4 +136,28 @@ return [
     'plan_pending' => trans('Plan agreement pending'),
     'plan_completed' => trans('Plan completed'),
     'checks' => \Domain\Aid\ValueObject\EligibilityRules::catalog(2026)['requirements'],
+    'pell' => trans('Pell-specific review'),
+    'include_pell' => trans('Include a Pell-specific evidence review'),
+    'remove_pell' => trans('Remove the current Pell review and retain its earlier history'),
+    'pell_help' => trans(
+        'Review all seven Pell findings for this same pursuit, year and term. Verify current external ' .
+        'COD and institutional evidence through the approved process. These findings do not calculate an award.',
+    ),
+    'pell_clear' => trans('Pell review clear'),
+    'pell_follow_up' => trans('Pell follow-up required'),
+    'pell_voided' => trans('Pell review voided'),
+    'pell_absent' => trans('No Pell review recorded in this version'),
+    'pell_outcome' => trans('Pell review outcome'),
+    'pell_leu' => trans('Actual COD lifetime use (%)'),
+    'pell_leu_help' => trans(
+        'Enter the current COD percentage with up to three decimals, such as 599.999. ' .
+        'Leave blank only when lifetime use has not been reviewed. At 600% or more, ' .
+        'the Pell review cannot clear. This is separate from remaining annual eligibility.',
+    ),
+    'pell_qualified' => trans(
+        'I qualified the Pell-specific findings against the current complete rules and external evidence, ' .
+        'including the applicable program pathway, ISIR indicators and SAI restriction, Pell cost basis, ' .
+        'non-federal grants or scholarships, current COD lifetime use and annual coordination.',
+    ),
+    'pell_checks' => \Domain\Aid\ValueObject\PellReview::catalog(2026)['requirements'],
 ];

@@ -163,6 +163,8 @@ final class EligibilityFixture
             "owner_message" =>
                 "General review completed. Contact aid staff about next steps.",
             "qualified" => true,
+            "pell_review" => null,
+            "remove_pell" => false,
         ];
     }
 

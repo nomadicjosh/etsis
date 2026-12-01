@@ -7,6 +7,7 @@ namespace Application\Http\Controller;
 use Application\Http\FormInput;
 use Domain\Aid\Service\EligibilityService;
 use Domain\Aid\ValueObject\EligibilityRules;
+use Domain\Aid\ValueObject\PellReview;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -97,12 +98,29 @@ final readonly class EligibilityController
                 'reference' => $fields->optionalText($code . '_reference', 200),
             ];
         }
+        $pell = null;
+        if ($fields->requiredBoolean('include_pell')) {
+            $pellFindings = [];
+            foreach (PellReview::CHECKS as $code) {
+                $pellFindings[$code] = [
+                    'status' => $fields->text($code . '_status', 30),
+                    'reviewed_on' => $fields->optionalText($code . '_date', 10),
+                    'reference' => $fields->optionalText($code . '_reference', 200),
+                ];
+            }
+            $percentage = $fields->optionalText('pell_leu', 8);
+            $pell = ['findings' => $pellFindings,
+                'leu_milli' => $percentage === null ? null : PellReview::percentage($percentage),
+                'outcome' => $fields->text('pell_outcome', 20),
+                'qualified' => $fields->requiredBoolean('pell_qualified')];
+        }
         return [
             'kind' => $kind, 'year' => $fields->integer('year', 2000, 2200),
             'pursuit_id' => $fields->id('pursuit_id')->value, 'period_id' => $fields->id('period_id')->value,
             'source_id' => $fields->id('source_id')->value, 'findings' => $findings,
             'outcome' => $fields->text('outcome', 20), 'owner_message' => $fields->bodyText('owner_message'),
             'qualified' => $fields->requiredBoolean('qualified'),
+            'pell_review' => $pell, 'remove_pell' => $fields->requiredBoolean('remove_pell'),
         ];
     }
 

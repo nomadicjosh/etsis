@@ -7,6 +7,7 @@ namespace Domain\Aid\Service;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Aid\ValueObject\EligibilityRules;
+use Domain\Aid\ValueObject\PellReview;
 use Domain\Aid\ValueObject\SapRules;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\LedgerSchema;
@@ -24,7 +25,7 @@ use Domain\Student\Repository\StudentRecordRepository;
 
 use function Codefy\Framework\Helpers\trans;
 
-/** Reviewed general evidence only. No federal award calculation, external submission or money movement. */
+/** Reviewed general and optional Pell evidence. No award calculation or money movement. */
 final readonly class EligibilityService
 {
     public const string READ = 'sis:aid:eligibility:read';
@@ -92,7 +93,16 @@ final readonly class EligibilityService
     {
         LedgerSchema::keys($input, [
             'kind', 'year', 'pursuit_id', 'period_id', 'source_id', 'findings', 'outcome', 'owner_message', 'qualified',
+            'pell_review', 'remove_pell',
         ]);
+        if (!is_bool($input['remove_pell']) || ($input['remove_pell'] && $input['pell_review'] !== null)) {
+            throw new \InvalidArgumentException();
+        }
+        $pell = $input['pell_review'];
+        if ($pell !== null) {
+            LedgerSchema::keys($pell, ['findings', 'leu_milli', 'outcome', 'qualified']);
+            $pell = ['rules' => PellReview::catalog($input['year']), ...$pell];
+        }
         $rules = EligibilityRules::catalog($input['year']);
         $sources = $this->sources->capture($input, $scope);
         $definition = [
@@ -104,6 +114,7 @@ final readonly class EligibilityService
             'outcome' => $input['outcome'], 'reviewed_on' => $this->clock->now()->format('Y-m-d'),
             'owner_message' => $input['owner_message'], 'voided' => false,
             'action_on' => $this->clock->now()->format('Y-m-d'), 'qualified' => $input['qualified'],
+            'pell_review' => $pell,
         ];
         EligibilityRules::validate($definition);
         return $definition;
@@ -145,6 +156,14 @@ final readonly class EligibilityService
             $old = $this->ledger->load($target);
             if ($old !== null) {
                 $this->binding($old['definition'], $scope);
+                if (
+                    ($old['definition']['pell_review'] ?? null) !== null &&
+                    $definition['pell_review'] === null && !$input['remove_pell']
+                ) {
+                    throw new \InvalidArgumentException(trans(
+                        'Explicitly confirm removal of the current Pell review.'
+                    ));
+                }
             }
         } else {
             throw new \InvalidArgumentException();
@@ -316,9 +335,11 @@ final readonly class EligibilityService
 
     private static function summary(array $definition): array
     {
-        return array_intersect_key($definition, array_flip([
+        $summary = array_intersect_key($definition, array_flip([
             'year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on',
         ]));
+        $summary['pell_outcome'] = $definition['pell_review']['outcome'] ?? null;
+        return $summary;
     }
 
     public function show(EntityId $id, string $mode = 'staff', ?int $version = null, int $before = 65): array
@@ -352,7 +373,9 @@ final readonly class EligibilityService
             ];
             if ($mode === 'staff') {
                 $result += ['definition' => $definition, 'actor_id' => $item['actor_id'],
-                    'reason' => $item['reason'], 'blockers' => EligibilityRules::blockers($definition)];
+                    'reason' => $item['reason'], 'blockers' => EligibilityRules::blockers($definition),
+                    'pell_blockers' => ($definition['pell_review'] ?? null) === null ? []
+                        : PellReview::blockers($definition['pell_review'])];
                 $this->audit->record($actor, 'aid_eligibility.read', $id);
             }
             $this->actor($mode, expected: $actor);
@@ -428,6 +451,7 @@ final readonly class EligibilityService
             }
             $result = [
                 'id' => $id->value, 'version' => $old['version'] ?? 0, 'rules' => EligibilityRules::catalog($year),
+                'pell_rules' => PellReview::catalog($year),
                 'program' => $this->students->program(new EntityId($sources['pursuit']['program_id'])),
                 'period' => $this->ledger->records->term($period),
                 'sources' => $sources, 'today' => $this->clock->now()->format('Y-m-d'),
