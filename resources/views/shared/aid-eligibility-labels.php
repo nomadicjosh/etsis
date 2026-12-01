@@ -56,6 +56,60 @@ return [
     'rec_remove' => trans('Remove unsaved observation'),
     'rec_limit' => trans('At most twenty observations, including retained voids, can be reviewed in this workflow.'),
     'rec_remove_current' => trans('Remove the current payment evidence reconciliation; retain its history'),
+    'school_title' => trans('Institutional Pell correction review'),
+    'school_start' => trans('Review a school-error Pell correction'),
+    'school_withdraw' => trans('Withdraw the institutional correction review'),
+    'school_help' => trans(
+        'Use only when a qualified review confirms that the institution failed to follow Pell procedures ' .
+        'and caused this overpayment. Verify complete current coordinated annual calculations and today’s ' .
+        'payment evidence with the aid and business offices. Other responsibility grounds require a separate workflow.',
+    ),
+    'school_boundary' => trans(
+        'This recorded school-error finding creates no student Title IV debt, federal collection referral, ' .
+        'eligibility restriction or transcript hold. It moves no funds and submits nothing to COD. ' .
+        'Completion records reviewed external evidence for this term, not federal award-year closeout.',
+    ),
+    'school_action_required' => trans('School correction requires follow-up'),
+    'school_completion_recorded' => trans('School correction completion evidence recorded'),
+    'school_reviewed_on' => trans('School correction reviewed on'),
+    'school_discovered_on' => trans('Actual school-error overpayment discovery date'),
+    'school_reference' => trans('Private institutional-error determination reference'),
+    'school_overpayment' => trans('Reviewed school-responsible overpayment (USD)'),
+    'school_remaining' => trans('Observed amount still requiring correction (USD)'),
+    'school_completed' => trans('Institutional correction stage'),
+    'school_pending_choice' => trans('Follow-up remains; completion is not attested'),
+    'school_complete_choice' => trans('Record actual external correction completion'),
+    'school_completed_on' => trans('Actual cash and COD correction completion date'),
+    'school_completion_reference' => trans('Private complete cash and COD correction reference'),
+    'school_error_qualified' => trans(
+        'I confirmed with the responsible offices that the institution’s failure to follow applicable Pell ' .
+        'procedures caused the reviewed overpayment under 34 CFR 690.79(a)(2). I verified this specific ' .
+        'student, term, annual calculation and complete payment evidence; I did not infer ' .
+        'responsibility from a balance.',
+    ),
+    'school_completion_qualified' => trans(
+        'I verified actual completed restoration and accepted COD correction for the full school-error amount, ' .
+        'including matched allocations and any other required case actions. No cash, COD or payment work ' .
+        'remains pending in this reviewed term. This is not institutional federal award-year closeout.',
+    ),
+    'school_qualified' => trans(
+        'I am authorized and qualified to record this institutional correction review. I verified the actual ' .
+        'cause, applicable requirements and evidence with the responsible offices. This action creates no ' .
+        'student Title IV debt, federal collection referral or adverse student action.',
+    ),
+    'school_withdraw_help' => trans(
+        'Withdraw a mistaken institutional correction review with a private reason. Original findings and ' .
+        'completion evidence remain in history. The annual calculations and payment observations are retained.',
+    ),
+    'school_withdraw_qualified' => trans(
+        'I am authorized to withdraw this institutional correction review. I verified the reason and ' .
+        'understand that its original evidence remains historical; withdrawal does not move ' .
+        'money or create a student debt.',
+    ),
+    'school_reset' => trans(
+        'A new payment evidence review or calculation removes the current institutional correction review. ' .
+        'Its earlier findings remain in history; reassess responsibility and completion against the new evidence.',
+    ),
     'title' => trans('Federal aid eligibility'),
     'help' => trans(
         'Review general eligibility evidence for one program pursuit, award year and term. ' .

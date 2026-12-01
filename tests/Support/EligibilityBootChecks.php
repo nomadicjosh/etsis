@@ -306,7 +306,6 @@ if (
     throw new RuntimeException('No-award route failed to preserve its private source-bound result.');
 }
 $eligibilityFixture->sap->sap->aid->asStaff();
-$eligibilityFixture->sap->sap->aid->asStaff();
 $paymentContext = $decode($read($base . $saved['id'] . '/payments/context/'));
 if ($paymentContext['version'] !== 10 || count(array_unique($paymentContext['entry_ids'])) !== 20) {
     throw new RuntimeException('Payment reconciliation context did not retain the genuine current zero case.');
@@ -339,6 +338,55 @@ if (
     throw new RuntimeException('Payment reconciliation routes exposed private financial evidence.');
 }
 $eligibilityFixture->sap->sap->aid->asStaff();
+$schoolContext = $decode($read($base . $saved['id'] . '/institutional-correction/context/'));
+if ($schoolContext['version'] !== 11) {
+    throw new RuntimeException('School-error context did not retain the genuine reviewed payment position.');
+}
+$schoolInput = ['id' => $saved['id'], 'version' => 11, 'student_id' => $student, 'kind' => 'review_pell_error',
+    'discovered_on' => '2026-12-20', 'reference' => 'FICTIONAL.PRIVATE.INSTITUTIONAL.ERROR',
+    'error_qualified' => true, 'qualified' => true, 'completed' => false, 'completed_on' => null,
+    'completion_reference' => null, 'completion_qualified' => false, 'reason' => 'Fictional school-error review.'];
+$schoolReview = $decode($teachingPost($base . 'review/', $schoolInput));
+$schoolPayload = $schoolInput + [
+    'operation_id' => $schoolReview['operation_id'], 'review_token' => $schoolReview['review_token'],
+];
+$schoolSaved = $decode($teachingPost($base . 'confirm/', $schoolPayload));
+if ($schoolSaved['version'] !== 12 || $decode($teachingPost($base . 'confirm/', $schoolPayload)) !== $schoolSaved) {
+    throw new RuntimeException('School-error route lost its original receipt.');
+}
+$completedReturn = array_replace($paymentObservation, ['id' => $paymentContext['entry_ids'][1], 'kind' => 'return',
+    'parent_id' => $paymentObservation['id'], 'source_reference' => 'FICTIONAL.PRIVATE.MATCHED.RETURN']);
+$refreshedPayments = array_replace($paymentInput, [
+    'version' => 12, 'entries' => [$paymentObservation, $completedReturn],
+    'pending' => false, 'pending_reference' => null]);
+$refreshedReview = $decode($teachingPost($base . 'review/', $refreshedPayments));
+$decode($teachingPost($base . 'confirm/', $refreshedPayments + [
+    'operation_id' => $refreshedReview['operation_id'], 'review_token' => $refreshedReview['review_token'],
+]));
+$schoolCompleted = array_replace($schoolInput, ['version' => 13, 'completed' => true, 'completed_on' => '2026-12-21',
+    'completion_reference' => 'FICTIONAL.PRIVATE.COMPLETED.CASH.COD', 'completion_qualified' => true]);
+$completedReview = $decode($teachingPost($base . 'review/', $schoolCompleted));
+$decode($teachingPost($base . 'confirm/', $schoolCompleted + [
+    'operation_id' => $completedReview['operation_id'], 'review_token' => $completedReview['review_token'],
+]));
+$eligibilityFixture->sap->sap->aid->asOwner();
+$schoolOwner = $decode($read('/portal/api/aid-eligibility/' . $saved['id'] . '/'));
+$encodedSchoolOwner = json_encode($schoolOwner, JSON_THROW_ON_ERROR);
+if (
+    $schoolOwner['summary']['pell_school_status'] !== 'completion_recorded' ||
+    str_contains($encodedSchoolOwner, 'PRIVATE') || str_contains($encodedSchoolOwner, 'institutional_correction') ||
+    str_contains($encodedSchoolOwner, 'remaining_minor') ||
+    $read($base . $saved['id'] . '/institutional-correction/context/')->getStatusCode() !== 403
+) {
+    throw new RuntimeException('School-error route exposed private financial responsibility evidence.');
+}
+$eligibilityFixture->sap->sap->aid->asStaff();
+$withdrawSchool = ['id' => $saved['id'], 'version' => 14, 'student_id' => $student,
+    'kind' => 'withdraw_pell_error', 'qualified' => true, 'reason' => 'Fictional mistaken review withdrawal.'];
+$withdrawReview = $decode($teachingPost($base . 'review/', $withdrawSchool));
+$decode($teachingPost($base . 'confirm/', $withdrawSchool + [
+    'operation_id' => $withdrawReview['operation_id'], 'review_token' => $withdrawReview['review_token'],
+]));
 $p = $sis->sql->one("sis_access_permissions", [
     "name" => \Domain\Aid\Service\EligibilityService::DECIDE,
 ]);

@@ -10,6 +10,7 @@ use Domain\Aid\ValueObject\EligibilityReviewId;
 use Domain\Aid\ValueObject\EligibilityRules;
 use Domain\Aid\ValueObject\PellRecalculation;
 use Domain\Aid\ValueObject\PellPaymentReconciliation;
+use Domain\Aid\ValueObject\PellInstitutionalCorrection;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
@@ -62,6 +63,11 @@ final readonly class EligibilityLedger
                 EligibilityRules::transition($before, $payload['definition']);
                 PellRecalculation::transition($before, $payload['definition'], $items[count($items) - 1] ?? null);
                 PellPaymentReconciliation::transition(
+                    $before,
+                    $payload['definition'],
+                    $items[count($items) - 1] ?? null
+                );
+                PellInstitutionalCorrection::transition(
                     $before,
                     $payload['definition'],
                     $items[count($items) - 1] ?? null

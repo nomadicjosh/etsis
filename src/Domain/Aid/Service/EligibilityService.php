@@ -12,6 +12,7 @@ use Domain\Aid\ValueObject\PellAnnualOutcome;
 use Domain\Aid\ValueObject\AttendanceCosts;
 use Domain\Aid\ValueObject\PellPaymentLimits;
 use Domain\Aid\ValueObject\PellPaymentReconciliation;
+use Domain\Aid\ValueObject\PellInstitutionalCorrection;
 use Domain\Aid\ValueObject\PellPriorTerms;
 use Domain\Aid\ValueObject\PellRecalculation;
 use Domain\Aid\ValueObject\PellReview;
@@ -110,6 +111,12 @@ final readonly class EligibilityService
 
     private function costWrite(array $definition, array $input, EntityId $actor): void
     {
+        if (
+            ($definition['pell_review']['institutional_correction'] ?? null) !== null ||
+            in_array($input['kind'] ?? null, ['review_pell_error', 'withdraw_pell_error'], true)
+        ) {
+            $this->schoolAccess($actor);
+        }
         if (($definition['pell_review']['cost_review'] ?? null) !== null || ($input['remove_pell_costs'] ?? false)) {
             $this->costAccess($actor, true);
         }
@@ -168,7 +175,7 @@ final readonly class EligibilityService
                 $pell['cost_review'] = PellCosts::create($pell['cost_review'], $input['year']);
             }
             $pell = ['rules' => PellReview::catalog($input['year']), ...$pell,
-                'recalculation' => null, 'payment_reconciliation' => null];
+                'recalculation' => null, 'payment_reconciliation' => null, 'institutional_correction' => null];
         }
         $rules = EligibilityRules::catalog($input['year']);
         $sources = $this->sources->capture($input, $scope);
@@ -231,6 +238,9 @@ final readonly class EligibilityService
         }
         $this->costAccess($actor, true);
         $before = $record['definition'];
+        if (($before['pell_review']['institutional_correction'] ?? null) !== null) {
+            $this->schoolAccess($actor);
+        }
         $this->binding($before, $scope);
         $budget ??= EligibilitySources::budget();
         $this->sources->verify($before, $budget);
@@ -262,14 +272,15 @@ final readonly class EligibilityService
         return $definition;
     }
 
-    private function paymentSources(array $definition, array $scope): void
+    private function paymentSources(array $definition, array $scope, ?HistoryReadBudget $budget = null): void
     {
+        $budget ??= EligibilitySources::budget();
         PellPaymentReconciliation::scope($definition);
-        $this->sources->verify($definition, EligibilitySources::budget());
+        $this->sources->verify($definition, $budget);
         $pell = $definition['pell_review'];
         $fact = $pell['recalculation'];
         $current = $this->sources->capture(['pursuit_id' => $definition['pursuit_id'], 'year' => $definition['year'],
-            'source_id' => $fact['isir']['id']], $scope)['isir'];
+            'source_id' => $fact['isir']['id']], $scope, $budget)['isir'];
         foreach (
             [
             [$current, $fact['isir']],
@@ -326,6 +337,86 @@ final readonly class EligibilityService
         });
     }
 
+    private function schoolAccess(EntityId $actor): void
+    {
+        $this->costAccess($actor, true);
+        if (
+            $this->access->requirePermission('sis:finance:post')->value !== $actor->value ||
+            !$this->roles->allows($actor->value, 'sis:finance:post')
+        ) {
+            throw new AccessDeniedException();
+        }
+    }
+
+    private function schoolSources(array $definition, array $scope): void
+    {
+        $budget = EligibilitySources::budget();
+        $this->paymentSources($definition, $scope, $budget);
+        PellInstitutionalCorrection::scope($definition);
+        if (
+            $definition['pell_review']['payment_reconciliation']['reviewed_on'] !== $this->clock->now()->format('Y-m-d')
+        ) {
+            throw new \InvalidArgumentException(trans('Refresh the complete payment evidence review today.'));
+        }
+        $inventory = $this->yearInventory(
+            new EntityId($definition['student_id']),
+            $definition['year'],
+            $scope,
+            $budget
+        );
+        if (!$this->yearCurrent($inventory, $scope)) {
+            throw new ConcurrentModificationException(trans('Coordinate all applicable annual calculations first.'));
+        }
+    }
+
+    private function schoolCorrection(array $record, array $input, array $scope, EntityId $actor): array
+    {
+        $this->schoolAccess($actor);
+        $this->binding($record['definition'], $scope);
+        $fact = null;
+        $today = $this->clock->now()->format('Y-m-d');
+        if ($today < $record['definition']['action_on']) {
+            throw new \InvalidArgumentException();
+        }
+        if ($input['kind'] === 'withdraw_pell_error') {
+            LedgerSchema::keys($input, ['kind', 'qualified']);
+            if (
+                $input['qualified'] !== true || $record['definition']['voided'] ||
+                ($record['definition']['pell_review']['institutional_correction'] ?? null) === null
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            $this->sources->verify($record['definition'], EligibilitySources::budget());
+        } else {
+            LedgerSchema::keys($input, ['kind', ...PellInstitutionalCorrection::INPUTS]);
+            $this->schoolSources($record['definition'], $scope);
+            $fact = PellInstitutionalCorrection::create(array_diff_key($input, ['kind' => true]), $record, $today);
+        }
+        $after = PellInstitutionalCorrection::apply($record['definition'], $fact, $today);
+        EligibilityRules::validate($after);
+        PellInstitutionalCorrection::transition(
+            $record['definition'],
+            $after,
+            $record['history'][$record['version'] - 1]
+        );
+        return $after;
+    }
+
+    public function schoolContext(EntityId $id): array
+    {
+        $actor = $this->actor(write: true);
+        $this->schoolAccess($actor);
+        return $this->transactions->run(function () use ($id, $actor): array {
+            $this->roles->lock();
+            $view = $this->show($id);
+            $scope = $this->scope(new EntityId($view['definition']['student_id']), 'staff', $actor);
+            $this->schoolSources($view['definition'], $scope);
+            $this->actor(write: true, expected: $actor);
+            $this->schoolAccess($actor);
+            return $view;
+        });
+    }
+
     private function proposal(
         ?EntityId $id,
         int $version,
@@ -349,6 +440,13 @@ final readonly class EligibilityService
             }
             $old = $this->ledger->load($id) ?? throw new RecordNotFoundException();
             $definition = $this->reconcile($old, $input, $scope, $actor);
+            $target = $id;
+        } elseif (in_array($input['kind'] ?? null, ['review_pell_error', 'withdraw_pell_error'], true)) {
+            if ($id === null) {
+                throw new \InvalidArgumentException();
+            }
+            $old = $this->ledger->load($id) ?? throw new RecordNotFoundException();
+            $definition = $this->schoolCorrection($old, $input, $scope, $actor);
             $target = $id;
         } elseif (($input['kind'] ?? null) === 'void') {
             LedgerSchema::keys($input, ['kind', 'owner_message']);
@@ -429,6 +527,9 @@ final readonly class EligibilityService
                     'Explicitly confirm removal of the annual Pell cost review.'
                 ));
             }
+        }
+        if (($old['definition']['pell_review']['institutional_correction'] ?? null) !== null) {
+            $this->schoolAccess($actor);
         }
         $this->costWrite($definition, $input, $actor);
         if (($old['version'] ?? 0) !== $version || $version < 0 || $version >= 64) {
@@ -525,6 +626,10 @@ final readonly class EligibilityService
                 );
                 $this->actor(write: true, expected: $actor);
                 $this->costWrite($item['definition'], $input, $actor);
+                $previousPell = $current['history'][$version - 1]['definition']['pell_review'] ?? null;
+                if (($previousPell['institutional_correction'] ?? null) !== null) {
+                    $this->schoolAccess($actor);
+                }
                 if (($current['history'][$version - 1]['definition']['pell_review']['cost_review'] ?? null) !== null) {
                     $this->costAccess($actor, true);
                 }
@@ -582,6 +687,11 @@ final readonly class EligibilityService
                 if (LedgerSchema::hash($fresh) !== LedgerSchema::hash($proposal['definition'])) {
                     throw new ConcurrentModificationException();
                 }
+            } elseif (in_array($input['kind'], ['review_pell_error', 'withdraw_pell_error'], true)) {
+                $fresh = $this->schoolCorrection($current, $input, $scope, $actor);
+                if (LedgerSchema::hash($fresh) !== LedgerSchema::hash($proposal['definition'])) {
+                    throw new ConcurrentModificationException();
+                }
             } elseif ($input['kind'] === 'review') {
                 $fresh = $this->definition($input, $this->scope($student, 'staff', $actor));
                 if (LedgerSchema::hash($fresh) !== LedgerSchema::hash($proposal['definition'])) {
@@ -593,6 +703,9 @@ final readonly class EligibilityService
                 $this->sources->verify($after['definition'], EligibilitySources::budget());
             }
             $this->costWrite($proposal['definition'], $input, $actor);
+            if (($current['definition']['pell_review']['institutional_correction'] ?? null) !== null) {
+                $this->schoolAccess($actor);
+            }
             if (($current['definition']['pell_review']['cost_review'] ?? null) !== null) {
                 $this->costAccess($actor, true);
             }
@@ -827,6 +940,10 @@ final readonly class EligibilityService
                     throw new AccessDeniedException();
                 }
                 $this->sources->verify($accepted['definition'], $budget);
+                $precedingPell = $case['history'][$accepted['version'] - 2]['definition']['pell_review'] ?? null;
+                if (($precedingPell['institutional_correction'] ?? null) !== null) {
+                    $this->schoolAccess($actor);
+                }
                 $items[] = ['id' => $id, 'version' => $accepted['version'] - 1,
                     'definition' => $accepted['definition'], 'basis_hash' => $accepted['basis_hash'],
                     'input_hash' => $accepted['input_hash']];
@@ -998,6 +1115,11 @@ final readonly class EligibilityService
             'year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on',
         ]));
         $summary['pell_outcome'] = $definition['pell_review']['outcome'] ?? null;
+        $school = $definition['pell_review']['institutional_correction'] ?? null;
+        if ($school !== null) {
+            $summary['pell_school_status'] = $school['result']['status'];
+            $summary['pell_school_reviewed_on'] = $school['reviewed_on'];
+        }
         $payment = $definition['pell_review']['payment_reconciliation'] ?? null;
         if ($payment !== null) {
             $summary['pell_payment_status'] = $payment['result']['status'];
@@ -1063,7 +1185,8 @@ final readonly class EligibilityService
                             $result['definition']['pell_review']['term_review'],
                             $result['definition']['pell_review']['payment_review'],
                             $result['definition']['pell_review']['recalculation'],
-                            $result['definition']['pell_review']['payment_reconciliation']
+                            $result['definition']['pell_review']['payment_reconciliation'],
+                            $result['definition']['pell_review']['institutional_correction']
                         );
                         $result['cost_restricted'] = true;
                     }

@@ -21,7 +21,7 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
         pell_rules: { year: 2026, edition: 'fictional-pell-edition', requirements: pellLabels },
         sources: { pursuit: { assignment_id: id(5), status: 'active' }, isir: { id: id(8), number: 1, version: 3, disposition: 'reviewed', intake_ready: true },
             sap: { outcome: 'satisfactory', version: 2, period, notice_pending: false, plan_required: false, plan_active: false } } };
-    const summary = d => ({ ...(d.pell_review?.payment_reconciliation ? { pell_payment_status: d.pell_review.payment_reconciliation.result.status, pell_payment_reviewed_on: d.pell_review.payment_reconciliation.reviewed_on } : {}), ...(d.pell_review?.recalculation?.annual_outcome ? { pell_calculation_outcome: d.pell_review.recalculation.annual_outcome.result.status } : {}), ...(d.pell_review?.recalculation ? { pell_recalculated_on: d.pell_review.recalculation.reviewed_on } : {}), pell_outcome: d.pell_review?.outcome ?? null, ...Object.fromEntries(['year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on'].map(k => [k, d[k]])) });
+    const summary = d => ({ ...(d.pell_review?.institutional_correction ? { pell_school_status: d.pell_review.institutional_correction.result.status, pell_school_reviewed_on: d.pell_review.institutional_correction.reviewed_on } : {}), ...(d.pell_review?.payment_reconciliation ? { pell_payment_status: d.pell_review.payment_reconciliation.result.status, pell_payment_reviewed_on: d.pell_review.payment_reconciliation.reviewed_on } : {}), ...(d.pell_review?.recalculation?.annual_outcome ? { pell_calculation_outcome: d.pell_review.recalculation.annual_outcome.result.status } : {}), ...(d.pell_review?.recalculation ? { pell_recalculated_on: d.pell_review.recalculation.reviewed_on } : {}), pell_outcome: d.pell_review?.outcome ?? null, ...Object.fromEntries(['year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on'].map(k => [k, d[k]])) });
     function annualOutcome() {
         return { rules: { edition: 'fictional-annual-outcome-edition' }, result: {
             status: s.noAward ? 'no_award' : 'award', reason: s.noAward ? 'sai_ceiling' : null } };
@@ -33,6 +33,16 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
                 scheduled_display_minor: s.noAward ? 0 : 639500 } };
     }
     function definition(data) {
+        if (data.kind === 'withdraw_pell_error') return { ...s.record.definition, pell_review: { ...s.record.definition.pell_review, institutional_correction: null } };
+        if (data.kind === 'review_pell_error') {
+            const payment = s.record.definition.pell_review.payment_reconciliation.result;
+            const fact = { discovered_on: data.discovered_on, reference: data.reference, reviewed_on: '2026-12-21',
+                completed: data.completed, completed_on: data.completed_on, completion_reference: data.completion_reference,
+                rules: { edition: 'fictional-reviewed-school-error-edition' }, result: { responsibility: 'institution',
+                    status: data.completed ? 'completion_recorded' : 'action_required', overpayment_minor: payment.gross_minor,
+                    returned_minor: payment.returned_minor, remaining_minor: payment.net_minor, student_title_iv_debt: false } };
+            return { ...s.record.definition, pell_review: { ...s.record.definition.pell_review, institutional_correction: fact } };
+        }
         if (data.kind === 'reconcile_pell') {
             const entries = data.entries.map(row => ({ ...row, voided_on: row.voided ? '2026-12-21' : null }));
             const active = entries.filter(row => !row.voided), gross = active.filter(row => row.kind === 'payment').reduce((n, row) => n + row.amount_minor, 0);
@@ -40,11 +50,11 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
             const fact = { entries, pending: data.pending, pending_reference: data.pending_reference, reference: data.reference,
                 reviewed_on: '2026-12-21', result: { gross_minor: gross, returned_minor: returned, net_minor: gross - returned,
                     status: gross === returned && !data.pending ? 'net_zero' : 'follow_up' } };
-            return { ...s.record.definition, pell_review: { ...s.record.definition.pell_review, payment_reconciliation: fact } };
+            return { ...s.record.definition, pell_review: { ...s.record.definition.pell_review, payment_reconciliation: fact, institutional_correction: null } };
         }
         if (data.kind === 'recalculate_pell') {
             const original = s.record.definition, pell = original.pell_review;
-            return { ...original, action_on: '2026-12-21', pell_review: { ...pell, payment_review: null, payment_reconciliation: null,
+            return { ...original, action_on: '2026-12-21', pell_review: { ...pell, payment_review: null, payment_reconciliation: null, institutional_correction: null,
                 recalculation: { reviewed_on: '2026-12-21', basis: { version: s.record.version },
                     annual_outcome: annualOutcome(), isir: { id: id(8), number: 2, version: 5 }, private_reference: 'FICTIONAL.PRIVATE.RECALCULATION' },
                 scheduled_review: revisedScheduled(pell),
@@ -207,6 +217,10 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
                         ], next_after: null };
                 } else result.items = kind === 'pursuits' ? [{ id: id(5), program, status: 'active' }]
                     : kind === 'terms' ? [period] : [{ id: id(8), year: 2026, number: 1, disposition: 'reviewed' }];
+            } else if (path.endsWith('/institutional-correction/context/')) {
+                if (s.denySchool) return route.fulfill({ status: 403, json: { error: 'Fictional denied financial review.' } });
+                if (s.schoolStale) return route.fulfill({ status: 409, json: { error: 'Fictional annual calculations need review.' } });
+                result = visible();
             } else if (path.endsWith('/payments/context/')) {
                 if (s.denyReconcile) return route.fulfill({ status: 403, json: { error: 'Fictional denied private evidence.' } });
                 result = { ...visible(), entry_ids: Array.from({ length: 20 }, (_, n) => id(100 + n + s.record.version * 20)) };
@@ -215,7 +229,7 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
                 if (s.late) await new Promise(resolve => setTimeout(resolve, 250));
                 s.proposal = definition(data); result = { proposal: { id: id(6), definition: s.proposal }, operation_id: id(++s.sequence), review_token: 'fictional-eligibility-proof' };
             } else if (path.endsWith('/confirm/')) {
-                if (s.denyReconcile) return route.fulfill({ status: 403, json: { error: 'Fictional denied private evidence.' } });
+                if (s.denyReconcile || s.denySchool) return route.fulfill({ status: 403, json: { error: 'Fictional denied private evidence.' } });
                 if (data.pell_payment_scope === 'reviewed_formula_one_terms' && (data.pell_payment_prior_reviews || []).some(row => row.version !== s.priorVersion)) return route.fulfill({ status: 409, json: { error: 'Fictional prior source changed.' } });
                 if (!s.accepted.has(data.operation_id)) {
                     save(s.proposal); s.accepted.set(data.operation_id, { id: id(6), version: s.record.version });
@@ -1098,4 +1112,102 @@ test('Pell payment evidence explicit removal is sent on a fresh review and denie
     await page.getByRole('button', { name: 'Reconcile external Pell payment evidence', exact: true }).click();
     await expect(page.getByLabel('Private complete-term payment evidence reference', { exact: true })).toHaveCount(0);
     expect(await page.locator('#record-drawer').innerText()).not.toContain('FICTIONAL.PRIVATE'); expect(s.errors).toEqual([]);
+});
+
+async function openSchoolCorrection(page, returned = false) {
+    const s = await openPaymentEvidence(page);
+    const payment = await addPaymentObservation(page), parent = await payment.locator('p').first().innerText();
+    if (returned) {
+        const row = await addPaymentObservation(page, 'return', parent);
+        await row.getByLabel('Actual amount (USD)', { exact: true }).fill('100.00');
+    }
+    await completePaymentEvidence(page); await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Review a school-error Pell correction', exact: true }).click();
+    await expect(page.getByLabel('Institutional correction stage', { exact: true })).toBeVisible();
+    return s;
+}
+const schoolQualification = page => page.getByLabel(/^I am authorized and qualified to record this institutional correction review/);
+const schoolCause = page => page.getByLabel(/^I confirmed with the responsible offices that the institution/);
+const schoolComplete = page => page.getByLabel(/^I verified actual completed restoration and accepted COD correction/);
+async function fillSchoolCorrection(page, complete = false) {
+    await page.getByLabel('Actual school-error overpayment discovery date', { exact: true }).fill('2026-12-19');
+    await page.getByLabel('Private institutional-error determination reference', { exact: true }).fill('FICTIONAL.PRIVATE.CONFIRMED.SCHOOL.ERROR');
+    await page.getByLabel('Institutional correction stage', { exact: true }).selectOption(complete ? 'complete' : 'pending');
+    if (complete) {
+        await page.getByLabel('Actual cash and COD correction completion date', { exact: true }).fill('2026-12-21');
+        await page.getByLabel('Private complete cash and COD correction reference', { exact: true }).fill('FICTIONAL.PRIVATE.CONFIRMED.CASH.COD');
+    }
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional qualified school-error finding.');
+    await schoolCause(page).check(); if (complete) await schoolComplete(page).check(); await schoolQualification(page).check();
+}
+
+test('Pell school-error review requires deliberate responsibility and stage, records follow-up and retries its exact receipt', async ({ page }) => {
+    const s = await openSchoolCorrection(page);
+    await expect(page.getByLabel('Institutional correction stage', { exact: true })).toHaveValue('');
+    await expect(schoolCause(page)).not.toBeChecked(); await fillSchoolCorrection(page);
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await expect(page.getByText('Reviewed school-responsible overpayment (USD): $100.00', { exact: true })).toBeVisible();
+    s.uncertain = true; await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Withdraw the institutional correction review', exact: true })).toBeVisible();
+    const requests = s.calls.filter(c => c.path.endsWith('/confirm/') && c.data.kind === 'review_pell_error');
+    expect(requests).toHaveLength(2); expect(requests[0].data).toEqual(requests[1].data); expect(requests[0].csrf).toBeTruthy();
+    expect(requests[0].data.completed).toBe(false); expect(requests[0].data.completed_on).toBeNull();
+    expect(s.record.definition.pell_review.institutional_correction.result.student_title_iv_debt).toBe(false);
+    expect(s.record.version).toBe(4); expect(s.errors).toEqual([]);
+});
+
+test('Pell school-error completion has separate evidence and qualification and withdrawal retains historical completion', async ({ page }) => {
+    const s = await openSchoolCorrection(page, true); await fillSchoolCorrection(page, true);
+    await schoolComplete(page).uncheck(); await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    expect(s.calls.filter(c => c.path.endsWith('/review/') && c.data.kind === 'review_pell_error')).toHaveLength(0);
+    await schoolComplete(page).check(); await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByText('School correction completion evidence recorded', { exact: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Withdraw the institutional correction review', exact: true }).click();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional mistaken correction review withdrawn.');
+    await page.getByLabel(/^I am authorized to withdraw this institutional correction review/).check();
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    expect(s.record.definition.pell_review.institutional_correction).toBeNull();
+    await page.getByRole('button', { name: /Review version 4/ }).click();
+    await expect(page.getByText('School correction completion evidence recorded', { exact: true }).first()).toBeVisible();
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell school-error changed drafts invalidate qualifications and denied confirmation clears private inputs', async ({ page }) => {
+    const s = await openSchoolCorrection(page); await fillSchoolCorrection(page); s.late = true;
+    const response = page.waitForResponse(r => r.url().endsWith('/review/'));
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByLabel('Private institutional-error determination reference', { exact: true }).fill('FICTIONAL.PRIVATE.CHANGED');
+    await response; await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await expect(schoolCause(page)).not.toBeChecked(); await expect(schoolQualification(page)).not.toBeChecked();
+    s.late = false; await schoolCause(page).check(); await schoolQualification(page).check();
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click(); s.denySchool = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByLabel('Private institutional-error determination reference', { exact: true })).toHaveCount(0);
+    expect(await page.locator('#record-drawer').innerText()).not.toContain('FICTIONAL.PRIVATE.CHANGED'); expect(s.errors).toEqual([]);
+});
+
+test('Pell school-error owner status is dated and withholds responsibility amounts, causes and controls', async ({ page }) => {
+    const s = await fixture(page, true, true, true, true, true, true, true, false, true, true);
+    s.record.summary.pell_school_status = 'action_required'; s.record.summary.pell_school_reviewed_on = '2026-12-20';
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    const drawer = page.locator('#campus-dialog');
+    await expect(drawer.getByText('School correction requires follow-up', { exact: true })).toBeVisible();
+    expect(await drawer.innerText()).toContain('School correction reviewed on: 2026-12-20');
+    expect(await drawer.innerText()).not.toContain('PRIVATE'); expect(await drawer.innerText()).not.toContain('school-responsible overpayment');
+    await expect(page.getByRole('button', { name: 'Review a school-error Pell correction', exact: true })).toHaveCount(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell school-error review and completion support narrow enlarged keyboard use and accessible labels', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await openSchoolCorrection(page, true);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' }); await fillSchoolCorrection(page, true);
+    await schoolQualification(page).uncheck(); await schoolQualification(page).focus();
+    await page.keyboard.press('Space'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toBeVisible();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true); expect(s.errors).toEqual([]);
 });

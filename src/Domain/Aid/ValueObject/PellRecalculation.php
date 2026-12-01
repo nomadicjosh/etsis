@@ -37,6 +37,7 @@ final class PellRecalculation
                 'result' => PellTermAward::calculate($term, $scheduled, $pell['cost_review'])],
             'payment_review' => null, 'recalculation' => $fact,
             ...(array_key_exists('payment_reconciliation', $pell) ? ['payment_reconciliation' => null] : []),
+            ...(array_key_exists('institutional_correction', $pell) ? ['institutional_correction' => null] : []),
         ]);
         return $after;
     }

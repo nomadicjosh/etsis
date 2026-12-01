@@ -72,6 +72,11 @@ final readonly class EligibilityController
         return $this->json($this->service->paymentContext(new EntityId($id)));
     }
 
+    public function schoolContext(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->json($this->service->schoolContext(new EntityId($id)));
+    }
+
     public function choices(ServerRequest $request): ResponseInterface
     {
         $fields = new FormInput($request->getQueryParams());
@@ -131,6 +136,22 @@ final readonly class EligibilityController
     private function values(FormInput $fields): array
     {
         $kind = $fields->text('kind', 20);
+        if ($kind === 'review_pell_error') {
+            if (!$fields->has('completed_on') || !$fields->has('completion_reference')) {
+                throw new \InvalidArgumentException();
+            }
+            return ['kind' => $kind, 'discovered_on' => $fields->text('discovered_on', 10),
+                'reference' => $fields->text('reference', 200),
+                'error_qualified' => $fields->requiredBoolean('error_qualified'),
+                'qualified' => $fields->requiredBoolean('qualified'),
+                'completed' => $fields->requiredBoolean('completed'),
+                'completed_on' => $fields->optionalText('completed_on', 10),
+                'completion_reference' => $fields->optionalText('completion_reference', 200),
+                'completion_qualified' => $fields->requiredBoolean('completion_qualified')];
+        }
+        if ($kind === 'withdraw_pell_error') {
+            return ['kind' => $kind, 'qualified' => $fields->requiredBoolean('qualified')];
+        }
         if ($kind === 'reconcile_pell') {
             $entries = [];
             foreach ($fields->requiredValues('entries', 20) as $raw) {

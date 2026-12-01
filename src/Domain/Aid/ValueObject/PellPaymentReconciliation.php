@@ -189,6 +189,9 @@ final class PellPaymentReconciliation
         $after = $before;
         $after['action_on'] = $fact['reviewed_on'];
         $after['pell_review']['payment_reconciliation'] = $fact;
+        if (array_key_exists('institutional_correction', $after['pell_review'])) {
+            $after['pell_review']['institutional_correction'] = null;
+        }
         return $after;
     }
 
@@ -197,6 +200,7 @@ final class PellPaymentReconciliation
         $expected = $before;
         $expected['action_on'] = $after['action_on'];
         unset($expected['pell_review']['payment_reconciliation'], $after['pell_review']['payment_reconciliation']);
+        unset($expected['pell_review']['institutional_correction'], $after['pell_review']['institutional_correction']);
         return LedgerSchema::hash($expected) === LedgerSchema::hash($after);
     }
 
@@ -223,6 +227,9 @@ final class PellPaymentReconciliation
     {
         $fact = $after['pell_review']['payment_reconciliation'] ?? null;
         if ($fact === null || $after['voided']) {
+            return;
+        }
+        if ($before !== null && PellInstitutionalCorrection::onlyCorrectionChanged($before, $after)) {
             return;
         }
         if (

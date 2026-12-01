@@ -38,6 +38,7 @@ window.createAidEligibility = function (ui) {
             text(`${L.reviewed_on}: ${d.reviewed_on}`),
             ...((d.pell_recalculated_on || d.pell_review?.recalculation) ? [text(`${L.pell_recalculated_on}: ${d.pell_recalculated_on || d.pell_review.recalculation.reviewed_on}`)] : []), ...(d.voided ? [text(`${L.action_on}: ${d.action_on}`)] : []),
             ...((d.pell_payment_status || d.pell_review?.payment_reconciliation) ? [text(L[`rec_${d.pell_payment_status || d.pell_review.payment_reconciliation.result.status}`]), text(`${L.rec_reviewed_on}: ${d.pell_payment_reviewed_on || d.pell_review.payment_reconciliation.reviewed_on}`), text(L.rec_dated), text(L.rec_boundary)] : []),
+            ...((d.pell_school_status || d.pell_review?.institutional_correction) ? [text(L[`school_${d.pell_school_status || d.pell_review.institutional_correction.result.status}`]), text(`${L.school_reviewed_on}: ${d.pell_school_reviewed_on || d.pell_review.institutional_correction.reviewed_on}`), text(L.rec_dated), text(L.school_boundary)] : []),
             text(d.owner_message), text(pell ? L[d.voided ? 'pell_voided' : `pell_${pell}`] : L.pell_absent));
     }
     function evidence(d) {
@@ -75,6 +76,7 @@ window.createAidEligibility = function (ui) {
             text(`${L.pell_leu}: ${percentage(d.pell_review.leu_milli)}`))] : []));
     }
     const canCosts = () => ui.staff && ['sis:aid:costs:read', 'sis:finance:read', 'sis:aid:costs:assign'].every(p => ui.can(p));
+    const canSchool = () => canDecide() && canCosts() && ui.can('sis:finance:post');
     const usd = minor => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(minor / 100);
     function minor(value) {
         if (!/^(0|[1-9][0-9]{0,5})(?:\.[0-9]{1,2})?$/.test(value)) throw new Error(L.pell_cost_amount_error);
@@ -380,15 +382,17 @@ window.createAidEligibility = function (ui) {
         if (!latest) body.append(alert(L.historical), button(L.back_current, again, 'arrow-left'));
         else body.append(alert(r.summary.pell_recalculated_on ? L.recalculation_saved : r.sources_current ? L.current : L.changed, r.sources_current ? 'success' : 'warning'));
         if (ui.staff) {
-            body.append(reconciliationDetails(r.definition.pell_review?.payment_reconciliation), recalculationDetails(r.definition.pell_review?.recalculation), evidence(r.definition), findings(r.definition), costDetails(r.definition.pell_review?.cost_review), scheduledDetails(r.definition.pell_review?.scheduled_review), termDetails(r.definition.pell_review?.term_review), paymentDetails(r.definition.pell_review?.payment_review), card(L.reason, text(r.reason)));
+            body.append(schoolDetails(r.definition.pell_review?.institutional_correction), reconciliationDetails(r.definition.pell_review?.payment_reconciliation), recalculationDetails(r.definition.pell_review?.recalculation), evidence(r.definition), findings(r.definition), costDetails(r.definition.pell_review?.cost_review), scheduledDetails(r.definition.pell_review?.scheduled_review), termDetails(r.definition.pell_review?.term_review), paymentDetails(r.definition.pell_review?.payment_review), card(L.reason, text(r.reason)));
             if (r.pell_blockers?.length) body.append(card(L.pell_follow_up, ...r.pell_blockers.map(k => text(L.pell_checks[k]))));
             if (r.blockers.length) body.append(card(L.blockers, ...r.blockers.map(k => text(L[`block_${k}`] || L.checks[k]))));
-            if (latest && canDecide() && !r.cost_restricted && (!r.definition.pell_review?.cost_review || canCosts())) {
+            if (latest && canDecide() && !r.cost_restricted && (!r.definition.pell_review?.institutional_correction || canSchool()) && (!r.definition.pell_review?.cost_review || canCosts())) {
                 body.append(button(L.revise, () => setup(student, again, r, [r.definition.year]), 'pencil-square'));
                 if (!r.summary.voided && r.summary.outcome === 'clear' && r.definition.pell_review?.outcome === 'clear' && r.definition.pell_review?.term_review && canCosts()) {
                     body.append(button(L.recalculate_pell, () => edit(student, again, r, null, false, true), 'calculator'));
                 }
                 if (!r.summary.voided && r.summary.pell_calculation_outcome === 'no_award' && canCosts()) body.append(button(L.rec_start, () => reconcileEditor(id, student, again), 'journal-check'));
+                if (!r.summary.voided && canSchool() && r.definition.pell_review?.payment_reconciliation?.result.gross_minor > 0) body.append(button(L.school_start, () => schoolEditor(id, student, again), 'clipboard-check'));
+                if (!r.summary.voided && canSchool() && r.definition.pell_review?.institutional_correction) body.append(button(L.school_withdraw, () => schoolEditor(id, student, again, r), 'x-circle'));
                 if (!r.summary.voided) body.append(button(L.void, () => edit(student, again, r, null, true), 'x-circle'));
             }
         }
@@ -412,6 +416,95 @@ window.createAidEligibility = function (ui) {
         parent.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label text-break' }, label), control));
         return control;
     }
+    function schoolDetails(c) {
+        if (!c) return node('div');
+        return card(L.school_title, alert(L[`school_${c.result.status}`], c.result.status === 'action_required' ? 'warning' : 'info'),
+            text(`${L.school_reviewed_on}: ${c.reviewed_on}`), text(L.rec_dated), text(L.school_boundary),
+            text(`${L.school_discovered_on}: ${c.discovered_on}`), text(`${L.school_reference}: ${c.reference}`),
+            text(`${L.school_overpayment}: ${usd(c.result.overpayment_minor)}`),
+            text(`${L.rec_returned}: ${usd(c.result.returned_minor)}`), text(`${L.school_remaining}: ${usd(c.result.remaining_minor)}`),
+            ...(c.completed ? [text(`${L.school_completed_on}: ${c.completed_on}`),
+                text(`${L.school_completion_reference}: ${c.completion_reference}`)] : []),
+            text(`${L.rule_edition}: ${c.rules.edition}`));
+    }
+    async function schoolEditor(id, student, back, old = null) {
+        const body = open(back), withdrawn = Boolean(old);
+        const context = old || await call(body, `${encodeURIComponent(id)}/institutional-correction/context/`);
+        if (!body.isConnected) return;
+        const form = node('form'); body.append(summary(context.summary), alert(L.school_boundary), form);
+        const values = {};
+        if (withdrawn) form.append(alert(L.school_withdraw_help));
+        else {
+            form.append(alert(L.school_help), reconciliationDetails(context.definition.pell_review.payment_reconciliation));
+            values.discovered_on = field(form, L.school_discovered_on, context.definition.pell_review.institutional_correction?.discovered_on || '', 'date');
+            values.discovered_on.max = context.today;
+            values.reference = field(form, L.school_reference, '', 'text', 200);
+            values.stage = select(form, L.school_completed, [{ value: 'pending', label: L.school_pending_choice },
+                { value: 'complete', label: L.school_complete_choice }]);
+            values.completed_on = field(form, L.school_completed_on, '', 'date'); values.completed_on.max = context.today;
+            values.completion_reference = field(form, L.school_completion_reference, '', 'text', 200);
+            values.completion_qualified = checkbox(form, L.school_completion_qualified);
+            values.error_qualified = checkbox(form, L.school_error_qualified); values.error_qualified.required = true;
+        }
+        const reason = field(form, L.reason, '', 'textarea');
+        values.qualified = checkbox(form, withdrawn ? L.school_withdraw_qualified : L.school_qualified); values.qualified.required = true;
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary mb-3' }, L.review); form.append(submit);
+        const review = node('div', { 'aria-live': 'polite', tabIndex: -1 }); body.append(review);
+        const restore = () => {
+            if (withdrawn) return;
+            const complete = values.stage.value === 'complete';
+            for (const key of ['completed_on', 'completion_reference', 'completion_qualified']) {
+                const control = values[key]; control.disabled = !complete; control.required = complete;
+                control.parentElement.hidden = !complete;
+            }
+        };
+        let generation = 0;
+        const invalidate = event => {
+            ++generation; review.replaceChildren();
+            if (![values.qualified, values.error_qualified, values.completion_qualified].includes(event?.target)) {
+                for (const key of ['qualified', 'error_qualified', 'completion_qualified']) if (values[key]) values[key].checked = false;
+            }
+        };
+        values.stage?.addEventListener('change', restore); restore();
+        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
+        form.addEventListener('submit', event => {
+            event.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const current = ++generation, completed = values.stage?.value === 'complete';
+                const draft = { id, version: context.version, student_id: student,
+                    kind: withdrawn ? 'withdraw_pell_error' : 'review_pell_error', reason: reason.value, qualified: values.qualified.checked,
+                    ...(withdrawn ? {} : { discovered_on: values.discovered_on.value, reference: values.reference.value,
+                        error_qualified: values.error_qualified.checked, completed,
+                        completed_on: completed ? values.completed_on.value : null,
+                        completion_reference: completed ? values.completion_reference.value : null,
+                        completion_qualified: completed && values.completion_qualified.checked }) };
+                review.replaceChildren();
+                const r = await call(body, 'review/', 'POST', draft);
+                if (!body.isConnected || generation !== current) return;
+                const payload = { ...draft, operation_id: r.operation_id, review_token: r.review_token };
+                const freeze = disabled => { for (const control of form.elements) control.disabled = disabled; if (!disabled) restore(); };
+                const confirm = async () => {
+                    if (current !== generation) return;
+                    freeze(true);
+                    try {
+                        const saved = await call(body, 'confirm/', 'POST', payload);
+                        if (body.isConnected) await show(saved.id, student, back);
+                    } catch (error) {
+                        if (body.isConnected && current === generation && ![401, 403].includes(error.status)) {
+                            if (!error.status || error.status >= 500) review.replaceChildren(alert(L.uncertain, 'warning'),
+                                button(L.retry, confirm, 'arrow-clockwise'), button(L.check_saved, () => show(id, student, back), 'eye'));
+                            else { freeze(false); invalidate(); }
+                        }
+                        throw error;
+                    }
+                };
+                review.replaceChildren(alert(withdrawn ? L.school_withdraw_help : L.confirm_help),
+                    schoolDetails(r.proposal.definition.pell_review?.institutional_correction), card(L.reason, text(draft.reason)),
+                    button(L.confirm, confirm, 'check2-circle'), button(L.revise_draft, () => { invalidate(); freeze(false); submit.focus(); }, 'pencil'));
+                review.focus();
+            }, submit);
+        });
+    }
     function reconciliationDetails(c) {
         if (!c) return node('div');
         return card(L.rec_title, alert(L[`rec_${c.result.status}`], c.result.status === 'net_zero' ? 'info' : 'warning'),
@@ -433,7 +526,7 @@ window.createAidEligibility = function (ui) {
         const form = node('form'); body.append(alert(L.rec_help), summary(context.summary), form);
         const rowsBox = node('div'), rows = [], available = [...context.entry_ids];
         const old = context.definition.pell_review.payment_reconciliation;
-        form.append(alert(L.rec_boundary), rowsBox);
+        form.append(alert(L.rec_boundary), alert(L.school_reset), rowsBox);
         const add = button(L.rec_add, () => addRow(), 'plus-circle'); form.append(add, text(L.rec_limit));
         const noneBox = node('div'), none = checkbox(noneBox, L.rec_none); form.append(noneBox);
         const pending = select(form, L.rec_pending, [{ value: 'yes', label: L.rec_pending_yes }, { value: 'no', label: L.rec_pending_no }]);

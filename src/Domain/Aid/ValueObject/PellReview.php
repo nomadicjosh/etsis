@@ -71,7 +71,11 @@ final class PellReview
             ...(array_key_exists('term_review', $review) ? ['term_review'] : []),
             ...(array_key_exists('payment_review', $review) ? ['payment_review'] : []),
             ...(array_key_exists('payment_reconciliation', $review) ? ['payment_reconciliation'] : []),
+            ...(array_key_exists('institutional_correction', $review) ? ['institutional_correction'] : []),
             ...(array_key_exists('recalculation', $review) ? ['recalculation'] : [])]);
+        if (($review['institutional_correction'] ?? null) !== null) {
+            PellInstitutionalCorrection::validate($review['institutional_correction'], $general);
+        }
         if (($review['payment_reconciliation'] ?? null) !== null) {
             PellPaymentReconciliation::validate($review['payment_reconciliation'], $general);
         }
