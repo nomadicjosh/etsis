@@ -383,6 +383,18 @@ return [
     'year_excluded_no_pell' => trans('Excluded: no recorded Pell review; verify actual applicability'),
     'year_blocked' => trans('Blocked: resolve the incomplete or unsupported Pell case first'),
     'year_no_cases' => trans('No supported recorded Pell terms are available for this year.'),
+    'pell_no_award' => trans('No Pell award in the revised annual calculation'),
+    'pell_award_supported' => trans('Annual inputs support the reviewed award calculation'),
+    'scheduled_no_award' => trans('No Scheduled Award is supported by these reviewed annual inputs.'),
+    'annual_sai_ceiling' => trans('The ordinary SAI reaches twice the published maximum Pell amount.'),
+    'annual_below_minimum' => trans(
+        'The calculated amount is below the published minimum before rounding, with no maximum or minimum indicator.'
+    ),
+    'pell_no_award_help' => trans(
+        'The revised annual inputs support no Pell award in this reviewed financial scope. Original ' .
+        'eligibility findings remain historical facts. Reconcile any actual payments separately; this ' .
+        'result does not calculate a debt, issue a return or authorize funding.',
+    ),
     'year_current' => trans(
         'The saved coordinated calculations match this recorded inventory, ISIR and calculation rules. ' .
         'This does not verify unrecorded external changes or refresh eligibility for funding.',

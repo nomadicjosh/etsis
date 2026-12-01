@@ -43,6 +43,11 @@ final class PellPaymentLimitsTest extends TestCase
         self::fail('Invalid payment-limit inputs succeeded.');
     }
 
+    public function testAZeroScheduledBasisCannotProduceAPaymentCeiling(): void
+    {
+        $this->reject(fn() => $this->calculate($this->input(), $this->pell(scheduled: '0')));
+    }
+
     public function testActualPercentagePreservesSevenDecimalsAndRejectsRoundingOrNondecimalInput(): void
     {
         self::assertSame(999999999, PellPaymentLimits::percentage('99.9999999'));

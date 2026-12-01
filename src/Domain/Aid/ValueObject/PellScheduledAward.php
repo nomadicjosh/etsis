@@ -29,7 +29,7 @@ final class PellScheduledAward
         return isset($transaction['pell']) ? ['sai' => $transaction['sai'], 'pell' => $transaction['pell']] : null;
     }
 
-    public static function calculate(array $rules, array $source, array $cost): array
+    public static function validateInputs(array $rules, array $source): void
     {
         LedgerSchema::keys($rules, ['year', 'edition', 'maximum_minor', 'minimum_minor', 'reference']);
         AttendanceCosts::text($rules['edition'], 100);
@@ -49,11 +49,23 @@ final class PellScheduledAward
         $flags = $source['pell'];
         if (
             !is_int($sai) || $sai < -1500 || $sai > 999999 ||
-            $flags['version'] !== '1' || $flags['eligible'] !== 'Y'
+            $flags['version'] !== '1'
         ) {
             throw new \InvalidArgumentException(trans(
-                'Use an eligible, current-format ISIR with actual Pell indicators.'
+                'Use a current-format ISIR with an actual numeric SAI and observed Pell indicators.'
             ));
+        }
+    }
+
+    public static function annualBasis(array $rules, array $source): array
+    {
+        self::validateInputs($rules, $source);
+        $flags = $source['pell'];
+        $sai = $source['sai'];
+        $maximum = $rules['maximum_minor'];
+        $minimum = $rules['minimum_minor'];
+        if ($flags['eligible'] !== 'Y') {
+            throw new \InvalidArgumentException(trans('Use an eligible ISIR for an initial Scheduled Award.'));
         }
         $special = in_array($flags['iasg'], ['1', '2'], true) || in_array($flags['cfh'], ['1', '2'], true);
         if (!$special && $sai * 100 >= $maximum * 2) {
@@ -76,6 +88,14 @@ final class PellScheduledAward
                 'The retained indicators and SAI do not support a Scheduled Award.'
             ));
         }
+        return ['route' => $route, 'basis_minor' => $basis];
+    }
+
+    public static function calculate(array $rules, array $source, array $cost): array
+    {
+        $annual = self::annualBasis($rules, $source);
+        $route = $annual['route'];
+        $basis = $annual['basis_minor'];
         $coa = BigRational::ofFraction($cost['result']['annual_numerator'], $cost['result']['annual_denominator']);
         $amount = $coa->compareTo($basis) < 0 ? $coa : BigRational::of($basis);
         return ['route' => $route, 'basis_minor' => $basis, 'coa_limited' => $coa->compareTo($basis) < 0,
@@ -103,15 +123,17 @@ final class PellScheduledAward
     {
         LedgerSchema::keys($review, ['rules', 'source', 'qualified', 'result']);
         $pell = $general['pell_review'];
+        if (($pell['cost_review'] ?? null) === null) {
+            throw new \InvalidArgumentException(trans('Retain the qualified annual Pell cost calculation.'));
+        }
+        $annual = $pell['recalculation']['annual_outcome'] ?? null;
+        $expected = $annual === null ? self::calculate($review['rules'], $review['source'], $pell['cost_review'])
+        : PellAnnualOutcome::scheduled($annual, $review['rules'], $review['source'], $pell['cost_review']);
         if (
             $review['qualified'] !== true || $review['rules']['year'] !== $general['year'] ||
             ($pell['cost_review'] ?? null) === null ||
             (!$general['voided'] && ($pell['outcome'] !== 'clear' || $general['outcome'] !== 'clear')) ||
-            LedgerSchema::hash($review['result']) !== LedgerSchema::hash(self::calculate(
-                $review['rules'],
-                $review['source'],
-                $pell['cost_review']
-            ))
+            LedgerSchema::hash($review['result']) !== LedgerSchema::hash($expected)
         ) {
             throw new \InvalidArgumentException(trans(
                 'Retain a qualified clear review and exact Scheduled Award basis.'

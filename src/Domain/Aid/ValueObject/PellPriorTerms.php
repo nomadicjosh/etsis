@@ -41,6 +41,15 @@ final class PellPriorTerms
             throw new \InvalidArgumentException(trans('Choose a clear prior review with a qualified Pell term basis.'));
         }
         $term = $pell['term_review'];
+        $amount = $pell['scheduled_review']['result'];
+        if (
+            BigRational::ofFraction($amount['scheduled_numerator'], $amount['scheduled_denominator'])
+            ->compareTo(0) <= 0
+        ) {
+            throw new \InvalidArgumentException(trans(
+                'A zero-award prior term requires separate payment reconciliation before it can be linked.'
+            ));
+        }
         return ['id' => $item['id'], 'version' => $item['version'], 'event_id' => $item['event_id'],
             'source_hash' => LedgerSchema::hash($d), 'period' => $d['period'],
             'term_role' => $term['term_role'], ...self::basis($pell),

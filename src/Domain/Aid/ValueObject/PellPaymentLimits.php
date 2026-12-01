@@ -116,6 +116,16 @@ final class PellPaymentLimits
 
     public static function calculate(array $input, array $rules, array $pell): array
     {
+        $scheduled = $pell['scheduled_review']['result'];
+        if (
+            BigRational::ofFraction($scheduled['scheduled_numerator'], $scheduled['scheduled_denominator'])
+            ->compareTo(0) <= 0
+        ) {
+            throw new \InvalidArgumentException(trans(
+                'A no-award calculation cannot authorize an additional-payment ceiling. ' .
+                'Reconcile actual payments first.'
+            ));
+        }
         LedgerSchema::keys($input, [...array_diff(self::INPUTS, ['prior_reviews']),
             ...(array_key_exists('prior_reviews', $input) ? ['prior_reviews'] : [])]);
         $linked = $input['scope'] === PellPriorTerms::SCOPE;

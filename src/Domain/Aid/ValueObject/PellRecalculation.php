@@ -24,12 +24,12 @@ final class PellRecalculation
         }
         $after = $before;
         $after['action_on'] = $fact['reviewed_on'];
-        $scheduled = ['rules' => $scheduledRules, 'source' => $fact['calculation_source'], 'qualified' => true,
-            'result' => PellScheduledAward::calculate(
-                $scheduledRules,
-                $fact['calculation_source'],
-                $pell['cost_review']
-            )];
+        $annual = $fact['annual_outcome'] ?? null;
+        $result = $annual === null
+        ? PellScheduledAward::calculate($scheduledRules, $fact['calculation_source'], $pell['cost_review'])
+        : PellAnnualOutcome::scheduled($annual, $scheduledRules, $fact['calculation_source'], $pell['cost_review']);
+        $scheduled = ['rules' => $scheduledRules, 'source' => $fact['calculation_source'],
+            'qualified' => true, 'result' => $result];
         $term = array_intersect_key($pell['term_review'], array_flip(PellTermAward::INPUTS));
         $after['pell_review'] = array_replace($pell, [
             'scheduled_review' => $scheduled,
@@ -43,7 +43,19 @@ final class PellRecalculation
     public static function validate(array $fact, array $general): void
     {
         LedgerSchema::keys($fact, ['reviewed_on', 'basis', 'isir', 'calculation_source', 'qualified',
-            ...(array_key_exists('year_review', $fact) ? ['year_review'] : [])]);
+            ...(array_key_exists('year_review', $fact) ? ['year_review'] : []),
+            ...(array_key_exists('annual_outcome', $fact) ? ['annual_outcome'] : [])]);
+        if (($fact['annual_outcome'] ?? null) !== null) {
+            if ($fact['annual_outcome']['rules']['reviewed_on'] > $fact['reviewed_on']) {
+                throw new \InvalidArgumentException();
+            }
+            PellAnnualOutcome::scheduled(
+                $fact['annual_outcome'],
+                $general['pell_review']['scheduled_review']['rules'],
+                $fact['calculation_source'],
+                $general['pell_review']['cost_review']
+            );
+        }
         if (($fact['year_review'] ?? null) !== null) {
             PellYearReview::validate($fact['year_review'], $fact['basis'], $general);
         }

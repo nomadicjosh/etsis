@@ -281,6 +281,31 @@ if (str_contains(json_encode($yearOwner, JSON_THROW_ON_ERROR), 'year_review')) {
     throw new RuntimeException('Award-year route exposed private review inventory.');
 }
 $eligibilityFixture->sap->sap->aid->asStaff();
+$noAwardSource = \Tests\Support\IsirFixture::source(3);
+$noAwardSource['sai'] = 14790;
+$noAwardSource['pell'] = ['eligible' => '', 'maximum' => '', 'minimum' => '',
+    'iasg' => '', 'cfh' => '', 'version' => '1'];
+$eligibilityFixture->isir->receive($noAwardSource);
+$eligibilityFixture->decide('reviewed', 'reviewed');
+$noAwardList = $decode($read($base . 'year/?' . http_build_query(['student_id' => $student, 'year' => 2026])));
+$noAwardInput = array_replace($yearInput, ['inventory_hash' => $noAwardList['inventory_hash'],
+    'anchor_id' => $noAwardList['anchor_id'], 'reference' => 'FICTIONAL.PRIVATE.NO.AWARD.INVENTORY']);
+$noAwardReview = $decode($teachingPost($base . 'year/review/', $noAwardInput));
+$decode($teachingPost($base . 'year/confirm/', $noAwardInput + [
+    'operation_id' => $noAwardReview['operation_id'], 'review_token' => $noAwardReview['review_token'],
+]));
+$eligibilityFixture->sap->sap->aid->asOwner();
+$noAwardOwner = $decode($read('/portal/api/aid-eligibility/' . $saved['id'] . '/'));
+if (
+    $noAwardOwner['summary']['pell_calculation_outcome'] !== 'no_award' ||
+    $noAwardOwner['pell_scheduled']['scheduled_display_minor'] !== 0 ||
+    $noAwardOwner['pell_term']['term_display_minor'] !== 0 ||
+    str_contains(json_encode($noAwardOwner, JSON_THROW_ON_ERROR), 'annual_outcome') ||
+    str_contains(json_encode($noAwardOwner, JSON_THROW_ON_ERROR), 'sai_ceiling')
+) {
+    throw new RuntimeException('No-award route failed to preserve its private source-bound result.');
+}
+$eligibilityFixture->sap->sap->aid->asStaff();
 $p = $sis->sql->one("sis_access_permissions", [
     "name" => \Domain\Aid\Service\EligibilityService::DECIDE,
 ]);

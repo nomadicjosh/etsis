@@ -30,7 +30,9 @@ window.createAidEligibility = function (ui) {
     }
     function summary(d) {
         const pell = d.pell_outcome ?? d.pell_review?.outcome;
-        return card(d.voided ? L.voided : L[d.outcome], text(`${d.program.code} · ${d.program.title}`),
+        const annual = d.pell_calculation_outcome ?? d.pell_review?.recalculation?.annual_outcome?.result?.status;
+        return card(d.voided ? L.voided : annual === 'no_award' ? L.pell_no_award : L[d.outcome],
+            ...(annual === 'no_award' ? [alert(L.pell_no_award_help, 'warning')] : []), text(`${d.program.code} · ${d.program.title}`),
             text(`${L.year}: ${d.year}–${String(d.year + 1).slice(-2)}`),
             text(`${L.term}: ${d.period.code} · ${d.period.starts_on} – ${d.period.ends_on}`),
             text(`${L.reviewed_on}: ${d.reviewed_on}`),
@@ -54,7 +56,10 @@ window.createAidEligibility = function (ui) {
     }
     function recalculationDetails(c) {
         if (!c) return node('div');
-        return card(L.recalculate_pell, text(L.recalculation_saved), text(`${L.pell_recalculated_on}: ${c.reviewed_on}`),
+        return card(L.recalculate_pell, text(L.recalculation_saved),
+            ...(c.annual_outcome ? [text(L[c.annual_outcome.result.status === 'no_award' ? 'pell_no_award' : 'pell_award_supported']),
+                ...(c.annual_outcome.result.reason ? [text(L[`annual_${c.annual_outcome.result.reason}`])] : []),
+                text(`${L.rule_edition}: ${c.annual_outcome.rules.edition}`)] : []), text(`${L.pell_recalculated_on}: ${c.reviewed_on}`),
             text(`${L.recalculation_basis}: ${c.basis.version}`),
             ...(c.year_review ? [text(`${L.year_period_count}: ${c.year_review.case_ids.length}`), text(`${L.year_reference}: ${c.year_review.reference}`)] : []),
             text(`${L.recalculation_isir}: ${c.isir.number} · ${L.version} ${c.isir.version}`));
@@ -185,7 +190,7 @@ window.createAidEligibility = function (ui) {
         const fillOptions = row => {
             const selected = row.selection.value;
             row.selection.replaceChildren(node('option', { value: '' }, L.choose),
-                ...[...candidates.entries()].map(([value, source]) => node('option', { value }, source.label)));
+                ...[...candidates.entries()].map(([value, source]) => node('option', { value, disabled: Boolean(source.noAward) }, source.label)));
             row.selection.value = selected;
         };
         const changed = () => panel.dispatchEvent(new Event('change', { bubbles: true }));
@@ -214,7 +219,8 @@ window.createAidEligibility = function (ui) {
                 if (item.id === options.context.id || item.pursuit_id !== options.context.sources.pursuit.assignment_id ||
                     item.summary.period.ends_on >= options.context.period.starts_on) continue;
                 const source = { id: item.id, version: item.version, period: item.summary.period };
-                candidates.set(key(source), { ...source, label: describe(source) }); ++matched;
+                const noAward = item.summary.pell_calculation_outcome === 'no_award';
+                candidates.set(key(source), { ...source, noAward, label: `${describe(source)}${noAward ? ` · ${L.pell_no_award}` : ''}` }); ++matched;
             }
             for (const row of rows) fillOptions(row);
             after = result.next_after;
@@ -427,6 +433,7 @@ window.createAidEligibility = function (ui) {
         for (const item of worklist.items) body.append(card(`${item.summary.period.code} · ${L.version} ${item.version}`,
             text(`${item.summary.program.code} · ${item.summary.period.starts_on} – ${item.summary.period.ends_on}`),
             text(L[`year_${item.status}`]),
+            ...(item.summary.pell_calculation_outcome === 'no_award' ? [alert(L.pell_no_award_help, 'warning')] : []),
             ...(item.summary.pell_recalculated_on ? [text(`${L.pell_recalculated_on}: ${item.summary.pell_recalculated_on}`)] : []),
             ...(item.scheduled_minor == null ? [] : [text(`${L.scheduled_title}: ${usd(item.scheduled_minor)}`)]),
             ...(item.term_minor == null ? [] : [text(`${L.pell_term_amount}: ${usd(item.term_minor)}`)]),
@@ -488,7 +495,10 @@ window.createAidEligibility = function (ui) {
                 };
                 const previews = r.proposal.items.map(item => {
                     const d = item.definition, previous = worklist.items.find(row => row.id === item.id);
+                    const annual = d.pell_review.recalculation?.annual_outcome;
                     return card(`${d.period.code} · ${L.version} ${item.version} → ${item.version + 1}`,
+                        ...(annual?.result.status === 'no_award' ? [alert(L.pell_no_award_help, 'warning'),
+                            text(L[`annual_${annual.result.reason}`]), text(`${L.rule_edition}: ${annual.rules.edition}`)] : []),
                         text(`${L.year_previous_term}: ${usd(previous.term_minor)}`),
                         scheduledDetails(d.pell_review.scheduled_review), termDetails(d.pell_review.term_review),
                         node('details', {}, node('summary', { class: 'mb-2' }, L.year_retained_evidence),

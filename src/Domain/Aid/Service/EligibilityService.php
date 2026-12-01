@@ -8,6 +8,7 @@ use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Aid\ValueObject\EligibilityRules;
 use Domain\Aid\ValueObject\PellCosts;
+use Domain\Aid\ValueObject\PellAnnualOutcome;
 use Domain\Aid\ValueObject\AttendanceCosts;
 use Domain\Aid\ValueObject\PellPaymentLimits;
 use Domain\Aid\ValueObject\PellPriorTerms;
@@ -240,10 +241,16 @@ final readonly class EligibilityService
         if ($fact['calculation_source'] === null) {
             throw new \InvalidArgumentException(trans('Choose a reviewed ISIR with actual Pell calculation inputs.'));
         }
+        $scheduledRules = PellScheduledAward::catalog($before['year']);
+        $fact['annual_outcome'] = PellAnnualOutcome::create(
+            $before['year'],
+            $scheduledRules,
+            $fact['calculation_source']
+        );
         $definition = PellRecalculation::apply(
             $before,
             $fact,
-            PellScheduledAward::catalog($before['year']),
+            $scheduledRules,
             PellTermAward::catalog($before['year'])
         );
         EligibilityRules::validate($definition);
@@ -585,6 +592,7 @@ final readonly class EligibilityService
             $record = $inventory['records'][$id];
             $d = $record['definition'];
             $c = $d['pell_review']['recalculation'] ?? null;
+            $annual = $c['annual_outcome'] ?? null;
             if (
                 $record['version'] !== $expected[$id]['version'] + 1 ||
                 LedgerSchema::hash($c['year_review'] ?? null) !== LedgerSchema::hash($manifest) ||
@@ -592,7 +600,9 @@ final readonly class EligibilityService
                 LedgerSchema::hash($d['pell_review']['scheduled_review']['rules']) !==
                     LedgerSchema::hash(PellScheduledAward::catalog($d['year'])) ||
                 LedgerSchema::hash($d['pell_review']['term_review']['rules']) !==
-                    LedgerSchema::hash(PellTermAward::catalog($d['year']))
+                    LedgerSchema::hash(PellTermAward::catalog($d['year'])) ||
+                ($annual !== null && LedgerSchema::hash($annual['rules']) !==
+                    LedgerSchema::hash(PellAnnualOutcome::catalog($d['year'])))
             ) {
                 return false;
             }
@@ -897,6 +907,10 @@ final readonly class EligibilityService
         $summary['pell_outcome'] = $definition['pell_review']['outcome'] ?? null;
         if (($definition['pell_review']['recalculation'] ?? null) !== null) {
             $summary['pell_recalculated_on'] = $definition['pell_review']['recalculation']['reviewed_on'];
+            $annual = $definition['pell_review']['recalculation']['annual_outcome'] ?? null;
+            if ($annual !== null) {
+                $summary['pell_calculation_outcome'] = $annual['result']['status'];
+            }
         }
         return $summary;
     }
