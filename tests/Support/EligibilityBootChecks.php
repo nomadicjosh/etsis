@@ -190,6 +190,19 @@ $paymentProposal = $decode($teachingPost($base . 'review/', $paymentInput));
 $decode($teachingPost($base . 'confirm/', array_replace($paymentInput, [
     'operation_id' => $paymentProposal['operation_id'], 'review_token' => $paymentProposal['review_token'],
 ])));
+$priorChoices = $decode($read($base . 'choices/?' . http_build_query([
+    'student_id' => $student, 'year' => 2026, 'kind' => 'prior_terms',
+])));
+if (str_contains(json_encode($priorChoices, JSON_THROW_ON_ERROR), 'paid_minor')) {
+    throw new RuntimeException('Prior choices exposed financial observations.');
+}
+$linkedInput = array_replace($paymentInput, ['version' => 6,
+    'pell_payment_scope' => 'reviewed_formula_one_terms', 'pell_payment_prior_reviews' => [],
+    'pell_payment_previous_periods' => null, 'pell_payment_previous_paid' => null]);
+$linkedProposal = $decode($teachingPost($base . 'review/', $linkedInput));
+$decode($teachingPost($base . 'confirm/', array_replace($linkedInput, [
+    'operation_id' => $linkedProposal['operation_id'], 'review_token' => $linkedProposal['review_token'],
+])));
 $eligibilityFixture->sap->sap->aid->asOwner();
 $owner = $decode($read("/portal/api/aid-eligibility/" . $saved["id"] . "/"));
 if (

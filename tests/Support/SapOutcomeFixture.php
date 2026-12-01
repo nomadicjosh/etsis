@@ -20,10 +20,13 @@ final class SapOutcomeFixture
     public SapOutcomeService $service;
     public EntityId $assessment;
     public EntityId $next;
-    public function __construct()
-    {
+    public function __construct(
+        ?SapAssessmentFixture $prepared = null,
+        ?array $assessment = null,
+        ?array $nextPeriod = null
+    ) {
         require_once __DIR__ . '/SapAssessmentFixture.php';
-        $this->sap = new SapAssessmentFixture();
+        $this->sap = $prepared ?? new SapAssessmentFixture();
         $s = $this->sap->aid->g->sis;
         foreach ([SapOutcomeService::DECIDE, SapOutcomeService::NOTIFY] as $name) {
             $p = $s->sql->one('sis_access_permissions', ['name' => $name]);
@@ -38,7 +41,7 @@ final class SapOutcomeFixture
             'student_instructions' => 'Fictional institution: contact the aid office ' .
                 'for recovery and appeal instructions.'];
         $this->sap->save($this->sap->policy, 1, null, $this->sap->input);
-        $m = $this->sap->assessment();
+        $m = $assessment ?? $this->sap->assessment();
         $m['policy_version'] = 2;
         $this->assessment = new EntityId($this->sap->save(null, 0, $this->sap->aid->student, $m)['id']);
         $this->next = EntityId::generate();
@@ -46,7 +49,8 @@ final class SapOutcomeFixture
             $s->sql->one('sis_terms', ['id' => $s->term->value]),
             ['id' => $this->next->value, 'code' => 'FICT.SPRING', 'starts_on' => '2027-01-05',
             'ends_on' => '2027-05-20',
-            'add_drop_ends_on' => '2027-01-20']
+            'add_drop_ends_on' => '2027-01-20'],
+            $nextPeriod ?? []
         ));
         $this->ledger = new SapOutcomeLedger(
             new SqlSapOutcomeRepository($s->sql),

@@ -21,12 +21,12 @@ final class SapAssessmentFixture
     public array $input;
     public EntityId $policy;
     public EntityId $pursuit;
-    public function __construct()
+    public function __construct(?\DateTimeImmutable $now = null)
     {
         require_once __DIR__ . '/AidFixture.php';
         $this->aid = new AidFixture();
         $s = $this->aid->g->sis;
-        $s->clock->time = new \DateTimeImmutable('2026-12-21T12:00:00Z');
+        $s->clock->time = $now ?? new \DateTimeImmutable('2026-12-21T12:00:00Z');
         foreach ([SapAssessmentService::READ, SapAssessmentService::MANAGE, SapAssessmentService::EVALUATE] as $name) {
             $p = $s->sql->one('sis_access_permissions', ['name' => $name]);
             $this->aid->g->roles->assign(GrantKind::UserPermission, $s->access->actor, new EntityId($p['id']), true);

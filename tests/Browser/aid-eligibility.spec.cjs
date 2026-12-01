@@ -7,8 +7,8 @@ const id = n => String(n).padStart(26, '0');
 const pellCodes = ['pell_program', 'pell_isir', 'pell_enrollment', 'pell_costs', 'pell_lifetime', 'pell_coordination', 'pell_other'];
 const pellLabels = Object.fromEntries(pellCodes.map(code => [code, ({ pell_program: 'Pell program qualification', pell_isir: 'Pell ISIR qualification', pell_enrollment: 'Pell enrollment qualification', pell_costs: 'Pell cost qualification', pell_lifetime: 'Current COD lifetime use', pell_coordination: 'Pell coordination qualification', pell_other: 'Other Pell qualifications' })[code]]));
 const codes = ['institution_program', 'education', 'citizenship', 'identity', 'aid_history', 'certifications', 'sap_qualification', 'other_conditions'];
-async function fixture(page, owner = false, seeded = false, pellSeed = false, costSeed = false, scheduledSeed = false, termSeed = false, paymentSeed = false) {
-    const s = { calls: [], errors: [], record: null, uncertain: false, changed: false, late: false, sequence: 10, accepted: new Map() };
+async function fixture(page, owner = false, seeded = false, pellSeed = false, costSeed = false, scheduledSeed = false, termSeed = false, paymentSeed = false, priorSeed = false) {
+    const s = { calls: [], errors: [], record: null, uncertain: false, changed: false, late: false, sequence: 10, accepted: new Map(), priorVersion: 1, paginatePrior: false };
     const program = { id: id(2), code: 'FICT.UG', title: 'Fictional undergraduate program' };
     const period = { id: id(7), code: 'FICT.SPRING', starts_on: '2027-01-05', ends_on: '2027-05-20' };
     const student = { id: id(1), primary_program_id: program.id, name: 'Alex Example', given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001', active: true };
@@ -29,12 +29,20 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
             pell_review: data.include_pell ? { payment_review: data.include_pell_payment ? paymentDefinition(data) : null, term_review: data.include_pell_term ? termDefinition(data) : null, scheduled_review: data.include_scheduled ? { source: context.scheduled_source, rules: { edition: 'fictional-scheduled-edition', maximum_minor: 739500, minimum_minor: 74000 }, result: { route: 'maximum', scheduled_display_minor: 739500, coa_limited: false } } : null, cost_review: data.include_pell_costs ? costDefinition(data) : null, rules: context.pell_rules, leu_milli: Math.round(Number(data.pell_leu) * 1000), outcome: data.pell_outcome, findings: Object.fromEntries(pellCodes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])) } : null,
             outcome: data.outcome, owner_message: data.owner_message, voided: false };
     }
+    const priorPeriod = { id: id(19), code: 'FICT.FALL', starts_on: '2026-08-01', ends_on: '2026-12-20' };
+    function priorSnapshots(data) {
+        return data.pell_payment_scope === 'reviewed_formula_one_terms' ? (data.pell_payment_prior_reviews || []).map(row => ({
+            ...row, period: priorPeriod, source_hash: 'fictional-private-source-hash',
+            scheduled_numerator: '739500', scheduled_denominator: '1', intensity_percent: 100,
+            term_numerator: '369750', term_denominator: '1'
+        })) : null;
+    }
     function paymentDefinition(data) {
-        return { scope: data.pell_payment_scope, annual_limit_percent: Number(data.pell_payment_annual_limit),
+        return { prior_reviews: priorSnapshots(data), scope: data.pell_payment_scope, annual_limit_percent: Number(data.pell_payment_annual_limit),
             annual_used_units: Math.round(Number(data.pell_payment_annual_used) * 10000000), rounding: data.pell_payment_rounding,
             previous_periods: Number(data.pell_payment_previous_periods), previous_paid_minor: data.pell_payment_previous_paid,
             current_paid_minor: data.pell_payment_current_paid, reference: data.pell_payment_reference, policy_reference: data.pell_payment_policy_reference,
-            rules: { edition: 'fictional-reviewed-limit-edition' }, result: { additional_minor: data.pell_payment_annual_used === '149.9999999' ? 0 : 7, prior_target_minor: 0,
+            rules: { edition: 'fictional-reviewed-limit-edition' }, result: { prior_periods: data.pell_payment_prior_reviews?.length || 0, prior_observed_minor: (data.pell_payment_prior_reviews || []).reduce((n, row) => n + row.paid_minor, 0), rounding_chain_periods: 0, rounding_resets: 1, additional_minor: data.pell_payment_annual_used === '149.9999999' ? 0 : 7, prior_target_minor: 0,
                 cumulative_target_minor: 277313, rounded_term_minor: 277313, binding: [data.pell_payment_annual_used === '149.9999999' ? 'annual' : 'lifetime'],
                 annual_remaining_numerator: data.pell_payment_annual_used === '149.9999999' ? '1479' : '739500', annual_remaining_denominator: data.pell_payment_annual_used === '149.9999999' ? '2000000' : '1',
                 lifetime_remaining_numerator: '1479', lifetime_remaining_denominator: '200',
@@ -75,7 +83,7 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
         out.history = out.history.map(({ definition, ...h }) => h);
         return out;
     }
-    if (seeded || owner) save(definition({ include_pell_payment: paymentSeed, pell_payment_scope: 'settled_constant_formula_one', pell_payment_annual_limit: '100', pell_payment_annual_used: '0', pell_payment_rounding: 'cents', pell_payment_previous_periods: '0', pell_payment_previous_paid: 0, pell_payment_current_paid: 0, pell_payment_reference: 'FICTIONAL.PRIVATE.PAYMENTS', pell_payment_policy_reference: 'FICTIONAL.PRIVATE.POLICY', include_pell_term: termSeed, pell_term_scope: 'traditional_formula_one', pell_term_role: 'spring', pell_term_fall_spring_weeks: '30', pell_term_full_time: '12', pell_term_enrolled: '9', pell_term_evidence_on: '2026-12-21', pell_term_reference: 'FICTIONAL.PRIVATE.TERM.REVIEW', include_scheduled: scheduledSeed, include_pell: pellSeed, include_pell_costs: costSeed, pell_cost_tuition: 900000, pell_cost_food: 50000, pell_cost_housing: 100000, pell_leu: '599.999', pell_outcome: 'clear',
+    if (seeded || owner) save(definition({ include_pell_payment: paymentSeed, pell_payment_scope: priorSeed ? 'reviewed_formula_one_terms' : 'settled_constant_formula_one', pell_payment_prior_reviews: priorSeed ? [{ id: id(20), version: 1, paid_minor: 369750, reference: 'FICTIONAL.PRIVATE.PRIOR' }] : null, pell_payment_annual_limit: '100', pell_payment_annual_used: '0', pell_payment_rounding: 'cents', pell_payment_previous_periods: '0', pell_payment_previous_paid: 0, pell_payment_current_paid: 0, pell_payment_reference: 'FICTIONAL.PRIVATE.PAYMENTS', pell_payment_policy_reference: 'FICTIONAL.PRIVATE.POLICY', include_pell_term: termSeed, pell_term_scope: 'traditional_formula_one', pell_term_role: 'spring', pell_term_fall_spring_weeks: '30', pell_term_full_time: '12', pell_term_enrolled: '9', pell_term_evidence_on: '2026-12-21', pell_term_reference: 'FICTIONAL.PRIVATE.TERM.REVIEW', include_scheduled: scheduledSeed, include_pell: pellSeed, include_pell_costs: costSeed, pell_cost_tuition: 900000, pell_cost_food: 50000, pell_cost_housing: 100000, pell_leu: '599.999', pell_outcome: 'clear',
         ...Object.fromEntries(pellCodes.flatMap(code => [[`${code}_status`, 'satisfied'], [`${code}_date`, '2026-12-21'], [`${code}_reference`, 'FICTIONAL.PRIVATE.PELL']])), outcome: 'clear', owner_message: 'Your general review is complete.',
         ...Object.fromEntries(codes.flatMap(code => [[`${code}_status`, 'satisfied'], [`${code}_date`, '2026-12-21'], [`${code}_reference`, 'FICTIONAL.PRIVATE.REFERENCE']])) }));
     page.on('pageerror', e => s.errors.push(e.message));
@@ -98,13 +106,23 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
         if (path === '/portal/api/me/') result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
         if (path.includes('/aid-eligibility/')) {
             if (path.endsWith('/choices/')) {
-                const kind = u.searchParams.get('kind'); result.items = kind === 'pursuits' ? [{ id: id(5), program, status: 'active' }]
+                const kind = u.searchParams.get('kind');
+                if (kind === 'prior_terms') {
+                    if (s.denyPrior) return route.fulfill({ status: 403, json: { error: 'Fictional denied prior-source read.' } });
+                    result = s.paginatePrior && !u.searchParams.has('after') ? { items: [], next_after: id(18) }
+                        : { items: [
+                            { id: id(20), version: s.priorVersion, pursuit_id: id(5), summary: { period: priorPeriod } },
+                            { id: id(21), version: 1, pursuit_id: id(99), summary: { period: { ...priorPeriod, code: 'FICT.OTHER.PROGRAM' } } },
+                            { id: id(6), version: 1, pursuit_id: id(5), summary: { period } }
+                        ], next_after: null };
+                } else result.items = kind === 'pursuits' ? [{ id: id(5), program, status: 'active' }]
                     : kind === 'terms' ? [period] : [{ id: id(8), year: 2026, number: 1, disposition: 'reviewed' }];
             } else if (path.endsWith('/context/')) result = { ...context, version: s.record?.version || 0 };
             else if (path.endsWith('/review/')) {
                 if (s.late) await new Promise(resolve => setTimeout(resolve, 250));
                 s.proposal = definition(data); result = { proposal: { id: id(6), definition: s.proposal }, operation_id: id(++s.sequence), review_token: 'fictional-eligibility-proof' };
             } else if (path.endsWith('/confirm/')) {
+                if (data.pell_payment_scope === 'reviewed_formula_one_terms' && (data.pell_payment_prior_reviews || []).some(row => row.version !== s.priorVersion)) return route.fulfill({ status: 409, json: { error: 'Fictional prior source changed.' } });
                 if (!s.accepted.has(data.operation_id)) {
                     save(s.proposal); s.accepted.set(data.operation_id, { id: id(6), version: s.record.version });
                 }
@@ -540,4 +558,79 @@ test('Pell payment-limit removal follows explicit upstream term removal without 
     expect(data.remove_term_calculation).toBe(true); expect(data.include_pell_payment).toBe(false);
     expect(data.remove_payment_review).toBe(false); expect(s.record.definition.pell_review.payment_review).toBeNull();
     expect(s.errors).toEqual([]);
+});
+
+async function startPriorReview(page) {
+    const state = await fixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page); await annualFields(page); await scheduledFields(page); await termFields(page); await paymentFields(page);
+    await page.getByLabel('Qualified award-year limit', { exact: true }).selectOption('100');
+    await page.getByLabel('Supported payment review circumstances', { exact: true }).selectOption('reviewed_formula_one_terms');
+    return state;
+}
+
+test('Recorded prior terms preserve paged selection and require explicit refresh after a changed version', async ({ page }) => {
+    const s = await startPriorReview(page); s.paginatePrior = true;
+    await page.getByRole('button', { name: 'Load prior term reviews', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Add prior term', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Load more prior term reviews', exact: true }).click();
+    await page.getByRole('button', { name: 'Add prior term', exact: true }).click();
+    const selection = page.getByLabel('Prior accepted term review', { exact: true });
+    await expect(selection.locator('option')).toHaveCount(2);
+    expect(s.calls.some(c => c.path.endsWith('/choices/'))).toBe(true);
+    await selection.selectOption(`${id(20)}.1`);
+    await page.getByLabel('Settled net payment for this prior term (USD)', { exact: true }).fill('3697.50');
+    await page.getByLabel('Private evidence reference for this prior payment', { exact: true }).fill('FICTIONAL.PRIVATE.<script>PRIOR</script>');
+    await paymentQualifications(page); await review(page);
+    await expect(page.getByRole('heading', { name: 'Recorded prior term sources', exact: true })).toBeVisible();
+    s.priorVersion = 2;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await expect(selection).toHaveValue(`${id(20)}.1`);
+    s.paginatePrior = false;
+    await page.getByRole('button', { name: 'Load prior term reviews', exact: true }).click();
+    await expect(selection).toHaveValue(`${id(20)}.1`);
+    await selection.selectOption(`${id(20)}.2`); await paymentQualifications(page); await review(page);
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    const data = s.calls.filter(c => c.path.endsWith('/confirm/')).at(-1).data;
+    expect(data.pell_payment_previous_periods).toBeNull(); expect(data.pell_payment_previous_paid).toBeNull();
+    expect(data.pell_payment_prior_reviews).toEqual([{ id: id(20), version: 2, paid_minor: 369750,
+        reference: 'FICTIONAL.PRIVATE.<script>PRIOR</script>' }]);
+    expect(s.record.definition.pell_review.payment_review.prior_reviews[0].version).toBe(2);
+    expect(s.errors).toEqual([]);
+});
+
+test('Recorded prior term owner summary withholds source versions, private references and paid amounts', async ({ page }) => {
+    const s = await fixture(page, true, true, true, true, true, true, true, true);
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await expect(page.getByText('Reviewed additional-payment ceiling (USD): $0.07', { exact: true })).toBeVisible();
+    const text = await page.locator('#campus-dialog').innerText();
+    for (const privateText of ['PRIVATE', 'FICT.FALL', 'Recorded prior term sources', '3,697.50', 'rounding sequence']) {
+        expect(text).not.toContain(privateText);
+    }
+    expect(s.errors).toEqual([]);
+});
+
+test('Recorded prior term editor supports narrow enlarged keyboard use and deliberate empty selection', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await startPriorReview(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await page.getByRole('button', { name: 'Load prior term reviews', exact: true }).click();
+    await page.getByRole('button', { name: 'Add prior term', exact: true }).click();
+    await expect(page.getByLabel('Prior accepted term review', { exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel('Settled net payment for this prior term (USD)', { exact: true })).toBeFocused();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.getByRole('button', { name: 'Remove selected prior term', exact: true }).click();
+    const none = page.getByLabel('I verified that there are no earlier Pell payment periods', { exact: false });
+    await expect(none).toBeFocused(); expect(await none.evaluate(el => el.required)).toBe(true);
+    await page.keyboard.press('Space'); await expect(none).toBeChecked(); expect(s.errors).toEqual([]);
+});
+
+test('Recorded prior term read denial removes the private editor before any late choices can render', async ({ page }) => {
+    const s = await startPriorReview(page); s.denyPrior = true;
+    await page.getByRole('button', { name: 'Load prior term reviews', exact: true }).click();
+    await expect(page.getByLabel('Private payment history qualification reference', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add prior term', exact: true })).toHaveCount(0);
+    expect(s.record).toBeNull(); expect(s.errors).toEqual([]);
 });

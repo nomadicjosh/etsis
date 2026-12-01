@@ -134,6 +134,7 @@ final class EligibilityFixture
                 $s->programStatusLedger(),
                 $this->sap->service,
                 $s->clock,
+                $this->ledger,
             ),
             $s->admissions,
             $students,

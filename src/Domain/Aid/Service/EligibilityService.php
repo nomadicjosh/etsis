@@ -9,6 +9,7 @@ use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Aid\ValueObject\EligibilityRules;
 use Domain\Aid\ValueObject\PellCosts;
 use Domain\Aid\ValueObject\PellPaymentLimits;
+use Domain\Aid\ValueObject\PellPriorTerms;
 use Domain\Aid\ValueObject\PellReview;
 use Domain\Aid\ValueObject\PellScheduledAward;
 use Domain\Aid\ValueObject\PellTermAward;
@@ -186,8 +187,19 @@ final readonly class EligibilityService
         }
         if (($pell['payment_review'] ?? null) !== null) {
             $this->costAccess($this->access->authenticatedUserId(), true);
+            $payment = $pell['payment_review'];
+            if ($payment['scope'] === PellPriorTerms::SCOPE && !is_array($payment['prior_reviews'] ?? null)) {
+                throw new \InvalidArgumentException();
+            }
+            if (($payment['prior_reviews'] ?? null) !== null) {
+                $payment['prior_reviews'] = $this->sources->priorTerms(
+                    $payment['prior_reviews'],
+                    $definition,
+                    true
+                );
+            }
             $definition['pell_review']['payment_review'] = PellPaymentLimits::create(
-                $pell['payment_review'],
+                $payment,
                 $definition
             );
         }
@@ -442,7 +454,10 @@ final readonly class EligibilityService
         $payment = $definition['pell_review']['payment_review'] ?? null;
         if (
             $payment !== null && ($definition['reviewed_on'] !== $this->clock->now()->format('Y-m-d') ||
-                $payment['rules']['edition'] !== PellPaymentLimits::catalog($definition['year'])['edition'])
+                $payment['rules']['edition'] !== PellPaymentLimits::catalog(
+                    $definition['year'],
+                    $payment['scope']
+                )['edition'])
         ) {
             return false;
         }
@@ -576,6 +591,31 @@ final readonly class EligibilityService
         EligibilityRules::catalog($year);
         return $this->transactions->run(function () use ($student, $kind, $year, $after, $actor): array {
             $scope = $this->scope($student, 'staff', $actor);
+            if ($kind === 'prior_terms') {
+                $this->costAccess($actor);
+                $rows = $this->ledger->records->page($student, $after);
+                $more = count($rows) > 20;
+                $items = [];
+                $budget = EligibilitySources::budget();
+                foreach (array_slice($rows, 0, 20) as $row) {
+                    $record = $this->ledger->load(new EntityId($row['id']), $budget)
+                        ?? throw new CorruptHistoryException();
+                    $this->binding($record['definition'], $scope);
+                    $d = $record['definition'];
+                    if (
+                        $d['year'] === $year && !$d['voided'] && $d['outcome'] === 'clear' &&
+                        ($d['pell_review']['term_review'] ?? null) !== null
+                    ) {
+                        $items[] = ['id' => $record['id'], 'version' => $record['version'],
+                            'pursuit_id' => $d['pursuit_id'], 'summary' => self::summary($d)];
+                    }
+                }
+                $this->audit->record($actor, 'aid_eligibility.prior_choices_read', $student);
+                $this->costAccess($actor);
+                $this->actor(expected: $actor);
+                $this->scope($student, 'staff', $actor);
+                return ['items' => $items, 'next_after' => $more ? $rows[19]['id'] : null];
+            }
             if ($kind === 'pursuits') {
                 $rows = $this->students->assignments($student, $after, 21);
                 $items = [];

@@ -6,15 +6,18 @@ namespace Domain\Aid\Service;
 
 use Domain\Aid\ValueObject\IsirCoordinationSnapshot;
 use Domain\Aid\ValueObject\PellScheduledAward;
+use Domain\Aid\ValueObject\PellPriorTerms;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentRecordRepository;
 use Domain\Student\Service\StudentProgramStatusLedger;
+use InvalidArgumentException;
 
 use function Codefy\Framework\Helpers\trans;
 
@@ -28,6 +31,7 @@ final readonly class EligibilitySources
         private StudentProgramStatusLedger $programs,
         private SapOutcomeService $sap,
         private Clock $clock,
+        private EligibilityLedger $eligibility,
     ) {
     }
 
@@ -132,6 +136,84 @@ final readonly class EligibilitySources
                 throw new CorruptHistoryException();
             }
         }
+        $prior = $definition['pell_review']['payment_review']['prior_reviews'] ?? null;
+        if (
+            $prior !== null && LedgerSchema::hash($prior) !== LedgerSchema::hash($this->priorTerms(
+                PellPriorTerms::requests($prior),
+                $definition,
+                false,
+                $budget
+            ))
+        ) {
+            throw new CorruptHistoryException();
+        }
+    }
+
+    public function priorTerms(
+        array $requests,
+        array $general,
+        bool $current,
+        ?HistoryReadBudget $budget = null
+    ): array {
+        if (!array_is_list($requests) || count($requests) > 2) {
+            throw new \InvalidArgumentException();
+        }
+        $budget ??= self::budget();
+        $sources = [];
+        foreach ($requests as $request) {
+            LedgerSchema::keys($request, ['id', 'version', 'paid_minor', 'reference']);
+            if (
+                !is_int($request['version']) || $request['version'] < 1 || $request['version'] > 64 ||
+                !is_int($request['paid_minor']) || $request['paid_minor'] < 0 || $request['paid_minor'] > 99999999
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            $id = new EntityId($request['id']);
+            if (
+                $id->value === EligibilityLedger::id(
+                    new EntityId($general['pursuit_id']),
+                    $general['year'],
+                    new EntityId($general['period']['id'])
+                )->value
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            $record = $this->eligibility->load($id, $budget) ?? throw new RecordNotFoundException();
+            if ($current && $record['version'] !== $request['version']) {
+                throw new ConcurrentModificationException();
+            }
+            $item = $record['history'][$request['version'] - 1] ?? throw new RecordNotFoundException();
+            $definition = $item['definition'];
+            foreach (['student_id', 'person_id', 'pursuit_id', 'year'] as $key) {
+                if ($definition[$key] !== $general[$key]) {
+                    throw new AccessDeniedException();
+                }
+            }
+            $priorScheduled = $definition['pell_review']['scheduled_review'] ?? null;
+            $currentScheduled = $general['pell_review']['scheduled_review'];
+            if (
+                $priorScheduled === null || LedgerSchema::hash([
+                $priorScheduled['source'], $priorScheduled['rules'],
+                ]) !== LedgerSchema::hash([$currentScheduled['source'], $currentScheduled['rules']])
+            ) {
+                throw new \InvalidArgumentException(trans(
+                    'Complete required award-year recalculations before selecting earlier term reviews.'
+                ));
+            }
+            $source = PellPriorTerms::snapshot(
+                ['id' => $id->value] + $item,
+                $request['paid_minor'],
+                $request['reference']
+            );
+            $this->verify($definition, $budget);
+            $sources[] = $source;
+        }
+        usort($sources, static fn(array $a, array $b): int => strcmp(
+            $a['period']['starts_on'],
+            $b['period']['starts_on']
+        ));
+        PellPriorTerms::validate($sources, $general);
+        return $sources;
     }
 
     public function scheduledSource(array $source, ?HistoryReadBudget $budget = null): ?array
@@ -151,12 +233,22 @@ final readonly class EligibilitySources
     public function current(array $definition, array $scope, ?HistoryReadBudget $budget = null): bool
     {
         try {
+            $budget ??= self::budget();
             $sources = $this->capture([
                 'pursuit_id' => $definition['pursuit_id'], 'source_id' => $definition['sources']['isir']['id'],
                 'year' => $definition['year'],
-            ], $scope, $budget ?? self::budget());
-            return LedgerSchema::hash($sources) === LedgerSchema::hash($definition['sources']);
-        } catch (\InvalidArgumentException | AccessDeniedException | RecordNotFoundException) {
+            ], $scope, $budget);
+            $prior = $definition['pell_review']['payment_review']['prior_reviews'] ?? null;
+            return LedgerSchema::hash($sources) === LedgerSchema::hash($definition['sources']) &&
+            ($prior === null || LedgerSchema::hash($prior) === LedgerSchema::hash($this->priorTerms(
+                PellPriorTerms::requests($prior),
+                $definition,
+                true,
+                $budget
+            )));
+        } catch (
+            InvalidArgumentException | AccessDeniedException | RecordNotFoundException | ConcurrentModificationException
+        ) {
             return false;
         }
     }

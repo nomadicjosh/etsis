@@ -285,10 +285,9 @@ return [
     ),
     'pell_payment_help' => trans(
         'Use the same-day COD check identified in the current lifetime finding for actual award-year use ' .
-        'across all schools. Keep the full reported precision. Prior periods in this program must have the ' .
-        'same Scheduled Award, enrollment intensity and exact term basis, and be fully paid under the selected ' .
-        'cumulative policy. Changed bases, reduced prior payments, unresolved returns, pending or unreported ' .
-        'disbursements require separate reconciliation before using this supported review.',
+        'across all schools. Keep the full reported precision. The aggregate option requires unchanged, fully ' .
+        'paid prior bases. The recorded-prior option uses each selected review’s own basis and settled net ' .
+        'payments. Resolve overpayments, pending returns/corrections and unreported disbursements first.',
     ),
     'pell_payment_scope' => trans('Supported payment review circumstances'),
     'settled_constant_formula_one' => trans('Reconciled payment history with an unchanged Formula 1 basis'),
@@ -309,7 +308,7 @@ return [
     'pell_payment_reference' => trans('Private payment history qualification reference'),
     'pell_payment_policy_reference' => trans('Applicable written rounding-policy reference'),
     'pell_payment_qualified' => trans(
-        'I reconciled the actual payment history, unchanged prior bases and institutional rounding policy. ' .
+        'I reconciled the actual payment history, applicable prior bases and institutional rounding policy. ' .
         'The same-day COD/NSLDS review includes all schools and the payments entered here, with no unresolved ' .
         'adjustments or pending/unreported disbursements. This is a calculation review, not funding approval.',
     ),
@@ -328,4 +327,26 @@ return [
     'pell_payment_exact_annual' => trans('Remaining from award-year percentage'),
     'pell_payment_exact_lifetime' => trans('Remaining from lifetime percentage'),
     'pell_payment_exact_sequence' => trans('Remaining from the reviewed sequence dollar ceiling'),
+    'reviewed_formula_one_terms' => trans('Use recorded prior term reviews and reconciled net payments'),
+    'pell_prior_help' => trans(
+        'Select every applicable earlier term review for this pursuit and award year, using its current ' .
+        'accepted version. Enter actual settled net payments and an approved evidence reference for each. ' .
+        'Changed bases and settled reductions reset cumulative rounding; unpaid earlier amounts remain ' .
+        'with their original term. Resolve overpayments, pending corrections and federal reporting first.',
+    ),
+    'pell_prior_load' => trans('Load prior term reviews'),
+    'pell_prior_more' => trans('Load more prior term reviews'),
+    'pell_prior_empty' => trans('No matching prior term reviews on this page.'),
+    'pell_prior_add' => trans('Add prior term'),
+    'pell_prior_remove' => trans('Remove selected prior term'),
+    'pell_prior_selection' => trans('Prior accepted term review'),
+    'pell_prior_paid' => trans('Settled net payment for this prior term (USD)'),
+    'pell_prior_reference' => trans('Private evidence reference for this prior payment'),
+    'pell_prior_none' => trans(
+        'I verified that there are no earlier Pell payment periods in this program to reconcile.'
+    ),
+    'pell_prior_saved' => trans('Retained selection'),
+    'pell_prior_title' => trans('Recorded prior term sources'),
+    'pell_prior_chain' => trans('Earlier terms in the current rounding sequence'),
+    'pell_prior_resets' => trans('Rounding sequence resets after changed bases or settled differences'),
 ];

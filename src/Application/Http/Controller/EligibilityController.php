@@ -9,6 +9,7 @@ use Domain\Aid\Service\EligibilityService;
 use Domain\Aid\ValueObject\EligibilityRules;
 use Domain\Aid\ValueObject\PellReview;
 use Domain\Aid\ValueObject\PellPaymentLimits;
+use Domain\Aid\ValueObject\PellPriorTerms;
 use Domain\Aid\ValueObject\PellCosts;
 use Domain\Aid\ValueObject\AttendanceCosts;
 use Domain\Shared\ValueObject\EntityId;
@@ -87,6 +88,39 @@ final readonly class EligibilityController
         ));
     }
 
+    private function paymentValues(FormInput $fields): ?array
+    {
+        if (!$fields->requiredBoolean('include_pell_payment')) {
+            return null;
+        }
+        $scope = $fields->text('pell_payment_scope', 40);
+        $linked = $scope === PellPriorTerms::SCOPE;
+        $prior = null;
+        if ($linked) {
+            $prior = [];
+            foreach ($fields->requiredValues('pell_payment_prior_reviews', 2) as $raw) {
+                if (!is_array($raw)) {
+                    throw new \InvalidArgumentException();
+                }
+                $row = new FormInput($raw);
+                $prior[] = ['id' => $row->id('id')->value, 'version' => $row->integer('version', 1, 64),
+                    'paid_minor' => $row->integer('paid_minor', 0, 99999999),
+                    'reference' => $row->text('reference', 200)];
+            }
+        }
+        return ['scope' => $scope,
+            'annual_limit_percent' => $fields->integer('pell_payment_annual_limit', 100, 150),
+            'annual_used_units' => PellPaymentLimits::percentage($fields->text('pell_payment_annual_used', 11)),
+            'year_round_qualified' => $fields->requiredBoolean('pell_payment_year_round_qualified'),
+            'rounding' => $fields->text('pell_payment_rounding', 20),
+            'previous_periods' => $linked ? null : $fields->integer('pell_payment_previous_periods', 0, 2),
+            'previous_paid_minor' => $linked ? null : $fields->integer('pell_payment_previous_paid', 0, 99999999),
+            'current_paid_minor' => $fields->integer('pell_payment_current_paid', 0, 99999999),
+            'reference' => $fields->text('pell_payment_reference', 200),
+            'policy_reference' => $fields->text('pell_payment_policy_reference', 200),
+            'qualified' => $fields->requiredBoolean('pell_payment_qualified'), 'prior_reviews' => $prior];
+    }
+
     private function values(FormInput $fields): array
     {
         $kind = $fields->text('kind', 20);
@@ -116,19 +150,7 @@ final readonly class EligibilityController
                 'leu_milli' => $percentage === null ? null : PellReview::percentage($percentage),
                 'outcome' => $fields->text('pell_outcome', 20),
                 'qualified' => $fields->requiredBoolean('pell_qualified'), 'cost_review' => null,
-                'payment_review' => $fields->requiredBoolean('include_pell_payment') ? [
-                    'scope' => $fields->text('pell_payment_scope', 40),
-                    'annual_limit_percent' => $fields->integer('pell_payment_annual_limit', 100, 150),
-                    'annual_used_units' => PellPaymentLimits::percentage($fields->text('pell_payment_annual_used', 11)),
-                    'year_round_qualified' => $fields->requiredBoolean('pell_payment_year_round_qualified'),
-                    'rounding' => $fields->text('pell_payment_rounding', 20),
-                    'previous_periods' => $fields->integer('pell_payment_previous_periods', 0, 2),
-                    'previous_paid_minor' => $fields->integer('pell_payment_previous_paid', 0, 99999999),
-                    'current_paid_minor' => $fields->integer('pell_payment_current_paid', 0, 99999999),
-                    'reference' => $fields->text('pell_payment_reference', 200),
-                    'policy_reference' => $fields->text('pell_payment_policy_reference', 200),
-                    'qualified' => $fields->requiredBoolean('pell_payment_qualified'),
-                ] : null,
+                'payment_review' => $this->paymentValues($fields),
                 'term_review' => $fields->requiredBoolean('include_pell_term') ? [
                     'scope' => $fields->text('pell_term_scope', 40),
                     'term_role' => $fields->text('pell_term_role', 10),

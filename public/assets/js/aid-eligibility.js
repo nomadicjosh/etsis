@@ -152,25 +152,93 @@ window.createAidEligibility = function (ui) {
                 text(`${L.pell_payment_annual_limit}: ${c.annual_limit_percent}%`),
                 text(`${L.pell_payment_annual_used}: ${(c.annual_used_units / 10000000).toFixed(7)}`),
                 text(`${L.pell_payment_rounding}: ${L[`pell_payment_${c.rounding}`]}`),
-                text(`${L.pell_payment_previous_periods}: ${c.previous_periods}`),
-                text(`${L.pell_payment_previous_paid}: ${usd(c.previous_paid_minor)}`),
+                text(`${L.pell_payment_previous_periods}: ${r.prior_periods ?? c.previous_periods}`),
+                text(`${L.pell_payment_previous_paid}: ${usd(r.prior_observed_minor ?? c.previous_paid_minor)}`),
                 text(`${L.pell_payment_current_paid}: ${usd(c.current_paid_minor)}`),
                 ...['prior_target', 'cumulative_target', 'rounded_term'].map(key => text(`${L[`pell_payment_${key}`]}: ${usd(r[`${key}_minor`])}`)),
                 text(`${L.pell_payment_binding}: ${r.binding.map(key => L[`pell_payment_bind_${key}`]).join(', ')}`),
                 text(`${L.pell_payment_reference}: ${c.reference}`), text(`${L.pell_payment_policy_reference}: ${c.policy_reference}`),
                 text(`${L.rule_edition}: ${c.rules.edition}`),
+                ...(c.prior_reviews ? [text(`${L.pell_prior_chain}: ${r.rounding_chain_periods}`),
+                    text(`${L.pell_prior_resets}: ${r.rounding_resets}`),
+                    card(L.pell_prior_title, ...c.prior_reviews.map(source => text(`${source.period.code} · ${L.version} ${source.version} · ${usd(source.paid_minor)} · ${source.reference}`)))] : []),
                 node('details', { class: 'mb-3' }, node('summary', {}, L.pell_payment_exact),
                     ...['annual', 'lifetime', 'sequence'].map(key => text(`${L[`pell_payment_exact_${key}`]}: ${r[`${key}_remaining_numerator`]}/${r[`${key}_remaining_denominator`]}`)))
             ] : []));
     }
-    function paymentEditor(parent, saved, values) {
+    function priorEditor(parent, saved, options) {
+        const panel = node('div'), status = node('p', { role: 'status', class: 'mb-2' }), rowsBox = node('div');
+        parent.append(panel); panel.append(text(L.pell_prior_help));
+        const candidates = new Map(), rows = [];
+        const key = source => `${source.id}.${source.version}`;
+        const describe = source => `${source.period.code} · ${source.period.starts_on} – ${source.period.ends_on} · ${L.version} ${source.version}`;
+        for (const source of saved || []) candidates.set(key(source), { ...source, label: `${L.pell_prior_saved}: ${describe(source)}` });
+        let active = false, after = null;
+        const fillOptions = row => {
+            const selected = row.selection.value;
+            row.selection.replaceChildren(node('option', { value: '' }, L.choose),
+                ...[...candidates.entries()].map(([value, source]) => node('option', { value }, source.label)));
+            row.selection.value = selected;
+        };
+        const changed = () => panel.dispatchEvent(new Event('change', { bubbles: true }));
+        const add = source => {
+            if (rows.length >= 2) return;
+            const group = node('fieldset', { class: 'border rounded p-2 mb-3', style: 'min-width: 0' });
+            group.append(node('legend', { class: 'float-none w-auto h6 text-break' }, L.pell_prior_selection));
+            rowsBox.append(group);
+            const selection = select(group, L.pell_prior_selection, [], '');
+            const paid = field(group, L.pell_prior_paid, source ? (source.paid_minor / 100).toFixed(2) : '', 'text', 9);
+            paid.inputMode = 'decimal'; paid.pattern = '(0|[1-9][0-9]{0,5})(\\.[0-9]{1,2})?';
+            const reference = field(group, L.pell_prior_reference, source?.reference || '', 'text', 200);
+            const row = { group, selection, paid, reference }; rows.push(row); fillOptions(row);
+            if (source) selection.value = key(source);
+            group.append(button(L.pell_prior_remove, () => {
+                const index = rows.indexOf(row); rows.splice(index, 1); group.remove(); refresh(active); changed();
+                (rows[index]?.selection || rows[index - 1]?.selection || none).focus();
+            }, 'trash'));
+            refresh(active); return row;
+        };
+        const load = button(L.pell_prior_load, async () => {
+            const result = await options.load(after);
+            if (!panel.isConnected) return;
+            let matched = 0;
+            for (const item of result.items) {
+                if (item.id === options.context.id || item.pursuit_id !== options.context.sources.pursuit.assignment_id ||
+                    item.summary.period.ends_on >= options.context.period.starts_on) continue;
+                const source = { id: item.id, version: item.version, period: item.summary.period };
+                candidates.set(key(source), { ...source, label: describe(source) }); ++matched;
+            }
+            for (const row of rows) fillOptions(row);
+            after = result.next_after;
+            status.textContent = matched ? '' : L.pell_prior_empty;
+            load.textContent = after ? L.pell_prior_more : L.pell_prior_load;
+            refresh(active);
+        }, 'arrow-clockwise');
+        const addButton = button(L.pell_prior_add, () => { const row = add(); none.checked = false; changed(); row?.selection.focus(); }, 'plus-circle');
+        panel.append(load, status, rowsBox, addButton);
+        const none = checkbox(panel, L.pell_prior_none);
+        const refresh = enabled => {
+            active = enabled; panel.hidden = !enabled;
+            for (const control of panel.querySelectorAll('input, select, button')) control.disabled = !enabled;
+            addButton.disabled = !enabled || rows.length >= 2 || candidates.size === 0;
+            none.disabled = !enabled || rows.length > 0; none.required = rows.length === 0;
+        };
+        for (const source of saved || []) add(source);
+        options.read = () => rows.map(row => {
+            const source = candidates.get(row.selection.value);
+            return { id: source.id, version: source.version, paid_minor: minor(row.paid.value), reference: row.reference.value };
+        });
+        refresh(false);
+        return refresh;
+    }
+    function paymentEditor(parent, saved, values, priorOptions) {
         const inclusion = node('div'), section = node('fieldset', { class: 'border rounded p-3 mb-3', style: 'min-width: 0' }), removal = node('div');
         parent.append(inclusion, section, removal);
         values.include_pell_payment = checkbox(inclusion, L.include_pell_payment, Boolean(saved));
         section.append(node('legend', { class: 'float-none w-auto h6 px-1 text-break' }, L.pell_payment_title),
             text(L.pell_payment_help), text(L.pell_payment_boundary));
         values.pell_payment_scope = select(section, L.pell_payment_scope,
-            [{ value: 'settled_constant_formula_one', label: L.settled_constant_formula_one }], saved?.scope || '');
+            ['settled_constant_formula_one', 'reviewed_formula_one_terms'].map(value => ({ value, label: L[value] })), saved?.scope || '');
         values.pell_payment_annual_limit = select(section, L.pell_payment_annual_limit,
             [100, 150].map(value => ({ value: String(value), label: L[`pell_payment_limit_${value}`] })), saved ? String(saved.annual_limit_percent) : '');
         values.pell_payment_annual_used = field(section, L.pell_payment_annual_used, saved ? (saved.annual_used_units / 10000000).toFixed(7) : '', 'text', 11);
@@ -179,14 +247,15 @@ window.createAidEligibility = function (ui) {
         values.pell_payment_year_round_qualified = checkbox(section, L.pell_payment_year_round_qualified);
         values.pell_payment_rounding = select(section, L.pell_payment_rounding,
             ['cents', 'whole_dollars'].map(value => ({ value, label: L[`pell_payment_${value}`] })), saved?.rounding || '');
-        values.pell_payment_previous_periods = field(section, L.pell_payment_previous_periods, saved ? String(saved.previous_periods) : '', 'text', 1);
+        values.pell_payment_previous_periods = field(section, L.pell_payment_previous_periods, saved?.previous_periods == null ? '' : String(saved.previous_periods), 'text', 1);
         values.pell_payment_previous_periods.inputMode = 'numeric'; values.pell_payment_previous_periods.pattern = '[0-2]';
         for (const key of ['previous_paid', 'current_paid']) {
-            const control = field(section, L[`pell_payment_${key}`], saved ? (saved[`${key}_minor`] / 100).toFixed(2) : '', 'text', 9);
+            const control = field(section, L[`pell_payment_${key}`], saved?.[`${key}_minor`] == null ? '' : (saved[`${key}_minor`] / 100).toFixed(2), 'text', 9);
             control.inputMode = 'decimal'; control.pattern = '(0|[1-9][0-9]{0,5})(\\.[0-9]{1,2})?';
             values[`pell_payment_${key}`] = control;
         }
         for (const key of ['reference', 'policy_reference']) values[`pell_payment_${key}`] = field(section, L[`pell_payment_${key}`], saved?.[key] || '', 'text', 200);
+        const restorePrior = priorEditor(section, saved?.prior_reviews, priorOptions);
         values.pell_payment_qualified = checkbox(section, L.pell_payment_qualified); values.pell_payment_qualified.required = true;
         values.remove_payment_review = checkbox(removal, L.remove_payment_review);
         return active => {
@@ -197,12 +266,17 @@ window.createAidEligibility = function (ui) {
             values.pell_payment_year_round_qualified.required = yearRound;
             values.pell_payment_year_round_qualified.disabled = section.hidden || !yearRound;
             if (!yearRound) values.pell_payment_year_round_qualified.checked = false;
+            const linked = values.pell_payment_scope.value === 'reviewed_formula_one_terms';
+            for (const control of [values.pell_payment_previous_periods, values.pell_payment_previous_paid]) {
+                control.disabled = section.hidden || linked; control.parentElement.hidden = linked;
+            }
+            restorePrior(!section.hidden && linked);
             removal.hidden = !active || values.include_pell_payment.checked || !saved;
             values.remove_payment_review.disabled = removal.hidden; values.remove_payment_review.required = !removal.hidden;
             if (active && values.include_pell_payment.checked) values.remove_payment_review.checked = false;
         };
     }
-    function costEditor(parent, saved, values, savedScheduled, source, savedTerm, savedPayment) {
+    function costEditor(parent, saved, values, savedScheduled, source, savedTerm, savedPayment, priorOptions) {
         values.include_pell_costs = checkbox(parent, L.include_pell_costs, Boolean(saved));
         const section = node('fieldset', { class: 'border rounded p-3 mb-3', style: 'min-width: 0' }), removal = node('div');
         parent.append(section, removal);
@@ -239,7 +313,7 @@ window.createAidEligibility = function (ui) {
         section.append(text(L.pell_term_remove_scheduled));
         const restoreTerm = termEditor(section, savedTerm, values);
         section.append(text(L.pell_payment_remove_term));
-        const restorePayment = paymentEditor(section, savedPayment, values);
+        const restorePayment = paymentEditor(section, savedPayment, values, priorOptions);
         const refresh = () => {
             const active = values.include_pell.checked && values.include_pell_costs.checked;
             section.hidden = !active;
@@ -255,6 +329,7 @@ window.createAidEligibility = function (ui) {
             restoreTerm(active && values.include_scheduled.checked);
             restorePayment(active && values.include_scheduled.checked && values.include_pell_term.checked);
         };
+        values.pell_payment_scope.addEventListener('change', refresh);
         values.pell_payment_annual_limit.addEventListener('change', refresh);
         values.include_pell_payment.addEventListener('change', refresh);
         values.include_pell_term.addEventListener('change', refresh);
@@ -390,6 +465,11 @@ window.createAidEligibility = function (ui) {
         const body = open(back, L.back_review), d = old?.definition;
         const form = node('form'), values = {};
         let restorePell = () => {}, restoreCosts = () => {};
+        const priorOptions = { context, read: () => [], load: async after => {
+            const query = new URLSearchParams({ student_id: student, kind: 'prior_terms', year: context.rules.year });
+            if (after) query.set('after', after);
+            return call(body, `choices/?${query}`);
+        } };
         body.append(form);
         if (voided) form.append(alert(L.void_help, 'warning'), summary(old.summary));
         else {
@@ -419,7 +499,7 @@ window.createAidEligibility = function (ui) {
                         ['follow_up', 'clear'].map(value => ({ value, label: L[`pell_${value}`] })), saved?.outcome || 'follow_up');
                     values.pell_qualified = checkbox(pellBox, L.pell_qualified);
                     values.pell_qualified.required = true;
-                    if (canCosts()) restoreCosts = costEditor(pellBox, saved?.cost_review, values, saved?.scheduled_review, context.scheduled_source, saved?.term_review, saved?.payment_review);
+                    if (canCosts()) restoreCosts = costEditor(pellBox, saved?.cost_review, values, saved?.scheduled_review, context.scheduled_source, saved?.term_review, saved?.payment_review, priorOptions);
                 }
                 // Disabled hidden controls cannot block native form validation.
                 for (const control of pellBox.querySelectorAll('input, select')) {
@@ -469,8 +549,12 @@ window.createAidEligibility = function (ui) {
                     draft.remove_term_calculation = Boolean(draft.include_scheduled && values.remove_term_calculation?.checked);
                     draft.include_pell_payment = Boolean(draft.include_pell_term && values.include_pell_payment?.checked);
                     draft.remove_payment_review = Boolean(draft.include_pell_term && values.remove_payment_review?.checked);
-                    if (draft.include_pell_payment) for (const key of ['previous_paid', 'current_paid']) {
-                        draft[`pell_payment_${key}`] = minor(values[`pell_payment_${key}`].value);
+                    if (draft.include_pell_payment) {
+                        const linked = draft.pell_payment_scope === 'reviewed_formula_one_terms';
+                        draft.pell_payment_prior_reviews = linked ? priorOptions.read() : null;
+                        draft.pell_payment_previous_periods = linked ? null : draft.pell_payment_previous_periods;
+                        draft.pell_payment_previous_paid = linked ? null : minor(values.pell_payment_previous_paid.value);
+                        draft.pell_payment_current_paid = minor(values.pell_payment_current_paid.value);
                     }
                     if (draft.include_pell_costs) for (const key of Object.keys(L.cost_components)) {
                         draft[`pell_cost_${key}`] = minor(values[`pell_cost_${key}`].value);
