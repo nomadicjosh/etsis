@@ -110,6 +110,68 @@ return [
         'A new payment evidence review or calculation removes the current institutional correction review. ' .
         'Its earlier findings remain in history; reassess responsibility and completion against the new evidence.',
     ),
+    'ov_title' => trans('Annual Pell overpayment assessment'),
+    'ov_load' => trans('Load annual assessment'),
+    'ov_new' => trans('Review an annual student-responsibility assessment'),
+    'ov_withdraw' => trans('Withdraw this annual assessment'),
+    'ov_empty' => trans('No annual Pell overpayment assessment has been recorded.'),
+    'ov_help' => trans(
+        'Review the complete original overpayment for this student and award year across all institutional ' .
+        'periods and program pursuits. This scope supports student-data corrections resulting in genuine ' .
+        'financial no-award calculations. Mixed, excluded or incomplete periods need separate qualified handling.',
+    ),
+    'ov_boundary' => trans(
+        'This is a dated assessment, not a repayment notice or payment request. It creates no charge, ' .
+        'collection referral, eligibility restriction, hold or transfer and submits nothing federally. ' .
+        'The aid office must complete applicable notice, objection, repayment and reporting procedures separately.',
+    ),
+    'ov_current' => trans(
+        'The assessment matches the current recorded evidence. Verify unrecorded external changes separately.'
+    ),
+    'ov_stale' => trans(
+        'The evidence changed or needs renewal. The original assessment remains dated; contact the aid office.'
+    ),
+    'ov_withdrawn' => trans('Annual assessment withdrawn; original findings retained in history'),
+    'ov_repayment_review' => trans('Aid office repayment review required'),
+    'ov_small_original' => trans('Reviewed original overpayment below the student small-overpayment threshold'),
+    'ov_no_balance' => trans('No remaining amount in the reviewed payment evidence'),
+    'ov_original' => trans('Complete original overpayment (USD)'),
+    'ov_returned' => trans('Completed matched returns (USD)'),
+    'ov_remaining' => trans('Remaining observed amount (USD)'),
+    'ov_review_amount' => trans('Amount requiring repayment review (USD)'),
+    'ov_reference' => trans('Private complete initial overpayment assessment reference'),
+    'ov_threshold' => trans(
+        'The less-than-$25 exception concerns the complete original overpayment. A remaining balance of ' .
+        'a larger overpayment is not waived because it is below $25. Never split periods ' .
+        'or omit payments to meet the threshold.',
+    ),
+    'ov_complete_qualified' => trans(
+        'I verified every applicable period and program pursuit at this institution for this award year. ' .
+        'All original disbursements and completed returns are represented in the coordinated calculations ' .
+        'and today’s complete payment reviews; no applicable or conflicting evidence is omitted.',
+    ),
+    'ov_initial_qualified' => trans(
+        'This is the complete original overpayment, not a remaining fragment or allocation of another ' .
+        'overpayment. I verified the original amount and all completed repayments before ' .
+        'considering the small-original exception.',
+    ),
+    'ov_responsibility_qualified' => trans(
+        'I verified that corrected student data caused this overpayment and that the institution is not ' .
+        'responsible. School procedural error, interim disbursements, withdrawal, failure to begin attendance ' .
+        'and other special grounds are outside this assessment; I did not infer responsibility from a balance.',
+    ),
+    'ov_qualified' => trans(
+        'I am qualified and authorized to record this assessment. I verified the valid annual inputs, ' .
+        'applicable rules and actual evidence with the responsible offices. Notice, objections and any ' .
+        'required federal actions remain separate and must not be delayed by this workflow’s limits.',
+    ),
+    'ov_withdraw_help' => trans(
+        'Withdraw a mistaken annual assessment with a private reason. Original findings and evidence remain in history.'
+    ),
+    'ov_withdraw_qualified' => trans(
+        'I am authorized to withdraw this assessment and verified the reason. Withdrawal moves no funds ' .
+        'and retains the original findings.'
+    ),
     'title' => trans('Federal aid eligibility'),
     'help' => trans(
         'Review general eligibility evidence for one program pursuit, award year and term. ' .

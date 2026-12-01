@@ -15,6 +15,8 @@ final class SisServiceProvider extends CodefyServiceProvider
     public function register(): void
     {
         $bindings = [
+            \Domain\Aid\Repository\PellOverpaymentRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlPellOverpaymentRepository::class,
             \Domain\Aid\Repository\EligibilityRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlEligibilityRepository::class,
             \Domain\Aid\Repository\SapOutcomeRepository::class =>

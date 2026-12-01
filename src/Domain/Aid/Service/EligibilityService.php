@@ -13,6 +13,7 @@ use Domain\Aid\ValueObject\AttendanceCosts;
 use Domain\Aid\ValueObject\PellPaymentLimits;
 use Domain\Aid\ValueObject\PellPaymentReconciliation;
 use Domain\Aid\ValueObject\PellInstitutionalCorrection;
+use Domain\Aid\ValueObject\PellOverpaymentRules;
 use Domain\Aid\ValueObject\PellPriorTerms;
 use Domain\Aid\ValueObject\PellRecalculation;
 use Domain\Aid\ValueObject\PellReview;
@@ -823,6 +824,104 @@ final readonly class EligibilityService
             return LedgerSchema::hash($current) === LedgerSchema::hash($fact['isir']);
         } catch (\InvalidArgumentException | AccessDeniedException | RecordNotFoundException) {
             return false;
+        }
+    }
+
+    public function overpaymentAuthority(EntityId $student, string $mode = 'staff', bool $write = false): array
+    {
+        $actor = $this->actor($mode, $write);
+        if ($mode === 'staff') {
+            $this->costAccess($actor, $write);
+        }
+        if ($write) {
+            $this->schoolAccess($actor);
+        }
+        return ['actor_id' => $actor->value] + $this->scope($student, $mode, $actor);
+    }
+
+    private function overpaymentSourceState(
+        EntityId $student,
+        int $year,
+        string $mode,
+        bool $write,
+        array $scope
+    ): array {
+        $this->roles->lock();
+        $budget = EligibilitySources::budget();
+        $inventory = $this->yearInventory($student, $year, $scope, $budget);
+        if (!$this->yearCurrent($inventory, $scope)) {
+            throw new ConcurrentModificationException(trans('Coordinate all applicable annual calculations first.'));
+        }
+        $sources = PellOverpaymentRules::sources($inventory['records'], $this->clock->now()->format('Y-m-d'));
+        PellOverpaymentRules::calculate($sources, PellOverpaymentRules::catalog($year));
+        if ($mode === 'staff') {
+            $this->audit->record(new EntityId($scope['actor_id']), 'pell_overpayment.sources_read', $student);
+        }
+        if (
+            $scope !== $this->overpaymentAuthority($student, $mode, $write) ||
+            !$this->yearCurrent($inventory, $scope) ||
+            LedgerSchema::hash($inventory['inventory']) !== LedgerSchema::hash(
+                $this->yearInventory($student, $year, $scope, EligibilitySources::budget())['inventory']
+            )
+        ) {
+            throw new ConcurrentModificationException();
+        }
+        return $sources;
+    }
+
+    public function overpaymentSources(EntityId $student, int $year, string $mode = 'staff', bool $write = false): array
+    {
+        $scope = $this->overpaymentAuthority($student, $mode, $write);
+        return $this->transactions->run(fn(): array =>
+            $this->overpaymentSourceState($student, $year, $mode, $write, $scope));
+    }
+
+    public function overpaymentSourcesCurrent(
+        EntityId $student,
+        int $year,
+        array $sources,
+        string $mode = 'staff'
+    ): bool {
+        $scope = $this->overpaymentAuthority($student, $mode);
+        return $this->transactions->run(function () use ($student, $year, $sources, $mode, $scope): bool {
+            try {
+                return LedgerSchema::hash($sources) === LedgerSchema::hash(
+                    $this->overpaymentSourceState($student, $year, $mode, false, $scope)
+                );
+            } catch (\InvalidArgumentException | ConcurrentModificationException) {
+                return false;
+            }
+        });
+    }
+
+    public function verifyOverpaymentSources(EntityId $student, int $year, array $sources, string $mode = 'staff'): void
+    {
+        $scope = $this->overpaymentAuthority($student, $mode);
+        PellOverpaymentRules::calculate($sources, PellOverpaymentRules::catalog($year));
+        $budget = EligibilitySources::budget();
+        $records = [];
+        foreach ($sources['inventory'] as $position) {
+            $record = $this->ledger->load(new EntityId($position['id']), $budget)
+            ?? throw new CorruptHistoryException();
+            $h = $record['history'][$position['version'] - 1] ?? throw new CorruptHistoryException();
+            $d = $h['definition'];
+            $this->binding($d, $scope);
+            if (
+                $d['year'] !== $year || $h['event_id'] !== $position['event_id'] ||
+                LedgerSchema::hash($d) !== $position['source_hash']
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->sources->verify($d, $budget);
+            $records[$record['id']] = ['id' => $record['id'], 'version' => $position['version'],
+                'definition' => $d, 'history' => $record['history']];
+        }
+        if (
+            LedgerSchema::hash($sources) !== LedgerSchema::hash(
+                PellOverpaymentRules::sources($records, $sources['reviewed_on'])
+            ) || $scope !== $this->overpaymentAuthority($student, $mode)
+        ) {
+            throw new CorruptHistoryException();
         }
     }
 

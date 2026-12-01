@@ -387,6 +387,43 @@ $withdrawReview = $decode($teachingPost($base . 'review/', $withdrawSchool));
 $decode($teachingPost($base . 'confirm/', $withdrawSchool + [
     'operation_id' => $withdrawReview['operation_id'], 'review_token' => $withdrawReview['review_token'],
 ]));
+$annualBase = '/sis/pell-overpayments/';
+$annualQuery = '?' . http_build_query(['student_id' => $student, 'year' => 2026]);
+$annualContext = $decode($read($annualBase . 'context/' . $annualQuery));
+if ($annualContext['version'] !== 0 || $annualContext['result']['status'] !== 'no_balance') {
+    throw new RuntimeException('Annual assessment context lost actual complete year payment evidence.');
+}
+$annualInput = ['student_id' => $student, 'year' => 2026, 'version' => 0, 'kind' => 'assess',
+    'reference' => 'FICTIONAL.PRIVATE.COMPLETE.INITIAL.YEAR', 'complete_qualified' => true,
+    'initial_qualified' => true, 'responsibility_qualified' => true, 'qualified' => true,
+    'reason' => 'Fictional qualified student-data correction assessment.'];
+$annualReview = $decode($teachingPost($annualBase . 'review/', $annualInput));
+$annualPayload = $annualInput + [
+    'operation_id' => $annualReview['operation_id'], 'review_token' => $annualReview['review_token'],
+];
+$annualSaved = $decode($teachingPost($annualBase . 'confirm/', $annualPayload));
+if (
+    $annualSaved['version'] !== 1 || $decode($teachingPost($annualBase . 'confirm/', $annualPayload)) !== $annualSaved
+) {
+    throw new RuntimeException('Annual assessment original receipt changed.');
+}
+$eligibilityFixture->sap->sap->aid->asOwner();
+$annualOwner = $decode($read('/portal/api/pell-overpayments/' . $annualQuery));
+$annualJson = json_encode($annualOwner, JSON_THROW_ON_ERROR);
+if (
+    $annualOwner['summary']['status'] !== 'no_balance' || str_contains($annualJson, 'PRIVATE') ||
+    str_contains($annualJson, 'original_minor') || str_contains($annualJson, 'source_hash') ||
+    $read($annualBase . 'context/' . $annualQuery)->getStatusCode() !== 403
+) {
+    throw new RuntimeException('Annual assessment owner privacy failed.');
+}
+$eligibilityFixture->sap->sap->aid->asStaff();
+$annualWithdraw = ['student_id' => $student, 'year' => 2026, 'version' => 1, 'kind' => 'withdraw',
+    'qualified' => true, 'reason' => 'Fictional withdrawn assessment.'];
+$annualWithdrawReview = $decode($teachingPost($annualBase . 'review/', $annualWithdraw));
+$decode($teachingPost($annualBase . 'confirm/', $annualWithdraw + [
+    'operation_id' => $annualWithdrawReview['operation_id'], 'review_token' => $annualWithdrawReview['review_token'],
+]));
 $p = $sis->sql->one("sis_access_permissions", [
     "name" => \Domain\Aid\Service\EligibilityService::DECIDE,
 ]);

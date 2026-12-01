@@ -24,6 +24,7 @@ final class EventClassMap
     public static function registered(): array
     {
         return [
+            \Domain\Aid\Event\PellOverpaymentWasAssessed::class,
             \Domain\Tuition\Event\TuitionScheduleWasPublished::class,
             \Domain\Aid\Event\SapOutcomeWasRecorded::class,
             \Domain\Aid\Event\EligibilityReviewWasRecorded::class,

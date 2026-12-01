@@ -53,6 +53,10 @@ final readonly class HistoricalSchemaRegistry
     private function definition(string $class): array
     {
         return match ($class) {
+            \Domain\Aid\Event\PellOverpaymentWasAssessed::class => [
+                'type' => 'pell_overpayment', 'root' => \Domain\Aid\PellOverpaymentAssessment::class,
+                'fields' => \Domain\Aid\PellOverpaymentAssessment::FIELDS,
+            ],
             \Domain\Aid\Event\EligibilityReviewWasRecorded::class => [
                 'type' => 'aid_eligibility', 'root' => \Domain\Aid\EligibilityReview::class,
                 'fields' => \Domain\Aid\EligibilityReview::FIELDS,
@@ -798,6 +802,8 @@ final readonly class HistoricalSchemaRegistry
                 throw new CorruptHistoryException();
             }
             match ($class) {
+                \Domain\Aid\Event\PellOverpaymentWasAssessed::class =>
+                \Domain\Aid\PellOverpaymentAssessment::validate($payload),
                 \Domain\Aid\Event\SapOutcomeWasRecorded::class =>
                 \Domain\Aid\SapOutcome::validate($payload),
                 \Domain\Aid\Event\SapAssessmentWasRecorded::class =>

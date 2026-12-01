@@ -182,6 +182,46 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
         if (path === '/sis/ui/data/students/') result.items = [student];
         if (path === `/sis/students/${student.id}/record/`) result = { ...student, primary_program: program, entry_term: period };
         if (path === '/portal/api/me/') result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
+        if (path.includes('/pell-overpayments/')) {
+            const gross = s.ovOriginal ?? 3000, returned = s.ovReturned ?? 0;
+            const source = { reviewed_on: '2027-01-06', case_ids: [id(20), id(6)], inventory: [], members: [
+                { id: id(20), version: 3, program, period: priorPeriod, observations: [{ kind: 'payment', amount_minor: Math.floor(gross / 2) }] },
+                { id: id(6), version: 3, program, period, observations: [{ kind: 'payment', amount_minor: gross - Math.floor(gross / 2) }] }
+            ] };
+            const calculated = { original_minor: gross, returned_minor: returned, remaining_minor: gross - returned,
+                review_minor: gross < 2500 ? 0 : gross - returned, currency: 'USD',
+                status: gross === returned ? 'no_balance' : gross < 2500 ? 'small_original' : 'repayment_review' };
+            const rules = { edition: 'fictional-reviewed-student-overpayment-edition' };
+            const view = version => {
+                if (!s.ovRecord) return { id: id(90), version: 0, selected_version: 0, summary: null, history: [], sources_current: false };
+                const chosen = version ? s.ovRecord.history.find(h => h.version === Number(version)) : s.ovRecord;
+                const summary = d => ({ year: 2026, reviewed_on: d.reviewed_on, action_on: d.action_on, withdrawn: d.withdrawn, status: d.result.status });
+                return { id: id(90), version: s.ovRecord.version, selected_version: chosen.version, summary: summary(chosen.definition),
+                    sources_current: !s.ovChanged && !chosen.definition.withdrawn, history: s.ovRecord.history.map(h => ({ version: h.version, recorded_at: '2027-01-06T12:00:00Z', summary: summary(h.definition) })),
+                    ...(owner ? {} : { definition: chosen.definition, reason: 'FICTIONAL.PRIVATE.ANNUAL.REASON' }) };
+            };
+            if (s.ovDenied) return route.fulfill({ status: 403, json: { error: 'Fictional denied annual review.' } });
+            if (path.endsWith('/context/')) result = { ...view(), sources: source, result: calculated, rules };
+            else if (path.endsWith('/review/')) {
+                if (s.late) await new Promise(resolve => setTimeout(resolve, 250));
+                s.ovProposal = data.kind === 'withdraw' ? { ...s.ovRecord.definition, withdrawn: true } : {
+                    year: 2026, reviewed_on: '2027-01-06', action_on: '2027-01-06', withdrawn: false, reference: data.reference,
+                    sources: source, rules, result: calculated
+                };
+                result = { proposal: { definition: s.ovProposal }, operation_id: id(++s.sequence), review_token: 'fictional-annual-assessment-proof' };
+            } else if (path.endsWith('/confirm/')) {
+                if (s.ovChanged) return route.fulfill({ status: 409, json: { error: 'Fictional annual evidence changed.' } });
+                s.ovAccepted ??= new Map();
+                if (!s.ovAccepted.has(data.operation_id)) {
+                    const version = (s.ovRecord?.version || 0) + 1;
+                    const item = { version, definition: s.ovProposal };
+                    s.ovRecord = { ...item, history: [item, ...(s.ovRecord?.history || [])] };
+                    s.ovAccepted.set(data.operation_id, { id: id(90), version });
+                }
+                if (s.uncertain) { s.uncertain = false; return route.fulfill({ status: 503, json: { error: 'Fictional lost assessment reply.' } }); }
+                result = s.ovAccepted.get(data.operation_id);
+            } else result = view(u.searchParams.get('version'));
+        }
         if (path.includes('/aid-eligibility/')) {
             if (path.endsWith('/year/')) {
                 if (s.denyYear) return route.fulfill({ status: 403, json: { error: 'Fictional denied year inventory.' } });
@@ -1207,6 +1247,93 @@ test('Pell school-error review and completion support narrow enlarged keyboard u
     await page.addStyleTag({ content: 'html { font-size: 200% !important; }' }); await fillSchoolCorrection(page, true);
     await schoolQualification(page).uncheck(); await schoolQualification(page).focus();
     await page.keyboard.press('Space'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toBeVisible();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true); expect(s.errors).toEqual([]);
+});
+
+async function openAnnualOverpayment(page, owner = false) {
+    const s = await fixture(page, owner);
+    await page.getByRole('button', { name: 'Annual Pell overpayment assessment', exact: true }).click();
+    await page.getByRole('button', { name: 'Load annual assessment', exact: true }).click();
+    return s;
+}
+async function beginAnnualOverpayment(page) {
+    await page.getByRole('button', { name: 'Review an annual student-responsibility assessment', exact: true }).click();
+    await expect(page.getByLabel('Private complete initial overpayment assessment reference', { exact: true })).toBeVisible();
+}
+async function qualifyAnnualOverpayment(page) {
+    for (const label of [/^I verified every applicable period and program pursuit/, /^This is the complete original overpayment/,
+        /^I verified that corrected student data caused/, /^I am qualified and authorized to record this assessment/]) await page.getByLabel(label).check();
+}
+async function fillAnnualOverpayment(page) {
+    await page.getByLabel('Private complete initial overpayment assessment reference', { exact: true }).fill('FICTIONAL.PRIVATE.COMPLETE.ANNUAL.ASSESSMENT');
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional complete initial student-data correction assessment.');
+    await qualifyAnnualOverpayment(page);
+}
+
+test('Pell annual assessment combines all periods and retains one exact confirmation after an uncertain reply', async ({ page }) => {
+    const s = await openAnnualOverpayment(page); await beginAnnualOverpayment(page); await fillAnnualOverpayment(page);
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await expect(page.getByText('Amount requiring repayment review (USD): $30.00', { exact: true }).last()).toBeVisible();
+    s.uncertain = true; await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Withdraw this annual assessment', exact: true })).toBeVisible();
+    const sent = s.calls.filter(c => c.path === '/sis/pell-overpayments/confirm/');
+    expect(sent).toHaveLength(2); expect(sent[0].data).toEqual(sent[1].data); expect(sent[0].csrf).toBeTruthy();
+    expect(s.ovRecord.version).toBe(1); expect(s.ovRecord.definition.result.review_minor).toBe(3000); expect(s.errors).toEqual([]);
+});
+
+test('Pell annual assessment distinguishes a small original amount from a small remainder and preserves withdrawal history', async ({ page }) => {
+    const s = await openAnnualOverpayment(page); s.ovOriginal = 3000; s.ovReturned = 2999;
+    await beginAnnualOverpayment(page); await fillAnnualOverpayment(page);
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await expect(page.getByText('Amount requiring repayment review (USD): $0.01', { exact: true }).last()).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Withdraw this annual assessment', exact: true }).click();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional assessment correction.');
+    await page.getByLabel(/^I am authorized to withdraw this assessment/).check();
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByText('Annual assessment withdrawn; original findings retained in history', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /Review version 1/ }).click();
+    await expect(page.getByText('Amount requiring repayment review (USD): $0.01', { exact: true })).toBeVisible();
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell annual assessment changed drafts require renewed qualifications and denied confirmations clear private inputs', async ({ page }) => {
+    const s = await openAnnualOverpayment(page); await beginAnnualOverpayment(page); await fillAnnualOverpayment(page); s.late = true;
+    const response = page.waitForResponse(r => r.url().endsWith('/pell-overpayments/review/'));
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional changed annual reason.'); await response;
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel(/^This is the complete original overpayment/)).not.toBeChecked();
+    s.late = false; await qualifyAnnualOverpayment(page);
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click(); s.ovDenied = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByLabel('Private complete initial overpayment assessment reference', { exact: true })).toHaveCount(0);
+    expect(await page.locator('#record-drawer').innerText()).not.toContain('FICTIONAL.PRIVATE'); expect(s.errors).toEqual([]);
+});
+
+test('Pell annual assessment owner view exposes only a dated status and no private amount, evidence or mutation', async ({ page }) => {
+    const s = await fixture(page, true);
+    const definition = { year: 2026, reviewed_on: '2027-01-06', action_on: '2027-01-06', withdrawn: false,
+        result: { status: 'repayment_review', review_minor: 3000 }, reference: 'FICTIONAL.PRIVATE.REFERENCE' };
+    s.ovRecord = { version: 1, definition, history: [{ version: 1, definition }] };
+    await page.getByRole('button', { name: 'Annual Pell overpayment assessment', exact: true }).click();
+    await page.getByRole('button', { name: 'Load annual assessment', exact: true }).click();
+    const drawer = page.locator('#campus-dialog');
+    await expect(drawer.getByText('Aid office repayment review required', { exact: true })).toBeVisible();
+    expect(await drawer.innerText()).not.toContain('PRIVATE'); expect(await drawer.innerText()).not.toContain('$30.00');
+    await expect(page.getByRole('button', { name: 'Review an annual student-responsibility assessment', exact: true })).toHaveCount(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell annual assessment supports narrow enlarged keyboard review and accessible qualifications', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await openAnnualOverpayment(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' }); await beginAnnualOverpayment(page); await fillAnnualOverpayment(page);
+    const qualification = page.getByLabel(/^I am qualified and authorized to record this assessment/);
+    await qualification.uncheck(); await qualification.focus(); await page.keyboard.press('Space'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
     await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toBeVisible();
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true); expect(s.errors).toEqual([]);

@@ -13,8 +13,8 @@ window.createAidEligibility = function (ui) {
     const alert = (message, tone = 'info') => node('p', { class: `alert alert-${tone}`, role: 'status' }, message);
     const canDecide = () => ui.staff && ui.can('sis:aid:eligibility:decide');
     let sequence = 0;
-    async function call(body, path = '', method = 'GET', data) {
-        try { return await request(base + path, method, data); }
+    async function call(body, path = '', method = 'GET', data, root = base) {
+        try { return await request(root + path, method, data); }
         catch (error) {
             if ([401, 403].includes(error.status) && body.isConnected) {
                 const back = body.firstElementChild;
@@ -364,6 +364,8 @@ window.createAidEligibility = function (ui) {
         const again = () => list(student, back, after);
         if (canDecide()) body.append(button(L.new, () => setup(student, again, null, r.years), 'plus-circle'));
         if (canDecide() && canCosts()) body.append(button(L.year_recalculation, () => yearSetup(student, again, r.years), 'calendar-check'));
+        if (!ui.staff || ['sis:aid:costs:read', 'sis:finance:read'].every(p => ui.can(p))) body.append(button(L.ov_title,
+            () => ovSetup(student, again, ui.staff ? r.years : [...new Set(r.items.map(item => item.summary.year).concat([2026]))]), 'journal-text'));
         if (!r.items.length) body.append(text(L.empty));
         for (const item of r.items) body.append(summary(item.summary), button(L.view, () => show(item.id, student, again), 'eye'));
         if (r.next_after) body.append(button(L.next, () => list(student, back, r.next_after), 'chevron-right'));
@@ -415,6 +417,105 @@ window.createAidEligibility = function (ui) {
         control.value = value;
         parent.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label text-break' }, label), control));
         return control;
+    }
+    const ovBase = `${ui.staff ? '/sis' : '/portal/api'}/pell-overpayments/`;
+    const ovCall = (body, path = '', method = 'GET', data) => call(body, path, method, data, ovBase);
+    function ovSummary(s) {
+        if (!s) return alert(L.ov_empty);
+        return card(L[s.withdrawn ? 'ov_withdrawn' : `ov_${s.status}`], text(`${L.year}: ${s.year}–${String(s.year + 1).slice(-2)}`),
+            text(`${L.reviewed_on}: ${s.reviewed_on}`), text(`${L.action_on}: ${s.action_on}`), text(L.ov_boundary));
+    }
+    function ovDetails(d) {
+        if (!d) return node('div');
+        return card(L.ov_title, text(L.ov_threshold), ...['original', 'returned', 'remaining'].map(key => text(`${L[`ov_${key}`]}: ${usd(d.result[`${key}_minor`])}`)),
+            text(`${L.ov_review_amount}: ${usd(d.result.review_minor)}`), text(`${L.ov_reference}: ${d.reference}`),
+            text(`${L.rule_edition}: ${d.rules.edition}`),
+            ...d.sources.members.map(m => card(`${m.program.code} · ${m.period.code}`,
+                text(`${m.period.starts_on} – ${m.period.ends_on}`), text(`${L.version}: ${m.version}`),
+                text(`${L.rec_gross}: ${usd(m.observations.filter(e => e.kind === 'payment').reduce((n, e) => n + e.amount_minor, 0))}`))));
+    }
+    async function ovSetup(student, back, years) {
+        const body = open(back), form = node('form'); body.append(alert(L.ov_help), alert(L.ov_boundary), form);
+        const year = select(form, L.year, years.map(y => ({ value: String(y), label: `${y}–${String(y + 1).slice(-2)}` })), String(years[0]));
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.ov_load); form.append(submit);
+        form.addEventListener('submit', event => { event.preventDefault(); if (form.reportValidity()) task(() => ovView(student, Number(year.value), back), submit); });
+    }
+    async function ovView(student, year, back, version = null) {
+        const body = open(back), query = new URLSearchParams({ student_id: student, year });
+        if (version) query.set('version', version);
+        const r = await ovCall(body, `?${query}`); if (!body.isConnected) return;
+        const again = () => ovView(student, year, back), latest = r.version === r.selected_version;
+        body.append(ovSummary(r.summary), alert(L.ov_boundary));
+        if (!latest) body.append(alert(L.historical), button(L.back_current, again, 'arrow-left'));
+        else if (r.summary) body.append(alert(r.sources_current ? L.ov_current : L.ov_stale, r.sources_current ? 'info' : 'warning'));
+        if (ui.staff) {
+            body.append(ovDetails(r.definition));
+            if (r.reason) body.append(card(L.reason, text(r.reason)));
+            if (latest && canSchool()) {
+                body.append(button(L.ov_new, async () => {
+                    const context = await ovCall(body, `context/?${new URLSearchParams({ student_id: student, year })}`);
+                    if (body.isConnected) await ovEditor(student, year, again, context);
+                }, 'clipboard-check'));
+                if (r.summary && !r.summary.withdrawn) body.append(button(L.ov_withdraw, () => ovEditor(student, year, again, r, true), 'x-circle'));
+            }
+            if (r.definition) for (const member of r.definition.sources.members) body.append(button(`${L.year_open_case} · ${member.period.code}`,
+                () => show(member.id, student, again, member.version), 'eye'));
+        }
+        if (r.history.length) body.append(card(L.history, ...r.history.map(h => button(`${L.history_version} ${h.version} · ${h.recorded_at}`,
+            () => ovView(student, year, back, h.version), 'clock-history'))));
+    }
+    async function ovEditor(student, year, back, context, withdrawn = false) {
+        const body = open(back), form = node('form'); body.append(alert(withdrawn ? L.ov_withdraw_help : L.ov_help), alert(L.ov_boundary), form);
+        const values = {};
+        if (!withdrawn) {
+            const preview = { sources: context.sources, result: context.result, reference: L.unknown,
+                rules: context.rules };
+            form.append(ovDetails(preview));
+            values.reference = field(form, L.ov_reference, '', 'text', 200);
+        }
+        const reason = field(form, L.reason, '', 'textarea');
+        for (const key of withdrawn ? ['qualified'] : ['complete_qualified', 'initial_qualified', 'responsibility_qualified', 'qualified']) {
+            values[key] = checkbox(form, withdrawn ? L.ov_withdraw_qualified : L[`ov_${key}`]); values[key].required = true;
+        }
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary mb-3' }, L.review); form.append(submit);
+        const review = node('div', { 'aria-live': 'polite', tabIndex: -1 }); body.append(review);
+        let generation = 0;
+        const invalidate = event => {
+            ++generation; review.replaceChildren();
+            if (!Object.values(values).filter(c => c.type === 'checkbox').includes(event?.target)) {
+                for (const control of Object.values(values)) if (control.type === 'checkbox') control.checked = false;
+            }
+        };
+        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
+        form.addEventListener('submit', event => {
+            event.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const current = ++generation, draft = { student_id: student, year, version: context.version,
+                    kind: withdrawn ? 'withdraw' : 'assess', reason: reason.value };
+                for (const [key, control] of Object.entries(values)) draft[key] = control.type === 'checkbox' ? control.checked : control.value;
+                review.replaceChildren(); const r = await ovCall(body, 'review/', 'POST', draft);
+                if (!body.isConnected || generation !== current) return;
+                const payload = { ...draft, operation_id: r.operation_id, review_token: r.review_token };
+                const freeze = disabled => { for (const control of form.elements) control.disabled = disabled; };
+                const confirm = async () => {
+                    if (current !== generation) return;
+                    freeze(true);
+                    try { await ovCall(body, 'confirm/', 'POST', payload); if (body.isConnected) await ovView(student, year, back); }
+                    catch (error) {
+                        if (body.isConnected && generation === current && ![401, 403].includes(error.status)) {
+                            if (!error.status || error.status >= 500) review.replaceChildren(alert(L.uncertain, 'warning'), button(L.retry, confirm, 'arrow-clockwise'),
+                                button(L.check_saved, () => ovView(student, year, back), 'eye'));
+                            else { freeze(false); invalidate(); }
+                        }
+                        throw error;
+                    }
+                };
+                review.replaceChildren(alert(withdrawn ? L.ov_withdraw_help : L.confirm_help), ovSummary({ ...r.proposal.definition,
+                    status: r.proposal.definition.result.status }), ovDetails(r.proposal.definition), card(L.reason, text(draft.reason)),
+                    button(L.confirm, confirm, 'check2-circle'), button(L.revise_draft, () => { invalidate(); freeze(false); submit.focus(); }, 'pencil'));
+                review.focus();
+            }, submit);
+        });
     }
     function schoolDetails(c) {
         if (!c) return node('div');
