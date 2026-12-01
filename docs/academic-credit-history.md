@@ -4,7 +4,7 @@
 basis. Academic grading, registered-credit corrections and CEU awards cannot turn them into credit.
 Transcripts display AU or AU/W from that basis; no final grade or completion is invented.
 
-Institutional credits now have a replayable history from accepted registration through final-grade decisions and reviewed early/late drops. These events use the existing **`sis_history_events`** journal. There is no additional event store. [Transfer awards and corrections](transfer-credit-history.md) now also use the shared journal. [Accepted enrollment/seat decisions](registration-history.md) now have their own replayable history and committed section order. Full section-definition versions and student/program transitions remain staged work.
+Institutional credits have a replayable history from accepted registration through final-grade decisions and reviewed early/late drops. These events use the existing **`sis_history_events`** journal. There is no additional event store. [Transfer awards and corrections](transfer-credit-history.md) also use the shared journal. [Accepted enrollment/seat decisions](registration-history.md) retain their own replayable history and committed section order. [Section publication](section-publication.md) and [student-program decisions](student-program-assignments.md) use their separate reviewed workflows; grading does not replace those decisions.
 
 ## Staff workflow
 
@@ -529,7 +529,7 @@ Save setup before requesting a fresh suggestion. Faculty and student coursework 
 
 Choosing **Use suggested grade**, reviewing and confirming retains the exact raw result, exact comparison result and applicable policy with the original protected grade evidence. Later setup changes invalidate pending reviews but preserve accepted decisions and their original retry receipts. Curated grade history displays the retained comparison and policy without exposing individual score inputs. Earlier evidence lacking these fields remains exactly as recorded and uses its original exact comparison; history identifies its policy as not recorded rather than applying today's configuration. Manually selected grades have no claimed coursework calculation.
 
-Working policy setup is audited CRUD. Accepted grade evidence uses the existing academic-credit stream and `sis_history_events`; no parallel policy journal or historical backfill is introduced. Existing calculation, evidence-size and replay limits still apply. Broader extra-credit allocation rules, automatic posting and institution-wide policy publication/inheritance remain future work.
+Working section setup is audited CRUD. Accepted grade evidence uses the existing academic-credit stream and `sis_history_events`; no parallel section-policy journal or historical backfill is introduced. Existing calculation, evidence-size and replay limits still apply. Additional bonus-allocation rules and automatic posting are outside these controls. [Institution-wide policy publication and section inheritance](#institutional-comparison-policy-and-section-inheritance) use the separate reviewed workflow below.
 
 
 ## Institutional comparison policy and section inheritance

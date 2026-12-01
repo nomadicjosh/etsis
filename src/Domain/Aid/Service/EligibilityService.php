@@ -1,0 +1,440 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Domain\Aid\Service;
+
+use Domain\Access\Repository\AccessRepository;
+use Domain\Admissions\Repository\AdmissionsRepository;
+use Domain\Aid\ValueObject\EligibilityRules;
+use Domain\Aid\ValueObject\SapRules;
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Finance\ValueObject\LedgerSchema;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Persistence\UnitOfWork;
+use Domain\Shared\Security\StudentAccess;
+use Domain\Shared\Service\Clock;
+use Domain\Shared\Service\ReviewProof;
+use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Repository\StudentRecordRepository;
+
+use function Codefy\Framework\Helpers\trans;
+
+/** Reviewed general evidence only. No federal award calculation, external submission or money movement. */
+final readonly class EligibilityService
+{
+    public const string READ = 'sis:aid:eligibility:read';
+    public const string DECIDE = 'sis:aid:eligibility:decide';
+
+    public function __construct(
+        private EligibilityLedger $ledger,
+        private EligibilitySources $sources,
+        private AdmissionsRepository $people,
+        private StudentRecordRepository $students,
+        private StudentAccess $access,
+        private AccessRepository $roles,
+        private UnitOfWork $transactions,
+        private AuditTrail $audit,
+        private Clock $clock,
+        private ReviewProof $proof,
+    ) {
+    }
+
+    private function actor(string $mode = 'staff', bool $write = false, ?EntityId $expected = null): EntityId
+    {
+        $actor = $this->access->authenticatedUserId();
+        if ($mode === 'staff') {
+            foreach (
+                [self::READ, 'sis:student:read', IsirService::READ, SapAssessmentService::READ,
+                ...($write ? [self::DECIDE] : [])] as $permission
+            ) {
+                if (
+                    $this->access->requirePermission($permission)->value !== $actor->value ||
+                    !$this->roles->allows($actor->value, $permission)
+                ) {
+                    throw new AccessDeniedException();
+                }
+            }
+        } elseif ($mode !== 'owner' || $write) {
+            throw new AccessDeniedException();
+        }
+        if ($expected !== null && $expected->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        return $actor;
+    }
+
+    private function scope(EntityId $student, string $mode, EntityId $actor): array
+    {
+        $s = $this->people->student($student);
+        $person = $this->people->person($s->personId);
+        if ($person->ownerUserId === null || ($mode === 'owner' && $person->ownerUserId->value !== $actor->value)) {
+            throw new AccessDeniedException();
+        }
+        return ['student_id' => $student->value, 'person_id' => $person->id->value,
+            'owner_id' => $person->ownerUserId->value,
+            'identity' => [$person->identityVersion, $person->institutionalId->value,
+                $person->givenName, $person->familyName]];
+    }
+
+    private function binding(array $definition, array $scope): void
+    {
+        if ($definition['student_id'] !== $scope['student_id'] || $definition['person_id'] !== $scope['person_id']) {
+            throw new AccessDeniedException();
+        }
+    }
+
+    private function definition(array $input, array $scope): array
+    {
+        LedgerSchema::keys($input, [
+            'kind', 'year', 'pursuit_id', 'period_id', 'source_id', 'findings', 'outcome', 'owner_message', 'qualified',
+        ]);
+        $rules = EligibilityRules::catalog($input['year']);
+        $sources = $this->sources->capture($input, $scope);
+        $definition = [
+            'student_id' => $scope['student_id'], 'person_id' => $scope['person_id'],
+            'pursuit_id' => $input['pursuit_id'], 'year' => $input['year'],
+            'program' => $this->students->program(new EntityId($sources['pursuit']['program_id'])),
+            'period' => $this->ledger->records->term(new EntityId($input['period_id'])),
+            'rules' => $rules, 'findings' => $input['findings'], 'sources' => $sources,
+            'outcome' => $input['outcome'], 'reviewed_on' => $this->clock->now()->format('Y-m-d'),
+            'owner_message' => $input['owner_message'], 'voided' => false,
+            'action_on' => $this->clock->now()->format('Y-m-d'), 'qualified' => $input['qualified'],
+        ];
+        EligibilityRules::validate($definition);
+        return $definition;
+    }
+
+    private function proposal(
+        ?EntityId $id,
+        int $version,
+        EntityId $student,
+        array $input,
+        string $reason,
+        EntityId $actor
+    ): array {
+        SapRules::text($reason, 1000, multiline: true);
+        $scope = $this->scope($student, 'staff', $actor);
+        if (($input['kind'] ?? null) === 'void') {
+            LedgerSchema::keys($input, ['kind', 'owner_message']);
+            if ($id === null) {
+                throw new \InvalidArgumentException();
+            }
+            $old = $this->ledger->load($id) ?? throw new RecordNotFoundException();
+            $this->binding($old['definition'], $scope);
+            $this->sources->verify($old['definition'], EligibilitySources::budget());
+            $definition = array_replace($old['definition'], [
+                'voided' => true, 'action_on' => $this->clock->now()->format('Y-m-d'),
+                'owner_message' => $input['owner_message'],
+            ]);
+            $target = $id;
+        } elseif (($input['kind'] ?? null) === 'review') {
+            $definition = $this->definition($input, $scope);
+            $target = EligibilityLedger::id(
+                new EntityId($definition['pursuit_id']),
+                $definition['year'],
+                new EntityId($definition['period']['id'])
+            );
+            if ($id !== null && $id->value !== $target->value) {
+                throw new AccessDeniedException();
+            }
+            $old = $this->ledger->load($target);
+            if ($old !== null) {
+                $this->binding($old['definition'], $scope);
+            }
+        } else {
+            throw new \InvalidArgumentException();
+        }
+        if (($old['version'] ?? 0) !== $version || $version < 0 || $version >= 64) {
+            throw new ConcurrentModificationException();
+        }
+        EligibilityRules::transition($old['definition'] ?? null, $definition);
+        return ['id' => $target->value, 'version' => $version, 'definition' => $definition, 'reason' => $reason,
+            'basis_hash' => LedgerSchema::hash([$scope, $definition['sources'], $definition['program'],
+                $definition['period'], $definition['rules']]), 'input_hash' => LedgerSchema::hash($input)];
+    }
+
+    public function review(
+        ?EntityId $id,
+        int $version,
+        EntityId $student,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason
+    ): array {
+        $actor = $this->actor(write: true);
+        return $this->transactions->run(function () use ($id, $version, $student, $input, $reason, $actor): array {
+            $proposal = $this->proposal($id, $version, $student, $input, $reason, $actor);
+            $target = new EntityId($proposal['id']);
+            $operation = EntityId::generate();
+            $this->audit->record($actor, 'aid_eligibility.reviewed', $target);
+            $this->actor(write: true, expected: $actor);
+            if (
+                LedgerSchema::hash($proposal) !== LedgerSchema::hash(
+                    $this->proposal($id, $version, $student, $input, $reason, $actor)
+                )
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            return ['proposal' => $proposal, 'operation_id' => $operation->value,
+                'review_token' => $this->proof->issue(
+                    'aid_eligibility',
+                    $input['kind'],
+                    $target,
+                    $actor,
+                    $operation,
+                    LedgerSchema::hash($proposal)
+                )];
+        });
+    }
+
+    public function confirm(
+        EntityId $id,
+        int $version,
+        EntityId $student,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token
+    ): array {
+        $actor = $this->actor(write: true);
+        return $this->transactions->run(function () use (
+            $id,
+            $version,
+            $student,
+            $input,
+            $reason,
+            $operation,
+            $token,
+            $actor
+        ): array {
+            $this->roles->lock();
+            $scope = $this->scope($student, 'staff', $actor);
+            $this->people->lockPerson(new EntityId($scope['person_id']));
+            $this->students->lock($student);
+            $current = $this->ledger->load($id);
+            if ($current !== null) {
+                $this->binding($current['definition'], $scope);
+            }
+            foreach ($current['history'] ?? [] as $item) {
+                if ($item['operation_id'] !== $operation->value) {
+                    continue;
+                }
+                if (
+                    $item['actor_id'] !== $actor->value || $item['version'] !== $version + 1 ||
+                    $item['reason'] !== $reason || $item['input_hash'] !== LedgerSchema::hash($input)
+                ) {
+                    throw new AccessDeniedException();
+                }
+                $proposal = ['id' => $id->value, 'version' => $version, 'definition' => $item['definition'],
+                    'reason' => $reason, 'basis_hash' => $item['basis_hash'], 'input_hash' => $item['input_hash']];
+                $this->proof->validate(
+                    $token,
+                    'aid_eligibility',
+                    $input['kind'],
+                    $id,
+                    $actor,
+                    $operation,
+                    LedgerSchema::hash($proposal),
+                    true
+                );
+                $this->actor(write: true, expected: $actor);
+                return ['id' => $id->value, 'version' => $item['version'], 'event_id' => $item['event_id']];
+            }
+            $period = ($input['kind'] ?? null) === 'review' ? ($input['period_id'] ?? null)
+                : ($current['definition']['period']['id'] ?? null);
+            if (!is_string($period)) {
+                throw new \InvalidArgumentException();
+            }
+            $this->ledger->records->lockTerm(new EntityId($period));
+            $proposal = $this->proposal($id, $version, $student, $input, $reason, $actor);
+            $this->proof->validate(
+                $token,
+                'aid_eligibility',
+                $input['kind'],
+                $id,
+                $actor,
+                $operation,
+                LedgerSchema::hash($proposal)
+            );
+            $saved = $this->ledger->record(
+                $id,
+                $proposal['definition'],
+                $version,
+                $proposal['basis_hash'],
+                $proposal['input_hash'],
+                new EventContext($actor, $this->clock->now(), $operation, reason: $reason)
+            );
+            $this->audit->record($actor, 'aid_eligibility.recorded', $id);
+            $this->actor(write: true, expected: $actor);
+            $this->proof->validate(
+                $token,
+                'aid_eligibility',
+                $input['kind'],
+                $id,
+                $actor,
+                $operation,
+                LedgerSchema::hash($proposal)
+            );
+            $after = $this->ledger->load($id);
+            if (($after['version'] ?? null) !== $saved['version']) {
+                throw new ConcurrentModificationException();
+            }
+            if ($this->scope($student, 'staff', $actor) !== $scope) {
+                throw new ConcurrentModificationException();
+            }
+            if ($input['kind'] === 'review') {
+                $fresh = $this->definition($input, $this->scope($student, 'staff', $actor));
+                if (LedgerSchema::hash($fresh) !== LedgerSchema::hash($proposal['definition'])) {
+                    throw new ConcurrentModificationException();
+                }
+            } elseif ($this->scope($student, 'staff', $actor) !== $scope) {
+                throw new ConcurrentModificationException();
+            } else {
+                $this->sources->verify($after['definition'], EligibilitySources::budget());
+            }
+            return $saved;
+        });
+    }
+
+    private function current(array $definition, array $scope): bool
+    {
+        if (
+            LedgerSchema::hash($definition['program']) !== LedgerSchema::hash(
+                $this->students->program(new EntityId($definition['program']['id']))
+            ) || LedgerSchema::hash($definition['period']) !== LedgerSchema::hash(
+                $this->ledger->records->term(new EntityId($definition['period']['id']))
+            )
+        ) {
+            return false;
+        }
+        return $this->sources->current($definition, $scope);
+    }
+
+    private static function summary(array $definition): array
+    {
+        return array_intersect_key($definition, array_flip([
+            'year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on',
+        ]));
+    }
+
+    public function show(EntityId $id, string $mode = 'staff', ?int $version = null, int $before = 65): array
+    {
+        $actor = $this->actor($mode);
+        return $this->transactions->run(function () use ($id, $mode, $version, $before, $actor): array {
+            $this->roles->lock();
+            $record = $this->ledger->load($id) ?? throw new RecordNotFoundException();
+            $scope = $this->scope(new EntityId($record['definition']['student_id']), $mode, $actor);
+            $this->binding($record['definition'], $scope);
+            $selected = $version ?? $record['version'];
+            $item = $record['history'][$selected - 1] ?? throw new RecordNotFoundException();
+            $definition = $item['definition'];
+            $this->sources->verify($definition, EligibilitySources::budget());
+            $history = array_values(array_filter(
+                array_reverse($record['history']),
+                static fn(array $row): bool => $row['version'] < $before
+            ));
+            $more = count($history) > 10;
+            $history = array_slice($history, 0, 10);
+            $result = [
+                'id' => $id->value, 'version' => $record['version'], 'selected_version' => $selected,
+                'summary' => self::summary($definition),
+                'sources_current' => $selected === $record['version'] && $this->current($definition, $scope),
+                'history' => array_map(static fn(array $row): array => [
+                    'version' => $row['version'], 'recorded_at' => $row['recorded_at'],
+                    'summary' => self::summary($row['definition']),
+                ], $history),
+                'next_before' => $more ? $history[count($history) - 1]['version'] : null,
+                'today' => $this->clock->now()->format('Y-m-d'),
+            ];
+            if ($mode === 'staff') {
+                $result += ['definition' => $definition, 'actor_id' => $item['actor_id'],
+                    'reason' => $item['reason'], 'blockers' => EligibilityRules::blockers($definition)];
+                $this->audit->record($actor, 'aid_eligibility.read', $id);
+            }
+            $this->actor($mode, expected: $actor);
+            $this->scope(new EntityId($record['definition']['student_id']), $mode, $actor);
+            return $result;
+        });
+    }
+
+    public function index(EntityId $student, ?EntityId $after = null, string $mode = 'staff'): array
+    {
+        $actor = $this->actor($mode);
+        return $this->transactions->run(function () use ($student, $after, $mode, $actor): array {
+            $this->roles->lock();
+            $scope = $this->scope($student, $mode, $actor);
+            $rows = $this->ledger->records->page($student, $after);
+            $more = count($rows) > 20;
+            $items = [];
+            $budget = EligibilitySources::budget();
+            foreach (array_slice($rows, 0, 20) as $row) {
+                $record = $this->ledger->load(new EntityId($row['id']), $budget) ?? throw new CorruptHistoryException();
+                $this->binding($record['definition'], $scope);
+                $items[] = ['id' => $record['id'], 'version' => $record['version'],
+                    'summary' => self::summary($record['definition'])];
+            }
+            $this->actor($mode, expected: $actor);
+            $this->scope($student, $mode, $actor);
+            return ['items' => $items, 'next_after' => $more ? $items[count($items) - 1]['id'] : null,
+                'years' => $mode === 'staff' ? [2026] : []];
+        });
+    }
+
+    public function choices(EntityId $student, string $kind, int $year, ?EntityId $after = null): array
+    {
+        $actor = $this->actor();
+        EligibilityRules::catalog($year);
+        return $this->transactions->run(function () use ($student, $kind, $year, $after, $actor): array {
+            $scope = $this->scope($student, 'staff', $actor);
+            if ($kind === 'pursuits') {
+                $rows = $this->students->assignments($student, $after, 21);
+                $items = [];
+                foreach ($rows as $row) {
+                    $assignment = $this->students->assignment(new EntityId($row['id']));
+                    $program = $this->students->program($assignment->programId);
+                    $items[] = ['id' => $assignment->id->value, 'program' => $program, 'status' => $assignment->status];
+                }
+            } elseif ($kind === 'terms') {
+                $items = $this->ledger->records->terms($year, $after);
+            } elseif ($kind === 'isir') {
+                $items = $this->sources->isirChoices($scope, $year, $after);
+            } else {
+                throw new \InvalidArgumentException();
+            }
+            $more = count($items) > 20;
+            $items = array_slice($items, 0, 20);
+            $this->actor(expected: $actor);
+            $this->scope($student, 'staff', $actor);
+            return ['items' => $items, 'next_after' => $more ? $items[count($items) - 1]['id'] : null];
+        });
+    }
+
+    public function context(EntityId $student, int $year, EntityId $pursuit, EntityId $period, EntityId $source): array
+    {
+        $actor = $this->actor();
+        return $this->transactions->run(function () use ($student, $year, $pursuit, $period, $source, $actor): array {
+            $scope = $this->scope($student, 'staff', $actor);
+            $sources = $this->sources->capture([
+                'pursuit_id' => $pursuit->value, 'source_id' => $source->value, 'year' => $year,
+            ], $scope);
+            $id = EligibilityLedger::id($pursuit, $year, $period);
+            $old = $this->ledger->load($id);
+            if ($old !== null) {
+                $this->binding($old['definition'], $scope);
+            }
+            $result = [
+                'id' => $id->value, 'version' => $old['version'] ?? 0, 'rules' => EligibilityRules::catalog($year),
+                'program' => $this->students->program(new EntityId($sources['pursuit']['program_id'])),
+                'period' => $this->ledger->records->term($period),
+                'sources' => $sources, 'today' => $this->clock->now()->format('Y-m-d'),
+            ];
+            $this->actor(expected: $actor);
+            $this->scope($student, 'staff', $actor);
+            return $result;
+        });
+    }
+}

@@ -479,6 +479,53 @@ final readonly class SapOutcomeService
         $r = $this->ledger->load($id, $budget) ?? throw new RecordNotFoundException();
         $d = $r['state']['decision'];
         $this->routing($r, new EntityId($d['student_id']), $mode, $actor);
+        return $this->verifiedAssessmentSources($r, $budget);
+    }
+
+    /** Internal source reader. The calling workflow owns authorization and response minimization. */
+    public function eligibilitySource(
+        EntityId $id,
+        HistoryReadBudget $budget,
+        ?int $version = null
+    ): ?array {
+        $r = $this->ledger->load($id, $budget);
+        if ($r === null) {
+            return null;
+        }
+        $latest = $r['version'];
+        if ($version !== null) {
+            if ($version < 1 || $version > $latest) {
+                throw new CorruptHistoryException();
+            }
+            $r['history'] = array_slice($r['history'], 0, $version);
+            $state = null;
+            foreach ($r['history'] as $item) {
+                $state = SapOutcomeRules::apply($state, $item['definition'], $item['version']);
+            }
+            $r['state'] = $state;
+            $r['version'] = $version;
+        }
+        $r = $this->verifiedAssessmentSources($r, $budget);
+        $s = $r['state'];
+        $d = $s['decision'];
+        $last = $r['history'][count($r['history']) - 1];
+        return [
+            'id' => $id->value, 'version' => $r['version'], 'event_id' => $last['event_id'],
+            'student_id' => $d['student_id'], 'pursuit_id' => $d['pursuit_id'],
+            'outcome' => $s['voided'] ? 'voided' : $d['outcome'],
+            'period' => array_intersect_key($d['period'], array_flip(['starts_on', 'ends_on'])),
+            'current' => $r['version'] === $latest && $r['source_current'],
+            'notice_pending' => SapOutcomeRules::pending($s),
+            'plan_required' => $d['outcome'] === 'plan' || ($d['outcome'] === 'probation' &&
+                ($s['appeal']['review']['recovery'] ?? null) !== 'one_period'),
+            'plan_active' => SapAppealRules::active($s['plan'] ?? null),
+            'assessment' => array_intersect_key($d['assessment'], array_flip(['id', 'version', 'event_id'])),
+        ];
+    }
+
+    private function verifiedAssessmentSources(array $r, HistoryReadBudget $budget): array
+    {
+        $d = $r['state']['decision'];
         $sources = [];
         $policies = [];
         foreach ($r['history'] as $h) {

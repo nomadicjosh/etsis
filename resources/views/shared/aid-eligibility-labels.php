@@ -1,0 +1,139 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans;
+
+return [
+    'title' => trans('Federal aid eligibility'),
+    'help' => trans(
+        'Review general eligibility evidence for one program pursuit, award year and term. ' .
+        'Keep sensitive documents in the approved records system; enter only a private ' .
+        'reference.',
+    ),
+    'owner_help' => trans(
+        'See the aid office’s recorded general eligibility reviews. Contact the office about ' .
+        'outstanding steps and program-specific aid decisions.',
+    ),
+    'boundary' => trans(
+        'This review does not award aid, calculate a federal award or authorize a payment. ' .
+        'Program-specific eligibility and packaging require separate review.',
+    ),
+    'new' => trans('Start eligibility review'),
+    'revise' => trans('Record new review'),
+    'void' => trans('Void mistaken review'),
+    'void_help' => trans(
+        'Withdraw a mistaken review with an explanation. The original evidence and earlier ' .
+        'outcomes remain available.',
+    ),
+    'back_record' => trans('Back to record'),
+    'back_progress' => trans('Back to degree progress'),
+    'back_list' => trans('Back to eligibility reviews'),
+    'back_current' => trans('Back to current review'),
+    'back_review' => trans('Back to review'),
+    'empty' => trans('No general eligibility review has been recorded.'),
+    'next' => trans('Next page'),
+    'more' => trans('Load more choices'),
+    'view' => trans('View review'),
+    'choose' => trans('Choose an option'),
+    'year' => trans('Award year'),
+    'pursuit' => trans('Program pursuit'),
+    'term' => trans('Covered term'),
+    'isir' => trans('Matched ISIR application'),
+    'load' => trans('Load review evidence'),
+    'evidence' => trans('Review evidence'),
+    'existing' => trans(
+        'A review already exists for this pursuit, award year and term. Open it to record the' .
+        ' next review.',
+    ),
+    'refresh' => trans('Another review was recorded. Return to the current review and refresh before continuing.'),
+    'open_existing' => trans('Open existing review'),
+    'source_isir' => trans('ISIR transaction'),
+    'source_sap' => trans('SAP outcome'),
+    'sap_current' => trans('Recorded SAP evidence is current'),
+    'sap_changed' => trans('Recorded SAP evidence needs reassessment'),
+    'plan_active' => trans('Required academic plan is active and agreed'),
+    'plan_inactive' => trans('Required academic plan is not active and agreed'),
+    'one_period' => trans('Approved recovery within one payment period; an academic plan is not required'),
+    'ready' => trans('Coordination complete'),
+    'not_ready' => trans('Coordination needs attention'),
+    'missing_sap' => trans('No SAP outcome is recorded for this pursuit.'),
+    'notice_pending' => trans('SAP notice follow-up required'),
+    'notice_done' => trans('SAP notice delivery or acknowledgment recorded'),
+    'current' => trans('Recorded sources are current'),
+    'changed' => trans(
+        'Source evidence has changed or needs review. Earlier outcomes remain as recorded; ' .
+        'record a new review before relying on them.',
+    ),
+    'historical' => trans('Earlier recorded review. Use the current review for today’s status.'),
+    'finding' => trans('Finding'),
+    'date' => trans('Actual evidence review date'),
+    'reference' => trans('Private evidence reference'),
+    'reference_help' => trans(
+        'Use a file or case reference. Do not enter Social Security numbers, tax information,' .
+        ' immigration documents or document contents.',
+    ),
+    'unknown' => trans('Not yet reviewed'),
+    'satisfied' => trans('Requirement satisfied'),
+    'not_satisfied' => trans('Requirement not satisfied'),
+    'documented_exception' => trans('Applicable exception documented'),
+    'exception_help' => trans(
+        'An exception must be permitted by the applicable rule and supported by a qualified ' .
+        'review. This finding cannot bypass the current ISIR, SAP, notice or pursuit checks.',
+    ),
+    'outcome' => trans('General review outcome'),
+    'clear' => trans('General review clear'),
+    'follow_up' => trans('Follow-up required'),
+    'voided' => trans('Review voided'),
+    'reviewed_on' => trans('Review recorded on'),
+    'action_on' => trans('Latest action on'),
+    'message' => trans('Message visible to the student'),
+    'reason' => trans('Private staff reason'),
+    'qualified' => trans(
+        'I am authorized and qualified to review these requirements. I verified the ' .
+        'applicable rules, evidence, program, term and recorded sources; the student message ' .
+        'contains no restricted information.',
+    ),
+    'review' => trans('Review eligibility action'),
+    'confirm' => trans('Confirm eligibility action'),
+    'revise_draft' => trans('Revise draft'),
+    'confirm_help' => trans(
+        'Check this exact proposal before confirming. Confirmation records an attributed ' .
+        'outcome and retains the evidence shown here.',
+    ),
+    'uncertain' => trans(
+        'The confirmation reply was not received. Retry this exact confirmation or check the ' .
+        'saved review before starting another action.',
+    ),
+    'retry' => trans('Retry confirmation'),
+    'check_saved' => trans('Check saved review'),
+    'denied' => trans(
+        'This review is unavailable. Your access or the record may have changed. Return to ' .
+        'the record and try again.',
+    ),
+    'history' => trans('Earlier review actions'),
+    'history_version' => trans('Review version'),
+    'rule_edition' => trans('Reviewed rule edition'),
+    'blockers' => trans('Items requiring follow-up'),
+    'block_pursuit' => trans('The program pursuit must be active.'),
+    'block_isir' => trans('The current ISIR review and coordination must be complete.'),
+    'block_sap' => trans(
+        'A current qualifying SAP outcome must cover this term, with required notice and any ' .
+        'active agreed plan.',
+    ),
+    'version' => trans('Version'),
+    'active' => trans('Active'),
+    'closed' => trans('Closed'),
+    'pending' => trans('Pending review'),
+    'reviewed' => trans('Reviewed'),
+    'needs_followup' => trans('Needs follow-up'),
+    'excluded' => trans('Excluded'),
+    'satisfactory' => trans('Satisfactory'),
+    'warning' => trans('One-period warning'),
+    'ineligible' => trans('Ineligible'),
+    'probation' => trans('Probation'),
+    'plan' => trans('Academic plan'),
+    'plan_pending' => trans('Plan agreement pending'),
+    'plan_completed' => trans('Plan completed'),
+    'checks' => \Domain\Aid\ValueObject\EligibilityRules::catalog(2026)['requirements'],
+];

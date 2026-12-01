@@ -1,0 +1,169 @@
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const { recordAction } = require('./support/workspace-actions.cjs');
+const path = require('node:path');
+const assets = path.resolve(__dirname, '../../public/assets') + path.sep;
+const id = n => String(n).padStart(26, '0');
+const codes = ['institution_program', 'education', 'citizenship', 'identity', 'aid_history', 'certifications', 'sap_qualification', 'other_conditions'];
+async function fixture(page, owner = false, seeded = false) {
+    const s = { calls: [], errors: [], record: null, uncertain: false, changed: false, late: false, sequence: 10, accepted: new Map() };
+    const program = { id: id(2), code: 'FICT.UG', title: 'Fictional undergraduate program' };
+    const period = { id: id(7), code: 'FICT.SPRING', starts_on: '2027-01-05', ends_on: '2027-05-20' };
+    const student = { id: id(1), primary_program_id: program.id, name: 'Alex Example', given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001', active: true };
+    const labels = { institution_program: 'Eligible institution, program and regular-student enrollment', education: 'Educational qualification or documented eligible pathway',
+        citizenship: 'Citizenship or eligible-noncitizen requirements', identity: 'Identity and applicable Social Security number matching',
+        aid_history: 'Federal aid history and applicable restrictions', certifications: 'Required certifications and application requirements',
+        sap_qualification: 'Complete federal SAP and institutional notice qualification', other_conditions: 'Other applicable general requirements and special circumstances' };
+    const context = { id: id(6), version: 0, program, period, today: '2026-12-21', rules: { year: 2026, edition: 'fictional-reviewed-edition', requirements: labels },
+        sources: { pursuit: { assignment_id: id(5), status: 'active' }, isir: { id: id(8), number: 1, version: 3, disposition: 'reviewed', intake_ready: true },
+            sap: { outcome: 'satisfactory', version: 2, period, notice_pending: false, plan_required: false, plan_active: false } } };
+    const summary = d => Object.fromEntries(['year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on'].map(k => [k, d[k]]));
+    function definition(data) {
+        if (data.kind === 'void') return { ...s.record.definition, voided: true, action_on: '2026-12-21', owner_message: data.owner_message };
+        return { ...context, year: 2026, pursuit_id: id(5), reviewed_on: '2026-12-21', action_on: '2026-12-21',
+            findings: Object.fromEntries(codes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])),
+            outcome: data.outcome, owner_message: data.owner_message, voided: false };
+    }
+    function save(d) {
+        const version = (s.record?.version || 0) + 1;
+        s.record = { id: id(6), version, selected_version: version, definition: d, summary: summary(d), today: '2026-12-21',
+            history: [{ version, recorded_at: '2026-12-21T12:00:00Z', summary: summary(d), definition: d }, ...(s.record?.history || [])], next_before: null,
+            sources_current: !s.changed, reason: 'FICTIONAL.PRIVATE.REASON', blockers: [] };
+    }
+    function visible(version) {
+        const out = { ...s.record, sources_current: !s.changed };
+        if (version) {
+            const h = out.history.find(h => h.version === Number(version));
+            Object.assign(out, { selected_version: h.version, summary: h.summary, definition: h.definition });
+        }
+        if (owner) { delete out.definition; delete out.reason; delete out.blockers; }
+        out.history = out.history.map(({ definition, ...h }) => h);
+        return out;
+    }
+    if (seeded || owner) save(definition({ outcome: 'clear', owner_message: 'Your general review is complete.',
+        ...Object.fromEntries(codes.flatMap(code => [[`${code}_status`, 'satisfied'], [`${code}_date`, '2026-12-21'], [`${code}_reference`, 'FICTIONAL.PRIVATE.REFERENCE']])) }));
+    page.on('pageerror', e => s.errors.push(e.message));
+    await page.route(/https?:\/\/(?!127\.0\.0\.1:8127)/, route => route.abort());
+    // Serve the unchanged local assets directly; avoid serializing a large workspace
+    // script graph through PHP's single-threaded fixture server on busy machines.
+    await page.route('**/assets/**', async route => {
+        const file = path.resolve(assets, '.' + new URL(route.request().url()).pathname.slice('/assets'.length));
+        if (!file.startsWith(assets)) return route.abort();
+        await route.fulfill({ path: file });
+    });
+    await page.route(/\/(sis|portal\/api)\//, async route => {
+        const req = route.request(), u = new URL(req.url()), path = u.pathname;
+        const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json') || '{}') : {};
+        s.calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
+        let result = { items: [], next_after: null };
+        if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
+        if (path === '/sis/ui/data/students/') result.items = [student];
+        if (path === `/sis/students/${student.id}/record/`) result = { ...student, primary_program: program, entry_term: period };
+        if (path === '/portal/api/me/') result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
+        if (path.includes('/aid-eligibility/')) {
+            if (path.endsWith('/choices/')) {
+                const kind = u.searchParams.get('kind'); result.items = kind === 'pursuits' ? [{ id: id(5), program, status: 'active' }]
+                    : kind === 'terms' ? [period] : [{ id: id(8), year: 2026, number: 1, disposition: 'reviewed' }];
+            } else if (path.endsWith('/context/')) result = { ...context, version: s.record?.version || 0 };
+            else if (path.endsWith('/review/')) {
+                if (s.late) await new Promise(resolve => setTimeout(resolve, 250));
+                s.proposal = definition(data); result = { proposal: { id: id(6), definition: s.proposal }, operation_id: id(++s.sequence), review_token: 'fictional-eligibility-proof' };
+            } else if (path.endsWith('/confirm/')) {
+                if (!s.accepted.has(data.operation_id)) {
+                    save(s.proposal); s.accepted.set(data.operation_id, { id: id(6), version: s.record.version });
+                }
+                if (s.uncertain) { s.uncertain = false; return route.fulfill({ status: 503, json: { error: 'Fictional lost reply.' } }); }
+                result = s.accepted.get(data.operation_id);
+            } else if (path.endsWith(`/${id(6)}/`)) result = visible(u.searchParams.get('version'));
+            else result = { items: s.record ? [visible()] : [], next_after: null, years: owner ? [] : [2026] };
+        }
+        await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
+    });
+    if (owner) {
+        await page.goto('/portal/student/progress/', { waitUntil: 'domcontentloaded' });
+        await page.getByRole('button', { name: 'Federal aid eligibility', exact: true }).click();
+    } else {
+        await page.goto('/admin/workspace/students/', { waitUntil: 'domcontentloaded' });
+        await page.getByRole('searchbox', { name: 'Search this workspace' }).fill('Alex');
+        await page.getByRole('button', { name: 'Search', exact: true }).click();
+        await page.locator('.record-link').first().click(); await recordAction(page, 'Federal aid eligibility');
+    }
+    return s;
+}
+async function begin(page) {
+    await page.getByRole('button', { name: 'Start eligibility review', exact: true }).click();
+    await page.getByLabel('Program pursuit', { exact: true }).selectOption(id(5));
+    await page.getByLabel('Covered term', { exact: true }).selectOption(id(7));
+    await page.getByLabel('Matched ISIR application', { exact: true }).selectOption(id(8));
+    await page.getByRole('button', { name: 'Load review evidence', exact: true }).click();
+    await expect(page.getByLabel('General review outcome', { exact: true })).toBeVisible();
+}
+async function fill(page) {
+    const statuses = page.locator('select').filter({ has: page.locator('option[value="unknown"]') });
+    for (const control of await statuses.all()) await control.selectOption('satisfied');
+    for (const control of await page.locator('input[type="date"]').all()) await control.fill('2026-12-21');
+    for (const control of await page.locator('input[type="text"]').all()) await control.fill('FICTIONAL.PRIVATE.<script>reference</script>');
+    await page.getByLabel('General review outcome', { exact: true }).selectOption('clear');
+    await page.getByLabel('Message visible to the student', { exact: true }).fill('Your general review is complete.');
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional qualified review.');
+    await page.getByLabel('I am authorized and qualified', { exact: false }).check();
+}
+async function review(page) { await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click(); }
+
+test('staff reviews exact evidence, revises the draft and confirms with contextual returns', async ({ page }) => {
+    const s = await fixture(page); await begin(page); await fill(page); await review(page);
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toBeVisible();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('A revised fictional review.');
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await review(page); await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByText('Recorded sources are current', { exact: true })).toBeVisible();
+    expect(s.record.summary.outcome).toBe('clear'); expect(s.errors).toEqual([]);
+    expect(s.calls.find(c => c.path.endsWith('/confirm/')).csrf).toBe('fictional-test-token');
+    await page.getByRole('button', { name: 'Back to eligibility reviews', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to record', exact: true }).click();
+    await expect(page.getByText('Student activity', { exact: true })).toBeVisible();
+});
+
+test('uncertain confirmation retains the exact original operation for retry', async ({ page }) => {
+    const s = await fixture(page); await begin(page); await fill(page); await review(page); s.uncertain = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry confirmation', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Private staff reason', { exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    await expect(page.getByText('Recorded sources are current', { exact: true })).toBeVisible();
+    const calls = s.calls.filter(c => c.path.endsWith('/confirm/')); expect(calls).toHaveLength(2); expect(calls[0].data).toEqual(calls[1].data);
+});
+
+test('owner sees a private read-only summary and its retained history', async ({ page }) => {
+    const s = await fixture(page, true); await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await expect(page.getByText('Your general review is complete.', { exact: true })).toBeVisible();
+    expect(await page.locator('#campus-dialog').innerText()).not.toContain('PRIVATE');
+    await expect(page.getByRole('button', { name: 'Record new review', exact: true })).toHaveCount(0);
+    expect(s.calls.every(c => !c.path.endsWith('/review/') && !c.path.endsWith('/confirm/'))).toBe(true);
+    await page.getByRole('button', { name: /Review version 1/ }).click(); expect(s.errors).toEqual([]);
+    expect((await new AxeBuilder({ page }).include('#campus-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+});
+
+test('narrow enlarged review is labeled, reflows and supports keyboard review', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await fixture(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' }); await begin(page);
+    const first = page.locator('select').first(); await first.focus(); await page.keyboard.press('Tab');
+    await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveValue('');
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+test('stale sources remain visible while a reasoned void preserves earlier review access', async ({ page }) => {
+    const s = await fixture(page, false, true); s.changed = true;
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await expect(page.getByText('Source evidence has changed', { exact: false })).toBeVisible();
+    if (process.env.ETSIS_ELIGIBILITY_PREVIEW) await page.locator('#record-drawer').screenshot({ path: process.env.ETSIS_ELIGIBILITY_PREVIEW });
+    await page.getByRole('button', { name: 'Void mistaken review', exact: true }).click();
+    await page.getByLabel('Message visible to the student', { exact: true }).fill('A mistaken review was withdrawn.');
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional correction.');
+    await review(page); await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Review voided', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /Review version 1/ }).click();
+    await expect(page.getByText('Earlier recorded review.', { exact: false })).toBeVisible(); expect(s.errors).toEqual([]);
+});

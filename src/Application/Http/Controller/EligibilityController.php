@@ -1,0 +1,134 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Application\Http\Controller;
+
+use Application\Http\FormInput;
+use Domain\Aid\Service\EligibilityService;
+use Domain\Aid\ValueObject\EligibilityRules;
+use Domain\Shared\ValueObject\EntityId;
+use Laminas\Diactoros\Response\JsonResponse;
+use Psr\Http\Message\ResponseInterface;
+use Qubus\Http\ServerRequest;
+
+final readonly class EligibilityController
+{
+    public function __construct(private EligibilityService $service)
+    {
+    }
+
+    private function json(array $data): ResponseInterface
+    {
+        return new JsonResponse($data, 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    private function listing(ServerRequest $request, string $mode): ResponseInterface
+    {
+        $fields = new FormInput($request->getQueryParams());
+        return $this->json($this->service->index($fields->id('student_id'), $fields->optionalId('after'), $mode));
+    }
+
+    public function index(ServerRequest $request): ResponseInterface
+    {
+        return $this->listing($request, 'staff');
+    }
+
+    public function ownerIndex(ServerRequest $request): ResponseInterface
+    {
+        return $this->listing($request, 'owner');
+    }
+
+    private function record(ServerRequest $request, string $id, string $mode): ResponseInterface
+    {
+        $fields = new FormInput($request->getQueryParams());
+        return $this->json($this->service->show(
+            new EntityId($id),
+            $mode,
+            $fields->optionalInteger('version'),
+            $fields->has('before') ? $fields->integer('before', 1, 65) : 65
+        ));
+    }
+
+    public function show(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->record($request, $id, 'staff');
+    }
+
+    public function ownerShow(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->record($request, $id, 'owner');
+    }
+
+    public function choices(ServerRequest $request): ResponseInterface
+    {
+        $fields = new FormInput($request->getQueryParams());
+        return $this->json($this->service->choices(
+            $fields->id('student_id'),
+            $fields->text('kind', 20),
+            $fields->integer('year', 2000, 2200),
+            $fields->optionalId('after')
+        ));
+    }
+
+    public function context(ServerRequest $request): ResponseInterface
+    {
+        $fields = new FormInput($request->getQueryParams());
+        return $this->json($this->service->context(
+            $fields->id('student_id'),
+            $fields->integer('year', 2000, 2200),
+            $fields->id('pursuit_id'),
+            $fields->id('period_id'),
+            $fields->id('source_id')
+        ));
+    }
+
+    private function values(FormInput $fields): array
+    {
+        $kind = $fields->text('kind', 20);
+        if ($kind === 'void') {
+            return ['kind' => $kind, 'owner_message' => $fields->bodyText('owner_message')];
+        }
+        $findings = [];
+        foreach (EligibilityRules::CHECKS as $code) {
+            $findings[$code] = [
+                'status' => $fields->text($code . '_status', 30),
+                'reviewed_on' => $fields->optionalText($code . '_date', 10),
+                'reference' => $fields->optionalText($code . '_reference', 200),
+            ];
+        }
+        return [
+            'kind' => $kind, 'year' => $fields->integer('year', 2000, 2200),
+            'pursuit_id' => $fields->id('pursuit_id')->value, 'period_id' => $fields->id('period_id')->value,
+            'source_id' => $fields->id('source_id')->value, 'findings' => $findings,
+            'outcome' => $fields->text('outcome', 20), 'owner_message' => $fields->bodyText('owner_message'),
+            'qualified' => $fields->requiredBoolean('qualified'),
+        ];
+    }
+
+    public function review(ServerRequest $request): ResponseInterface
+    {
+        $fields = FormInput::from($request);
+        return $this->json($this->service->review(
+            $fields->requiredNullableId('id'),
+            $fields->integer('version', 0, 64),
+            $fields->id('student_id'),
+            $this->values($fields),
+            $fields->bodyText('reason')
+        ));
+    }
+
+    public function confirm(ServerRequest $request): ResponseInterface
+    {
+        $fields = FormInput::from($request);
+        return $this->json($this->service->confirm(
+            $fields->id('id'),
+            $fields->integer('version', 0, 64),
+            $fields->id('student_id'),
+            $this->values($fields),
+            $fields->bodyText('reason'),
+            $fields->id('operation_id'),
+            $fields->text('review_token', 50000)
+        ));
+    }
+}

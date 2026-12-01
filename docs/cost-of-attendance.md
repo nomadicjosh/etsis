@@ -44,7 +44,10 @@ The signed-in account owner opens **Student accounts → Cost of attendance** to
 | Staff reads, term choices and publications | `sis:aid:costs:read`, `sis:finance:read` and `sis:student:read` |
 | Publish or retire standards | All read duties plus `sis:aid:costs:manage` |
 | Assign, revise or withdraw student estimates | All read duties plus `sis:aid:costs:assign` |
+| Revise or withdraw an estimate with an attached financial-need review, or select/record/revise/remove its protected need sources | Applicable existing duties plus `sis:isir:read`; the same additional duty applies to accepted-operation retries |
 | Portal estimate/history | The actual current canonical owner of that student account |
+
+Staff without ISIR-read authority can still read ordinary cost estimates, while protected need details and relevant edit controls are omitted. Revising the costs of an estimate that contains a need review also crosses that review's source boundary. See [term financial-need privacy and access](term-financial-need.md#privacy-and-access).
 
 The migration adds definitions and self-implications only, with no role or user grants. Every private request rechecks the signed-in account and current authority. Browser mutations retain framework CSRF protection; responses are private/no-store with debug collectors suppressed.
 
@@ -58,4 +61,4 @@ The Department's [2026–27 cost-of-attendance guidance](https://fsapartners.ed.
 
 Pell uses an annual full-time cost basis and program-specific enrollment rules, discussed in the [Pell enrollment and COA guidance](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol7/ch3-pell-grant-enrollment-intensity-and-cost-attendance). A term estimate is not a Scheduled Pell Award or a qualified annual Pell budget. Do not simply sum term estimates, apply an SAI or prorate them to infer an award. Terms crossing award-year boundaries require deliberate allocation in the eventual packaging process; separate planning estimates must not be double-counted.
 
-General federal eligibility, cross-year conflict coordination, verification exemptions, SAP, qualified annual/program-specific COA and need calculations, federal packaging, COD/NSLDS/SAIG exchange, loans/work-study and federal funding/recovery remain open. [Institutional grants](institutional-financial-aid.md), [ISIR verification](isir-verification.md) and [conflict/source review](isir-conflicts.md) keep their own controls.
+General federal eligibility, qualified annual/program-specific COA, federal packaging, COD/NSLDS/SAIG exchange, loans/work-study and federal funding/recovery are outside this term-planning feature. [Cross-year conflict coordination](isir-cross-year-conflicts.md), [verification exclusions](isir-verification-exclusions.md), [SAP](satisfactory-academic-progress.md) and [reviewed term financial need](term-financial-need.md) have separate implemented review workflows; they do not authorize an award automatically. [Institutional grants](institutional-financial-aid.md), [ISIR verification](isir-verification.md) and [conflict/source review](isir-conflicts.md) keep their own controls.

@@ -2,6 +2,12 @@ const { test, expect } = require("@playwright/test");
 const AxeBuilder = require("@axe-core/playwright").default;
 const fs = require("node:fs");
 const path = require("node:path");
+// Documentation fixtures must not contact a provider unless the dedicated live check is explicitly enabled.
+test.beforeEach(async ({ page }) => {
+  if (process.env.ETSIS_GISCUS_LIVE_TEST === "1") return;
+  await page.route("**/*", route => new URL(route.request().url()).origin === "http://127.0.0.1:8127"
+    ? route.continue() : route.abort());
+});
 const theme = fs.readFileSync(
   path.resolve("public/docs/assets/css/giscus.css"),
   "utf8",
@@ -37,6 +43,20 @@ async function accessible(page) {
   expect(reflow.document, JSON.stringify(reflow)).toBeLessThanOrEqual(
     reflow.width + 1,
   );
+}
+async function openFooterLink(page, name) {
+  const footer = page.getByRole('navigation', { name: 'Footer navigation', exact: true });
+  const link = footer.getByRole('link', { name, exact: true });
+  if (!await link.isVisible()) {
+    const fallback = footer.locator('.footer-fallback');
+    if (await fallback.isVisible()) {
+      if (await fallback.getAttribute('open') === null) await fallback.locator('summary').click();
+    } else {
+      const more = footer.getByRole('button', { name: 'More footer links', exact: true });
+      if (await more.getAttribute('aria-expanded') !== 'true') await more.click();
+    }
+  }
+  await link.click();
 }
 async function giscus(page, failFirst = false) {
   let scripts = 0;
@@ -112,6 +132,44 @@ test("AJAX search supports task terms, role filtering and inert untrusted text",
     await page.evaluate(() => localStorage.length + sessionStorage.length),
   ).toBe(0);
 });
+test("definition questions find the glossary and preserve the original query", async ({ page }) => {
+  const cases = [
+    ['What does a course number mean?', 'Understand common etSIS terms'],
+    ['What is a pursuit?', 'Understand common etSIS terms'],
+    ['Please explain CEUs', 'Understand common etSIS terms'],
+    ['What’s a catalog cohort?', 'Understand common etSIS terms'],
+    ['Meaning of SAI', 'Understand common etSIS terms'],
+    ['How does the waitlist work?', 'Join and manage a section waitlist'],
+  ];
+  for (const [query, title] of cases) {
+    await page.goto('/docs/search.html?q=' + encodeURIComponent(query));
+    await expect(page.getByRole('searchbox')).toHaveValue(query);
+    await expect(page.locator('#search-results h2 a').first()).toHaveText(title);
+    await expect(page.locator('#search-status')).toContainText(query);
+    expect(new URL(page.url()).searchParams.get('q')).toBe(query);
+  }
+  await page.getByRole('searchbox').fill('What does fictional-nonexistent-zxq mean?');
+  await expect(page.locator('.empty-results')).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 900 });
+  await accessible(page);
+});
+
+test("question matching keeps meaningful words and the selected audience", async ({ page }) => {
+  const fixture = [
+    { id: 'fictional-mean-score', title: 'Mean score basics', summary: 'A fictional glossary entry.', text: 'Mean score', categoryTitle: 'Fictional examples', keywords: '', audience: ['Students'], minutes: 1 },
+    { id: 'fictional-score', title: 'Score setup', summary: 'A fictional score-only entry.', text: 'Score', categoryTitle: 'Fictional examples', keywords: '', audience: ['Staff'], minutes: 1 },
+  ];
+  await page.route('**/docs/assets/search-index.json', route => route.fulfill({ json: fixture }));
+  for (const query of ['mean score', 'What does mean score mean?']) {
+    await page.goto('/docs/search.html?q=' + encodeURIComponent(query) + '&audience=Students');
+    await expect(page.locator('.guide-card')).toHaveCount(1);
+    await expect(page.locator('#search-results h2 a')).toHaveText('Mean score basics');
+    await expect(page.getByLabel('Guides for', { exact: true })).toHaveValue('Students');
+  }
+  await page.getByLabel('Guides for', { exact: true }).selectOption('Staff');
+  await expect(page.locator('.empty-results')).toBeVisible();
+});
+
 test("an unavailable index has a working retry and never invents results", async ({
   page,
 }) => {
@@ -308,6 +366,69 @@ test("new reference topics expose permissions, examples and accessible tables", 
   await page.screenshot({ path: "/tmp/etsis-kb-expand-grade-phone.png" });
 });
 
+test("wide tables explain hidden columns and support keyboard scrolling after resizing", async ({ page }) => {
+  await page.goto("/docs/articles/grade-definitions/");
+  const table = page.locator(".kb-table-scroll").first();
+  const help = page.locator(`#${await table.getAttribute("data-table-help")}`);
+  await expect(help).toBeHidden();
+  await expect(table).not.toHaveAttribute("tabindex");
+
+  await page.setViewportSize({ width: 320, height: 900 });
+  await expect(help).toBeVisible();
+  await expect(table).toHaveAttribute("tabindex", "0");
+  await expect(table).toHaveAccessibleDescription(/scroll sideways.*Left and Right Arrow keys/);
+  const points = page.getByRole("cell", { name: "4.000", exact: true }).first();
+  expect(await points.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getClientRects().length;
+  })).toBe(1);
+  const grade = page.getByRole("columnheader", { name: "Grade", exact: true }).first();
+  expect(await grade.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getClientRects().length;
+  })).toBe(1);
+  await help.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "/tmp/etsis-kb-reading-table-phone.png" });
+  await table.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => table.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await expect(table).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(table).not.toBeFocused();
+  await accessible(page);
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(help).toBeHidden();
+  const enlarged = await page.addStyleTag({ content: "html{font-size:200% !important}" });
+  await expect(help).toBeVisible();
+  await expect(table).toHaveAttribute("tabindex", "0");
+  await accessible(page);
+  await enlarged.evaluate((element) => element.remove());
+  await expect(help).toBeHidden();
+  await expect(table).not.toHaveAttribute("tabindex");
+});
+
+test("wide tables retain reading instructions and native scrolling without JavaScript", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 320, height: 900 } });
+  try {
+    const page = await context.newPage();
+    await page.goto("http://127.0.0.1:8127/docs/articles/grade-definitions/");
+    const table = page.locator(".kb-table-scroll").first();
+    await expect(table).toHaveAccessibleDescription(/scroll sideways.*Left and Right Arrow keys/);
+    await expect(page.locator(".kb-table-help").first()).toBeVisible();
+    await table.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => table.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    await page.keyboard.press("Tab");
+    await expect(table).not.toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+  } finally {
+    await context.close();
+  }
+});
+
 test("technical disclosures work with the keyboard and their full text is searchable", async ({
   page,
 }) => {
@@ -353,7 +474,7 @@ test("application guides use distinct task illustrations and retain fictional ca
   await page.goto("/docs/articles/website-submissions/");
   await page.screenshot({
     path: "/tmp/etsis-kb-expand-rich-article.png",
-    fullPage: true,
+    fullPage: false,
   });
 });
 
@@ -389,7 +510,7 @@ test("giscus stays light when the device requests a dark color scheme", async ({
   ).toBe("rgb(241, 246, 248)");
   await page.screenshot({
     path: "/tmp/etsis-kb-expand-light-comments.png",
-    fullPage: true,
+    fullPage: false,
   });
 });
 
@@ -493,4 +614,329 @@ test("live giscus applies the selected light stylesheet and paints a white canva
     )
     .toString();
   expect(pixel).toMatch(/(?:srgb|srgba)\(255,255,255(?:,1)?\)/);
+  await accessible(page);
+});
+
+// Audit every static page, including normally collapsed technical guidance, in small serial batches.
+function staticPages(directory, prefix = '/docs/') {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const filename = path.join(directory, entry.name);
+    if (entry.isDirectory()) return staticPages(filename, prefix + entry.name + '/');
+    return entry.name.endsWith('.html') ? [prefix + (entry.name === 'index.html' ? '' : entry.name)] : [];
+  }).sort();
+}
+const pagesToAudit = staticPages(path.resolve('public/docs'));
+const accessibilityBatchSize = 5;
+for (let start = 0; start < pagesToAudit.length; start += accessibilityBatchSize) {
+  const pages = pagesToAudit.slice(start, start + accessibilityBatchSize);
+  test(`site accessibility batch ${String(start / accessibilityBatchSize + 1).padStart(2, '0')}`, async ({ page }) => {
+    if (process.env.ETSIS_KB_A11Y_NARROW === '1') await page.setViewportSize({ width: 320, height: 900 });
+    for (const url of pages) {
+      await page.goto(url);
+      await page.locator('main').waitFor();
+      if (process.env.ETSIS_KB_A11Y_TEXT_SCALE === '200') {
+        await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%'));
+      }
+      await page.evaluate(() => document.querySelectorAll('details').forEach(details => { details.open = true; }));
+      const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+      expect(result.violations.map(v => ({ page: url, id: v.id, targets: v.nodes.map(n => n.target) }))).toEqual([]);
+      expect(await page.locator('main').getAttribute('tabindex'), url).toBe('-1');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), url).toBe(true);
+    }
+  });
+}
+
+test('reading navigation preserves keyboard focus and does not capture character shortcuts', async ({ page }) => {
+  await page.goto('/docs/');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main')).toBeFocused();
+  await page.keyboard.press('/');
+  await expect(page.locator('#site-search')).not.toBeFocused();
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Close navigation', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('navigation', { name: 'Main navigation', exact: true }).getByRole('link', { name: 'Browse topics', exact: true }).click();
+  await expect(page.locator('h1')).toHaveText('Find your corner of etSIS.');
+  await page.goto('/docs/articles/term-types/');
+  await page.locator('.article-outline-mobile > summary').click();
+  await page.getByRole('navigation', { name: 'On this page', exact: true }).locator('a[href="#section-2"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#section-2')).toBeFocused();
+  await page.addStyleTag({ content: '* {line-height:1.5 !important; letter-spacing:0.12em !important; word-spacing:0.16em !important} p {margin-bottom:2em !important}' });
+  await accessible(page);
+  await page.screenshot({ path: '/tmp/etsis-kb-edit-reading-mobile.png' });
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(page.locator('#section-2')).toBeFocused();
+  expect(await page.locator('#section-2').evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe('none');
+});
+
+test('article boundary links and search pagination keep keyboard focus visible', async ({ page }) => {
+  await page.goto('/docs/articles/grade-definitions/');
+  const contents = page.locator('.article-toc');
+  await contents.locator('a[href="#article-permissions"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#article-permissions')).toBeFocused();
+  await expect(page.locator('#article-permissions')).toBeInViewport();
+  expect(await page.locator('#article-permissions').evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe('none');
+  await contents.locator('a[href="#discussion-title"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#discussion-title')).toBeFocused();
+  await expect(page.locator('#discussion-title')).toBeInViewport();
+  expect(await page.locator('#discussion-title').evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe('none');
+
+  await page.goto('/docs/search.html');
+  await page.getByRole('button', { name: 'Next', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  const status = page.locator('#search-status');
+  await expect(status).toBeFocused();
+  await expect(status).toBeInViewport();
+  await expect(status).toContainText('Showing 9–16');
+  expect(await status.evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe('none');
+  await page.screenshot({ path: '/tmp/etsis-kb-final-review-focus-search.png' });
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.guide-card h2 a').first()).toBeFocused();
+  await accessible(page);
+});
+
+test('collection navigation stays below the contents list while the article scrolls', async ({ page }) => {
+  await page.goto('/docs/articles/common-terms/');
+  const aside = page.locator('.article-toc');
+  const contents = aside.locator('nav');
+  const collection = aside.locator('.toc-category');
+  const top = await collection.evaluate(el => el.getBoundingClientRect().top + scrollY);
+  await page.evaluate(y => scrollTo(0, y - 200), top);
+  await expect(collection).toBeInViewport();
+  const navigationBox = await contents.boundingBox();
+  const collectionBox = await collection.boundingBox();
+  expect(navigationBox.y + navigationBox.height).toBeLessThanOrEqual(collectionBox.y);
+  await page.setViewportSize({ width: 1200, height: 650 });
+  await contents.locator('a[href="#discussion-title"]').focus();
+  await expect(collection).toBeInViewport();
+  await expect(contents.locator('a[href="#discussion-title"]')).toBeInViewport();
+  const lastLink = await contents.locator('a[href="#discussion-title"]').boundingBox();
+  const pinnedCollection = await collection.boundingBox();
+  expect(lastLink.y + lastLink.height).toBeLessThanOrEqual(pinnedCollection.y);
+  await page.screenshot({ path: '/tmp/etsis-kb-finding-sidebar-desktop.png' });
+  await accessible(page);
+  await page.setViewportSize({ width: 1200, height: 400 });
+  await collection.scrollIntoViewIfNeeded();
+  await expect(collection).toBeInViewport();
+  const shortNavigation = await contents.boundingBox();
+  const shortCollection = await collection.boundingBox();
+  expect(shortNavigation.y + shortNavigation.height).toBeLessThanOrEqual(shortCollection.y);
+  await page.setViewportSize({ width: 320, height: 900 });
+  await expect(aside).toBeHidden();
+});
+
+test('footer links stay in one centered row with a keyboard-accessible overflow menu', async ({ page }) => {
+  await page.goto('/docs/articles/common-terms/');
+  const footer = page.getByRole('navigation', { name: 'Footer navigation', exact: true });
+  const row = footer.locator('.footer-link-row');
+  await expect(row.locator(':scope > a')).toHaveCount(5);
+  await footer.scrollIntoViewIfNeeded();
+  const rowLinks = await row.locator(':scope > a').evaluateAll(links => links.map(link => {
+    const box = link.getBoundingClientRect();
+    return { left: box.left, right: box.right, top: box.top };
+  }));
+  expect(Math.max(...rowLinks.map(link => link.top)) - Math.min(...rowLinks.map(link => link.top))).toBeLessThan(2);
+  const box = await row.boundingBox();
+  expect(Math.abs((rowLinks[0].left + rowLinks.at(-1).right) / 2 - (box.x + box.width / 2))).toBeLessThan(2);
+  await page.setViewportSize({ width: 320, height: 900 });
+  await footer.scrollIntoViewIfNeeded();
+  const more = footer.getByRole('button', { name: 'More footer links', exact: true });
+  await expect(more).toBeVisible();
+  await more.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  const menu = footer.locator('.footer-overflow-menu');
+  await expect(menu).toBeVisible();
+  const menuBox = await menu.boundingBox();
+  expect(menuBox.x).toBeGreaterThanOrEqual(0);
+  expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(320);
+  expect(menuBox.y).toBeGreaterThanOrEqual(0);
+  expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(900);
+  await accessible(page);
+  await page.screenshot({ path: '/tmp/etsis-kb-finding-footer-phone.png' });
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+  await page.addStyleTag({ content: 'html{font-size:200% !important}' });
+  await expect(more).toBeVisible();
+  await more.click();
+  await expect(menu).toBeVisible();
+  await accessible(page);
+  await page.keyboard.press('Escape');
+  await more.focus();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(footer.locator('.footer-overflow')).toBeHidden();
+  await expect(footer.locator(':focus')).toBeVisible();
+});
+
+test('article contents identifies permission, section and discussion locations', async ({ page }) => {
+  await page.goto('/docs/articles/common-terms/');
+  const desktop = page.locator('.article-toc');
+  for (const hash of ['#article-permissions', '#section-1', '#discussion-title']) {
+    const link = desktop.locator(`a[href="${hash}"]`);
+    await link.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator(hash)).toBeFocused();
+    await expect(link).toHaveAttribute('aria-current', 'location');
+    expect(await link.evaluate(el => getComputedStyle(el).textDecorationLine)).toContain('underline');
+    await expect(desktop.locator('a[aria-current="location"]')).toHaveCount(1);
+  }
+  await page.setViewportSize({ width: 320, height: 900 });
+  const mobile = page.locator('.article-outline-mobile');
+  await mobile.locator('summary').click();
+  const link = mobile.locator('a[href="#article-permissions"]');
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await expect(link).toHaveAttribute('aria-current', 'location');
+  expect(await link.evaluate(el => getComputedStyle(el).textDecorationLine)).toContain('underline');
+  await expect(mobile.locator('a[aria-current="location"]')).toHaveCount(1);
+});
+
+test('article references link to the right guide and section with readable labels', async ({ page }) => {
+  await page.goto('/docs/articles/common-terms/');
+  const glossary = page.getByRole('contentinfo').getByRole('link', { name: 'Glossary', exact: true });
+  await expect(glossary).toHaveAttribute('href', '../../articles/common-terms/');
+  const reference = page.locator('#section-7').getByRole('link', { name: 'Registered, attempted and earned credits:', exact: true });
+  await expect(reference.locator('strong')).toHaveCount(1);
+  await reference.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/registered-credit-corrections\/#section-2$/);
+  await expect(page.locator('#section-2')).toBeFocused();
+  await expect(page.locator('#section-2 h2')).toHaveText('One course, several independent quantities');
+  await page.goBack();
+  await expect(page).toHaveURL(/\/common-terms\/$/);
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.locator('#section-9').scrollIntoViewIfNeeded();
+  await accessible(page);
+  await page.screenshot({ path: '/tmp/etsis-kb-guidance-glossary-phone.png' });
+  await page.goto('/docs/search.html?q=glossary');
+  await expect(page.locator('.guide-card').first()).toContainText('Understand common etSIS terms');
+  expect(await page.locator('#search-results').textContent()).not.toContain('../');
+});
+
+test('inline guide references preserve code and refuse unsafe destinations', async () => {
+  const { pathToFileURL } = require('node:url');
+  const { inlineText, plainText } = await import(pathToFileURL(path.resolve('tools/knowledge-base/render.mjs')).href);
+  expect(inlineText('[**Read the guide**](../common-terms/#section-7)')).toBe('<a href="../common-terms/#section-7"><strong>Read the guide</strong></a>');
+  expect(plainText('[**Read the guide**](../common-terms/#section-7)')).toBe('Read the guide');
+  expect(inlineText('`[literal](../common-terms/)`')).toBe('<code>[literal](../common-terms/)</code>');
+  expect(inlineText('[unsafe](javascript:alert(1))')).not.toContain('<a');
+  expect(inlineText('[escape](../../private/)')).not.toContain('<a');
+  expect(inlineText('<img src=x onerror=alert(1)>')).not.toContain('<img');
+});
+
+test('topics and native technical disclosures remain usable without JavaScript', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 320, height: 900 } });
+  const page = await context.newPage();
+  try {
+    await page.goto('http://127.0.0.1:8127/docs/');
+    await expect(page.getByRole('navigation', { name: 'Main navigation', exact: true }).getByRole('link', { name: 'Browse topics', exact: true })).toBeVisible();
+    await page.getByRole('navigation', { name: 'Main navigation', exact: true }).getByRole('link', { name: 'Browse topics', exact: true }).click();
+    await expect(page.locator('h1')).toHaveText('Find your corner of etSIS.');
+    await page.goto('http://127.0.0.1:8127/docs/articles/maintenance-mode/');
+    await expect(page.locator('[data-print]')).toBeHidden();
+    await expect(page.locator('[data-copy-link]')).toBeHidden();
+    await expect(page.locator('[data-copy-code]').first()).toBeHidden();
+    await expect(page.locator('.guide-tools-fallback')).toContainText('browser’s Print command');
+    await expect(page.locator('.guide-tools-fallback')).toBeVisible();
+    await expect(page.locator('.discussion-launch')).toBeHidden();
+    await expect(page.locator('.discussion-section noscript p')).toBeVisible();
+    const details = page.locator('details.kb-callout-developer').first();
+    await details.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(details).toHaveAttribute('open', '');
+    await expect(page.getByRole('link', { name: 'Open Support discussions on GitHub', exact: true })).toBeVisible();
+    await page.locator('.article-outline-mobile > summary').focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.article-outline-mobile a[href="#article-permissions"]').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#article-permissions')).toBeFocused();
+    await expect(page.locator('#article-permissions')).toBeInViewport();
+    await page.locator('.article-outline-mobile a[href="#discussion-title"]').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#discussion-title')).toBeFocused();
+    await expect(page.locator('#discussion-title')).toBeInViewport();
+    await page.screenshot({ path: '/tmp/etsis-kb-final-review-focus-phone.png' });
+    await page.goto('http://127.0.0.1:8127/docs/search.html?q=transcript');
+    await expect(page.locator('.kb-search')).toBeHidden();
+    await expect(page.locator('.search-filters')).toBeHidden();
+    await expect(page.locator('#search-status')).toBeHidden();
+    await page.getByRole('link', { name: 'Browse all topics', exact: true }).click();
+    await expect(page.locator('h1')).toHaveText('Find your corner of etSIS.');
+    await openFooterLink(page, 'Accessibility');
+    await expect(page.locator('.native-reading-help')).toBeVisible();
+    const nativeFooter = page.getByRole('navigation', { name: 'Footer navigation', exact: true });
+    await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+    await nativeFooter.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    const nativeLinks = nativeFooter.locator('.footer-native-links');
+    await expect(nativeLinks).toBeVisible();
+    const nativeBox = await nativeLinks.boundingBox();
+    expect(nativeBox.x).toBeGreaterThanOrEqual(0);
+    expect(nativeBox.x + nativeBox.width).toBeLessThanOrEqual(320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await openFooterLink(page, 'Glossary');
+    await page.locator('#section-7').getByRole('link', { name: 'Registered, attempted and earned credits:', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/registered-credit-corrections\/#section-2$/);
+    await expect(page.locator('#section-2')).toBeFocused();
+  } finally { await context.close(); }
+});
+
+test('developer audience URLs, copy announcements and print disclosures preserve their state', async ({ page }) => {
+  await page.goto('/docs/search.html?audience=Developers');
+  await expect(page.getByLabel('Guides for', { exact: true })).toHaveValue('Developers');
+  await expect(page.locator('#search-status')).toContainText('Developers');
+  await expect(page.locator('#search-status')).toContainText('Showing');
+  await page.goto('/docs/articles/maintenance-mode/');
+  const disclosures = page.locator('details');
+  const count = await disclosures.count();
+  await page.locator('details.kb-callout-developer').first().locator('summary').click();
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  await expect(page.locator('details[open]')).toHaveCount(count);
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect(page.locator('details[open]')).toHaveCount(1);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} } }));
+  await page.getByRole('button', { name: 'Copy link', exact: true }).click();
+  await expect(page.locator('#kb-announcement')).toHaveText('Link copied.');
+  await openFooterLink(page, 'Accessibility');
+  await expect(page.locator('h1')).toHaveText('Accessibility and reading help');
+  await accessible(page);
+  await page.goto('/docs/articles/report-studio/');
+  await page.locator('#section-1').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: '/tmp/etsis-kb-edit-reading-desktop.png' });
+});
+
+test('long configuration examples wrap at narrow widths without changing copied text', async ({ page }) => {
+  await page.route('**/*', route => new URL(route.request().url()).origin === 'http://127.0.0.1:8127'
+    ? route.continue() : route.abort());
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.goto('/docs/articles/operations-console/#section-8');
+  const disclosure = page.locator('#section-8 details.kb-callout-developer').first();
+  await disclosure.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(disclosure).toHaveAttribute('open', '');
+  const pre = disclosure.locator('pre');
+  const source = await pre.locator('code').textContent();
+  for (const size of ['100%', '200%']) {
+    await page.evaluate(value => document.documentElement.style.setProperty('font-size', value), size);
+    expect(await pre.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    await expect(pre.locator('code')).toHaveText(source, { useInnerText: false });
+    await accessible(page);
+  }
+  await pre.focus();
+  await expect(pre).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(pre).not.toBeFocused();
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async value => { window.__kbCopiedConfiguration = value; } },
+  }));
+  await disclosure.getByRole('button', { name: 'Copy example', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__kbCopiedConfiguration)).toBe(source);
 });

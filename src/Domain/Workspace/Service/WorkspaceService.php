@@ -127,6 +127,8 @@ final readonly class WorkspaceService
         'sis:aid:sap:decide',
         'sis:aid:sap:notify',
         'sis:aid:sap:read',
+        'sis:aid:eligibility:read',
+        'sis:aid:eligibility:decide',
         'sis:aid:sap:manage',
         'sis:aid:sap:evaluate',
         'sis:aid:costs:read',

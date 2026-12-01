@@ -2,7 +2,7 @@
 
 Open a **Student account → Institutional financial aid** in the workspace. Students find the same term's offers under **Student accounts → Institutional financial aid** in their portal. This workflow supports institutional grants applied to existing term charges: published award types, an exact package offer, the actual student's acceptance/decline, staff disbursement, withdrawal of an unposted offer, and reasoned return of a posted package to its original award sources.
 
-Offers and accepted packages remain separate from actual account credits. They never reduce the bill or authorize a cash payment by themselves. This delivery does not process federal aid, ISIR files, loans, work-study payroll or student cash refunds. The [roadmap](development-roadmap.md#11-student-accounts-additional-implementationsfeatures) keeps those parts open.
+Offers and accepted packages remain separate from actual account credits. They never reduce the bill or authorize a cash payment by themselves. This institutional-grant workflow does not process federal awards, loans, work-study payroll or student cash refunds. [Restricted ISIR intake](isir-intake.md) and [reviewed term financial need](term-financial-need.md) have their own implemented workflows; neither authorizes institutional disbursement automatically. General federal packaging and the remaining loan/payroll/cash-payment workflows retain their separate [roadmap scope](development-roadmap.md#11-student-accounts-additional-implementationsfeatures).
 
 ## Prepare accounting and access
 

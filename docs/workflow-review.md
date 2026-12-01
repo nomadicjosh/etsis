@@ -593,7 +593,7 @@ Open a saved report and choose **Report settings**. The owner, or an administrat
 
 For example, a weekly advising list can stay dynamic and be retained, a census extract can stay static and be retained, and a temporary investigation can use either result type with automatic removal after seven days. Saving settings starts the chosen removal period from the accepted save time. Changing it requires a new save; retrying an already accepted operation returns its original result without resetting the period.
 
-Static capture uses one consistent database read transaction, then stores encrypted result pages and a bound, encrypted manifest atomically with the settings revision, operation receipt and metadata audit. It captures **all results**, up to **5,000 rows and 8 MiB**, rather than silently freezing only the first result page. A larger result is rejected without a partial saved capture. A between-query work budget stops unusually long captures; individual query timeouts remain a database/deployment concern. Large background exports remain future work. The saved capture time indicates completion, not an assertion that independently maintained source projections were all refreshed simultaneously.
+Static capture uses one consistent database read transaction, then stores encrypted result pages and a bound, encrypted manifest atomically with the settings revision, operation receipt and metadata audit. It captures **all results**, up to **5,000 rows and 8 MiB**, rather than silently freezing only the first result page. A larger result is rejected without a partial saved capture. A between-query work budget stops unusually long captures; individual query timeouts remain a database/deployment concern. Complete CSV exports use the separate bounded background workflow described below; they do not enlarge the static-capture limits. The saved capture time indicates completion, not an assertion that independently maintained source projections were all refreshed simultaneously.
 
 A static report keeps both its definition and captured results fixed. Its expiry can still be changed. **Create a new report from this definition** opens a separate editable draft when different results are needed. Shared recipients still need current report-run and source-field permissions; a fixed result never bypasses revoked sharing or removed data permissions. Static pages and CSV page exports read the encrypted capture without rerunning live student queries. Snapshot encryption uses the existing application message cipher/key management; preserve that key according to the deployment's backup policy.
 
@@ -793,8 +793,9 @@ Calculated columns use the same current field/source permissions, approved joins
 encrypted definitions, shared results, fixed static captures, private CSV and background complete
 exports as other columns. A static capture remains fixed when current source values change;
 dynamic results use current source values. Current authority is rechecked for reads and exports.
-No report type, template, grant, schema or academic/financial event is added. General nested and
-mixed expression trees remain future work.
+No report type, template, grant, schema or academic/financial event is added. Bounded nested
+nonmonetary calculations and null-aware operations are described below; arbitrary mixed
+text/date expressions remain separate work.
 
 ### Custom labels in existing reports
 

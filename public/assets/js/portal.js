@@ -1370,6 +1370,10 @@
                 { class: "portal-progress-card" },
                 el("h2", {}, programName(student.primary_program_id)),
             );
+            list.append(button(config.eligibility_labels.title, () => window.createAidEligibility({ node: el, request, task,
+                staff: false, labels: config.eligibility_labels,
+                open: title => { const body = el('div'); dialog(title, body); return body; }
+            }).list(student.id, () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide())));
             list.append(button(config.sap_labels.title, () => window.createSapAssessments({ node: el, request, task,
                 staff: false, labels: config.sap_labels,
                 open: title => { const body = el('div'); dialog(title, body); return body; }

@@ -770,6 +770,8 @@ window.createWorkspaceStudents = function (ui) {
         });
         body.append(actions);
         const extra = [];
+        if (['sis:aid:eligibility:read', 'sis:student:read', 'sis:isir:read', 'sis:aid:sap:read'].every(can))
+            extra.push(button(ui.eligibilityLabels.title, () => ui.aidEligibility().list(id, back)));
         if (can('sis:aid:sap:read') && can('sis:student:read'))
             extra.push(button(ui.sapLabels.title, () => ui.sapAssessments().list(id, back)));
         if (can('sis:student:read')) extra.push(button(ui.ceuLabels?.earned_records || 'Earned CEU records',

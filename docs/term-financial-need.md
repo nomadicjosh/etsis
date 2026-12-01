@@ -16,11 +16,11 @@ Qualify the student's actual program, intended period, enrollment circumstances 
 
 Open **Student account → Cost of attendance → Assign a term budget**, or **View budget → Revise cost estimate**, and choose a standard publication. Staff with ISIR read authority can enable **Include a term financial-need review**.
 
-1. Choose the funding program. Use **Load program pursuits** and **Load matched ISIR records** to select the actual pursuit and same-person/year source. Choices are paged; a pending or missing-SAI case cannot supply a review. Current case conditions are checked again on the server.
+1. Choose **Funding program being reviewed**. Use **Load program pursuits** and **Load matched ISIR records**, then select **Program pursuit** and **Reviewed ISIR for this award year**. Choices are paged; a pending or missing-SAI case cannot supply a review. Current case conditions are checked again on the server.
 2. Enter the **Private program and period cost-qualification reference** and **Private complete assistance-review reference**. Keep sensitive documents, tax data and personal narratives in the approved system.
 3. Add up to forty included assistance entries with non-sensitive labels and exact USD amounts. Each entry is bounded at 99,999,999 cents; the total cannot exceed 999,999,999 cents. An empty list explicitly records that the documented review found no applicable assistance. The software does not invent exclusions or certify completeness.
 4. Confirm **I qualified these costs for the funding program and period and reviewed all applicable assistance and exclusions.** Cost/source/reference/assistance changes clear the attestation. Add/remove/edit actions invalidate confirmation.
-5. Enter a private staff reason, review the exact cost/source/assistance proposal and confirm.
+5. Enter **Private staff reason**, choose **Review attendance budget**, inspect the exact cost/source/assistance proposal, then **Confirm attendance budget**.
 
 The accepted snapshot retains pursuit/program, original ISIR position/transaction and signed SAI, related source references, included assistance, qualification references, actual server review date and result. It creates no charge, aid offer, student acceptance, journal posting, refund or new person.
 
@@ -68,4 +68,4 @@ Reads verify actual original ISIR positions and related references independently
 
 The Department's [2026–27 FSA Handbook, Volume 3, Packaging Aid](https://fsapartners.ed.gov/sites/default/files/2026-2027/2026-2027_Federal_Student_Aid_Handbook/_knowledge-center_fsa-handbook_2026-2027_vol3.pdf) explains full annual SAI, treatment of negative SAI, applicable assistance and the different Pell/non-Pell cost bases. Its [COA guidance](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol3/ch2-cost-attendance-budget) describes cost allowances and institutional responsibilities. Sources reviewed November 29, 2026.
 
-Annual/program-specific automatic COA qualification, crossover allocation, complete assistance aggregation/monitoring, Pell, general eligibility, complete SAP qualification, federal packaging/limits/exchanges and institution-led funding acceptance remain open in the [roadmap](development-roadmap.md). This workflow enables no federal disbursements.
+Documented [SAP assessments](satisfactory-academic-progress.md), [outcomes/notices](sap-outcomes-and-notices.md) and [appeals/plans](sap-appeals-and-plans.md) have their own implemented review workflows; they do not authorize a need review or funding. Annual/program-specific automatic COA qualification, crossover allocation, complete assistance aggregation/monitoring, Pell, general eligibility, full institutional qualification, federal packaging/limits/exchanges and institution-led funding acceptance remain separate requirements or unfinished work in the [roadmap](development-roadmap.md). This workflow enables no federal disbursements.

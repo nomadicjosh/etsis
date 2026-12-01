@@ -1,0 +1,165 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Domain\Aid\Service;
+
+use Domain\Aid\ValueObject\IsirCoordinationSnapshot;
+use Domain\Finance\ValueObject\LedgerSchema;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Service\Clock;
+use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Repository\StudentRecordRepository;
+use Domain\Student\Service\StudentProgramStatusLedger;
+
+use function Codefy\Framework\Helpers\trans;
+
+/** Protected internal source reader. EligibilityService owns authorization, locks and response minimization. */
+final readonly class EligibilitySources
+{
+    public function __construct(
+        private IsirLedger $isir,
+        private IsirCoordination $coordination,
+        private StudentRecordRepository $students,
+        private StudentProgramStatusLedger $programs,
+        private SapOutcomeService $sap,
+        private Clock $clock,
+    ) {
+    }
+
+    public static function budget(): HistoryReadBudget
+    {
+        return new HistoryReadBudget(maximumEvents: 6000, maximumBytes: 8388608, maximumMilliseconds: 4000);
+    }
+
+    public function capture(array $input, array $scope, ?HistoryReadBudget $budget = null): array
+    {
+        $budget ??= self::budget();
+        $assignment = $this->students->assignment(new EntityId($input['pursuit_id']));
+        if ($assignment->studentId->value !== $scope['student_id']) {
+            throw new AccessDeniedException();
+        }
+        $pursuit = $this->programs->documentContext($assignment, $budget);
+        $id = new EntityId($input['source_id']);
+        $record = $this->isir->load($id, $budget, lock: false) ?? throw new RecordNotFoundException();
+        $state = $record['state'];
+        $latest = $state['transactions'][$state['latest']];
+        if (($state['person']['person_id'] ?? null) !== $scope['person_id'] || $latest['year'] !== $input['year']) {
+            throw new AccessDeniedException();
+        }
+        if (
+            $state['person']['identity_version'] !== $scope['identity'][0] ||
+            $state['person']['institutional_id'] !== $scope['identity'][1] ||
+            $state['person']['given_name'] !== $scope['identity'][2] ||
+            $state['person']['family_name'] !== $scope['identity'][3] ||
+            $latest['processed_on'] > $this->clock->now()->format('Y-m-d')
+        ) {
+            throw new \InvalidArgumentException(trans('Refresh and review the actual ISIR person match first.'));
+        }
+        $related = $this->coordination->collect(new EntityId($scope['person_id']), $id, $budget);
+        $summary = $this->coordination->summary($state, $related);
+        $last = $record['history'][count($record['history']) - 1];
+        return [
+            'pursuit' => $pursuit, 'identity_version' => $scope['identity'][0],
+            'isir' => [
+                'id' => $id->value, 'version' => $record['version'], 'event_id' => $last['event_id'],
+                'source_hash' => LedgerSchema::hash($state), 'person_id' => $scope['person_id'],
+                'year' => $latest['year'], 'number' => $latest['number'], 'intake_ready' => $summary['intake_ready'],
+                'disposition' => $state['disposition'], 'coordination' => $related['snapshot'],
+            ],
+            'sap' => $this->sap->eligibilitySource(SapOutcomeLedger::studentId($assignment->id), $budget),
+        ];
+    }
+
+    public function verify(array $definition, HistoryReadBudget $budget): void
+    {
+        $assignment = $this->students->assignment(new EntityId($definition['pursuit_id']));
+        $context = $this->programs->documentContext($assignment, $budget);
+        $saved = $definition['sources'];
+        if (
+            $assignment->studentId->value !== $definition['student_id'] ||
+            $assignment->programId->value !== $definition['program']['id'] ||
+            $context['stream_version'] < $saved['pursuit']['stream_version'] ||
+            ($saved['pursuit']['source'] !== null &&
+                LedgerSchema::hash([$context['source']]) !== LedgerSchema::hash([$saved['pursuit']['source']]))
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $source = $saved['isir'];
+        $r = $this->isir->load(new EntityId($source['id']), $budget, lock: false)
+        ?? throw new CorruptHistoryException();
+        $state = $this->isir->stateBefore($r['history'], $source['version']);
+        if (
+            ($r['history'][$source['version'] - 1]['event_id'] ?? null) !== $source['event_id'] ||
+            LedgerSchema::hash($state) !== $source['source_hash'] ||
+            ($state['person']['person_id'] ?? null) !== $definition['person_id']
+        ) {
+            throw new CorruptHistoryException();
+        }
+        foreach ($source['coordination']['sources'] as $reference) {
+            $related = $this->isir->load(new EntityId($reference['id']), $budget, lock: false)
+            ?? throw new CorruptHistoryException();
+            if (
+                ($related['history'][$reference['version'] - 1]['event_id'] ?? null) !== $reference['event_id'] ||
+                IsirCoordinationSnapshot::basis($this->isir->stateBefore($related['history'], $reference['version']))
+                    !== $reference['source_hash']
+            ) {
+                throw new CorruptHistoryException();
+            }
+        }
+        if ($saved['sap'] !== null) {
+            $actual = $this->sap->eligibilitySource(
+                new EntityId($saved['sap']['id']),
+                $budget,
+                $saved['sap']['version']
+            );
+            if (
+                $actual === null || LedgerSchema::hash(array_diff_key($actual, ['current' => true])) !==
+                LedgerSchema::hash(array_diff_key($saved['sap'], ['current' => true]))
+            ) {
+                throw new CorruptHistoryException();
+            }
+        }
+    }
+
+    public function current(array $definition, array $scope, ?HistoryReadBudget $budget = null): bool
+    {
+        try {
+            $sources = $this->capture([
+                'pursuit_id' => $definition['pursuit_id'], 'source_id' => $definition['sources']['isir']['id'],
+                'year' => $definition['year'],
+            ], $scope, $budget ?? self::budget());
+            return LedgerSchema::hash($sources) === LedgerSchema::hash($definition['sources']);
+        } catch (\InvalidArgumentException | AccessDeniedException | RecordNotFoundException) {
+            return false;
+        }
+    }
+
+    public function isirChoices(array $scope, int $year, ?EntityId $after = null): array
+    {
+        $budget = self::budget();
+        $items = [];
+        $rows = $this->isir->records->forPerson(new EntityId($scope['person_id']));
+        if (count($rows) > 40) {
+            throw new \Domain\Shared\EventSourcing\HistoryReadLimitException();
+        }
+        foreach ($rows as $row) {
+            $id = $row['application_id'];
+            $record = $this->isir->load(new EntityId($id), $budget, lock: false)
+            ?? throw new CorruptHistoryException();
+            $state = $record['state'];
+            $latest = $state['transactions'][$state['latest']];
+            if (
+                ($state['person']['person_id'] ?? null) === $scope['person_id'] && $latest['year'] === $year &&
+                ($after === null || strcmp($id, $after->value) > 0)
+            ) {
+                $items[] = ['id' => $id, 'year' => $year, 'number' => $latest['number'],
+                    'disposition' => $state['disposition']];
+            }
+        }
+        return $items;
+    }
+}

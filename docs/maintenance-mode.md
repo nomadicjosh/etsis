@@ -38,12 +38,16 @@ The exact `sis:backup` operator command remains available during maintenance. [E
 
 New application/background command launches return exit code **75** while maintenance is active or its state cannot be read. This includes account-setup mail, campaign delivery, document processing, report exports/pruning, Moodle synchronization/provisioning, the scheduler and generic queues. Programmatic application-kernel dispatch uses the same gate. No queued work is consumed by enabling, inspecting or reopening maintenance.
 
-The exact-name recovery allowlist retains:
+The exact-name recovery allowlist includes the following bounded tools and modes; each retains its own authority and effect checks:
 
 - `sis:maintenance`, the bounded read-only `sis:history:verify` tool and the closed `sis:operations:run` browser-operation runner;
 - the existing, console-only `sis:access:bootstrap` recovery command, which retains its own transactional/audited safeguards and refuses a new bootstrap when a super account already exists;
 - `migrate`, `migrate:check`, `migrate:status`, `migrate:up`, `migrate:down` and `migrate:rollback`;
+- exact setup-notice and payment-review cleanup commands, plus email-verification `--prune` without `--send`; ordinary delivery remains paused;
+- `sis:admissions:storage` in its cache/verify modes, while offload remains paused;
 - command help/listing, route listing and schedule listing.
+
+Other narrowly admitted recovery tools, including protected checkpoints and qualified projection/database operations, retain their separate procedures. The current exact-name/mode gate is `src/Application/Console/MaintenanceCommandPolicy.php`; admission there does not authorize arbitrary cleanup or a business mutation.
 
 Use full command names. An abbreviated worker name cannot bypass the gate. Inspect the configured database and the proposed migrations before executing schema changes; maintenance does not itself run a migration or authorize destructive cleanup.
 

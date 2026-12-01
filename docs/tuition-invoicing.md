@@ -64,7 +64,7 @@ An early drop removes that registration from pending tuition/fees. If its course
 
 Term tuition is one aggregate term charge. It is not apportioned into invented per-course charges. If invoiced term tuition exceeds the new estimate after a drop, the bill displays an adjustment warning for finance. Check pending and approved policy credits before recording another manual adjustment against the original charge. The [assigned invoice refund policy](tuition-refund-policies.md) can create a separately reviewed pending credit; no cash refund is inferred. A manual adjustment also does not reset the invoice's retained pricing baseline or silently create replacement charges.
 
-Later withdrawals retain their accepted registration pricing. Existing course-linked [withdrawal credit schedules](withdrawal-credit-schedules.md) continue to apply within their documented scope. [Tuition-specific schedule defaults, account overrides and pending credit review](tuition-refund-policies.md) are now available. Payment plans, automatic cash refunds, bulk invoice issuance and provider settlement remain separate roadmap work.
+Later withdrawals retain their accepted registration pricing. Existing course-linked [withdrawal credit schedules](withdrawal-credit-schedules.md) continue to apply within their documented scope. [Tuition-specific schedule defaults, account overrides and pending credit review](tuition-refund-policies.md) are now available. [Payment plans](payment-plans.md) have their own reviewed arrangement workflow. Automatic cash refunds, bulk invoice issuance and provider settlement are outside this invoice-review workflow.
 
 ## Permissions, privacy and storage
 

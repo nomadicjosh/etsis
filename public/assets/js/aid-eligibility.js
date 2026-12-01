@@ -1,0 +1,231 @@
+window.createAidEligibility = function (ui) {
+    'use strict';
+    const { node, request, task, labels: L } = ui;
+    const base = `${ui.staff ? '/sis' : '/portal/api'}/aid-eligibility/`;
+    const codes = Object.keys(L.checks);
+    const text = value => node('p', { class: 'mb-2 text-break' }, String(value));
+    const card = (title, ...content) => node('section', { class: 'card bg-white border mb-3' },
+        node('div', { class: 'card-body text-break' }, node('h3', { class: 'h6' }, title), ...content));
+    const button = (label, action, icon = 'arrow-right') => node('button', {
+        type: 'button', class: 'btn btn-outline-primary me-2 mb-2',
+        onclick: e => task(action, e.currentTarget)
+    }, node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
+    const alert = (message, tone = 'info') => node('p', { class: `alert alert-${tone}`, role: 'status' }, message);
+    const canDecide = () => ui.staff && ui.can('sis:aid:eligibility:decide');
+    let sequence = 0;
+    async function call(body, path = '', method = 'GET', data) {
+        try { return await request(base + path, method, data); }
+        catch (error) {
+            if ([401, 403].includes(error.status) && body.isConnected) {
+                const back = body.firstElementChild;
+                body.replaceChildren(back, alert(L.denied, 'warning'));
+            }
+            throw error;
+        }
+    }
+    function open(back, label = L.back_list) {
+        const body = ui.open(L.title);
+        body.append(button(label, back, 'arrow-left'), text(ui.staff ? L.help : L.owner_help), alert(L.boundary));
+        return body;
+    }
+    function summary(d) {
+        return card(d.voided ? L.voided : L[d.outcome], text(`${d.program.code} · ${d.program.title}`),
+            text(`${L.year}: ${d.year}–${String(d.year + 1).slice(-2)}`),
+            text(`${L.term}: ${d.period.code} · ${d.period.starts_on} – ${d.period.ends_on}`),
+            text(`${L.reviewed_on}: ${d.reviewed_on}`), ...(d.voided ? [text(`${L.action_on}: ${d.action_on}`)] : []),
+            text(d.owner_message));
+    }
+    function evidence(d) {
+        const s = d.sources, sap = s.sap;
+        return card(L.evidence, text(`${L.pursuit}: ${d.program.code} · ${L[s.pursuit.status]}`),
+            text(`${L.year}: ${d.rules.year}–${String(d.rules.year + 1).slice(-2)}`),
+            text(`${L.term}: ${d.period.code} · ${d.period.starts_on} – ${d.period.ends_on}`),
+            text(`${L.source_isir}: ${s.isir.number} · ${L.version} ${s.isir.version} · ${L[s.isir.disposition]}`),
+            text(s.isir.intake_ready ? L.ready : L.not_ready),
+            ...(sap ? [text(`${L.source_sap}: ${L[sap.outcome]} · ${L.version} ${sap.version}`),
+                text(`${sap.period.starts_on} – ${sap.period.ends_on}`),
+                text(sap.notice_pending ? L.notice_pending : L.notice_done),
+                text(sap.current === false ? L.sap_changed : L.sap_current),
+                ...(sap.plan_required ? [text(sap.plan_active ? L.plan_active : L.plan_inactive)]
+                    : sap.outcome === 'probation' ? [text(L.one_period)] : [])] : [text(L.missing_sap)]),
+            text(`${L.rule_edition}: ${d.rules.edition}`));
+    }
+    function findings(d) {
+        return node('div', {}, ...codes.map(code => {
+            const f = d.findings[code];
+            return card(d.rules.requirements[code], text(L[f.status]),
+                ...(f.status === 'unknown' ? [] : [text(`${L.date}: ${f.reviewed_on}`), text(`${L.reference}: ${f.reference}`)]));
+        }));
+    }
+    async function list(student, back, after = null) {
+        const body = open(back, ui.staff ? L.back_record : L.back_progress);
+        const query = new URLSearchParams({ student_id: student });
+        if (after) query.set('after', after);
+        const r = await call(body, `?${query}`);
+        if (!body.isConnected) return;
+        const again = () => list(student, back, after);
+        if (canDecide()) body.append(button(L.new, () => setup(student, again, null, r.years), 'plus-circle'));
+        if (!r.items.length) body.append(text(L.empty));
+        for (const item of r.items) body.append(summary(item.summary), button(L.view, () => show(item.id, student, again), 'eye'));
+        if (r.next_after) body.append(button(L.next, () => list(student, back, r.next_after), 'chevron-right'));
+    }
+    async function show(id, student, back, version = null, before = null) {
+        const body = open(back);
+        const query = new URLSearchParams();
+        if (version) query.set('version', version);
+        if (before) query.set('before', before);
+        const r = await call(body, `${encodeURIComponent(id)}/?${query}`);
+        if (!body.isConnected) return;
+        const again = () => show(id, student, back);
+        const latest = r.version === r.selected_version;
+        body.append(summary(r.summary));
+        if (!latest) body.append(alert(L.historical), button(L.back_current, again, 'arrow-left'));
+        else body.append(alert(r.sources_current ? L.current : L.changed, r.sources_current ? 'success' : 'warning'));
+        if (ui.staff) {
+            body.append(evidence(r.definition), findings(r.definition), card(L.reason, text(r.reason)));
+            if (r.blockers.length) body.append(card(L.blockers, ...r.blockers.map(k => text(L[`block_${k}`] || L.checks[k]))));
+            if (latest && canDecide()) {
+                body.append(button(L.revise, () => setup(student, again, r, [r.definition.year]), 'pencil-square'));
+                if (!r.summary.voided) body.append(button(L.void, () => edit(student, again, r, null, true), 'x-circle'));
+            }
+        }
+        const history = node('section', { class: 'card card-body bg-white border' }, node('h3', { class: 'h6' }, L.history));
+        for (const h of r.history) history.append(button(`${L.history_version} ${h.version} · ${h.recorded_at}`,
+            () => show(id, student, back, h.version), 'clock-history'));
+        if (r.next_before) history.append(button(L.next, () => show(id, student, back, version, r.next_before), 'chevron-right'));
+        body.append(history);
+    }
+    function field(parent, label, value = '', type = 'text', max = 1000) {
+        const id = `eligibility-${++sequence}`;
+        const control = node(type === 'textarea' ? 'textarea' : 'input', { id, value, required: true,
+            class: 'form-control', ...(type === 'textarea' ? { rows: 3 } : { type }), maxLength: max });
+        parent.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label' }, label), control));
+        return control;
+    }
+    function select(parent, label, items, value = '') {
+        const id = `eligibility-${++sequence}`, control = node('select', { id, class: 'form-select', required: true });
+        control.append(node('option', { value: '' }, L.choose), ...items.map(item => node('option', { value: item.value }, item.label)));
+        control.value = value;
+        parent.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label' }, label), control));
+        return control;
+    }
+    async function setup(student, back, old, years) {
+        const body = open(back, L.back_review), form = node('form', { class: 'card card-body bg-white border' });
+        body.append(form);
+        const d = old?.definition;
+        const year = select(form, L.year, years.map(y => ({ value: String(y), label: `${y}–${String(y + 1).slice(-2)}` })), String(d?.year || years[0]));
+        const controls = {};
+        const choices = async (kind, label, selected, describe) => {
+            const group = node('div'), control = select(group, label, [], selected || ''); form.append(group);
+            const load = async (after = null) => {
+                const query = new URLSearchParams({ student_id: student, kind, year: year.value });
+                if (after) query.set('after', after);
+                const r = await call(body, `choices/?${query}`);
+                if (!body.isConnected) return;
+                for (const item of r.items) control.append(node('option', { value: item.id }, describe(item)));
+                if (!after) control.value = selected || '';
+                if (r.next_after) {
+                    const more = button(`${L.more} · ${label}`, async () => { await load(r.next_after); more.remove(); }, 'plus-circle'); group.append(more);
+                }
+            };
+            await load(); return control;
+        };
+        controls.pursuit = await choices('pursuits', L.pursuit, d?.pursuit_id, p => `${p.program.code} · ${p.program.title} · ${L[p.status]}`);
+        controls.period = await choices('terms', L.term, d?.period.id, p => `${p.code} · ${p.starts_on} – ${p.ends_on}`);
+        controls.source = await choices('isir', L.isir, d?.sources.isir.id, p => `${p.year} · ${L.source_isir} ${p.number} · ${L[p.disposition]}`);
+        if (!body.isConnected) return;
+        // A correction retains its pursuit/year/term; its current matched ISIR may change.
+        year.disabled = true;
+        if (d) { controls.pursuit.disabled = true; controls.period.disabled = true; }
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary align-self-start' }, L.load);
+        const result = node('div', { class: 'mt-3', 'aria-live': 'polite' }); form.append(submit); body.append(result);
+        let generation = 0;
+        form.addEventListener('change', () => { ++generation; result.replaceChildren(); });
+        form.addEventListener('submit', event => {
+            event.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const current = ++generation;
+                const query = new URLSearchParams({ student_id: student, year: year.value, pursuit_id: controls.pursuit.value,
+                    period_id: controls.period.value, source_id: controls.source.value });
+                const context = await call(body, `context/?${query}`);
+                if (!body.isConnected || generation !== current) return;
+                if (old && (context.id !== old.id || context.version !== old.version)) throw new Error(L.refresh);
+                if (!old && context.version > 0) result.replaceChildren(alert(L.existing),
+                    button(L.open_existing, () => show(context.id, student, back), 'eye'));
+                else await edit(student, back, old, context);
+            }, submit);
+        });
+    }
+    async function edit(student, back, old, context, voided = false) {
+        const body = open(back, L.back_review), d = old?.definition;
+        const form = node('form'), values = {};
+        body.append(form);
+        if (voided) form.append(alert(L.void_help, 'warning'), summary(old.summary));
+        else {
+            form.append(evidence(context), alert(L.reference_help), text(L.exception_help));
+            for (const code of codes) {
+                const f = d?.findings[code], box = node('fieldset', { class: 'card card-body bg-white border mb-3' },
+                    node('legend', { class: 'float-none w-auto h6 px-1' }, context.rules.requirements[code]));
+                const status = select(box, `${L.finding} · ${context.rules.requirements[code]}`,
+                    ['unknown', 'satisfied', 'not_satisfied', 'documented_exception'].map(value => ({ value, label: L[value] })), f?.status || 'unknown');
+                const date = field(box, `${L.date} · ${context.rules.requirements[code]}`, f?.reviewed_on || '', 'date'); date.max = context.today;
+                const reference = field(box, `${L.reference} · ${context.rules.requirements[code]}`, f?.reference || '', 'text', 200);
+                const update = () => {
+                    const unknown = status.value === 'unknown'; date.disabled = reference.disabled = unknown;
+                    date.required = reference.required = !unknown;
+                    if (unknown) { date.value = ''; reference.value = ''; }
+                };
+                status.addEventListener('change', update); update(); form.append(box);
+                values[`${code}_status`] = status; values[`${code}_date`] = date; values[`${code}_reference`] = reference;
+            }
+            values.outcome = select(form, L.outcome, ['follow_up', 'clear'].map(value => ({ value, label: L[value] })), d?.outcome || 'follow_up');
+        }
+        values.owner_message = field(form, L.message, d?.owner_message || '', 'textarea');
+        values.reason = field(form, L.reason, '', 'textarea');
+        if (!voided) {
+            const id = `eligibility-${++sequence}`;
+            values.qualified = node('input', { id, type: 'checkbox', class: 'form-check-input', required: true });
+            form.append(node('div', { class: 'form-check mb-3' }, values.qualified, node('label', { for: id, class: 'form-check-label' }, L.qualified)));
+        }
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary mb-3' }, L.review);
+        const review = node('div', { 'aria-live': 'polite', tabIndex: -1 }); form.append(submit); body.append(review);
+        let generation = 0;
+        const invalidate = () => { ++generation; review.replaceChildren(); };
+        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
+        form.addEventListener('submit', event => {
+            event.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const current = ++generation, draft = { id: voided ? old.id : context.id,
+                    version: voided ? old.version : context.version, student_id: student, kind: voided ? 'void' : 'review' };
+                for (const [key, control] of Object.entries(values)) draft[key] = control.type === 'checkbox' ? control.checked : control.value;
+                if (!voided) Object.assign(draft, { year: context.rules.year, pursuit_id: context.sources.pursuit.assignment_id,
+                    period_id: context.period.id, source_id: context.sources.isir.id });
+                review.replaceChildren();
+                const r = await call(body, 'review/', 'POST', draft);
+                if (!body.isConnected || generation !== current) return;
+                const payload = { ...draft, id: r.proposal.id, operation_id: r.operation_id, review_token: r.review_token };
+                const freeze = disabled => { for (const control of form.elements) control.disabled = disabled; };
+                const confirm = async () => {
+                    if (generation !== current) return;
+                    freeze(true);
+                    try {
+                        const saved = await call(body, 'confirm/', 'POST', payload);
+                        if (body.isConnected) await show(saved.id, student, back);
+                    } catch (error) {
+                        if (body.isConnected && generation === current && ![401, 403].includes(error.status)) {
+                            if (!error.status || error.status >= 500) review.replaceChildren(alert(L.uncertain, 'warning'),
+                                button(L.retry, confirm, 'arrow-clockwise'), button(L.check_saved, () => show(payload.id, student, back), 'eye'));
+                            else { freeze(false); invalidate(); }
+                        }
+                        throw error;
+                    }
+                };
+                review.replaceChildren(alert(L.confirm_help), summary(r.proposal.definition),
+                    evidence(r.proposal.definition), findings(r.proposal.definition), card(L.reason, text(draft.reason)),
+                    button(L.confirm, confirm, 'check2-circle'), button(L.revise_draft, async () => { invalidate(); freeze(false); submit.focus(); }, 'pencil'));
+                review.focus();
+            }, submit);
+        });
+    }
+    return { list, show };
+};

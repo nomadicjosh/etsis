@@ -26,6 +26,7 @@ final class EventClassMap
         return [
             \Domain\Tuition\Event\TuitionScheduleWasPublished::class,
             \Domain\Aid\Event\SapOutcomeWasRecorded::class,
+            \Domain\Aid\Event\EligibilityReviewWasRecorded::class,
             \Domain\Aid\Event\SapAssessmentWasRecorded::class,
             \Domain\Transcript\Event\TranscriptDesignWasPublished::class,
             \Domain\Aid\Event\AttendanceBudgetWasRecorded::class,

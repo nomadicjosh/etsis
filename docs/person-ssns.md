@@ -1,6 +1,6 @@
 # Social Security numbers on person records
 
-Open **People**, open the person, then choose **More person actions → Social Security number**. The same canonical person can be a student, employee or faculty member; an SSN never creates another identity or replaces the institutional ID.
+Open **People**, open the person, then choose **More → Social Security number**. The same canonical person can be a student, employee or faculty member; an SSN never creates another identity or replaces the institutional ID.
 
 Saved numbers display only the last four digits, for example `***-**-1234`. There is no reveal button or endpoint returning the full saved number. Ordinary profile screens, student portal responses, profile history, reports and notifications do not include it.
 
@@ -14,7 +14,7 @@ A correction can change earlier digits while leaving the same last four. Both ma
 
 To remove an incorrect current number, enter a reason and select **Clear saved SSN**, then confirm the review. Clearing removes the current mask; earlier protected decisions remain retained. It is not historical erasure.
 
-If another staff member changes the record, reload the saved mask and review your replacement again. Reload preserves your current draft. Reviews expire after twenty minutes. Retrying an already accepted confirmation returns its original result and cannot overwrite later corrections. Submitting another review and confirmation is a new decision, even for the same number.
+If another staff member changes the record, use **Keep editing** when returning from confirmation, then **Reload saved mask** and review your replacement again. Reload preserves your current draft. Reviews expire after twenty minutes. Retrying an already accepted confirmation returns its original result and cannot overwrite later corrections. Submitting another review and confirmation is a new decision, even for the same number.
 
 ## Staff access
 
@@ -24,7 +24,7 @@ The installation defines the two SSN permissions without granting them to ordina
 
 ## Check saved-record integrity
 
-Use **More person actions → Check SSN history** for a bounded diagnostic, even if damaged saved data prevents opening the editor. It requires person management, SSN viewing, support verification and audit duties together; SSN correction authority remains separate. The result and its restricted support receipt contain no number, last-four mask or correction reason. Nothing is repaired. **Back to record** returns to the person.
+Use **More → Check SSN history** for a bounded diagnostic, even if damaged saved data prevents opening the editor. It requires person management, SSN viewing, support verification and audit duties together; SSN correction authority remains separate. The result and its restricted support receipt contain no number, last-four mask or correction reason. Nothing is repaired. **Back to record** returns to the person.
 
 Trusted deployment operators can use the [separate read-only SSN verification mode](event-history-foundation.md#selected-person-ssn-verification), with at most 500 events. The browser uses a fixed 200-event allowance. Empty, changed, limited and unverified observations remain distinct from a verified comparison. Neither path validates issuance/ownership or certifies historical completeness.
 

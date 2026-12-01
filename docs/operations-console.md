@@ -31,10 +31,12 @@ Use the normal sign-in, session and framework CSRF protections. The console work
 ## Review and run
 
 1. Open **Operations console** and inspect current maintenance state and runner readiness.
-2. Choose an operation and provide a reason. Keep student facts, credentials and private paths out of the reason. Set a retry interval only when enabling maintenance.
-3. Select **Review operation**, verify the returned details and select the acknowledgement.
+2. Choose **Operation** and enter **Reason for this operation**. Keep student facts, credentials and private paths out of the reason. Set **Retry interval in seconds** only for **Enable maintenance**.
+3. Select **Review operation**, inspect **Reviewed operation** and select **I reviewed this operation and its effect.**.
 4. Select **Run reviewed operation**. A single bounded server process performs the accepted work and saves its outcome. Closing the screen does not cancel an accepted operation.
-5. Inspect the result or use **Refresh status**. Recent operations show their request time, purpose and outcome. **View result → Back to operations** preserves a clear return path.
+5. Inspect the result or use **Refresh status**. **Your recent operations** shows the requesting account’s own request times, purposes and outcomes, with **Older operations** and **Newer operations** for paging. **View result → Back to operations** preserves a clear return path.
+
+**Refresh status** rebuilds the current console and may replace an unfinished form/review. It reads current state without rerunning the recorded effect. Closing the screen does not cancel accepted work; read an uncertain original result before reviewing another operation.
 
 Changing a field clears the review. Reviews expire after twenty minutes, belong to the reviewing account and pin the observed maintenance state. A change before acceptance or execution requires another review. Maintenance mutations additionally compare the original revision while holding the actual maintenance-marker lock, including changes made through the CLI. Required audit acceptance/start records and current role checks precede the effect.
 

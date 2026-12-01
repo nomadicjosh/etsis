@@ -53,6 +53,10 @@ final readonly class HistoricalSchemaRegistry
     private function definition(string $class): array
     {
         return match ($class) {
+            \Domain\Aid\Event\EligibilityReviewWasRecorded::class => [
+                'type' => 'aid_eligibility', 'root' => \Domain\Aid\EligibilityReview::class,
+                'fields' => \Domain\Aid\EligibilityReview::FIELDS,
+            ],
             \Domain\Aid\Event\SapOutcomeWasRecorded::class => [
                 'type' => 'sap_outcome', 'root' => \Domain\Aid\SapOutcome::class,
                 'fields' => \Domain\Aid\SapOutcome::FIELDS,
@@ -800,6 +804,8 @@ final readonly class HistoricalSchemaRegistry
                 \Domain\Aid\SapAssessment::validate($payload),
                 \Domain\Transcript\Event\TranscriptDesignWasPublished::class =>
                 \Domain\Transcript\TranscriptDesignPublication::validate($payload),
+                \Domain\Aid\Event\EligibilityReviewWasRecorded::class =>
+                \Domain\Aid\EligibilityReview::validate($payload),
                 \Domain\Aid\Event\AttendanceBudgetWasRecorded::class =>
                 \Domain\Aid\AttendanceBudget::validate($payload),
                 \Domain\Aid\Event\AidFundWasPublished::class => \Domain\Aid\AidFund::validate($payload),
@@ -2314,6 +2320,7 @@ final readonly class HistoricalSchemaRegistry
             \Domain\Aid\SapAssessment::class => 'sap_assessment',
             \Domain\Transcript\TranscriptDesignPublication::class => 'transcript_design',
             \Domain\Aid\AttendanceBudget::class => 'attendance_budget',
+            \Domain\Aid\EligibilityReview::class => 'aid_eligibility',
             \Domain\Aid\AidFund::class => 'aid_fund',
             \Domain\Aid\AidPackage::class => 'aid_package',
             \Domain\Aid\IsirApplication::class => 'isir_application',
@@ -2400,6 +2407,7 @@ final readonly class HistoricalSchemaRegistry
             'sap_assessment' => new \Domain\Aid\ValueObject\SapAssessmentId($id),
             'transcript_design' => new \Domain\Transcript\ValueObject\TranscriptDesignId($id),
             'attendance_budget' => new \Domain\Aid\ValueObject\AttendanceBudgetId($id),
+            'aid_eligibility' => new \Domain\Aid\ValueObject\EligibilityReviewId($id),
             'aid_fund' => new \Domain\Aid\ValueObject\AidFundId($id),
             'aid_package' => new \Domain\Aid\ValueObject\AidPackageId($id),
             'isir_application' => new \Domain\Aid\ValueObject\IsirApplicationId($id),

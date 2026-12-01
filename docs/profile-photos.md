@@ -2,7 +2,7 @@
 
 Photos belong to the canonical person. The same photo appears in that person's workspace record and personal-information editor; changing student, staff or faculty capabilities does not create another photo identity.
 
-Staff open **People → person → Manage profile photo**, or use **More person actions → Profile photo**. Owners use **Personal information → Profile photo** in the portal or the photo section of **My profile**. Workspace drawers retain **Back to record**.
+Staff open **People → person → Manage profile photo**, or use **More → Profile photo**. Owners use **Personal information → Profile photo** in the portal or the photo section of **My profile**. Workspace drawers retain **Back to record**.
 
 ## Enable private photo handling
 
@@ -50,7 +50,7 @@ The server retrieves the image with bounded HTTPS, scans and normalizes it, then
 
 ## Import institution photos
 
-Open **Import data → Import institution photos**, or the same action under a person's **More person actions**. Importing additionally requires `sis:import:manage`.
+Open **Import data → Import institution photos**, or the same action under a person's **More** menu. Importing additionally requires `sis:import:manage`.
 
 1. Choose or drop one PNG/JPG or a flat ZIP up to 10 MiB. A ZIP can contain at most 200 photos, with no folders, nested archives, paths, hidden files, encrypted entries, symlinks or duplicate filenames. Expanded content is bounded to 100 MiB, and each image must meet the individual limits.
 2. Select **Exact institutional ID or person ULID** or **Exact first_last or first,last name**. Examples are `01M85RGDAGE378W3TF41NTR156.jpg`, `S-EXAMPLE-001.png` and `joshua_parker.jpg`. Use the person ULID when an institutional ID or name cannot safely form a filename.

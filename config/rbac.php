@@ -51,6 +51,10 @@ return [
         ],
         'sis:catalog:policy' => ['description' => 'Configure institutional academic catalog policy boundaries.'],
         "sis:moodle:manage" => ["description" => "Review optional Moodle status and request connection checks."],
+        "sis:aid:eligibility:read" => ["description" => "Read restricted general federal aid eligibility reviews."],
+        "sis:aid:eligibility:decide" => [
+            "description" => "Record, correct or void reviewed general federal aid outcomes.",
+        ],
         "sis:ai:degree:readiness" => ["description" => "Request optional saved-degree setup suggestions."],
         "sis:ai:section:readiness" => ["description" => "Request optional saved-section readiness suggestions."],
         "sis:ai:course:rewrite" => ["description" => "Request optional rewrites of saved course descriptions."],

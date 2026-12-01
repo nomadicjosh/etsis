@@ -1482,6 +1482,19 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/sis/isir/{id}/confirm/', [$isir, 'confirm'])->name('sis.isir.confirm');
     $aid = \Application\Http\Controller\AidController::class;
     $sapOutcomes = \Application\Http\Controller\SapOutcomeController::class;
+    $eligibility = \Application\Http\Controller\EligibilityController::class;
+    $router->map(['GET'], '/sis/aid-eligibility/', [$eligibility, 'index'])
+        ->name('sis.aid_eligibility.index');
+    $router->map(['GET'], '/sis/aid-eligibility/choices/', [$eligibility, 'choices'])
+        ->name('sis.aid_eligibility.choices');
+    $router->map(['GET'], '/sis/aid-eligibility/context/', [$eligibility, 'context'])
+        ->name('sis.aid_eligibility.context');
+    $router->map(['POST'], '/sis/aid-eligibility/review/', [$eligibility, 'review'])
+        ->name('sis.aid_eligibility.review');
+    $router->map(['POST'], '/sis/aid-eligibility/confirm/', [$eligibility, 'confirm'])
+        ->name('sis.aid_eligibility.confirm');
+    $router->map(['GET'], '/sis/aid-eligibility/{id}/', [$eligibility, 'show'])
+        ->name('sis.aid_eligibility.show');
     $router->map(['GET'], '/sis/sap-outcomes/', [$sapOutcomes, 'index'])->name('sis.sap_outcomes.index');
     $router->map(['POST'], '/sis/sap-outcomes/review/', [$sapOutcomes, 'review'])->name('sis.sap_outcomes.review');
     $router->map(['POST'], '/sis/sap-outcomes/confirm/', [$sapOutcomes, 'confirm'])->name('sis.sap_outcomes.confirm');

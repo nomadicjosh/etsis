@@ -93,6 +93,7 @@ try {
                 'check-sap-policies',
                 'check-sap-applicability',
                 'check-sap-academic-years',
+                'check-aid-eligibility',
                 'check-sap-outcomes',
                 'check-sap-assessments',
                 'check-document-storage',
@@ -562,6 +563,14 @@ try {
             $httpSis = $appealFixture->outcomes->sap->aid->g->sis;
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/SapAppealBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-aid-eligibility') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/EligibilityFixture.php';
+            $eligibilityFixture = new \Tests\Support\EligibilityFixture();
+            $httpSis = $eligibilityFixture->sap->sap->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/EligibilityBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-sap-outcomes') {
             $kernel->bootstrap();

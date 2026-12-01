@@ -29,7 +29,7 @@ Select the student record, delivery method and recipient when needed, then choos
 
 A cleared fee is consumed by one official request. The registrar still reviews the request, prepares a protected document, and records delivery through the existing [transcript workflow](transcript-worklists.md). Payment does not automatically send a transcript or override release policy. Canceling a request does not automatically refund money. Previously accepted requests are not charged retrospectively.
 
-Unofficial record controls remain available while an official-request fee is outstanding. Academic and CEU transcript purposes remain separate. Fee support does not add an institution-designed template editor, external signatures or automatic delivery integrations.
+Unofficial record controls remain available while an official-request fee is outstanding. Academic and CEU transcript purposes remain separate. [Institutional transcript layouts](transcript-layouts.md) have their own reviewed design and publication workflow; fee clearance neither publishes a layout nor prepares a document. External signatures and automatic delivery integrations remain separate work.
 
 ## Staff receipts, waivers and completed refunds
 

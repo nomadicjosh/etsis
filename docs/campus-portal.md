@@ -4,9 +4,9 @@
 
 The portal uses Bootstrap 5, local assets, and Vihzhuo native PHP blocks. It reads the existing academic and event-sourced financial services. No demonstration students, balances, or news are installed in the institution database.
 
-Signed-in pages now share the [notification bell, recent action feedback and optional sound choices](workspace-notifications.md#student-and-applicant-portal) with the staff workspace. Choose Message, Warm success, Bird, Piano or Short tone and test it; sound defaults off. Only display/sound preferences persist in this browser. Recent messages clear when leaving the page and do not replace Admissions updates, Booking updates or request status.
+Signed-in pages share the [notification bell, recent action feedback and optional sound choices](workspace-notifications.md#student-and-applicant-portal) with the staff workspace. Choose **Message**, **Warm success**, **Bird**, **Piano** or **Short tone** and test it; sound defaults off. Display and sound preferences are saved with the canonical person on the server and follow that person's sign-in between browsers. Open the person drawer or **Personal information → Notification preferences** to change them. Temporary action feedback clears when leaving or reloading the page; saved personal notices and shared announcements use their own read and deletion rules.
 
-The same bell now includes [Campus announcements](campus-announcements.md): explicitly approved campus news, its publication window and per-account read state. Opening an announcement does not mark it read. **Mark as read** records only the displayed revision; revised/reapproved wording becomes unread again. This is separate from temporary action feedback and formal policy acknowledgement.
+The same bell includes [Campus announcements](campus-announcements.md): explicitly approved campus news, its publication window and per-account read state. Opening an announcement automatically marks only the displayed revision read; there is no separate read-button step. **Back to notifications** returns to the originating list page. Revised and reapproved wording can appear unread again. Reading remains separate from formal policy acknowledgement, and deleting a personal announcement notice leaves the shared news intact.
 
 ## Public campus events
 

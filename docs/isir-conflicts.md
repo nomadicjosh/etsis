@@ -43,7 +43,7 @@ Edits clear the confirmation. A twenty-minute review binds the current staff acc
 
 These actions extend the existing protected `isir_application` stream. No parallel journal, reporting source, historical backfill, grant, notification category or tax-document store is added. New completion reviews retain a reviewed rule source for 2026–27 or 2027–28; historical replay preserves that reference rather than substituting today's rules. A future year needs review before new completion decisions are enabled. Ordinary issue recording is year-neutral. The existing per-application replay and retention limits continue to apply.
 
-The separate [institutional-grant workflow](institutional-financial-aid.md) retains its own student acceptance and accounting controls. General federal eligibility, SAP, cost of attendance, federal packaging and program-specific awards/disbursements remain unfinished, as do COD/NSLDS/SAIG exchange and institutional operational acceptance.
+The separate [institutional-grant workflow](institutional-financial-aid.md) retains its own student acceptance and accounting controls. [SAP](satisfactory-academic-progress.md), [cost-of-attendance planning](cost-of-attendance.md) and [reviewed term financial need](term-financial-need.md) have their own implemented review workflows; source completion does not authorize their decisions or an award. General federal eligibility, qualified annual/program-specific packaging, federal awards/disbursements, COD/NSLDS/SAIG exchange and institutional operational acceptance remain separate requirements or unfinished work.
 
 ## Federal guidance
 

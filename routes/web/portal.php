@@ -53,6 +53,11 @@ return static function (Psr7Router $router): void {
     /** @var Psr7Router&Mappable $router */
     $aid = \Application\Http\Controller\AidController::class;
     $sapOutcomes = \Application\Http\Controller\SapOutcomeController::class;
+    $eligibility = \Application\Http\Controller\EligibilityController::class;
+    $router->map(['GET'], '/portal/api/aid-eligibility/', [$eligibility, 'ownerIndex'])
+        ->name('portal.aid_eligibility.index');
+    $router->map(['GET'], '/portal/api/aid-eligibility/{id}/', [$eligibility, 'ownerShow'])
+        ->name('portal.aid_eligibility.show');
     $router->map(['GET'], '/portal/api/sap-outcomes/', [$sapOutcomes, 'ownerIndex'])->name('portal.sap_outcomes.index');
     $router->map(
         ['POST'],

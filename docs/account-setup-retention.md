@@ -29,7 +29,7 @@ It neither fetches nor decrypts the notification body. It never calls a mail tra
 delivery, changes credentials or appends business events. Existing setup identifiers, grant bytes, hashes and
 request/expiry values stay intact, as do users, people, history streams and original operation receipts.
 
-The small setup row remains necessary: **People → Account setup** must still show a pending expired invitation
+The small setup row remains necessary: **People → person → More → Account setup** must still show a pending expired invitation
 and permit an authorized, deliberate reissue. Reissue creates a fresh link through the existing permissions,
 super-account protection and cooldown. A concurrent reissue is preserved. Retrying the original person-creation
 operation returns the original person without recreating or sending an invitation.
