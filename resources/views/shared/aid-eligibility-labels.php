@@ -219,7 +219,7 @@ return [
         'the reviewed fields; do not guess indicators or replace an earlier recorded transaction.',
     ),
     'scheduled_remove_costs' => trans(
-        'Removing annual costs also removes their Scheduled Award and term calculations from the new version.'
+        'Removing annual costs also removes their dependent Pell calculations from the new version.'
     ),
     'scheduled_maximum' => trans('Maximum Pell basis'),
     'scheduled_minimum' => trans('Minimum Pell basis'),
@@ -275,4 +275,57 @@ return [
     'pell_term_intensity' => trans('Rounded Pell enrollment intensity'),
     'pell_term_divisor' => trans('Traditional-calendar term divisor'),
     'pell_term_exact' => trans('Exact term basis in USD cents'),
+    'include_pell_payment' => trans('Include a Pell payment-limit review'),
+    'remove_payment_review' => trans('Remove the Pell payment-limit review and retain its history'),
+    'pell_payment_title' => trans('Pell payment-limit review'),
+    'pell_payment_amount' => trans('Reviewed additional-payment ceiling (USD)'),
+    'pell_payment_boundary' => trans(
+        'This calculation uses the dated evidence reviewed by staff. It does not reserve funds, make an aid ' .
+        'offer or authorize a payment. Later disbursement requires fresh complete eligibility and usage checks.',
+    ),
+    'pell_payment_help' => trans(
+        'Use the same-day COD check identified in the current lifetime finding for actual award-year use ' .
+        'across all schools. Keep the full reported precision. Prior periods in this program must have the ' .
+        'same Scheduled Award, enrollment intensity and exact term basis, and be fully paid under the selected ' .
+        'cumulative policy. Changed bases, reduced prior payments, unresolved returns, pending or unreported ' .
+        'disbursements require separate reconciliation before using this supported review.',
+    ),
+    'pell_payment_scope' => trans('Supported payment review circumstances'),
+    'settled_constant_formula_one' => trans('Reconciled payment history with an unchanged Formula 1 basis'),
+    'pell_payment_annual_limit' => trans('Qualified award-year limit'),
+    'pell_payment_limit_100' => trans('100% of the Scheduled Award'),
+    'pell_payment_limit_150' => trans('150% with separately qualified Year-Round Pell eligibility'),
+    'pell_payment_annual_used' => trans('Actual award-year eligibility used across all schools (%)'),
+    'pell_payment_year_round_qualified' => trans(
+        'I separately verified the applicable Year-Round Pell eligibility and complete coordination ' .
+        'supporting the 150% award-year limit.',
+    ),
+    'pell_payment_rounding' => trans('Applicable institutional cumulative rounding policy'),
+    'pell_payment_cents' => trans('Cumulative half-up to cents, with downward limit caps'),
+    'pell_payment_whole_dollars' => trans('Cumulative half-up to whole dollars, with downward limit caps'),
+    'pell_payment_previous_periods' => trans('Number of preceding comparable paid periods in this program'),
+    'pell_payment_previous_paid' => trans('Actual net payments for those preceding periods (USD)'),
+    'pell_payment_current_paid' => trans('Actual net payments already made for this term (USD)'),
+    'pell_payment_reference' => trans('Private payment history qualification reference'),
+    'pell_payment_policy_reference' => trans('Applicable written rounding-policy reference'),
+    'pell_payment_qualified' => trans(
+        'I reconciled the actual payment history, unchanged prior bases and institutional rounding policy. ' .
+        'The same-day COD/NSLDS review includes all schools and the payments entered here, with no unresolved ' .
+        'adjustments or pending/unreported disbursements. This is a calculation review, not funding approval.',
+    ),
+    'pell_payment_remove_term' => trans(
+        'Removing the term calculation also removes its payment-limit review from the new version.'
+    ),
+    'pell_payment_prior_target' => trans('Prior cumulative rounded target'),
+    'pell_payment_cumulative_target' => trans('Cumulative rounded target including this term'),
+    'pell_payment_rounded_term' => trans('Reconciled rounded term amount'),
+    'pell_payment_binding' => trans('Limiting basis'),
+    'pell_payment_bind_term' => trans('Unpaid rounded term amount'),
+    'pell_payment_bind_annual' => trans('Reported award-year usage'),
+    'pell_payment_bind_lifetime' => trans('Reported lifetime usage'),
+    'pell_payment_bind_sequence' => trans('Exact dollar ceiling for the reviewed program sequence'),
+    'pell_payment_exact' => trans('Inspect exact remaining limits in USD cents'),
+    'pell_payment_exact_annual' => trans('Remaining from award-year percentage'),
+    'pell_payment_exact_lifetime' => trans('Remaining from lifetime percentage'),
+    'pell_payment_exact_sequence' => trans('Remaining from the reviewed sequence dollar ceiling'),
 ];

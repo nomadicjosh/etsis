@@ -56,7 +56,8 @@ $decode(
 );
 $input = array_diff_key($definition, ["findings" => true, 'pell_review' => true]) + [
     'include_pell' => false, 'include_pell_costs' => false, 'include_scheduled' => false,
-    'include_pell_term' => false, 'remove_term_calculation' => false,
+    'include_pell_term' => false, 'include_pell_payment' => false,
+    'remove_term_calculation' => false, 'remove_payment_review' => false,
     "id" => null,
     "version" => 0,
     "student_id" => $student,
@@ -177,6 +178,18 @@ $termProposal = $decode($teachingPost($base . 'review/', $termInput));
 $decode($teachingPost($base . 'confirm/', array_replace($termInput, [
     'operation_id' => $termProposal['operation_id'], 'review_token' => $termProposal['review_token'],
 ])));
+$paymentInput = array_replace($termInput, [
+    'version' => 5, 'include_pell_payment' => true, 'pell_payment_scope' => 'settled_constant_formula_one',
+    'pell_payment_annual_limit' => 100, 'pell_payment_annual_used' => '0',
+    'pell_payment_year_round_qualified' => false, 'pell_payment_rounding' => 'cents',
+    'pell_payment_previous_periods' => 0, 'pell_payment_previous_paid' => 0, 'pell_payment_current_paid' => 0,
+    'pell_payment_reference' => 'FICTIONAL.PRIVATE.PAYMENT.HISTORY',
+    'pell_payment_policy_reference' => 'FICTIONAL.PRIVATE.POLICY', 'pell_payment_qualified' => true,
+]);
+$paymentProposal = $decode($teachingPost($base . 'review/', $paymentInput));
+$decode($teachingPost($base . 'confirm/', array_replace($paymentInput, [
+    'operation_id' => $paymentProposal['operation_id'], 'review_token' => $paymentProposal['review_token'],
+])));
 $eligibilityFixture->sap->sap->aid->asOwner();
 $owner = $decode($read("/portal/api/aid-eligibility/" . $saved["id"] . "/"));
 if (
@@ -189,6 +202,9 @@ if (
     $owner['pell_scheduled']['scheduled_display_minor'] !== 739500 ||
     $owner['pell_term']['annual_display_minor'] !== 554625 ||
     $owner['pell_term']['term_display_minor'] !== 277313 ||
+    $owner['pell_payment']['additional_minor'] !== 7 ||
+    str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'annual_used_units') ||
+    str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'previous_paid_minor') ||
     str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'enrolled_credits_milli') ||
     str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'evidence_on') ||
     str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'iasg') ||

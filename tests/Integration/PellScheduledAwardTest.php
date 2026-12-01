@@ -51,7 +51,7 @@ final class PellScheduledAwardTest extends TestCase
                 'year_weeks' => 30, 'period_weeks' => 20, 'costs' => $costs,
                 'reference' => 'FICTIONAL.PRIVATE.ANNUAL', 'qualified' => true,
                 'scope' => 'ordinary_at_least_half_time'],
-            'term_review' => null, 'scheduled_review' => ['qualified' => true]];
+            'payment_review' => null, 'term_review' => null, 'scheduled_review' => ['qualified' => true]];
         return $input;
     }
 

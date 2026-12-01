@@ -7,7 +7,7 @@ const id = n => String(n).padStart(26, '0');
 const pellCodes = ['pell_program', 'pell_isir', 'pell_enrollment', 'pell_costs', 'pell_lifetime', 'pell_coordination', 'pell_other'];
 const pellLabels = Object.fromEntries(pellCodes.map(code => [code, ({ pell_program: 'Pell program qualification', pell_isir: 'Pell ISIR qualification', pell_enrollment: 'Pell enrollment qualification', pell_costs: 'Pell cost qualification', pell_lifetime: 'Current COD lifetime use', pell_coordination: 'Pell coordination qualification', pell_other: 'Other Pell qualifications' })[code]]));
 const codes = ['institution_program', 'education', 'citizenship', 'identity', 'aid_history', 'certifications', 'sap_qualification', 'other_conditions'];
-async function fixture(page, owner = false, seeded = false, pellSeed = false, costSeed = false, scheduledSeed = false, termSeed = false) {
+async function fixture(page, owner = false, seeded = false, pellSeed = false, costSeed = false, scheduledSeed = false, termSeed = false, paymentSeed = false) {
     const s = { calls: [], errors: [], record: null, uncertain: false, changed: false, late: false, sequence: 10, accepted: new Map() };
     const program = { id: id(2), code: 'FICT.UG', title: 'Fictional undergraduate program' };
     const period = { id: id(7), code: 'FICT.SPRING', starts_on: '2027-01-05', ends_on: '2027-05-20' };
@@ -26,8 +26,19 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
         if (data.kind === 'void') return { ...s.record.definition, voided: true, action_on: '2026-12-21', owner_message: data.owner_message };
         return { ...context, year: 2026, pursuit_id: id(5), reviewed_on: '2026-12-21', action_on: '2026-12-21',
             findings: Object.fromEntries(codes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])),
-            pell_review: data.include_pell ? { term_review: data.include_pell_term ? termDefinition(data) : null, scheduled_review: data.include_scheduled ? { source: context.scheduled_source, rules: { edition: 'fictional-scheduled-edition', maximum_minor: 739500, minimum_minor: 74000 }, result: { route: 'maximum', scheduled_display_minor: 739500, coa_limited: false } } : null, cost_review: data.include_pell_costs ? costDefinition(data) : null, rules: context.pell_rules, leu_milli: Math.round(Number(data.pell_leu) * 1000), outcome: data.pell_outcome, findings: Object.fromEntries(pellCodes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])) } : null,
+            pell_review: data.include_pell ? { payment_review: data.include_pell_payment ? paymentDefinition(data) : null, term_review: data.include_pell_term ? termDefinition(data) : null, scheduled_review: data.include_scheduled ? { source: context.scheduled_source, rules: { edition: 'fictional-scheduled-edition', maximum_minor: 739500, minimum_minor: 74000 }, result: { route: 'maximum', scheduled_display_minor: 739500, coa_limited: false } } : null, cost_review: data.include_pell_costs ? costDefinition(data) : null, rules: context.pell_rules, leu_milli: Math.round(Number(data.pell_leu) * 1000), outcome: data.pell_outcome, findings: Object.fromEntries(pellCodes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])) } : null,
             outcome: data.outcome, owner_message: data.owner_message, voided: false };
+    }
+    function paymentDefinition(data) {
+        return { scope: data.pell_payment_scope, annual_limit_percent: Number(data.pell_payment_annual_limit),
+            annual_used_units: Math.round(Number(data.pell_payment_annual_used) * 10000000), rounding: data.pell_payment_rounding,
+            previous_periods: Number(data.pell_payment_previous_periods), previous_paid_minor: data.pell_payment_previous_paid,
+            current_paid_minor: data.pell_payment_current_paid, reference: data.pell_payment_reference, policy_reference: data.pell_payment_policy_reference,
+            rules: { edition: 'fictional-reviewed-limit-edition' }, result: { additional_minor: data.pell_payment_annual_used === '149.9999999' ? 0 : 7, prior_target_minor: 0,
+                cumulative_target_minor: 277313, rounded_term_minor: 277313, binding: [data.pell_payment_annual_used === '149.9999999' ? 'annual' : 'lifetime'],
+                annual_remaining_numerator: data.pell_payment_annual_used === '149.9999999' ? '1479' : '739500', annual_remaining_denominator: data.pell_payment_annual_used === '149.9999999' ? '2000000' : '1',
+                lifetime_remaining_numerator: '1479', lifetime_remaining_denominator: '200',
+                sequence_remaining_numerator: '739500', sequence_remaining_denominator: '1' } };
     }
     function termDefinition(data) {
         return { scope: data.pell_term_scope, term_role: data.pell_term_role, fall_spring_weeks: Number(data.pell_term_fall_spring_weeks),
@@ -57,13 +68,14 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
             Object.assign(out, { selected_version: h.version, summary: h.summary, definition: h.definition });
         }
         if (owner && out.definition.pell_review?.cost_review) out.pell_cost = { annual_display_minor: out.definition.pell_review.cost_review.result.annual_display_minor, currency: 'USD' };
+        if (owner && out.definition.pell_review?.payment_review) out.pell_payment = { additional_minor: out.definition.pell_review.payment_review.result.additional_minor, currency: 'USD' };
         if (owner && out.definition.pell_review?.term_review) out.pell_term = { annual_display_minor: 554625, term_display_minor: 277313, currency: 'USD' };
         if (owner && out.definition.pell_review?.scheduled_review) out.pell_scheduled = { scheduled_display_minor: out.definition.pell_review.scheduled_review.result.scheduled_display_minor, currency: 'USD' };
         if (owner) { delete out.definition; delete out.reason; delete out.blockers; }
         out.history = out.history.map(({ definition, ...h }) => h);
         return out;
     }
-    if (seeded || owner) save(definition({ include_pell_term: termSeed, pell_term_scope: 'traditional_formula_one', pell_term_role: 'spring', pell_term_fall_spring_weeks: '30', pell_term_full_time: '12', pell_term_enrolled: '9', pell_term_evidence_on: '2026-12-21', pell_term_reference: 'FICTIONAL.PRIVATE.TERM.REVIEW', include_scheduled: scheduledSeed, include_pell: pellSeed, include_pell_costs: costSeed, pell_cost_tuition: 900000, pell_cost_food: 50000, pell_cost_housing: 100000, pell_leu: '599.999', pell_outcome: 'clear',
+    if (seeded || owner) save(definition({ include_pell_payment: paymentSeed, pell_payment_scope: 'settled_constant_formula_one', pell_payment_annual_limit: '100', pell_payment_annual_used: '0', pell_payment_rounding: 'cents', pell_payment_previous_periods: '0', pell_payment_previous_paid: 0, pell_payment_current_paid: 0, pell_payment_reference: 'FICTIONAL.PRIVATE.PAYMENTS', pell_payment_policy_reference: 'FICTIONAL.PRIVATE.POLICY', include_pell_term: termSeed, pell_term_scope: 'traditional_formula_one', pell_term_role: 'spring', pell_term_fall_spring_weeks: '30', pell_term_full_time: '12', pell_term_enrolled: '9', pell_term_evidence_on: '2026-12-21', pell_term_reference: 'FICTIONAL.PRIVATE.TERM.REVIEW', include_scheduled: scheduledSeed, include_pell: pellSeed, include_pell_costs: costSeed, pell_cost_tuition: 900000, pell_cost_food: 50000, pell_cost_housing: 100000, pell_leu: '599.999', pell_outcome: 'clear',
         ...Object.fromEntries(pellCodes.flatMap(code => [[`${code}_status`, 'satisfied'], [`${code}_date`, '2026-12-21'], [`${code}_reference`, 'FICTIONAL.PRIVATE.PELL']])), outcome: 'clear', owner_message: 'Your general review is complete.',
         ...Object.fromEntries(codes.flatMap(code => [[`${code}_status`, 'satisfied'], [`${code}_date`, '2026-12-21'], [`${code}_reference`, 'FICTIONAL.PRIVATE.REFERENCE']])) }));
     page.on('pageerror', e => s.errors.push(e.message));
@@ -424,5 +436,108 @@ test('Formula 1 term editor supports narrow enlarged keyboard use and accessible
     await expect(page.getByLabel('Covered term in the traditional calendar', { exact: true })).toBeFocused();
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+async function paymentQualifications(page, withTerm = true) {
+    await page.getByLabel('I am authorized and qualified', { exact: false }).check();
+    await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).check();
+    await page.getByLabel('I verified the supported circumstances', { exact: false }).check();
+    await page.getByLabel('I reviewed the actual ISIR indicators', { exact: false }).check();
+    if (withTerm) await page.getByLabel('I verified the actual Formula 1 program/calendar', { exact: false }).check();
+    const payment = page.getByLabel('I reconciled the actual payment history', { exact: false });
+    if (await payment.isVisible()) await payment.check();
+}
+
+async function paymentFields(page) {
+    await page.getByLabel('Include a Pell payment-limit review', { exact: true }).check();
+    await page.getByLabel('Supported payment review circumstances', { exact: true }).selectOption('settled_constant_formula_one');
+    await page.getByLabel('Qualified award-year limit', { exact: true }).selectOption('150');
+    await page.getByLabel('Actual award-year eligibility used across all schools (%)', { exact: true }).fill('0');
+    await page.getByLabel('Applicable institutional cumulative rounding policy', { exact: true }).selectOption('cents');
+    for (const [label, value] of [['Number of preceding comparable paid periods in this program', '0'],
+        ['Actual net payments for those preceding periods (USD)', '0.00'], ['Actual net payments already made for this term (USD)', '0.00'],
+        ['Private payment history qualification reference', 'FICTIONAL.PRIVATE.<script>PAYMENTS</script>'],
+        ['Applicable written rounding-policy reference', 'FICTIONAL.PRIVATE.ROUNDING.POLICY']]) await page.getByLabel(label, { exact: true }).fill(value);
+    await paymentQualifications(page);
+}
+
+test('Pell payment-limit review requires Year-Round qualification, invalidates changes and retains original retries and removal', async ({ page }) => {
+    const s = await fixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page); await annualFields(page); await scheduledFields(page); await termFields(page); await paymentFields(page);
+    const yearRound = page.getByLabel('I separately verified the applicable Year-Round Pell eligibility', { exact: false });
+    expect(await yearRound.evaluate(el => el.required)).toBe(true);
+    await review(page); await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await yearRound.check(); await paymentQualifications(page); await review(page);
+    await expect(page.getByText('Reviewed additional-payment ceiling (USD): $0.07', { exact: true })).toBeVisible();
+    await page.getByLabel('Actual award-year eligibility used across all schools (%)', { exact: true }).fill('149.9999999');
+    await expect(page.getByLabel('I reconciled the actual payment history', { exact: false })).not.toBeChecked();
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await paymentQualifications(page); await review(page);
+    await expect(page.getByText('Reviewed additional-payment ceiling (USD): $0.00', { exact: true })).toBeVisible();
+    s.uncertain = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByLabel('Actual net payments already made for this term (USD)', { exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    const accepted = s.calls.filter(c => c.path.endsWith('/confirm/'));
+    expect(accepted[0].data).toEqual(accepted[1].data);
+    expect(accepted[0].data.pell_payment_annual_used).toBe('149.9999999');
+    expect(accepted[0].data.pell_payment_current_paid).toBe(0); expect(accepted[0].csrf).toBe('fictional-test-token');
+    await page.getByRole('button', { name: 'Record new review', exact: true }).click();
+    await page.getByRole('button', { name: 'Load review evidence', exact: true }).click();
+    await page.getByLabel('Include a Pell payment-limit review', { exact: true }).uncheck();
+    const remove = page.getByLabel('Remove the Pell payment-limit review and retain its history', { exact: true });
+    await expect(remove).toBeVisible(); expect(await remove.evaluate(el => el.required)).toBe(true); await remove.check();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional payment-limit review removal.');
+    await paymentQualifications(page); await review(page);
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    expect(s.record.definition.pell_review.payment_review).toBeNull();
+    await page.getByRole('button', { name: /Review version 1/ }).click();
+    await expect(page.getByText('Reviewed additional-payment ceiling (USD): $0.00', { exact: true })).toBeVisible();
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell payment-limit owner result withholds usage and payment history and explains the funding boundary', async ({ page }) => {
+    const s = await fixture(page, true, true, true, true, true, true, true);
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await expect(page.getByText('Reviewed additional-payment ceiling (USD): $0.07', { exact: true })).toBeVisible();
+    const text = await page.locator('#campus-dialog').innerText();
+    expect(text).not.toContain('PRIVATE'); expect(text).not.toContain('Actual award-year eligibility used');
+    expect(text).not.toContain('Actual net payments'); expect(text).not.toContain('Limiting basis');
+    expect(text).toContain('does not reserve funds'); expect(s.errors).toEqual([]);
+});
+
+test('Pell payment-limit editor supports narrow enlarged keyboard use and accessible qualification', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await fixture(page); await begin(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    for (const label of ['Include a Pell-specific evidence review', 'Include an annual Pell cost calculation',
+        'Include a Pell Scheduled Award calculation', 'Include a Pell Formula 1 term calculation', 'Include a Pell payment-limit review']) {
+        await page.getByLabel(label, { exact: true }).check();
+    }
+    await page.getByLabel('Supported payment review circumstances', { exact: true }).focus(); await page.keyboard.press('Tab');
+    await expect(page.getByLabel('Qualified award-year limit', { exact: true })).toBeFocused();
+    await page.getByLabel('Qualified award-year limit', { exact: true }).selectOption('150');
+    const yearRound = page.getByLabel('I separately verified the applicable Year-Round Pell eligibility', { exact: false });
+    await yearRound.focus(); await page.keyboard.press('Space'); await expect(yearRound).toBeChecked();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell payment-limit removal follows explicit upstream term removal without hidden validation blockers', async ({ page }) => {
+    const s = await fixture(page, false, true, true, true, true, true, true);
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await page.getByRole('button', { name: 'Record new review', exact: true }).click();
+    await page.getByRole('button', { name: 'Load review evidence', exact: true }).click();
+    await page.getByLabel('Include a Pell Formula 1 term calculation', { exact: true }).uncheck();
+    await page.getByLabel('Remove the Pell term calculation and retain its history', { exact: true }).check();
+    await expect(page.getByLabel('Actual award-year eligibility used across all schools (%)', { exact: true })).toBeDisabled();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional upstream term removal.');
+    await paymentQualifications(page, false); await review(page);
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    const data = s.calls.find(c => c.path.endsWith('/confirm/')).data;
+    expect(data.remove_term_calculation).toBe(true); expect(data.include_pell_payment).toBe(false);
+    expect(data.remove_payment_review).toBe(false); expect(s.record.definition.pell_review.payment_review).toBeNull();
     expect(s.errors).toEqual([]);
 });

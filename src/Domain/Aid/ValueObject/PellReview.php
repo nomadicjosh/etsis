@@ -68,7 +68,8 @@ final class PellReview
         LedgerSchema::keys($review, ['rules', 'findings', 'leu_milli', 'outcome', 'qualified',
             ...(array_key_exists('cost_review', $review) ? ['cost_review'] : []),
             ...(array_key_exists('scheduled_review', $review) ? ['scheduled_review'] : []),
-            ...(array_key_exists('term_review', $review) ? ['term_review'] : [])]);
+            ...(array_key_exists('term_review', $review) ? ['term_review'] : []),
+            ...(array_key_exists('payment_review', $review) ? ['payment_review'] : [])]);
         if (($review['cost_review'] ?? null) !== null) {
             PellCosts::validate($review['cost_review'], $general);
         }
@@ -77,6 +78,9 @@ final class PellReview
         }
         if (($review['term_review'] ?? null) !== null) {
             PellTermAward::validate($review['term_review'], $general);
+        }
+        if (($review['payment_review'] ?? null) !== null) {
+            PellPaymentLimits::validate($review['payment_review'], $general);
         }
         $rules = $review['rules'];
         LedgerSchema::keys($rules, ['year', 'edition', 'reviewed_on', 'requirements', 'references']);

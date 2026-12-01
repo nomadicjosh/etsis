@@ -8,6 +8,7 @@ use Application\Http\FormInput;
 use Domain\Aid\Service\EligibilityService;
 use Domain\Aid\ValueObject\EligibilityRules;
 use Domain\Aid\ValueObject\PellReview;
+use Domain\Aid\ValueObject\PellPaymentLimits;
 use Domain\Aid\ValueObject\PellCosts;
 use Domain\Aid\ValueObject\AttendanceCosts;
 use Domain\Shared\ValueObject\EntityId;
@@ -115,6 +116,19 @@ final readonly class EligibilityController
                 'leu_milli' => $percentage === null ? null : PellReview::percentage($percentage),
                 'outcome' => $fields->text('pell_outcome', 20),
                 'qualified' => $fields->requiredBoolean('pell_qualified'), 'cost_review' => null,
+                'payment_review' => $fields->requiredBoolean('include_pell_payment') ? [
+                    'scope' => $fields->text('pell_payment_scope', 40),
+                    'annual_limit_percent' => $fields->integer('pell_payment_annual_limit', 100, 150),
+                    'annual_used_units' => PellPaymentLimits::percentage($fields->text('pell_payment_annual_used', 11)),
+                    'year_round_qualified' => $fields->requiredBoolean('pell_payment_year_round_qualified'),
+                    'rounding' => $fields->text('pell_payment_rounding', 20),
+                    'previous_periods' => $fields->integer('pell_payment_previous_periods', 0, 2),
+                    'previous_paid_minor' => $fields->integer('pell_payment_previous_paid', 0, 99999999),
+                    'current_paid_minor' => $fields->integer('pell_payment_current_paid', 0, 99999999),
+                    'reference' => $fields->text('pell_payment_reference', 200),
+                    'policy_reference' => $fields->text('pell_payment_policy_reference', 200),
+                    'qualified' => $fields->requiredBoolean('pell_payment_qualified'),
+                ] : null,
                 'term_review' => $fields->requiredBoolean('include_pell_term') ? [
                     'scope' => $fields->text('pell_term_scope', 40),
                     'term_role' => $fields->text('pell_term_role', 10),
@@ -154,6 +168,7 @@ final readonly class EligibilityController
             'remove_pell_costs' => $fields->requiredBoolean('remove_pell_costs'),
             'remove_scheduled' => $fields->requiredBoolean('remove_scheduled'),
             'remove_term_calculation' => $fields->requiredBoolean('remove_term_calculation'),
+            'remove_payment_review' => $fields->requiredBoolean('remove_payment_review'),
         ];
     }
 

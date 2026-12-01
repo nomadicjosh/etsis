@@ -62,6 +62,11 @@ window.createAidEligibility = function (ui) {
     }
     const canCosts = () => ui.staff && ['sis:aid:costs:read', 'sis:finance:read', 'sis:aid:costs:assign'].every(p => ui.can(p));
     const usd = minor => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(minor / 100);
+    function minor(value) {
+        if (!/^(0|[1-9][0-9]{0,5})(?:\.[0-9]{1,2})?$/.test(value)) throw new Error(L.pell_cost_amount_error);
+        const [whole, cents = ''] = value.split('.');
+        return Number(whole) * 100 + Number(cents.padEnd(2, '0'));
+    }
     function costDetails(c) {
         if (!c) return node('div');
         const result = c.result || c;
@@ -139,7 +144,65 @@ window.createAidEligibility = function (ui) {
             if (active && values.include_pell_term.checked) values.remove_term_calculation.checked = false;
         };
     }
-    function costEditor(parent, saved, values, savedScheduled, source, savedTerm) {
+    function paymentDetails(c) {
+        if (!c) return node('div');
+        const r = c.result || c;
+        return card(L.pell_payment_title, text(`${L.pell_payment_amount}: ${usd(r.additional_minor)}`),
+            text(L.pell_payment_boundary), ...(c.result ? [
+                text(`${L.pell_payment_annual_limit}: ${c.annual_limit_percent}%`),
+                text(`${L.pell_payment_annual_used}: ${(c.annual_used_units / 10000000).toFixed(7)}`),
+                text(`${L.pell_payment_rounding}: ${L[`pell_payment_${c.rounding}`]}`),
+                text(`${L.pell_payment_previous_periods}: ${c.previous_periods}`),
+                text(`${L.pell_payment_previous_paid}: ${usd(c.previous_paid_minor)}`),
+                text(`${L.pell_payment_current_paid}: ${usd(c.current_paid_minor)}`),
+                ...['prior_target', 'cumulative_target', 'rounded_term'].map(key => text(`${L[`pell_payment_${key}`]}: ${usd(r[`${key}_minor`])}`)),
+                text(`${L.pell_payment_binding}: ${r.binding.map(key => L[`pell_payment_bind_${key}`]).join(', ')}`),
+                text(`${L.pell_payment_reference}: ${c.reference}`), text(`${L.pell_payment_policy_reference}: ${c.policy_reference}`),
+                text(`${L.rule_edition}: ${c.rules.edition}`),
+                node('details', { class: 'mb-3' }, node('summary', {}, L.pell_payment_exact),
+                    ...['annual', 'lifetime', 'sequence'].map(key => text(`${L[`pell_payment_exact_${key}`]}: ${r[`${key}_remaining_numerator`]}/${r[`${key}_remaining_denominator`]}`)))
+            ] : []));
+    }
+    function paymentEditor(parent, saved, values) {
+        const inclusion = node('div'), section = node('fieldset', { class: 'border rounded p-3 mb-3', style: 'min-width: 0' }), removal = node('div');
+        parent.append(inclusion, section, removal);
+        values.include_pell_payment = checkbox(inclusion, L.include_pell_payment, Boolean(saved));
+        section.append(node('legend', { class: 'float-none w-auto h6 px-1 text-break' }, L.pell_payment_title),
+            text(L.pell_payment_help), text(L.pell_payment_boundary));
+        values.pell_payment_scope = select(section, L.pell_payment_scope,
+            [{ value: 'settled_constant_formula_one', label: L.settled_constant_formula_one }], saved?.scope || '');
+        values.pell_payment_annual_limit = select(section, L.pell_payment_annual_limit,
+            [100, 150].map(value => ({ value: String(value), label: L[`pell_payment_limit_${value}`] })), saved ? String(saved.annual_limit_percent) : '');
+        values.pell_payment_annual_used = field(section, L.pell_payment_annual_used, saved ? (saved.annual_used_units / 10000000).toFixed(7) : '', 'text', 11);
+        values.pell_payment_annual_used.inputMode = 'decimal';
+        values.pell_payment_annual_used.pattern = '(0|[1-9][0-9]{0,2})(\\.[0-9]{1,7})?';
+        values.pell_payment_year_round_qualified = checkbox(section, L.pell_payment_year_round_qualified);
+        values.pell_payment_rounding = select(section, L.pell_payment_rounding,
+            ['cents', 'whole_dollars'].map(value => ({ value, label: L[`pell_payment_${value}`] })), saved?.rounding || '');
+        values.pell_payment_previous_periods = field(section, L.pell_payment_previous_periods, saved ? String(saved.previous_periods) : '', 'text', 1);
+        values.pell_payment_previous_periods.inputMode = 'numeric'; values.pell_payment_previous_periods.pattern = '[0-2]';
+        for (const key of ['previous_paid', 'current_paid']) {
+            const control = field(section, L[`pell_payment_${key}`], saved ? (saved[`${key}_minor`] / 100).toFixed(2) : '', 'text', 9);
+            control.inputMode = 'decimal'; control.pattern = '(0|[1-9][0-9]{0,5})(\\.[0-9]{1,2})?';
+            values[`pell_payment_${key}`] = control;
+        }
+        for (const key of ['reference', 'policy_reference']) values[`pell_payment_${key}`] = field(section, L[`pell_payment_${key}`], saved?.[key] || '', 'text', 200);
+        values.pell_payment_qualified = checkbox(section, L.pell_payment_qualified); values.pell_payment_qualified.required = true;
+        values.remove_payment_review = checkbox(removal, L.remove_payment_review);
+        return active => {
+            inclusion.hidden = !active; values.include_pell_payment.disabled = !active;
+            section.hidden = !active || !values.include_pell_payment.checked;
+            for (const control of section.querySelectorAll('input, select')) control.disabled = section.hidden;
+            const yearRound = values.pell_payment_annual_limit.value === '150';
+            values.pell_payment_year_round_qualified.required = yearRound;
+            values.pell_payment_year_round_qualified.disabled = section.hidden || !yearRound;
+            if (!yearRound) values.pell_payment_year_round_qualified.checked = false;
+            removal.hidden = !active || values.include_pell_payment.checked || !saved;
+            values.remove_payment_review.disabled = removal.hidden; values.remove_payment_review.required = !removal.hidden;
+            if (active && values.include_pell_payment.checked) values.remove_payment_review.checked = false;
+        };
+    }
+    function costEditor(parent, saved, values, savedScheduled, source, savedTerm, savedPayment) {
         values.include_pell_costs = checkbox(parent, L.include_pell_costs, Boolean(saved));
         const section = node('fieldset', { class: 'border rounded p-3 mb-3', style: 'min-width: 0' }), removal = node('div');
         parent.append(section, removal);
@@ -175,6 +238,8 @@ window.createAidEligibility = function (ui) {
         values.remove_scheduled = checkbox(scheduledRemoval, L.remove_scheduled);
         section.append(text(L.pell_term_remove_scheduled));
         const restoreTerm = termEditor(section, savedTerm, values);
+        section.append(text(L.pell_payment_remove_term));
+        const restorePayment = paymentEditor(section, savedPayment, values);
         const refresh = () => {
             const active = values.include_pell.checked && values.include_pell_costs.checked;
             section.hidden = !active;
@@ -188,7 +253,10 @@ window.createAidEligibility = function (ui) {
             values.remove_scheduled.required = !scheduledRemoval.hidden;
             if (active && values.include_scheduled.checked) values.remove_scheduled.checked = false;
             restoreTerm(active && values.include_scheduled.checked);
+            restorePayment(active && values.include_scheduled.checked && values.include_pell_term.checked);
         };
+        values.pell_payment_annual_limit.addEventListener('change', refresh);
+        values.include_pell_payment.addEventListener('change', refresh);
         values.include_pell_term.addEventListener('change', refresh);
         values.include_scheduled.addEventListener('change', refresh);
         values.include_pell_costs.addEventListener('change', refresh); refresh();
@@ -216,12 +284,12 @@ window.createAidEligibility = function (ui) {
         if (!body.isConnected) return;
         const again = () => show(id, student, back);
         const latest = r.version === r.selected_version;
-        body.append(summary(r.summary), costDetails(r.pell_cost), scheduledDetails(r.pell_scheduled), termDetails(r.pell_term));
+        body.append(summary(r.summary), costDetails(r.pell_cost), scheduledDetails(r.pell_scheduled), termDetails(r.pell_term), paymentDetails(r.pell_payment));
         if (r.cost_restricted) body.append(alert(L.pell_cost_restricted));
         if (!latest) body.append(alert(L.historical), button(L.back_current, again, 'arrow-left'));
         else body.append(alert(r.sources_current ? L.current : L.changed, r.sources_current ? 'success' : 'warning'));
         if (ui.staff) {
-            body.append(evidence(r.definition), findings(r.definition), costDetails(r.definition.pell_review?.cost_review), scheduledDetails(r.definition.pell_review?.scheduled_review), termDetails(r.definition.pell_review?.term_review), card(L.reason, text(r.reason)));
+            body.append(evidence(r.definition), findings(r.definition), costDetails(r.definition.pell_review?.cost_review), scheduledDetails(r.definition.pell_review?.scheduled_review), termDetails(r.definition.pell_review?.term_review), paymentDetails(r.definition.pell_review?.payment_review), card(L.reason, text(r.reason)));
             if (r.pell_blockers?.length) body.append(card(L.pell_follow_up, ...r.pell_blockers.map(k => text(L.pell_checks[k]))));
             if (r.blockers.length) body.append(card(L.blockers, ...r.blockers.map(k => text(L[`block_${k}`] || L.checks[k]))));
             if (latest && canDecide() && !r.cost_restricted && (!r.definition.pell_review?.cost_review || canCosts())) {
@@ -351,7 +419,7 @@ window.createAidEligibility = function (ui) {
                         ['follow_up', 'clear'].map(value => ({ value, label: L[`pell_${value}`] })), saved?.outcome || 'follow_up');
                     values.pell_qualified = checkbox(pellBox, L.pell_qualified);
                     values.pell_qualified.required = true;
-                    if (canCosts()) restoreCosts = costEditor(pellBox, saved?.cost_review, values, saved?.scheduled_review, context.scheduled_source, saved?.term_review);
+                    if (canCosts()) restoreCosts = costEditor(pellBox, saved?.cost_review, values, saved?.scheduled_review, context.scheduled_source, saved?.term_review, saved?.payment_review);
                 }
                 // Disabled hidden controls cannot block native form validation.
                 for (const control of pellBox.querySelectorAll('input, select')) {
@@ -377,11 +445,12 @@ window.createAidEligibility = function (ui) {
         let generation = 0;
         const invalidate = event => {
             ++generation; review.replaceChildren();
-            if (![values.qualified, values.pell_qualified, values.pell_cost_qualified, values.scheduled_qualified, values.pell_term_qualified].includes(event?.target)) {
+            if (![values.qualified, values.pell_qualified, values.pell_cost_qualified, values.scheduled_qualified, values.pell_term_qualified, values.pell_payment_qualified].includes(event?.target)) {
                 if (values.pell_qualified) values.pell_qualified.checked = false;
                 if (values.pell_cost_qualified) values.pell_cost_qualified.checked = false;
                 if (values.scheduled_qualified) values.scheduled_qualified.checked = false;
                 if (values.pell_term_qualified) values.pell_term_qualified.checked = false;
+                if (values.pell_payment_qualified) values.pell_payment_qualified.checked = false;
             }
         };
         form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
@@ -398,11 +467,13 @@ window.createAidEligibility = function (ui) {
                     draft.remove_scheduled = Boolean(draft.include_pell_costs && values.remove_scheduled?.checked);
                     draft.include_pell_term = Boolean(draft.include_scheduled && values.include_pell_term?.checked);
                     draft.remove_term_calculation = Boolean(draft.include_scheduled && values.remove_term_calculation?.checked);
+                    draft.include_pell_payment = Boolean(draft.include_pell_term && values.include_pell_payment?.checked);
+                    draft.remove_payment_review = Boolean(draft.include_pell_term && values.remove_payment_review?.checked);
+                    if (draft.include_pell_payment) for (const key of ['previous_paid', 'current_paid']) {
+                        draft[`pell_payment_${key}`] = minor(values[`pell_payment_${key}`].value);
+                    }
                     if (draft.include_pell_costs) for (const key of Object.keys(L.cost_components)) {
-                        const value = values[`pell_cost_${key}`].value;
-                        if (!/^(0|[1-9][0-9]{0,5})(?:\.[0-9]{1,2})?$/.test(value)) throw new Error(L.pell_cost_amount_error);
-                        const [whole, cents = ''] = value.split('.');
-                        draft[`pell_cost_${key}`] = Number(whole) * 100 + Number(cents.padEnd(2, '0'));
+                        draft[`pell_cost_${key}`] = minor(values[`pell_cost_${key}`].value);
                     }
                 }
                 if (!voided) Object.assign(draft, { year: context.rules.year, pursuit_id: context.sources.pursuit.assignment_id,
@@ -431,7 +502,7 @@ window.createAidEligibility = function (ui) {
                     }
                 };
                 review.replaceChildren(alert(L.confirm_help), summary(r.proposal.definition),
-                    evidence(r.proposal.definition), findings(r.proposal.definition), costDetails(r.proposal.definition.pell_review?.cost_review), scheduledDetails(r.proposal.definition.pell_review?.scheduled_review), termDetails(r.proposal.definition.pell_review?.term_review), card(L.reason, text(draft.reason)),
+                    evidence(r.proposal.definition), findings(r.proposal.definition), costDetails(r.proposal.definition.pell_review?.cost_review), scheduledDetails(r.proposal.definition.pell_review?.scheduled_review), termDetails(r.proposal.definition.pell_review?.term_review), paymentDetails(r.proposal.definition.pell_review?.payment_review), card(L.reason, text(draft.reason)),
                     button(L.confirm, confirm, 'check2-circle'), button(L.revise_draft, async () => { invalidate(); freeze(false); submit.focus(); }, 'pencil'));
                 review.focus();
             }, submit);
