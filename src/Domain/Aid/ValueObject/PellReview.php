@@ -66,9 +66,13 @@ final class PellReview
     public static function validate(array $review, array $general): void
     {
         LedgerSchema::keys($review, ['rules', 'findings', 'leu_milli', 'outcome', 'qualified',
-            ...(array_key_exists('cost_review', $review) ? ['cost_review'] : [])]);
+            ...(array_key_exists('cost_review', $review) ? ['cost_review'] : []),
+            ...(array_key_exists('scheduled_review', $review) ? ['scheduled_review'] : [])]);
         if (($review['cost_review'] ?? null) !== null) {
             PellCosts::validate($review['cost_review'], $general);
+        }
+        if (($review['scheduled_review'] ?? null) !== null) {
+            PellScheduledAward::validate($review['scheduled_review'], $general);
         }
         $rules = $review['rules'];
         LedgerSchema::keys($rules, ['year', 'edition', 'reviewed_on', 'requirements', 'references']);

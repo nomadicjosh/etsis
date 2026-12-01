@@ -290,3 +290,5 @@ New registrations can now retain an explicitly selected [section offering versio
 Optional [Pell-specific evidence review](docs/federal-aid-eligibility.md#optional-pell-specific-evidence-review) now extends the retained general eligibility case with qualified findings and private owner outcomes.
 
 A reviewed [annual Pell cost calculation](docs/federal-aid-eligibility.md#annual-pell-cost-calculation) now retains qualified full-time term costs and academic-year definitions, applies exact proration and exposes private student totals for supported ordinary semester/quarter cases. Other cost rules, federal packaging and funding remain separate milestones.
+
+[Reviewed Pell Scheduled Award calculations](docs/federal-aid-eligibility.md#pell-scheduled-award-calculation) now connect actual retained 2026–27 ISIR indicators, published year amounts and exact annual costs, with preserved history and private student results. Payment-period limits, complete packaging and funding remain separate milestones.

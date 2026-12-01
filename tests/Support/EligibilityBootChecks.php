@@ -55,7 +55,7 @@ $decode(
     ),
 );
 $input = array_diff_key($definition, ["findings" => true, 'pell_review' => true]) + [
-    'include_pell' => false, 'include_pell_costs' => false,
+    'include_pell' => false, 'include_pell_costs' => false, 'include_scheduled' => false,
     "id" => null,
     "version" => 0,
     "student_id" => $student,
@@ -147,6 +147,25 @@ $costProposal = $decode($teachingPost($base . 'review/', $costInput));
 $decode($teachingPost($base . 'confirm/', array_replace($costInput, [
     'operation_id' => $costProposal['operation_id'], 'review_token' => $costProposal['review_token'],
 ])));
+$received = \Tests\Support\IsirFixture::source(2);
+$received['pell'] = ['eligible' => 'Y', 'maximum' => '1', 'minimum' => '',
+    'iasg' => '', 'cfh' => '', 'version' => '1'];
+$eligibilityFixture->isir->receive($received);
+$eligibilityFixture->decide('reviewed', 'reviewed');
+$context = $decode($read($base . 'context/?' . http_build_query([
+    'student_id' => $student, 'year' => 2026, 'pursuit_id' => $definition['pursuit_id'],
+    'period_id' => $definition['period_id'], 'source_id' => $definition['source_id'],
+])));
+if ($context['scheduled_source']['sai'] !== -1500 || $context['scheduled_source']['pell']['maximum'] !== '1') {
+    throw new RuntimeException('The calculation context lost its actual source.');
+}
+$scheduledInput = array_replace($costInput, [
+    'version' => 3, 'include_scheduled' => true, 'scheduled_qualified' => true,
+]);
+$scheduledProposal = $decode($teachingPost($base . 'review/', $scheduledInput));
+$decode($teachingPost($base . 'confirm/', array_replace($scheduledInput, [
+    'operation_id' => $scheduledProposal['operation_id'], 'review_token' => $scheduledProposal['review_token'],
+])));
 $eligibilityFixture->sap->sap->aid->asOwner();
 $owner = $decode($read("/portal/api/aid-eligibility/" . $saved["id"] . "/"));
 if (
@@ -155,7 +174,10 @@ if (
     str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'leu_milli') ||
     $owner['summary']['pell_outcome'] !== 'clear' ||
     $owner['pell_cost']['annual_display_minor'] !== 2100000 ||
-    str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'year_hours_milli')
+    str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'year_hours_milli') ||
+    $owner['pell_scheduled']['scheduled_display_minor'] !== 739500 ||
+    str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'iasg') ||
+    str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'sai')
 ) {
     throw new RuntimeException(
         "Owner eligibility exposed private source evidence.",

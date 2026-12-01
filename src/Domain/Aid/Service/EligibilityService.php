@@ -9,6 +9,7 @@ use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Aid\ValueObject\EligibilityRules;
 use Domain\Aid\ValueObject\PellCosts;
 use Domain\Aid\ValueObject\PellReview;
+use Domain\Aid\ValueObject\PellScheduledAward;
 use Domain\Aid\ValueObject\SapRules;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\LedgerSchema;
@@ -26,7 +27,7 @@ use Domain\Student\Repository\StudentRecordRepository;
 
 use function Codefy\Framework\Helpers\trans;
 
-/** Reviewed general and optional Pell evidence. No award calculation or money movement. */
+/** Reviewed evidence, cost and Scheduled Award bases; no package authorization or money movement. */
 final readonly class EligibilityService
 {
     public const string READ = 'sis:aid:eligibility:read';
@@ -116,12 +117,18 @@ final readonly class EligibilityService
     {
         LedgerSchema::keys($input, [
             'kind', 'year', 'pursuit_id', 'period_id', 'source_id', 'findings', 'outcome', 'owner_message', 'qualified',
-            'pell_review', 'remove_pell', 'remove_pell_costs',
+            'pell_review', 'remove_pell', 'remove_pell_costs', 'remove_scheduled',
         ]);
         if (!is_bool($input['remove_pell']) || ($input['remove_pell'] && $input['pell_review'] !== null)) {
             throw new \InvalidArgumentException();
         }
         $pell = $input['pell_review'];
+        if (
+            !is_bool($input['remove_scheduled']) ||
+            ($input['remove_scheduled'] && ($pell === null || ($pell['scheduled_review'] ?? null) !== null))
+        ) {
+            throw new \InvalidArgumentException();
+        }
         if (
             !is_bool($input['remove_pell_costs']) ||
             ($input['remove_pell_costs'] && ($pell === null || ($pell['cost_review'] ?? null) !== null))
@@ -129,7 +136,8 @@ final readonly class EligibilityService
             throw new \InvalidArgumentException();
         }
         if ($pell !== null) {
-            LedgerSchema::keys($pell, ['findings', 'leu_milli', 'outcome', 'qualified', 'cost_review']);
+            LedgerSchema::keys($pell, ['findings', 'leu_milli', 'outcome', 'qualified',
+                'cost_review', 'scheduled_review']);
             if ($pell['cost_review'] !== null) {
                 $this->costAccess($this->access->authenticatedUserId(), true);
                 $pell['cost_review'] = PellCosts::create($pell['cost_review'], $input['year']);
@@ -149,6 +157,14 @@ final readonly class EligibilityService
             'action_on' => $this->clock->now()->format('Y-m-d'), 'qualified' => $input['qualified'],
             'pell_review' => $pell,
         ];
+        if (($pell['scheduled_review'] ?? null) !== null) {
+            $this->costAccess($this->access->authenticatedUserId(), true);
+            $definition['pell_review']['scheduled_review'] = PellScheduledAward::create(
+                $pell['scheduled_review'],
+                $definition,
+                $this->sources->scheduledSource($sources['isir'])
+            );
+        }
         EligibilityRules::validate($definition);
         return $definition;
     }
@@ -200,6 +216,13 @@ final readonly class EligibilityService
             }
         } else {
             throw new \InvalidArgumentException();
+        }
+        if (
+            $input['kind'] === 'review' && ($old['definition']['pell_review']['scheduled_review'] ?? null) !== null &&
+            ($definition['pell_review']['scheduled_review'] ?? null) === null &&
+            !$input['remove_pell'] && !$input['remove_pell_costs'] && !$input['remove_scheduled']
+        ) {
+            throw new \InvalidArgumentException(trans('Explicitly remove the current Scheduled Award calculation.'));
         }
         if (($old['definition']['pell_review']['cost_review'] ?? null) !== null) {
             $this->costAccess($actor, true);
@@ -374,6 +397,13 @@ final readonly class EligibilityService
 
     private function current(array $definition, array $scope): bool
     {
+        $scheduled = $definition['pell_review']['scheduled_review'] ?? null;
+        if (
+            $scheduled !== null && $scheduled['rules']['edition'] !==
+                PellScheduledAward::catalog($definition['year'])['edition']
+        ) {
+            return false;
+        }
         if (
             LedgerSchema::hash($definition['program']) !== LedgerSchema::hash(
                 $this->students->program(new EntityId($definition['program']['id']))
@@ -439,10 +469,16 @@ final readonly class EligibilityService
                     try {
                         $this->costAccess($actor);
                     } catch (AccessDeniedException) {
-                        unset($result['definition']['pell_review']['cost_review']);
+                        unset(
+                            $result['definition']['pell_review']['cost_review'],
+                            $result['definition']['pell_review']['scheduled_review']
+                        );
                         $result['cost_restricted'] = true;
                     }
                 }
+            }
+            if ($mode === 'owner' && ($definition['pell_review']['scheduled_review'] ?? null) !== null) {
+                $result['pell_scheduled'] = PellScheduledAward::visible($definition['pell_review']['scheduled_review']);
             }
             $this->actor($mode, expected: $actor);
             $this->scope(new EntityId($record['definition']['student_id']), $mode, $actor);
@@ -522,6 +558,15 @@ final readonly class EligibilityService
                 'period' => $this->ledger->records->term($period),
                 'sources' => $sources, 'today' => $this->clock->now()->format('Y-m-d'),
             ];
+            try {
+                $this->costAccess($actor);
+                $scheduledSource = $this->sources->scheduledSource($sources['isir']);
+                $this->audit->record($actor, 'aid_eligibility.calculation_source_read', $id);
+                $this->costAccess($actor);
+                $result['scheduled_source'] = $scheduledSource;
+            } catch (AccessDeniedException) {
+                // General evidence readers do not receive additional calculation sources.
+            }
             $this->actor(expected: $actor);
             $this->scope($student, 'staff', $actor);
             return $result;

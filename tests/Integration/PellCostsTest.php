@@ -54,7 +54,8 @@ final class PellCostsTest extends TestCase
         $input = $f->input();
         $input['pell_review'] = ['findings' => array_fill_keys(PellReview::CHECKS, [
             'status' => 'satisfied', 'reviewed_on' => '2026-12-21', 'reference' => 'FICTIONAL.PRIVATE.PELL',
-        ]), 'leu_milli' => 100000, 'outcome' => 'clear', 'qualified' => true, 'cost_review' => $this->costs()];
+        ]), 'leu_milli' => 100000, 'outcome' => 'clear', 'qualified' => true, 'cost_review' => $this->costs(),
+            'scheduled_review' => null];
         return $input;
     }
 

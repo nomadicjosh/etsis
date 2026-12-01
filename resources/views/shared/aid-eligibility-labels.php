@@ -16,8 +16,8 @@ return [
         'outstanding steps and program-specific aid decisions.',
     ),
     'boundary' => trans(
-        'This review does not award aid, calculate a federal award or authorize a payment. ' .
-        'Pell findings record qualified evidence; federal packaging still requires separate review.',
+        'This review records eligibility and optional calculation bases. It does not offer aid, ' .
+        'complete federal packaging or authorize a payment.',
     ),
     'new' => trans('Start eligibility review'),
     'revise' => trans('Record new review'),
@@ -201,4 +201,39 @@ return [
         require __DIR__ . '/attendance-cost-labels.php',
         array_flip(\Domain\Aid\ValueObject\AttendanceCosts::COMPONENTS)
     ),
+    'include_scheduled' => trans('Include a Pell Scheduled Award calculation'),
+    'remove_scheduled' => trans('Remove the Scheduled Award calculation and retain its history'),
+    'scheduled_title' => trans('Full-time Pell Scheduled Award calculation'),
+    'scheduled_boundary' => trans(
+        'This full-time, full-year basis is before enrollment, payment-period, annual-use and lifetime ' .
+        'payment limits. It is not an aid offer, payment authorization or the amount remaining for this year.',
+    ),
+    'scheduled_qualified' => trans(
+        'I reviewed the actual ISIR indicators, applicable published year amounts, qualified annual costs ' .
+        'and clear general/Pell findings. I understand that this Scheduled Award calculation does not ' .
+        'complete packaging or authorize funds.',
+    ),
+    'scheduled_source' => trans('Recorded ISIR calculation source'),
+    'scheduled_missing' => trans(
+        'This retained ISIR has no Pell calculation indicators. Use an authentic later transaction with ' .
+        'the reviewed fields; do not guess indicators or replace an earlier recorded transaction.',
+    ),
+    'scheduled_remove_costs' => trans(
+        'Removing annual costs also removes their Scheduled Award calculation from the new version.'
+    ),
+    'scheduled_maximum' => trans('Maximum Pell basis'),
+    'scheduled_minimum' => trans('Minimum Pell basis'),
+    'scheduled_calculated' => trans('SAI-calculated basis'),
+    'scheduled_special' => trans('Recorded special-rule or grandfathered basis'),
+    'scheduled_coa_limited' => trans('Capped at the exact qualified annual cost basis'),
+    'scheduled_year_maximum' => trans('Published year maximum'),
+    'scheduled_year_minimum' => trans('Published year minimum'),
+    'scheduled_sai' => trans('Recorded SAI'),
+    'scheduled_eligible' => trans('Pell eligibility indicator'),
+    'scheduled_max_flag' => trans('Maximum Pell indicator'),
+    'scheduled_min_flag' => trans('Minimum Pell indicator'),
+    'scheduled_iasg' => trans('IASG indicator'),
+    'scheduled_cfh' => trans('CFH indicator'),
+    'scheduled_version' => trans('OBBBA source version'),
+    'scheduled_blank' => trans('Recorded blank'),
 ];

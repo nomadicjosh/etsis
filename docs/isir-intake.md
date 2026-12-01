@@ -90,3 +90,12 @@ The 2027–28 definition was independently checked against [the 2027–28 guide'
 [Cross-year conflict coordination](isir-cross-year-conflicts.md) now connects retained person/source cases, per-year findings, earlier-year intake blockers and bounded person-index repair. Changing a match does not remove original issues or authorize aid.
 
 [Reviewed term financial need](term-financial-need.md) connects current reviewed same-person/year ISIRs to qualified USD term costs and documented applicable assistance. Cross-year conflicts stop fresh use; original source facts and need reviews remain. Award authorization, annual/program-specific packaging qualification and complete assistance aggregation remain separate.
+
+
+## Retained 2026–27 Pell calculation indicators
+
+New 2026–27 extraction additionally retains the published maximum/minimum Pell indicators at bytes **191/192**, the OBBBA version at **193**, IASG/CFH at **2793/2794**, and Pell eligibility at **3951**. These one-byte fields are independently allowlisted and validated; they do not add tax data or a digest of excluded bytes. Recorded blanks remain blanks. The existing 2027–28 parser is unchanged and does not guess these offsets.
+
+The [reviewed Pell Scheduled Award calculation](federal-aid-eligibility.md#pell-scheduled-award-calculation) consumes the actual retained source only after its separate general/Pell, annual-cost and authority checks. Intake itself still makes no award or payment. Earlier source events without these indicators remain unchanged and insufficient for that calculation. A different retained shape under the same transaction identity is a conflict, including an attempt to attach new fields to an older minimized transaction. Use an authentic later transaction rather than inventing missing indicators or overwriting history.
+
+The updated [FTI classification guidance](https://fsapartners.ed.gov/knowledge-center/library/electronic-announcements/2023-05-12/access-and-use-federal-tax-information-fti-federal-student-aid-programs-beginning-2024-25-fafsa-processing-cycle-updated-september-17-2025) explicitly distinguishes SAI/Pell eligibility indicators from FTI. Approved FAFSA-data use, restricted access, encryption and institutional custody requirements still apply. Calculation source details are withheld from ordinary reporting and owner summaries.

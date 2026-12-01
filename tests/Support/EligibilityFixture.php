@@ -30,7 +30,7 @@ final class EligibilityFixture
     public IsirService $isir;
     public EntityId $source;
 
-    public function __construct(?SapOutcomeFixture $prepared = null)
+    public function __construct(?SapOutcomeFixture $prepared = null, ?array $pellFlags = null)
     {
         require_once __DIR__ . "/SapOutcomeFixture.php";
         require_once __DIR__ . "/IsirFixture.php";
@@ -67,7 +67,11 @@ final class EligibilityFixture
             new IsirCoordination($this->isirLedger),
         );
         $this->source = IsirSchema::id(IsirFixture::source());
-        $this->isir->receive(IsirFixture::source());
+        $received = IsirFixture::source();
+        if ($pellFlags !== null) {
+            $received['pell'] = $pellFlags;
+        }
+        $this->isir->receive($received);
         $person = $s->admissions->person(
             $s->admissions->student($this->sap->sap->aid->student)->personId,
         );
@@ -166,6 +170,7 @@ final class EligibilityFixture
             "pell_review" => null,
             "remove_pell" => false,
             'remove_pell_costs' => false,
+            'remove_scheduled' => false,
         ];
     }
 

@@ -10,6 +10,8 @@ use Domain\Shared\ValueObject\DerivedIdentity;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Explicit non-FTI allowlist. Adding a field requires reviewing its federal data classification. */
 final class IsirSchema
 {
@@ -37,7 +39,11 @@ final class IsirSchema
             'processed_on', 'given_name', 'family_name', 'birth_date', 'sai', 'verification', 'c_flag',
             'rejects', 'status', 'school_code', 'source_reference',
             ...(array_key_exists('processed_at', $s) ? ['processed_at'] : []),
+            ...(array_key_exists('pell', $s) ? ['pell'] : []),
         ]);
+        if (array_key_exists('pell', $s)) {
+            self::pell($s['pell']);
+        }
         if (!is_int($s['year'])) {
             throw new InvalidArgumentException('Invalid ISIR award year.');
         }
@@ -84,6 +90,22 @@ final class IsirSchema
         foreach ($s['rejects'] as $code) {
             if (!is_string($code) || preg_match('/^(?:[A-Z]|[1-9][0-9]?)$/D', $code) !== 1) {
                 throw new InvalidArgumentException('Invalid ISIR reject code.');
+            }
+        }
+    }
+
+    public static function pell(array $flags): void
+    {
+        LedgerSchema::keys($flags, ['eligible', 'maximum', 'minimum', 'iasg', 'cfh', 'version']);
+        foreach (
+            [
+            'eligible' => ['', 'Y'], 'maximum' => ['', '1', '2', '3'],
+            'minimum' => ['', '1', '2', '3', '4', '5'],
+            'iasg' => ['', '1', '2', '3'], 'cfh' => ['', '1', '2', '3'], 'version' => ['', '1'],
+            ] as $key => $values
+        ) {
+            if (!in_array($flags[$key], $values, true)) {
+                throw new InvalidArgumentException(trans('Invalid retained Pell processing indicator.'));
             }
         }
     }

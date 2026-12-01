@@ -166,7 +166,9 @@ final class IsirBackgroundImportTest extends TestCase
         $reader = new \Infrastructure\Aid\FixedWidthIsirInbox($config);
         [$f, , $repo, $queue, $worker, $intake] = $this->context($reader);
         $people = count($f->sis->sql->rows('sis_persons'));
-        $f->service->receive($f::source());
+        $known = $f::source();
+        $known['pell'] = array_fill_keys(['eligible', 'maximum', 'minimum', 'iasg', 'cfh', 'version'], '');
+        $f->service->receive($known);
         $existingId = \Domain\Aid\ValueObject\IsirSchema::id($f::source());
         $existing = $f->service->show($existingId);
         try {

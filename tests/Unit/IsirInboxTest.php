@@ -61,6 +61,21 @@ final class IsirInboxTest extends TestCase
         self::assertSame($rows, new FixedWidthIsirInbox($this->config)->extract($file, 'FICTIONAL.BATCH', 2026));
         self::assertFileExists($file);
     }
+
+    public function testPellIndicatorsUsePublished2026PositionsWithoutCopyingTaxInformation(): void
+    {
+        $record = self::record();
+        foreach ([191 => '2', 192 => '5', 193 => '1', 2793 => '3', 2794 => '1', 3951 => 'Y'] as $position => $value) {
+            $record = substr_replace($record, $value, $position - 1, 1);
+        }
+        $rows = new FixedWidthIsirInbox($this->config)->extract($this->file($record), 'FICTIONAL.PELL', 2026);
+        self::assertSame(['eligible' => 'Y', 'maximum' => '2', 'minimum' => '5',
+            'iasg' => '3', 'cfh' => '1', 'version' => '1'], $rows[0]['pell']);
+        self::assertStringNotContainsString('FICTIONAL-TAX', json_encode($rows, JSON_THROW_ON_ERROR));
+        $record = substr_replace($record, 'N', 3950, 1);
+        $this->expectException(\InvalidArgumentException::class);
+        new FixedWidthIsirInbox($this->config)->extract($this->file($record), 'FICTIONAL.BAD', 2026);
+    }
     public function testExcludedTaxOnlyChangesNeverEnterTheMinimizedSourceSnapshot(): void
     {
         $first = new FixedWidthIsirInbox($this->config)->extract($this->file(self::record()), 'FICTIONAL', 2026);

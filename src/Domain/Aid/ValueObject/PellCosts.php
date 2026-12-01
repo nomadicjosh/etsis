@@ -100,7 +100,7 @@ final class PellCosts
         LedgerSchema::keys($review, [...self::INPUTS, 'edition', 'method', 'display_rounding', 'currency', 'result']);
         $input = array_intersect_key($review, array_flip(self::INPUTS));
         AttendanceCosts::text($review['edition'], 100);
-        $days = (int) (new \DateTimeImmutable($general['period']['starts_on']))->diff(
+        $days = (int) new \DateTimeImmutable($general['period']['starts_on'])->diff(
             new \DateTimeImmutable($general['period']['ends_on'])
         )->days + 1;
         if (

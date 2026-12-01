@@ -16,6 +16,8 @@ final class IsirLayouts
                 'indicator' => '7', 'processed' => [133, 8], 'processed_format' => 'date',
                 'status' => [141, 30], 'sai' => [176, 6], 'schools_start' => 875,
                 'c_flag' => [3954, 1], 'rejects' => [3958, 110],
+                'pell' => ['eligible' => 3951, 'maximum' => 191, 'minimum' => 192,
+                    'iasg' => 2793, 'cfh' => 2794, 'version' => 193],
             ],
             2027 => [
                 'indicator' => '8', 'processed' => [163, 23], 'processed_format' => 'central_timestamp',

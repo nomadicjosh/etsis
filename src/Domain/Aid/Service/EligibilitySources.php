@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Domain\Aid\Service;
 
 use Domain\Aid\ValueObject\IsirCoordinationSnapshot;
+use Domain\Aid\ValueObject\PellScheduledAward;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
@@ -99,6 +100,14 @@ final readonly class EligibilitySources
         ) {
             throw new CorruptHistoryException();
         }
+        $scheduled = $definition['pell_review']['scheduled_review'] ?? null;
+        if (
+            $scheduled !== null && LedgerSchema::hash([$scheduled['source']]) !== LedgerSchema::hash([
+                PellScheduledAward::source($state['transactions'][$state['latest']]),
+            ])
+        ) {
+            throw new CorruptHistoryException();
+        }
         foreach ($source['coordination']['sources'] as $reference) {
             $related = $this->isir->load(new EntityId($reference['id']), $budget, lock: false)
             ?? throw new CorruptHistoryException();
@@ -123,6 +132,20 @@ final readonly class EligibilitySources
                 throw new CorruptHistoryException();
             }
         }
+    }
+
+    public function scheduledSource(array $source, ?HistoryReadBudget $budget = null): ?array
+    {
+        $record = $this->isir->load(new EntityId($source['id']), $budget ?? self::budget(), lock: false)
+        ?? throw new CorruptHistoryException();
+        $state = $this->isir->stateBefore($record['history'], $source['version']);
+        if (
+            ($record['history'][$source['version'] - 1]['event_id'] ?? null) !== $source['event_id'] ||
+            LedgerSchema::hash($state) !== $source['source_hash']
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return PellScheduledAward::source($state['transactions'][$state['latest']]);
     }
 
     public function current(array $definition, array $scope, ?HistoryReadBudget $budget = null): bool

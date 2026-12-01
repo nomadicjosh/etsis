@@ -2,7 +2,7 @@
 
 **Federal aid eligibility** connects the institution’s actual evidence review to a student’s program pursuit, award year and term. Staff can record **General review clear** or **Follow-up required**, correct a review through a new version, and void a mistaken review without erasing its evidence. An optional Pell-specific evidence review uses the same case and retained sources. The student can read a private summary and earlier outcomes from **Degree progress**.
 
-This milestone completes the general evidence-review case. General and Pell findings do not calculate or authorize a federal award or package Title IV funds, submit data to COD/NSLDS/SAIG, pay a student or establish complete institutional compliance. Those development-roadmap stages remain open. A reviewed ISIR or passing SAP calculation alone is insufficient.
+This workflow records general/Pell evidence and optional cost and Scheduled Award calculation bases. It does not authorize or offer federal aid, complete packaging, submit data to COD/NSLDS/SAIG, pay a student or establish complete institutional compliance. Those development-roadmap stages remain open. A reviewed ISIR or passing SAP calculation alone is insufficient.
 
 ## Permissions and prerequisites
 
@@ -118,7 +118,7 @@ Choose **Review eligibility action**, inspect the exact general and Pell proposa
 
 Students see the Pell outcome or **No Pell review recorded in this version** alongside the general summary and staff-written message. They do not receive the COD percentage, private findings/references, attestation or raw source positions. An earlier absent Pell review remains absent; it is never inferred from a general clear result. The **Recorded sources are current** indicator compares the internal retained sources, program and term only. Recheck external COD, enrollment and assistance evidence before reliance, even when that indicator remains current.
 
-This completes the optional Pell evidence-review workflow. A supported annual Pell cost calculation is available below. Other annual/program-specific cost rules, award formulas, automated limits/assistance monitoring, packaging, actual funding, federal exchanges and institution-led acceptance remain roadmap work.
+This completes the optional Pell evidence-review workflow. A supported annual Pell cost calculation is available below. Other annual/program-specific cost rules, payment-period formulas, automated limits/assistance monitoring, packaging, actual funding, federal exchanges and institution-led acceptance remain roadmap work.
 
 ### Pell authority and retained facts
 
@@ -173,3 +173,53 @@ Students can open the review and earlier versions to see the **Annual Pell cost 
 Sources reviewed November 30, 2026: [academic-year definitions and calendar rules](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol3/ch1-academic-years-academic-calendars-payment-periods-and-disbursements), [cost allowances and institutional responsibilities](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol3/ch2-cost-attendance-budget), and [Pell full-time/full-year costs and proration methods](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol7/ch3-pell-grant-enrollment-intensity-and-cost-attendance). The reviewed rule edition covers 2026–27 only. A computed amount does not validate every external qualification or complete institutional/federal acceptance. Remaining cost categories/scopes, alternate proration, other funding programs, complete packaging, award formulas/limits, federal interfaces and actual funding remain roadmap work.
 
 The genuine optional `pell_review.cost_review` uses the existing protected eligibility event and journal. It retains USD component amounts, actual count definitions, qualification/reference, method/edition, limiting basis, exact rational multiplier/result and display convention. Owner output is curated. Earlier absent fields and event bytes remain unchanged. Existing expected versions, locks, actor/input/source-bound proofs, required audits and final authority/source checks apply; no migration, projection column, parallel journal, report or notification is added.
+
+
+## Pell Scheduled Award calculation
+
+A **Scheduled Award** is the full-time, full-academic-year basis. It is separate from the annual award adjusted for enrollment intensity, a payment-period amount, remaining annual/lifetime eligibility, an institutional aid offer and any actual disbursement. This stage connects a reviewed ISIR, a clear general/Pell case and its exact qualified annual cost basis to an attributed calculation and private student result. It does not complete packaging or authorize funds.
+
+### Prepare an actual source
+
+The 2026–27 private server intake now retains six specifically reviewed non-tax fields: Pell eligibility, maximum/minimum Pell, IASG, CFH and OBBBA version indicators. A recorded blank is an actual observed value; an earlier absent field means it was not retained. Both states remain distinct. The calculator requires an eligible transaction and updated OBBBA format, a numeric retained SAI, current matching/intake/coordination and the existing SAP/notice/general/Pell checks. These are approved FAFSA data; no AGI, tax-filing data or tax-derived income/allowance values are added.
+
+An earlier transaction without these fields cannot support the calculation. Use an authentic later transaction that contains them. Reimporting a differently minimized record under the same UUID/transaction number is refused rather than replacing unknown history. Do not fabricate a later transaction or manually guess indicators. 2027–28 intake keeps its existing limited field set; no 2027–28 calculation catalog is inferred.
+
+### Review and confirm
+
+1. Open the student’s eligibility case, load current evidence and complete clear general/Pell reviews. Include and qualify the supported **annual Pell cost calculation**.
+2. Select **Include a Pell Scheduled Award calculation**. Read **Recorded ISIR calculation source**: the actual SAI and retained indicators. These fields are supplied by the server and cannot be edited in this form.
+3. Check the separate Scheduled Award qualification after reviewing the actual source, published year amounts, annual costs and clear findings. Complete the general, Pell and annual-cost qualifications as applicable. Data changes clear the relevant attestations and earlier confirmation.
+4. Choose **Review eligibility action**. Inspect the calculation route, published maximum/minimum, cost cap, source and displayed amount, then **Confirm eligibility action**.
+
+Existing eligibility duties apply together with cost-read, finance-read and cost-assign authority, as for annual costs. No new role grants are added. Staff lacking cost-read authority receive neither the annual cost detail nor the Scheduled Award source/result. Current duties, owner/person binding, expected version, expiring source/input-bound proof, mandatory audit and final source/authority checks protect acceptance and unchanged-operation retries.
+
+### Calculation and limits
+
+The reviewed **2026–27** catalog uses the actual published **$7,395 maximum** and **$740 minimum**, rather than the handbook’s fictional illustration amounts. It retains the rule edition with each result.
+
+| Route or check | Result |
+| --- | --- |
+| Source admission | Recorded Pell eligibility must be Y, OBBBA version must be 1 and SAI must be present. Missing, older-format or ineligible sources stop the calculation. |
+| Ordinary SAI ceiling | SAI at or above $14,790 blocks an ordinary calculation. A retained eligible IASG/CFH special-rule or grandfathered indicator follows its applicable maximum route. Qualified staff must still establish the complete underlying conditions. |
+| Maximum | A maximum indicator, nonpositive SAI or supported eligible special/grandfathered indicator supplies the maximum basis. Negative SAI never increases it above the published maximum. |
+| Calculated | Subtract nonnegative SAI from the maximum. Compare that result with the minimum **before** rounding; if sufficient, round to the nearest $5. |
+| Minimum | If the calculated route is insufficient, an actual minimum indicator can supply the published minimum. Without support, refuse a Scheduled Award calculation rather than inventing a zero award. |
+| Cost cap | Cap the selected basis at the exact retained annual COA fraction, without using its rounded display or rounding the cost cap to $5. |
+| Display | Retain exact rational cents and round once to cents for display only. This is not a payment rounding instruction. |
+
+For fictional SAI **1,004** and sufficient qualified annual costs, **7,395 − 1,004 = 6,391**, rounded to a Scheduled Award basis of **$6,390**. SAI **6,656** yields **$739**, which fails the $740 threshold even though $739 would round to $740; a genuine minimum indicator is then needed for the minimum route. A lower exact annual cost caps the result without five-dollar rounding.
+
+This amount is **before enrollment, payment-period, annual-use and lifetime payment limits**. A student near 600% lifetime use may still have a full Scheduled Award basis while being allowed only a much smaller actual payment. The existing reviewed lifetime finding must qualify; this stage does not calculate a payment from it. The student message and result explanation must preserve this distinction.
+
+### Corrections, removal, history and privacy
+
+Use **Record new review** to reconsider the calculation with current sources and new qualifications. Clear its inclusion option and explicitly select **Remove the Scheduled Award calculation and retain its history** to remove it while retaining annual costs. Explicitly removing annual costs or the whole Pell review also removes the dependent calculation from the new version, preserving the original. A case void retains the original source, rule edition and result. Earlier source/result versions and exact accepted retries remain available after later changes or expiry, subject to current authority.
+
+Students see only their own displayed Scheduled Award basis and its explanation, alongside the case status, message and annual-cost result. They receive no SAI, raw indicators, calculation route, rule internals, exact fraction or staff reason. A source or current rule-edition change calls for another review without rewriting the earlier calculation. The internal source-current flag does not certify unreported outside costs or aid. No notices, aid offers, money, reports or federal exchanges are generated.
+
+### Sources and retained implementation
+
+Reviewed November 30, 2026 against [GEN-26-01 and its February confirmation](https://fsapartners.ed.gov/knowledge-center/library/dear-colleague-letters/2026-01-30/2026-27-federal-pell-grant-maximum-and-minimum-award-amounts), [2026–27 Handbook Scheduled Award rules](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol7/ch2-calculating-pell-grants), the [SAI/Pell eligibility guide](https://fsapartners.ed.gov/knowledge-center/library/guides-worksheets/2025-06-13/2026-27-student-aid-index-sai-and-pell-grant-eligibility-guide-updated-aug-25-2025), [Volume 4A record layout](https://fsapartners.ed.gov/sites/default/files/2025-05/202627FAFSASpecificationsGuideVolume4ARecordLayouts.pdf), and [federal-data classification guidance](https://fsapartners.ed.gov/knowledge-center/library/electronic-announcements/2023-05-12/access-and-use-federal-tax-information-fti-federal-student-aid-programs-beginning-2024-25-fafsa-processing-cycle-updated-september-17-2025). Complete institutional qualification and federal operational acceptance remain separate.
+
+The genuine optional `pell_review.scheduled_review` remains in the existing protected eligibility event/stream. It freezes the published rules, minimized source SAI/indicators, qualification and exact/visible result. Historical reads compare those inputs against the actual referenced ISIR state, independently of later corrections. Earlier absent fields and protected event bytes remain unchanged. No schema, projection column, permission, parallel event store or dependency install is introduced. Remaining period calculations, complete packaging/assistance monitoring, loan/work-study and federal exchanges/returns remain open.

@@ -172,6 +172,9 @@ final readonly class FixedWidthIsirInbox implements IsirInbox
             'c_flag' => $cFlag === 'Y', 'rejects' => $rejects, 'status' => $value('status'),
             'school_code' => $school,
             'source_reference' => $reference];
+        if (isset($layout['pell'])) {
+            $source['pell'] = array_map(static fn(int $position): string => $field($position, 1), $layout['pell']);
+        }
         IsirSchema::source($source);
         return $source;
     }

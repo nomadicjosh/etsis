@@ -114,7 +114,9 @@ final readonly class EligibilityController
             $pell = ['findings' => $pellFindings,
                 'leu_milli' => $percentage === null ? null : PellReview::percentage($percentage),
                 'outcome' => $fields->text('pell_outcome', 20),
-                'qualified' => $fields->requiredBoolean('pell_qualified'), 'cost_review' => null];
+                'qualified' => $fields->requiredBoolean('pell_qualified'), 'cost_review' => null,
+                'scheduled_review' => $fields->requiredBoolean('include_scheduled')
+                    ? ['qualified' => $fields->requiredBoolean('scheduled_qualified')] : null];
             if ($fields->requiredBoolean('include_pell_costs')) {
                 $costs = [];
                 foreach (AttendanceCosts::COMPONENTS as $code) {
@@ -140,6 +142,7 @@ final readonly class EligibilityController
             'qualified' => $fields->requiredBoolean('qualified'),
             'pell_review' => $pell, 'remove_pell' => $fields->requiredBoolean('remove_pell'),
             'remove_pell_costs' => $fields->requiredBoolean('remove_pell_costs'),
+            'remove_scheduled' => $fields->requiredBoolean('remove_scheduled'),
         ];
     }
 
