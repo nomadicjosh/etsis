@@ -1,5 +1,11 @@
 # Legacy academic data and historical field review
 
+[Actual Pell repayment evidence](federal-aid-eligibility.md#record-actual-repayment-agreements-and-settled-student-cash)
+now retains original student/institution agreement terms, exact installments, period/deadline evidence and settled
+student-cash observations with reasoned linked corrections in the existing protected annual stream. Actual performance
+reviews remain separate from dates, program-return positions and eligibility. Current canonical owner/financial duties,
+original retries and append-only history preserve earlier facts without changing academic/account/GL records.
+
 [Written Pell notice and objection evidence](federal-aid-eligibility.md#record-written-pell-notice-and-objection-evidence)
 now retains actual external dispatch and exact original assessment amounts/bases in the existing protected annual stream.
 Delivery observations, received objections, reasoned consideration/reconsideration and voids append rather than replace facts.

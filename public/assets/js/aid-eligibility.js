@@ -469,8 +469,15 @@ window.createAidEligibility = function (ui) {
         };
         if (latest && canSchool() && r.summary && !r.summary.withdrawn && r.summary.status === 'repayment_review' && r.sources_current) {
             body.append(button(L.on_notice, () => procedure('notice'), 'envelope'));
+            body.append(button(L.rp_repayment_plan, () => repayment('repayment_plan'), 'calendar-check'));
+        }
+        async function repayment(kind, fixed = {}) {
+            const context = await ovCall(body, `procedures/context/?${new URLSearchParams({ student_id: student, year })}`);
+            if (body.isConnected) await ovEditor(student, year, again, context, false,
+                { kind, repayment: true, fixed: { id: context.action_id, ...fixed } });
         }
         body.append(ovNotices(r, latest && canSchool() ? procedure : null));
+        body.append(ovRepayments(r, latest && canSchool() ? repayment : null));
         if (r.history.length) body.append(card(L.history, ...r.history.map(h => button(`${L.history_version} ${h.version} · ${h.recorded_at}`,
             () => ovView(student, year, back, h.version), 'clock-history'))));
     }
@@ -518,13 +525,91 @@ window.createAidEligibility = function (ui) {
         for (const control of Object.values(values)) control.required = true;
         return values;
     }
+    function ovRepayments(view, action = null) {
+        const summaries = view.repayments || [];
+        if (!summaries.length) return node('div');
+        const records = view.definition?.repayments?.filter(r => r.kind === 'repayment_plan') || [];
+        return card(L.rp_title, text(L.rp_help), ...summaries.map((summary, i) => {
+            const plan = records[i], state = plan ? view.repayment_state?.plans?.[plan.id] : null;
+            const block = card(`${L.rp_title} · ${i + 1}`, text(L[summary.voided ? 'rp_voided' : `rp_${summary.status}`]),
+                text(`${L.on_on}: ${summary.agreed_on}`), text(`${L.rp_resolve_by}: ${summary.resolve_by}`),
+                ...(summary.reviewed_on ? [text(`${L.on_considered_on}: ${summary.reviewed_on}`)] : []),
+                ...summary.receipts.map(receipt => text(`${receipt.on} · ${L[receipt.voided ? 'rp_voided' : 'rp_receipt']}`)));
+            if (plan && state) {
+                block.append(text(`${L.rp_principal_minor}: ${usd(plan.principal_minor)}`),
+                    text(`${L.rp_received}: ${usd(state.received_minor)}`), text(`${L.rp_resolution_start}: ${plan.resolution_start}`),
+                    text(`${L.on_reference}: ${plan.reference}`),
+                    card(L.rp_schedule, ...plan.schedule.map(row => text(`${row.due_on} · ${usd(row.amount_minor)}`))),
+                    ...view.definition.repayments.filter(row => row.plan_id === plan.id).map(row =>
+                        card(L[`rp_${row.kind}`], text(`${L.on_on}: ${row.on}`), text(`${L.on_reference}: ${row.reference}`),
+                            ...(row.source_reference ? [text(`${L.rp_source_reference}: ${row.source_reference}`), text(`${L.rp_amount_minor}: ${usd(row.amount_minor)}`)] : []),
+                            ...(row.outcome ? [text(L[`rp_${row.outcome}`])] : []))));
+                if (action) {
+                    for (const kind of ['repayment_receipt', 'repayment_review']) block.append(button(L[`rp_${kind}`], () => action(kind, { plan_id: plan.id })));
+                    if (!summary.voided) block.append(button(L.rp_void_pell_plan, () => action('void_pell_plan', { plan_id: plan.id }), 'x-circle'));
+                    for (const [id, receipt] of Object.entries(view.repayment_state.receipts)) {
+                        if (receipt.definition.plan_id === plan.id && !receipt.voided) block.append(button(`${L.rp_void_pell_receipt} · ${receipt.definition.on}`,
+                            () => action('void_pell_receipt', { receipt_id: id }), 'x-circle'));
+                    }
+                }
+            }
+            return block;
+        }));
+    }
+    function repaymentMinor(value) {
+        if (!/^(0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?$/.test(value)) throw new Error(L.pell_cost_amount_error);
+        const [whole, fraction = ''] = value.split('.');
+        return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+    }
+    function ovRepaymentFields(form, kind, context, fixed) {
+        const values = { on: field(form, L.on_on, '', 'date'), reference: field(form, L.on_reference, '', 'text', 200) };
+        const amount = label => { const c = field(form, label, '', 'text', 12); c.inputMode = 'decimal'; c.dataset.repaymentMinor = '1'; return c; };
+        if (kind === 'repayment_plan') {
+            values.principal_minor = amount(L.rp_principal_minor);
+            values.resolution_start = field(form, L.rp_resolution_start, '', 'date');
+            values.resolve_by = field(form, L.rp_resolve_by, '', 'date');
+            const list = node('fieldset', { class: 'border rounded p-3 mb-3', style: 'min-width: 0' });
+            list.append(node('legend', { class: 'float-none w-auto h6 px-1 text-break' }, L.rp_schedule)); form.append(list);
+            const rows = [];
+            const addRow = () => {
+                if (rows.length >= 24) return;
+                const row = node('div', { class: 'border-bottom mb-3' }); list.append(row);
+                const date = field(row, L.rp_due_on, '', 'date'), cash = field(row, L.rp_installment_amount, '', 'text', 12);
+                cash.inputMode = 'decimal'; date.required = cash.required = true;
+                const item = { row, date, cash }; rows.push(item);
+                row.append(button(L.rp_remove, () => {
+                    if (rows.length <= 1) return;
+                    rows.splice(rows.indexOf(item), 1); row.remove(); form.dispatchEvent(new Event('input', { bubbles: true }));
+                }, 'dash-circle'));
+                form.dispatchEvent(new Event('input', { bubbles: true }));
+            };
+            addRow(); form.append(button(L.rp_add, addRow, 'plus-circle'));
+            values.schedule = { type: 'schedule', rows };
+            for (const flag of ['scope_qualified', 'agreement_qualified', 'balance_qualified']) values[flag] = checkbox(form, L[`rp_${flag}`]);
+        }
+        if (kind === 'repayment_receipt') {
+            values.amount_minor = amount(L.rp_amount_minor);
+            values.source_reference = field(form, L.rp_source_reference, '', 'text', 200);
+            values.cash_reference = field(form, L.rp_cash_reference, '', 'text', 200);
+            values.settled_qualified = checkbox(form, L.rp_settled_qualified);
+            const replacements = Object.entries(context.repayment_state?.receipts || {})
+                .filter(([, r]) => r.voided && r.definition.plan_id === fixed.plan_id)
+                .map(([id, r]) => ({ value: id, label: `${r.definition.on} · ${r.definition.source_reference}` }));
+            values.replaces_id = select(form, L.rp_replaces_id, [{ value: 'new', label: L.rp_new_receipt }, ...replacements]);
+        }
+        if (kind === 'repayment_review') values.outcome = select(form, L.rp_outcome,
+            ['performing', 'not_performing', 'ended'].map(value => ({ value, label: L[`rp_${value}`] })));
+        values.qualified = checkbox(form, L.on_qualified);
+        for (const control of Object.values(values)) if (control.type !== 'schedule') control.required = true;
+        return values;
+    }
     async function ovEditor(student, year, back, context, withdrawn = false, action = null) {
-        const body = open(back), form = node('form'); body.append(alert(action ? L[`on_${action.kind}`] : withdrawn ? L.ov_withdraw_help : L.ov_help),
-            alert(action ? L.on_help : L.ov_boundary), form);
+        const body = open(back), form = node('form'); body.append(alert(action ? L[`${action.repayment ? 'rp' : 'on'}_${action.kind}`] : withdrawn ? L.ov_withdraw_help : L.ov_help),
+            alert(action?.repayment ? L.rp_help : action ? L.on_help : L.ov_boundary), form);
         const values = {};
         if (action) {
-            form.append(ovDetails(context.definition), ovNotices(context));
-            Object.assign(values, ovProcedureFields(form, action.kind));
+            form.append(ovDetails(context.definition), ovNotices(context), ovRepayments(context));
+            Object.assign(values, action.repayment ? ovRepaymentFields(form, action.kind, context, action.fixed) : ovProcedureFields(form, action.kind));
         } else if (!withdrawn) {
             const preview = { sources: context.sources, result: context.result, reference: L.unknown,
                 rules: context.rules };
@@ -550,7 +635,10 @@ window.createAidEligibility = function (ui) {
             task(async () => {
                 const current = ++generation, draft = { student_id: student, year, version: context.version,
                     kind: action?.kind || (withdrawn ? 'withdraw' : 'assess'), reason: reason.value, ...action?.fixed };
-                for (const [key, control] of Object.entries(values)) draft[key] = control.type === 'checkbox' ? control.checked : control.value;
+                for (const [key, control] of Object.entries(values)) draft[key] = control.type === 'schedule'
+                    ? JSON.stringify(control.rows.map(row => ({ due_on: row.date.value, amount_minor: repaymentMinor(row.cash.value) })))
+                    : control.type === 'checkbox' ? control.checked : control.dataset?.repaymentMinor ? repaymentMinor(control.value)
+                    : key === 'replaces_id' && control.value === 'new' ? null : control.value;
                 review.replaceChildren(); const r = await ovCall(body, 'review/', 'POST', draft);
                 if (!body.isConnected || generation !== current) return;
                 const payload = { ...draft, operation_id: r.operation_id, review_token: r.review_token };
@@ -570,8 +658,11 @@ window.createAidEligibility = function (ui) {
                 };
                 review.replaceChildren(alert(withdrawn ? L.ov_withdraw_help : L.confirm_help), ovSummary({ ...r.proposal.definition,
                     status: r.proposal.definition.result.status }), ovDetails(r.proposal.definition),
-                    ...(action ? [card(L[`on_${action.kind}`], ...Object.entries(values).filter(([, c]) => c.type !== 'checkbox')
-                        .map(([key, c]) => text(`${L[`on_${key}`] || L.on_on}: ${key === 'channel' || key === 'outcome' ? L[`on_${c.value}`] : c.value}`)))] : []),
+                    ...(action ? [card(L[`${action.repayment ? 'rp' : 'on'}_${action.kind}`], ...Object.entries(values)
+                        .filter(([, c]) => !['checkbox', 'schedule'].includes(c.type)).map(([key, c]) =>
+                            text(`${L[`${action.repayment ? 'rp' : 'on'}_${key}`] || L[`on_${key}`] || L.on_on}: ${key === 'channel' || key === 'outcome' ? L[`${action.repayment ? 'rp' : 'on'}_${c.value}`] : c.value}`)),
+                        ...(action.repayment ? [ovRepayments({ definition: r.proposal.definition,
+                            repayments: r.repayments || [], repayment_state: r.repayment_state })] : []))] : []),
                     card(L.reason, text(draft.reason)),
                     button(L.confirm, confirm, 'check2-circle'), button(L.revise_draft, () => { invalidate(); freeze(false); submit.focus(); }, 'pencil'));
                 review.focus();

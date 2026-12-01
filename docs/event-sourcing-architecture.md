@@ -1,5 +1,12 @@
 # Historical integrity and selective event sourcing
 
+[Actual Pell repayment evidence](federal-aid-eligibility.md#record-actual-repayment-agreements-and-settled-student-cash)
+now appends institution-held agreement, exact schedule/original resolution period, settled student-cash receipt,
+performance and linked correction facts to the existing annual assessment stream. Actual assessment/notice bases,
+current financial duties, proofs, expected versions, original retries, audit and final fences protect atomic acceptance.
+Student cash and program returns remain separate facts; later evidence cannot retroactively invalidate an earlier
+agreement's recorded basis. No new storage, journal, financial posting or eligibility decision is introduced.
+
 [Written Pell notice and objection evidence](federal-aid-eligibility.md#record-written-pell-notice-and-objection-evidence)
 now extends the existing protected annual assessment stream. Immutable notice version/event/hash/amount and actual
 dispatch references remain separate from appended delivery, objection, consideration/reconsideration and record-void facts.

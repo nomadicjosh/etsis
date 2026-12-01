@@ -8,6 +8,7 @@ use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Aid\ValueObject\PellOverpaymentRules;
 use Domain\Aid\ValueObject\PellOverpaymentNotices;
+use Domain\Aid\ValueObject\PellRepaymentEvidence;
 use Domain\Aid\ValueObject\SapRules;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\LedgerSchema;
@@ -19,6 +20,8 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\Service\ReviewProof;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentRecordRepository;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class PellOverpaymentService
 {
@@ -70,6 +73,7 @@ final readonly class PellOverpaymentService
                 "rules" => $rules,
                 "result" => PellOverpaymentRules::calculate($sources, $rules),
                 'notices' => $record['definition']['notices'] ?? [],
+                'repayments' => $record['definition']['repayments'] ?? [],
                 ...array_diff_key($input, ["kind" => true]),
             ];
         } elseif (in_array($input['kind'] ?? null, PellOverpaymentNotices::KINDS, true)) {
@@ -78,6 +82,14 @@ final readonly class PellOverpaymentService
             }
             $before = $record['definition'];
             if ($input['kind'] === 'notice') {
+                if (
+                    $before['result']['review_minor'] >
+                    PellRepaymentEvidence::maximumKnownPrincipal($record['history'], $before)
+                ) {
+                    throw new \InvalidArgumentException(
+                        trans('Reconcile recorded student cash before another repayment demand.')
+                    );
+                }
                 $sources = $this->eligibility->overpaymentSources($student, $year, write: true);
                 if (
                     LedgerSchema::hash($sources) !== LedgerSchema::hash($before['sources']) ||
@@ -99,6 +111,27 @@ final readonly class PellOverpaymentService
                 $definition,
                 $this->clock->now()->format('Y-m-d')
             );
+            $this->eligibility->verifyOverpaymentSources($student, $year, $definition['sources']);
+        } elseif (in_array($input['kind'] ?? null, PellRepaymentEvidence::KINDS, true)) {
+            if ($record === null) {
+                throw new RecordNotFoundException();
+            }
+            if ($input['kind'] === 'repayment_plan') {
+                $sources = $this->eligibility->overpaymentSources($student, $year, write: true);
+                if (
+                    LedgerSchema::hash($sources) !== LedgerSchema::hash($record['definition']['sources']) ||
+                    LedgerSchema::hash($record['definition']['rules']) !==
+                        LedgerSchema::hash(PellOverpaymentRules::catalog($year))
+                ) {
+                    throw new ConcurrentModificationException();
+                }
+            }
+            $last = $record['history'][$version - 1];
+            $definition = PellRepaymentEvidence::apply($record['definition'], $input, [
+                'version' => $version, 'event_id' => $last['event_id'],
+                'source_hash' => LedgerSchema::hash($record['definition']),
+            ], $this->clock->now()->format('Y-m-d'));
+            PellRepaymentEvidence::verifyHistory($record['history'], $definition, $this->clock->now()->format('Y-m-d'));
             $this->eligibility->verifyOverpaymentSources($student, $year, $definition['sources']);
         } else {
             throw new \InvalidArgumentException();
@@ -138,6 +171,8 @@ final readonly class PellOverpaymentService
             }
             return [
                 "proposal" => $p,
+                'repayments' => PellRepaymentEvidence::summary($p['definition']['repayments'] ?? []),
+                'repayment_state' => PellRepaymentEvidence::state($p['definition']['repayments'] ?? []),
                 "operation_id" => $operation->value,
                 "review_token" => $this->proof->issue(
                     "pell_overpayment",
@@ -239,7 +274,7 @@ final readonly class PellOverpaymentService
             }
             $d = $p["definition"];
             if (
-                in_array($input['kind'], ['assess', 'notice'], true) &&
+                in_array($input['kind'], ['assess', 'notice', 'repayment_plan'], true) &&
                 LedgerSchema::hash($d["sources"]) !==
                     LedgerSchema::hash($this->eligibility->overpaymentSources($student, $year, write: true))
             ) {
@@ -334,6 +369,7 @@ final readonly class PellOverpaymentService
                     array_reverse($record["history"]),
                 ),
                 'notices' => PellOverpaymentNotices::summary($d['notices'] ?? []),
+                'repayments' => PellRepaymentEvidence::summary($d['repayments'] ?? []),
             ];
             foreach ($d['notices'] ?? [] as $index => $notice) {
                 $original = $record['history'][$notice['basis']['version'] - 1]['definition'];
@@ -343,6 +379,7 @@ final readonly class PellOverpaymentService
             }
             if ($mode === "staff") {
                 $result += ["definition" => $d, "reason" => $item["reason"], "actor_id" => $item["actor_id"]];
+                $result['repayment_state'] = PellRepaymentEvidence::state($d['repayments'] ?? []);
             }
             if ($scope !== $this->eligibility->overpaymentAuthority($student, $mode)) {
                 throw new ConcurrentModificationException();
@@ -373,6 +410,7 @@ final readonly class PellOverpaymentService
                 throw new ConcurrentModificationException();
             }
             return $view + ['procedure_rules' => PellOverpaymentNotices::catalog($year),
+                'repayment_rules' => PellRepaymentEvidence::catalog($year),
                 'action_id' => EntityId::generate()->value];
         });
     }

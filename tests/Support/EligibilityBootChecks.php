@@ -492,6 +492,56 @@ if (
     throw new RuntimeException('Pell notice owner status lost privacy or inferred delivery.');
 }
 $eligibilityFixture->sap->sap->aid->asStaff();
+$reconsiderInput = array_replace($considerInput, ['version' => 6,
+    'id' => \Domain\Shared\ValueObject\EntityId::generate()->value, 'outcome' => 'unwarranted']);
+$reconsiderReview = $decode($teachingPost($annualBase . 'review/', $reconsiderInput));
+$decode($teachingPost($annualBase . 'confirm/', $reconsiderInput + [
+    'operation_id' => $reconsiderReview['operation_id'], 'review_token' => $reconsiderReview['review_token'],
+]));
+$repaymentContext = $decode($read($annualBase . 'procedures/context/' . $annualQuery));
+$repaymentDue = $sis->clock->now()->modify('+1 month')->format('Y-m-d');
+$repaymentInput = ['student_id' => $student, 'year' => 2026, 'version' => 7, 'kind' => 'repayment_plan',
+    'id' => $repaymentContext['action_id'], 'on' => $sis->clock->now()->format('Y-m-d'),
+    'reference' => 'FICTIONAL.PRIVATE.ACTUAL.REPAYMENT.AGREEMENT', 'qualified' => true,
+    'principal_minor' => 1, 'resolution_start' => $sis->clock->now()->format('Y-m-d'),
+    'resolve_by' => $repaymentDue, 'scope_qualified' => true, 'agreement_qualified' => true,
+    'balance_qualified' => true, 'schedule' => json_encode([['due_on' => $repaymentDue, 'amount_minor' => 1]]),
+    'reason' => 'Fictional actual student repayment agreement.'];
+$repaymentReview = $decode($teachingPost($annualBase . 'review/', $repaymentInput));
+$repaymentPayload = $repaymentInput + ['operation_id' => $repaymentReview['operation_id'],
+    'review_token' => $repaymentReview['review_token']];
+$repaymentSaved = $decode($teachingPost($annualBase . 'confirm/', $repaymentPayload));
+$repaymentReceipt = ['student_id' => $student, 'year' => 2026, 'version' => 8, 'kind' => 'repayment_receipt',
+    'id' => \Domain\Shared\ValueObject\EntityId::generate()->value, 'plan_id' => $repaymentInput['id'],
+    'on' => $repaymentInput['on'], 'reference' => 'FICTIONAL.PRIVATE.RECEIPT', 'qualified' => true,
+    'amount_minor' => 1, 'source_reference' => 'FICTIONAL.PRIVATE.ALLOCATION',
+    'cash_reference' => 'FICTIONAL.PRIVATE.SETTLED.CASH', 'settled_qualified' => true, 'replaces_id' => null,
+    'reason' => 'Fictional settled student repayment evidence.'];
+$receiptReview = $decode($teachingPost($annualBase . 'review/', $repaymentReceipt));
+$decode($teachingPost($annualBase . 'confirm/', $repaymentReceipt + [
+    'operation_id' => $receiptReview['operation_id'], 'review_token' => $receiptReview['review_token'],
+]));
+if ($repaymentSaved !== $decode($teachingPost($annualBase . 'confirm/', $repaymentPayload))) {
+    throw new RuntimeException('Repayment original receipt changed after cash evidence.');
+}
+$repaymentStaff = $decode($read($annualBase . $annualQuery));
+if (
+    $repaymentStaff['definition']['result']['review_minor'] !== 1 ||
+    $repaymentStaff['repayment_state']['plans'][$repaymentInput['id']]['received_minor'] !== 1
+) {
+    throw new RuntimeException('Student cash evidence changed the independent program-return position.');
+}
+$eligibilityFixture->sap->sap->aid->asOwner();
+$repaymentOwner = $decode($read('/portal/api/pell-overpayments/' . $annualQuery));
+$repaymentOwnerJson = json_encode($repaymentOwner, JSON_THROW_ON_ERROR);
+if (
+    $repaymentOwner['repayments'][0]['status'] !== 'agreement_recorded' ||
+    count($repaymentOwner['repayments'][0]['receipts']) !== 1 || str_contains($repaymentOwnerJson, 'PRIVATE') ||
+    str_contains($repaymentOwnerJson, 'principal_minor') || str_contains($repaymentOwnerJson, 'received_minor')
+) {
+    throw new RuntimeException('Repayment owner status exposed private financial evidence.');
+}
+$eligibilityFixture->sap->sap->aid->asStaff();
 $p = $sis->sql->one("sis_access_permissions", [
     "name" => \Domain\Aid\Service\EligibilityService::DECIDE,
 ]);

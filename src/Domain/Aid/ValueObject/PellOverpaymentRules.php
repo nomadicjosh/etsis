@@ -242,8 +242,10 @@ final class PellOverpaymentRules
             "result",
             ...self::INPUTS,
             ...(array_key_exists('notices', $d) ? ['notices'] : []),
+            ...(array_key_exists('repayments', $d) ? ['repayments'] : []),
         ]);
         PellOverpaymentNotices::validate($d['notices'] ?? []);
+        PellRepaymentEvidence::state($d['repayments'] ?? []);
         new EntityId($d["student_id"]);
         new EntityId($d["person_id"]);
         EligibilityRules::date($d["reviewed_on"]);
@@ -287,6 +289,7 @@ final class PellOverpaymentRules
     {
         self::validate($after);
         PellOverpaymentNotices::transition($before, $after);
+        PellRepaymentEvidence::transition($before, $after);
         if ($before === null) {
             if ($after["withdrawn"]) {
                 throw new \InvalidArgumentException();
@@ -303,10 +306,11 @@ final class PellOverpaymentRules
             ($after["withdrawn"] &&
                 LedgerSchema::hash($after) !== LedgerSchema::hash(array_replace($before, [
                     'withdrawn' => true, 'action_on' => $after['action_on'],
-                    ...($before['withdrawn'] ? ['notices' => $after['notices'] ?? []] : []),
+                    ...($before['withdrawn'] ? array_intersect_key($after, array_flip(['notices', 'repayments'])) : []),
                 ]))) ||
             ($after['withdrawn'] && $before['withdrawn'] &&
-                LedgerSchema::hash($before['notices'] ?? []) === LedgerSchema::hash($after['notices'] ?? []))
+                LedgerSchema::hash([$before['notices'] ?? [], $before['repayments'] ?? []]) ===
+                    LedgerSchema::hash([$after['notices'] ?? [], $after['repayments'] ?? []]))
         ) {
             throw new \InvalidArgumentException();
         }

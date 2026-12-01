@@ -112,6 +112,54 @@ return [
     ),
     'ov_title' => trans('Annual Pell overpayment assessment'),
     'on_title' => trans('Written notice and objection evidence'),
+    'rp_title' => trans('Repayment agreements and settled receipt evidence'),
+    'rp_repayment_plan' => trans('Record an actual repayment agreement'),
+    'rp_repayment_receipt' => trans('Record settled student repayment evidence'),
+    'rp_repayment_review' => trans('Review actual agreement performance'),
+    'rp_void_pell_plan' => trans('Void this agreement record; retain its evidence'),
+    'rp_void_pell_receipt' => trans('Void this receipt record; retain its evidence'),
+    'rp_help' => trans(
+        'Record an actual institution-held agreement and independently verified settled student cash. ' .
+        'These records do not collect money, return federal funds or establish current Title IV eligibility.'
+    ),
+    'rp_principal_minor' => trans('Actual agreed outstanding principal (USD)'),
+    'rp_amount_minor' => trans('Actual settled student repayment allocation (USD)'),
+    'rp_resolution_start' => trans('Verified original resolution-period start'),
+    'rp_resolve_by' => trans('Actual required resolution date'),
+    'rp_due_on' => trans('Actual installment due date'),
+    'rp_installment_amount' => trans('Actual installment amount (USD)'),
+    'rp_add' => trans('Add an actual installment'),
+    'rp_remove' => trans('Remove this unsaved installment'),
+    'rp_schedule' => trans('Retained actual installment schedule'),
+    'rp_agreement_recorded' => trans('Actual agreement recorded; current performance requires review'),
+    'rp_performing' => trans('Qualified external review records satisfactory performance'),
+    'rp_not_performing' => trans('Qualified external review records unsatisfactory performance'),
+    'rp_ended' => trans('External agreement ending recorded'),
+    'rp_voided' => trans('Record voided; earlier facts retained'),
+    'rp_outcome' => trans('Actual external performance determination'),
+    'rp_scope_qualified' => trans(
+        'I verified that the institution holds this debt and permits this agreement under the actual applicable ' .
+        'Pell procedure. School liability, transferred debts and special cases requiring ' .
+        'another procedure are excluded.'
+    ),
+    'rp_agreement_qualified' => trans(
+        'The student and authorized institution actually agreed to these exact terms. I verified the original ' .
+        'resolution period and applicable two-year limit; this record does not create student consent.'
+    ),
+    'rp_balance_qualified' => trans(
+        'I verified the complete actual outstanding student principal after all repayments, returns and corrections. ' .
+        'The principal contains no added fee or interest, and no receipt is counted twice.'
+    ),
+    'rp_settled_qualified' => trans(
+        'I verified an actual settled student repayment and its distinct allocation to this agreement. ' .
+        'It is not planned cash, an assumed federal return or institutional restitution.'
+    ),
+    'rp_source_reference' => trans('Private distinct student repayment allocation reference'),
+    'rp_cash_reference' => trans('Private actual settled cash evidence reference'),
+    'rp_replaces_id' => trans('Original voided receipt being corrected'),
+    'rp_new_receipt' => trans('New actual receipt; no prior receipt is being corrected'),
+    'rp_received' => trans('Net settled receipts observed under this agreement (USD)'),
+    'rp_receipt' => trans('Settled student receipt evidence recorded'),
     'on_help' => trans(
         'Record actual actions from the approved external process. Keep the notice and supplied information ' .
         'in the authorized private evidence system. An assessment does not establish notice delivery.'

@@ -8,6 +8,7 @@ use Application\Http\FormInput;
 use Domain\Aid\Service\PellOverpaymentService;
 use Domain\Aid\ValueObject\PellOverpaymentRules;
 use Domain\Aid\ValueObject\PellOverpaymentNotices;
+use Domain\Aid\ValueObject\PellRepaymentEvidence;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
@@ -53,6 +54,21 @@ final readonly class PellOverpaymentController
     private function input(FormInput $f): array
     {
         $kind = $f->text('kind', 20);
+        if (in_array($kind, PellRepaymentEvidence::KINDS, true)) {
+            $input = [];
+            foreach (PellRepaymentEvidence::fields($kind) as $key) {
+                $input[$key] = match ($key) {
+                    'qualified', 'scope_qualified', 'agreement_qualified', 'balance_qualified',
+                    'settled_qualified' => $f->requiredBoolean($key),
+                    'id', 'plan_id', 'receipt_id' => $f->id($key)->value,
+                    'replaces_id' => $f->requiredNullableId($key)?->value,
+                    'principal_minor', 'amount_minor' => $f->integer($key, 1, 11999999880),
+                    'schedule' => $this->schedule($f),
+                    default => $f->text($key, 200),
+                };
+            }
+            return $input;
+        }
         if (in_array($kind, PellOverpaymentNotices::KINDS, true)) {
             $input = [];
             foreach (PellOverpaymentNotices::fields($kind) as $key) {
@@ -72,6 +88,25 @@ final readonly class PellOverpaymentController
             $input[$flag] = $f->requiredBoolean($flag);
         }
         return $input;
+    }
+
+    private function schedule(FormInput $f): array
+    {
+        $rows = json_decode($f->bodyText('schedule'), true, 8);
+        if (!is_array($rows) || !array_is_list($rows) || count($rows) < 1 || count($rows) > 24) {
+            throw new \InvalidArgumentException();
+        }
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                throw new \InvalidArgumentException();
+            }
+        }
+        return array_map(static function (array $row): array {
+            \Domain\Finance\ValueObject\LedgerSchema::keys($row, ['due_on', 'amount_minor']);
+            $item = new FormInput($row);
+            return ['due_on' => $item->text('due_on', 10),
+                'amount_minor' => $item->integer('amount_minor', 1, 11999999880)];
+        }, $rows);
     }
 
     public function procedureContext(ServerRequest $request): ResponseInterface

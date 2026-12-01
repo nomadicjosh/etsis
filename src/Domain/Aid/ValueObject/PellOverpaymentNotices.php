@@ -37,7 +37,7 @@ final class PellOverpaymentNotices
     {
         return array_diff_key(
             $definition,
-            array_flip(["notices", "action_on", "withdrawn"]),
+            array_flip(["notices", "repayments", "action_on", "withdrawn"]),
         );
     }
 
@@ -358,6 +358,7 @@ final class PellOverpaymentNotices
                 $d["withdrawn"] ||
                 $d["result"]["status"] !== "repayment_review" ||
                 $notice["amount_minor"] !== $d["result"]["review_minor"] ||
+                $notice['amount_minor'] > PellRepaymentEvidence::maximumKnownPrincipal($history, $d) ||
                 $notice["sent_on"] < $d["reviewed_on"] ||
                 $notice["sent_on"] < $d["action_on"] ||
                 $notice["sent_on"] > $recordedOn

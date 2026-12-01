@@ -192,6 +192,22 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
                 review_minor: gross < 2500 ? 0 : gross - returned, currency: 'USD',
                 status: gross === returned ? 'no_balance' : gross < 2500 ? 'small_original' : 'repayment_review' };
             const rules = { edition: 'fictional-reviewed-student-overpayment-edition' };
+            const repaymentState = rows => {
+                const plans = {}, receipts = {};
+                for (const r of rows || []) {
+                    if (r.kind === 'repayment_plan') plans[r.id] = { definition: r, voided: false,
+                        status: 'agreement_recorded', reviewed_on: null, received_minor: 0 };
+                    if (r.kind === 'repayment_receipt') { receipts[r.id] = { definition: r, voided: false }; plans[r.plan_id].received_minor += r.amount_minor; }
+                    if (r.kind === 'repayment_review') Object.assign(plans[r.plan_id], { status: r.outcome, reviewed_on: r.on });
+                    if (r.kind === 'void_pell_plan') plans[r.plan_id].voided = true;
+                    if (r.kind === 'void_pell_receipt') { receipts[r.receipt_id].voided = true;
+                        plans[receipts[r.receipt_id].definition.plan_id].received_minor -= receipts[r.receipt_id].definition.amount_minor; }
+                }
+                return { plans, receipts };
+            };
+            const repaymentSummary = state => Object.entries(state.plans).map(([id, p]) => ({ agreed_on: p.definition.on,
+                resolve_by: p.definition.resolve_by, voided: p.voided, status: p.status, reviewed_on: p.reviewed_on,
+                receipts: Object.values(state.receipts).filter(r => r.definition.plan_id === id).map(r => ({ on: r.definition.on, voided: r.voided })) }));
             const noticeSummary = notices => (notices || []).map(n => {
                 const objections = [];
                 for (const a of n.actions) {
@@ -205,11 +221,13 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
             const view = version => {
                 if (!s.ovRecord) return { id: id(90), version: 0, selected_version: 0, summary: null, history: [], sources_current: false };
                 const chosen = version ? s.ovRecord.history.find(h => h.version === Number(version)) : s.ovRecord;
+                const state = repaymentState(chosen.definition.repayments);
                 const summary = d => ({ year: 2026, reviewed_on: d.reviewed_on, action_on: d.action_on, withdrawn: d.withdrawn, status: d.result.status });
                 return { id: id(90), version: s.ovRecord.version, selected_version: chosen.version, summary: summary(chosen.definition),
                     notices: noticeSummary(chosen.definition.notices),
+                    repayments: repaymentSummary(state),
                     sources_current: !s.ovChanged && !chosen.definition.withdrawn, history: s.ovRecord.history.map(h => ({ version: h.version, recorded_at: '2027-01-06T12:00:00Z', summary: summary(h.definition) })),
-                    ...(owner ? {} : { definition: chosen.definition, reason: 'FICTIONAL.PRIVATE.ANNUAL.REASON' }) };
+                    ...(owner ? {} : { definition: chosen.definition, repayment_state: state, reason: 'FICTIONAL.PRIVATE.ANNUAL.REASON' }) };
             };
             if (s.ovDenied) return route.fulfill({ status: 403, json: { error: 'Fictional denied annual review.' } });
             if (path.endsWith('/procedures/context/')) result = { ...view(), action_id: id(++s.sequence), procedure_rules: rules };
@@ -218,7 +236,8 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
                 if (s.late) await new Promise(resolve => setTimeout(resolve, 250));
                 s.ovProposal = data.kind === 'withdraw' ? { ...s.ovRecord.definition, withdrawn: true } : data.kind === 'assess' ? {
                     year: 2026, reviewed_on: '2027-01-06', action_on: '2027-01-06', withdrawn: false, reference: data.reference,
-                    sources: source, rules, result: calculated, notices: s.ovRecord?.definition.notices || []
+                    sources: source, rules, result: calculated, notices: s.ovRecord?.definition.notices || [],
+                    repayments: s.ovRecord?.definition.repayments || []
                 } : structuredClone(s.ovRecord.definition);
                 if (data.kind === 'notice') s.ovProposal.notices.push({ id: data.id, sent_on: data.on, channel: data.channel,
                     reference: data.reference, dispatch_reference: data.dispatch_reference, amount_minor: calculated.review_minor,
@@ -227,9 +246,17 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
                     s.ovProposal.notices.find(n => n.id === data.notice_id).actions.push(Object.fromEntries(Object.entries(data)
                         .filter(([key]) => !['student_id', 'year', 'version', 'notice_id', 'reason'].includes(key))));
                 }
-                result = { proposal: { definition: s.ovProposal }, operation_id: id(++s.sequence), review_token: 'fictional-annual-assessment-proof' };
+                else if (['repayment_plan', 'repayment_receipt', 'repayment_review', 'void_pell_plan', 'void_pell_receipt'].includes(data.kind)) {
+                    const fact = Object.fromEntries(Object.entries(data).filter(([key]) => !['student_id', 'year', 'version', 'reason'].includes(key)));
+                    if (data.kind === 'repayment_plan') Object.assign(fact, { schedule: JSON.parse(data.schedule),
+                        basis: { version: s.ovRecord.version }, currency: 'USD' });
+                    s.ovProposal.repayments.push(fact);
+                }
+                const state = repaymentState(s.ovProposal.repayments);
+                result = { proposal: { definition: s.ovProposal }, repayments: repaymentSummary(state), repayment_state: state,
+                    operation_id: id(++s.sequence), review_token: 'fictional-annual-assessment-proof' };
             } else if (path.endsWith('/confirm/')) {
-                if (s.ovChanged && ['assess', 'notice'].includes(data.kind)) return route.fulfill({ status: 409, json: { error: 'Fictional annual evidence changed.' } });
+                if (s.ovChanged && ['assess', 'notice', 'repayment_plan'].includes(data.kind)) return route.fulfill({ status: 409, json: { error: 'Fictional annual evidence changed.' } });
                 s.ovAccepted ??= new Map();
                 if (!s.ovAccepted.has(data.operation_id)) {
                     const version = (s.ovRecord?.version || 0) + 1;
@@ -1463,6 +1490,117 @@ test('Pell notice evidence supports narrow enlarged keyboard review and accessib
     await page.getByRole('button', { name: 'Record an externally sent repayment notice', exact: true }).click(); await fillNoticeAction(page, 'notice');
     const q = page.getByLabel(/^I verified the retained written notice/); await q.focus(); await page.keyboard.press('Space');
     await expect(q).not.toBeChecked(); await page.keyboard.press('Space');
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toBeVisible();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true); expect(s.errors).toEqual([]);
+});
+
+async function qualifyRepaymentPlan(page) {
+    for (const text of [/^I verified that the institution holds this debt/, /^The student and authorized institution actually agreed/,
+        /^I verified the complete actual outstanding student principal/, /^I am authorized and qualified to record this actual external action/]) await page.getByLabel(text).check();
+}
+async function fillRepaymentPlan(page) {
+    await page.getByLabel('Actual action date', { exact: true }).fill('2027-01-06');
+    await page.getByLabel('Private approved evidence reference', { exact: true }).fill('FICTIONAL.PRIVATE.AGREEMENT');
+    await page.getByLabel('Actual agreed outstanding principal (USD)', { exact: true }).fill('30.00');
+    await page.getByLabel('Verified original resolution-period start', { exact: true }).fill('2027-01-01');
+    await page.getByLabel('Actual required resolution date', { exact: true }).fill('2028-12-31');
+    await page.getByLabel('Actual installment due date', { exact: true }).fill('2027-02-01');
+    await page.getByLabel('Actual installment amount (USD)', { exact: true }).fill('10.00');
+    await page.getByRole('button', { name: 'Add an actual installment', exact: true }).click();
+    await page.getByLabel('Actual installment due date', { exact: true }).nth(1).fill('2027-03-01');
+    await page.getByLabel('Actual installment amount (USD)', { exact: true }).nth(1).fill('20.00');
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional actual signed agreement.');
+    await qualifyRepaymentPlan(page);
+}
+async function acceptedRepaymentPlan(page) {
+    const s = await acceptedNotice(page);
+    await page.getByRole('button', { name: 'Record an actual repayment agreement', exact: true }).click();
+    await fillRepaymentPlan(page); await confirmNoticeAction(page);
+    return s;
+}
+async function fillRepaymentReceipt(page, replaces = 'new', amount = '10.00') {
+    await page.getByLabel('Actual action date', { exact: true }).fill('2027-01-06');
+    await page.getByLabel('Private approved evidence reference', { exact: true }).fill('FICTIONAL.PRIVATE.RECEIPT');
+    await page.getByLabel('Actual settled student repayment allocation (USD)', { exact: true }).fill(amount);
+    await page.getByLabel('Private distinct student repayment allocation reference', { exact: true }).fill('FICTIONAL.PRIVATE.ALLOCATION');
+    await page.getByLabel('Private actual settled cash evidence reference', { exact: true }).fill('FICTIONAL.PRIVATE.CASH');
+    await page.getByLabel('Original voided receipt being corrected', { exact: true }).selectOption(replaces);
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional settled repayment evidence.');
+    await page.getByLabel(/^I verified an actual settled student repayment/).check();
+    await page.getByLabel(/^I am authorized and qualified to record this actual external action/).check();
+}
+
+test('Pell repayment evidence reviews exact installments and preserves one uncertain agreement operation before separate student cash', async ({ page }) => {
+    const s = await acceptedNotice(page);
+    await page.getByRole('button', { name: 'Record an actual repayment agreement', exact: true }).click(); await fillRepaymentPlan(page);
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await expect(page.getByText('2027-02-01 · $10.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('2027-03-01 · $20.00', { exact: true })).toBeVisible();
+    s.uncertain = true; await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    await page.getByRole('button', { name: 'Record settled student repayment evidence', exact: true }).click();
+    await fillRepaymentReceipt(page); await confirmNoticeAction(page);
+    await expect(page.getByText('Net settled receipts observed under this agreement (USD): $10.00', { exact: true })).toBeVisible();
+    const sent = s.calls.filter(c => c.path.endsWith('/confirm/') && c.data.kind === 'repayment_plan');
+    expect(sent).toHaveLength(2); expect(sent[0].data).toEqual(sent[1].data); expect(sent[0].csrf).toBeTruthy();
+    expect(s.ovRecord.definition.result.returned_minor).toBe(0); expect(s.ovRecord.definition.result.review_minor).toBe(3000);
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell repayment evidence retains a voided receipt and its explicitly linked corrected allocation', async ({ page }) => {
+    const s = await acceptedRepaymentPlan(page);
+    await page.getByRole('button', { name: 'Record settled student repayment evidence', exact: true }).click();
+    await fillRepaymentReceipt(page); await confirmNoticeAction(page);
+    const original = s.ovRecord.definition.repayments.find(r => r.kind === 'repayment_receipt');
+    await page.getByRole('button', { name: /^Void this receipt record; retain its evidence/ }).click();
+    await fillNoticeAction(page, 'void_pell_receipt'); await confirmNoticeAction(page);
+    await page.getByRole('button', { name: 'Record settled student repayment evidence', exact: true }).click();
+    await fillRepaymentReceipt(page, original.id, '5.00'); await confirmNoticeAction(page);
+    await expect(page.getByText('Net settled receipts observed under this agreement (USD): $5.00', { exact: true })).toBeVisible();
+    const rows = s.ovRecord.definition.repayments;
+    expect(rows.filter(r => r.kind === 'repayment_receipt')).toHaveLength(2);
+    expect(rows.at(-1).replaces_id).toBe(original.id); expect(original.amount_minor).toBe(1000); expect(s.errors).toEqual([]);
+});
+
+test('Pell repayment evidence invalidates a changed schedule proof and clears denied agreement data', async ({ page }) => {
+    const s = await acceptedNotice(page);
+    await page.getByRole('button', { name: 'Record an actual repayment agreement', exact: true }).click(); await fillRepaymentPlan(page); s.late = true;
+    const response = page.waitForResponse(r => r.url().endsWith('/pell-overpayments/review/'));
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByLabel('Actual installment amount (USD)', { exact: true }).nth(1).fill('19.00'); await response;
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel(/^The student and authorized institution actually agreed/)).not.toBeChecked();
+    await page.getByLabel('Actual installment amount (USD)', { exact: true }).nth(1).fill('20.00'); await qualifyRepaymentPlan(page); s.late = false;
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click(); s.ovDenied = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByLabel('Actual agreed outstanding principal (USD)', { exact: true })).toHaveCount(0);
+    expect(await page.locator('#record-drawer').innerText()).not.toContain('FICTIONAL.PRIVATE'); expect(s.errors).toEqual([]);
+});
+
+test('Pell repayment evidence owner sees dated agreement performance and receipt statuses without private terms or mutations', async ({ page }) => {
+    const s = await fixture(page, true);
+    const definition = { year: 2026, reviewed_on: '2027-01-06', action_on: '2027-01-06', withdrawn: false,
+        result: { status: 'repayment_review', review_minor: 3000 }, repayments: [{ kind: 'repayment_plan', id: id(90),
+            on: '2027-01-06', principal_minor: 3000, resolve_by: '2028-12-31', reference: 'FICTIONAL.PRIVATE.AGREEMENT' },
+        { kind: 'repayment_receipt', id: id(91), plan_id: id(90), on: '2027-01-06', amount_minor: 1000,
+            source_reference: 'FICTIONAL.PRIVATE.ALLOCATION' },
+        { kind: 'repayment_review', id: id(92), plan_id: id(90), on: '2027-01-06', outcome: 'not_performing' }] };
+    s.ovRecord = { version: 5, definition, history: [{ version: 5, definition }] };
+    await page.getByRole('button', { name: 'Annual Pell overpayment assessment', exact: true }).click();
+    await page.getByRole('button', { name: 'Load annual assessment', exact: true }).click();
+    await expect(page.getByText('Qualified external review records unsatisfactory performance', { exact: true })).toBeVisible();
+    const drawer = await page.locator('#campus-dialog').innerText(); expect(drawer).not.toContain('PRIVATE'); expect(drawer).not.toContain('$30.00');
+    await expect(page.getByRole('button', { name: 'Record settled student repayment evidence', exact: true })).toHaveCount(0); expect(s.errors).toEqual([]);
+});
+
+test('Pell repayment evidence supports narrow enlarged keyboard schedules and accessible qualifications', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await acceptedNotice(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await page.getByRole('button', { name: 'Record an actual repayment agreement', exact: true }).click(); await fillRepaymentPlan(page);
+    const q = page.getByLabel(/^The student and authorized institution actually agreed/); await q.focus();
+    await page.keyboard.press('Space'); await expect(q).not.toBeChecked(); await page.keyboard.press('Space');
     await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toBeVisible();
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
