@@ -7,6 +7,7 @@ namespace Domain\Aid\Service;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Aid\ValueObject\EligibilityRules;
+use Domain\Aid\ValueObject\PellCosts;
 use Domain\Aid\ValueObject\PellReview;
 use Domain\Aid\ValueObject\SapRules;
 use Domain\Audit\Repository\AuditTrail;
@@ -82,6 +83,28 @@ final readonly class EligibilityService
                 $person->givenName, $person->familyName]];
     }
 
+    private function costAccess(EntityId $actor, bool $write = false): void
+    {
+        foreach (
+            [AttendanceBudgetService::READ, 'sis:finance:read',
+            ...($write ? [AttendanceBudgetService::ASSIGN] : [])] as $permission
+        ) {
+            if (
+                $this->access->requirePermission($permission)->value !== $actor->value ||
+                !$this->roles->allows($actor->value, $permission)
+            ) {
+                throw new AccessDeniedException();
+            }
+        }
+    }
+
+    private function costWrite(array $definition, array $input, EntityId $actor): void
+    {
+        if (($definition['pell_review']['cost_review'] ?? null) !== null || ($input['remove_pell_costs'] ?? false)) {
+            $this->costAccess($actor, true);
+        }
+    }
+
     private function binding(array $definition, array $scope): void
     {
         if ($definition['student_id'] !== $scope['student_id'] || $definition['person_id'] !== $scope['person_id']) {
@@ -93,14 +116,24 @@ final readonly class EligibilityService
     {
         LedgerSchema::keys($input, [
             'kind', 'year', 'pursuit_id', 'period_id', 'source_id', 'findings', 'outcome', 'owner_message', 'qualified',
-            'pell_review', 'remove_pell',
+            'pell_review', 'remove_pell', 'remove_pell_costs',
         ]);
         if (!is_bool($input['remove_pell']) || ($input['remove_pell'] && $input['pell_review'] !== null)) {
             throw new \InvalidArgumentException();
         }
         $pell = $input['pell_review'];
+        if (
+            !is_bool($input['remove_pell_costs']) ||
+            ($input['remove_pell_costs'] && ($pell === null || ($pell['cost_review'] ?? null) !== null))
+        ) {
+            throw new \InvalidArgumentException();
+        }
         if ($pell !== null) {
-            LedgerSchema::keys($pell, ['findings', 'leu_milli', 'outcome', 'qualified']);
+            LedgerSchema::keys($pell, ['findings', 'leu_milli', 'outcome', 'qualified', 'cost_review']);
+            if ($pell['cost_review'] !== null) {
+                $this->costAccess($this->access->authenticatedUserId(), true);
+                $pell['cost_review'] = PellCosts::create($pell['cost_review'], $input['year']);
+            }
             $pell = ['rules' => PellReview::catalog($input['year']), ...$pell];
         }
         $rules = EligibilityRules::catalog($input['year']);
@@ -168,6 +201,18 @@ final readonly class EligibilityService
         } else {
             throw new \InvalidArgumentException();
         }
+        if (($old['definition']['pell_review']['cost_review'] ?? null) !== null) {
+            $this->costAccess($actor, true);
+            if (
+                $input['kind'] === 'review' && ($definition['pell_review']['cost_review'] ?? null) === null &&
+                !$input['remove_pell'] && !$input['remove_pell_costs']
+            ) {
+                throw new \InvalidArgumentException(trans(
+                    'Explicitly confirm removal of the annual Pell cost review.'
+                ));
+            }
+        }
+        $this->costWrite($definition, $input, $actor);
         if (($old['version'] ?? 0) !== $version || $version < 0 || $version >= 64) {
             throw new ConcurrentModificationException();
         }
@@ -261,6 +306,10 @@ final readonly class EligibilityService
                     true
                 );
                 $this->actor(write: true, expected: $actor);
+                $this->costWrite($item['definition'], $input, $actor);
+                if (($current['history'][$version - 1]['definition']['pell_review']['cost_review'] ?? null) !== null) {
+                    $this->costAccess($actor, true);
+                }
                 return ['id' => $id->value, 'version' => $item['version'], 'event_id' => $item['event_id']];
             }
             $period = ($input['kind'] ?? null) === 'review' ? ($input['period_id'] ?? null)
@@ -314,6 +363,10 @@ final readonly class EligibilityService
                 throw new ConcurrentModificationException();
             } else {
                 $this->sources->verify($after['definition'], EligibilitySources::budget());
+            }
+            $this->costWrite($proposal['definition'], $input, $actor);
+            if (($current['definition']['pell_review']['cost_review'] ?? null) !== null) {
+                $this->costAccess($actor, true);
             }
             return $saved;
         });
@@ -377,6 +430,19 @@ final readonly class EligibilityService
                     'pell_blockers' => ($definition['pell_review'] ?? null) === null ? []
                         : PellReview::blockers($definition['pell_review'])];
                 $this->audit->record($actor, 'aid_eligibility.read', $id);
+            }
+            $costs = $definition['pell_review']['cost_review'] ?? null;
+            if ($costs !== null) {
+                if ($mode === 'owner') {
+                    $result['pell_cost'] = PellCosts::visible($costs);
+                } else {
+                    try {
+                        $this->costAccess($actor);
+                    } catch (AccessDeniedException) {
+                        unset($result['definition']['pell_review']['cost_review']);
+                        $result['cost_restricted'] = true;
+                    }
+                }
             }
             $this->actor($mode, expected: $actor);
             $this->scope(new EntityId($record['definition']['student_id']), $mode, $actor);

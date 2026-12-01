@@ -160,4 +160,45 @@ return [
         'non-federal grants or scholarships, current COD lifetime use and annual coordination.',
     ),
     'pell_checks' => \Domain\Aid\ValueObject\PellReview::catalog(2026)['requirements'],
+    'include_pell_costs' => trans('Include an annual Pell cost calculation'),
+    'remove_pell_costs' => trans('Remove the annual Pell cost calculation and retain its history'),
+    'pell_cost_title' => trans('Annual Pell cost basis (USD)'),
+    'pell_cost_help' => trans(
+        'Enter qualified full-time costs for the covered term, separately from the student’s bill or actual ' .
+        'part-time costs. The calculation multiplies their total by the lesser academic-year hours or weeks ' .
+        'fraction. Enter the institution’s actual academic-year definition; an award year is a different period.',
+    ),
+    'pell_cost_scope' => trans('Supported cost circumstances'),
+    'ordinary_at_least_half_time' => trans('Ordinary attendance, at least half time'),
+    'pell_cost_limits' => trans(
+        'This stage supports semester/quarter credit programs with ordinary housing and food allowances. ' .
+        'Less-than-half-time, clock-hour, correspondence, prison education, military housing and other ' .
+        'special cost rules need a separately qualified workflow. Do not use this calculation for them.',
+    ),
+    'pell_cost_calendar' => trans('Academic-year credit unit'),
+    'semester' => trans('Semester credits'),
+    'quarter' => trans('Quarter credits'),
+    'pell_cost_year_hours' => trans('Credit hours in the academic year'),
+    'pell_cost_period_hours' => trans('Full-time credit hours in the covered term'),
+    'pell_cost_year_weeks' => trans('Instructional weeks in the academic year'),
+    'pell_cost_period_weeks' => trans('Instructional weeks in the covered term'),
+    'pell_cost_reference' => trans('Private annual-cost qualification reference'),
+    'pell_cost_qualified' => trans(
+        'I verified the supported circumstances, actual academic-year definition, full-time term costs, ' .
+        'allowable components, reasonable living allowances and any individual adjustments through the ' .
+        'institution’s approved process. These costs apply to this pursuit, award year and covered term.',
+    ),
+    'pell_cost_source' => trans('Qualified full-time term costs'),
+    'pell_cost_multiplier' => trans('Exact annual multiplier'),
+    'pell_cost_exact' => trans('Exact annual amount in USD cents'),
+    'pell_cost_display' => trans(
+        'This is a full-time annual cost basis, not a bill or aid award. The display rounds once to the ' .
+        'nearest cent; exact fractions remain retained for later qualified calculations.',
+    ),
+    'pell_cost_restricted' => trans('Annual cost details require cost and finance read authority.'),
+    'pell_cost_amount_error' => trans('Enter a non-negative USD amount with at most two decimal places.'),
+    'cost_components' => array_intersect_key(
+        require __DIR__ . '/attendance-cost-labels.php',
+        array_flip(\Domain\Aid\ValueObject\AttendanceCosts::COMPONENTS)
+    ),
 ];

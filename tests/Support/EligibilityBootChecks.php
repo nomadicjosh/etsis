@@ -55,7 +55,7 @@ $decode(
     ),
 );
 $input = array_diff_key($definition, ["findings" => true, 'pell_review' => true]) + [
-    'include_pell' => false,
+    'include_pell' => false, 'include_pell_costs' => false,
     "id" => null,
     "version" => 0,
     "student_id" => $student,
@@ -122,13 +122,40 @@ $unknown = array_replace($pellInput, ['version' => 2, 'pell_outcome' => 'follow_
     'pell_leu' => null, 'pell_lifetime_status' => 'unknown',
     'pell_lifetime_date' => null, 'pell_lifetime_reference' => null]);
 $decode($teachingPost($base . 'review/', $unknown));
+foreach (['sis:aid:costs:read', 'sis:finance:read', 'sis:aid:costs:assign'] as $duty) {
+    $permission = $sis->sql->one('sis_access_permissions', ['name' => $duty]);
+    $eligibilityFixture->sap->sap->aid->g->roles->assign(
+        \Domain\Access\Enum\GrantKind::UserPermission,
+        $sis->access->actor,
+        new \Domain\Shared\ValueObject\EntityId($permission['id']),
+        true
+    );
+}
+$costInput = array_replace($pellInput, [
+    'version' => 2, 'include_pell_costs' => true,
+    'pell_cost_calendar' => 'semester', 'pell_cost_year_hours' => '24', 'pell_cost_period_hours' => '12',
+    'pell_cost_year_weeks' => 30, 'pell_cost_period_weeks' => 15,
+    'pell_cost_reference' => 'FICTIONAL.PRIVATE.ANNUAL.COST', 'pell_cost_qualified' => true,
+    'pell_cost_scope' => 'ordinary_at_least_half_time',
+]);
+foreach (\Domain\Aid\ValueObject\AttendanceCosts::COMPONENTS as $code) {
+    $costInput['pell_cost_' . $code] = match ($code) {
+        'tuition' => 900000, 'housing' => 100000, 'food' => 50000, default => 0,
+    };
+}
+$costProposal = $decode($teachingPost($base . 'review/', $costInput));
+$decode($teachingPost($base . 'confirm/', array_replace($costInput, [
+    'operation_id' => $costProposal['operation_id'], 'review_token' => $costProposal['review_token'],
+])));
 $eligibilityFixture->sap->sap->aid->asOwner();
 $owner = $decode($read("/portal/api/aid-eligibility/" . $saved["id"] . "/"));
 if (
     isset($owner["definition"]) ||
     str_contains(json_encode($owner, JSON_THROW_ON_ERROR), "PRIVATE") ||
     str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'leu_milli') ||
-    $owner['summary']['pell_outcome'] !== 'clear'
+    $owner['summary']['pell_outcome'] !== 'clear' ||
+    $owner['pell_cost']['annual_display_minor'] !== 2100000 ||
+    str_contains(json_encode($owner, JSON_THROW_ON_ERROR), 'year_hours_milli')
 ) {
     throw new RuntimeException(
         "Owner eligibility exposed private source evidence.",

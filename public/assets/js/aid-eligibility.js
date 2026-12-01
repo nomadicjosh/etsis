@@ -60,6 +60,58 @@ window.createAidEligibility = function (ui) {
         })), ...(d.pell_review ? [card(L.pell, text(`${L.rule_edition}: ${d.pell_review.rules.edition}`),
             text(`${L.pell_leu}: ${percentage(d.pell_review.leu_milli)}`))] : []));
     }
+    const canCosts = () => ui.staff && ['sis:aid:costs:read', 'sis:finance:read', 'sis:aid:costs:assign'].every(p => ui.can(p));
+    const usd = minor => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(minor / 100);
+    function costDetails(c) {
+        if (!c) return node('div');
+        const result = c.result || c;
+        return card(L.pell_cost_title, text(usd(result.annual_display_minor)), text(L.pell_cost_display),
+            ...(c.result ? [text(`${L.pell_cost_calendar}: ${L[c.calendar]}`),
+                text(`${L.pell_cost_year_hours}: ${c.year_hours_milli / 1000}`),
+                text(`${L.pell_cost_period_hours}: ${c.period_hours_milli / 1000}`),
+                text(`${L.pell_cost_year_weeks}: ${c.year_weeks}`), text(`${L.pell_cost_period_weeks}: ${c.period_weeks}`),
+                ...Object.entries(c.costs).map(([key, minor]) => text(`${L.cost_components[key]}: ${usd(minor)}`)),
+                text(`${L.pell_cost_source}: ${usd(result.source_total_minor)}`),
+                text(`${L.pell_cost_multiplier}: ${result.multiplier_numerator}/${result.multiplier_denominator}`),
+                text(`${L.pell_cost_exact}: ${result.annual_numerator}/${result.annual_denominator}`),
+                text(`${L.rule_edition}: ${c.edition}`), text(`${L.pell_cost_reference}: ${c.reference}`)] : []));
+    }
+    function costEditor(parent, saved, values) {
+        values.include_pell_costs = checkbox(parent, L.include_pell_costs, Boolean(saved));
+        const section = node('fieldset', { class: 'border rounded p-3 mb-3', style: 'min-width: 0' }), removal = node('div');
+        parent.append(section, removal);
+        values.remove_pell_costs = checkbox(removal, L.remove_pell_costs);
+        section.append(node('legend', { class: 'float-none w-auto h6 px-1' }, L.pell_cost_title), text(L.pell_cost_help), text(L.pell_cost_limits));
+        values.pell_cost_scope = select(section, L.pell_cost_scope,
+            [{ value: 'ordinary_at_least_half_time', label: L.ordinary_at_least_half_time }], saved?.scope || '');
+        values.pell_cost_calendar = select(section, L.pell_cost_calendar,
+            ['semester', 'quarter'].map(value => ({ value, label: L[value] })), saved?.calendar || '');
+        for (const key of ['year_hours', 'period_hours', 'year_weeks', 'period_weeks']) {
+            const original = key.endsWith('hours') ? saved?.[`${key}_milli`] / 1000 : saved?.[key];
+            const control = field(section, L[`pell_cost_${key}`], Number.isFinite(original) ? String(original) : '', 'text', 7);
+            control.inputMode = key.endsWith('hours') ? 'decimal' : 'numeric';
+            control.pattern = key.endsWith('hours') ? '(0|[1-9][0-9]{0,2})(\\.[0-9]{1,3})?' : '[1-9][0-9]{0,2}';
+            values[`pell_cost_${key}`] = control;
+        }
+        section.append(node('p', { class: 'fw-semibold' }, L.pell_cost_source));
+        for (const key of Object.keys(L.cost_components)) {
+            const c = field(section, `${L.cost_components[key]} (USD)`, saved ? (saved.costs[key] / 100).toFixed(2) : '0.00', 'text', 9);
+            c.inputMode = 'decimal'; c.pattern = '(0|[1-9][0-9]{0,5})(\\.[0-9]{1,2})?';
+            values[`pell_cost_${key}`] = c;
+        }
+        values.pell_cost_reference = field(section, L.pell_cost_reference, saved?.reference || '', 'text', 200);
+        values.pell_cost_qualified = checkbox(section, L.pell_cost_qualified); values.pell_cost_qualified.required = true;
+        const refresh = () => {
+            const active = values.include_pell.checked && values.include_pell_costs.checked;
+            section.hidden = !active;
+            removal.hidden = !values.include_pell.checked || active || !saved;
+            values.remove_pell_costs.required = !removal.hidden;
+            if (active) values.remove_pell_costs.checked = false;
+            for (const control of section.querySelectorAll('input, select')) control.disabled = !active;
+        };
+        values.include_pell_costs.addEventListener('change', refresh); refresh();
+        return refresh;
+    }
     function percentage(value) { return value == null ? L.unknown : (value / 1000).toFixed(3); }
     async function list(student, back, after = null) {
         const body = open(back, ui.staff ? L.back_record : L.back_progress);
@@ -82,14 +134,15 @@ window.createAidEligibility = function (ui) {
         if (!body.isConnected) return;
         const again = () => show(id, student, back);
         const latest = r.version === r.selected_version;
-        body.append(summary(r.summary));
+        body.append(summary(r.summary), costDetails(r.pell_cost));
+        if (r.cost_restricted) body.append(alert(L.pell_cost_restricted));
         if (!latest) body.append(alert(L.historical), button(L.back_current, again, 'arrow-left'));
         else body.append(alert(r.sources_current ? L.current : L.changed, r.sources_current ? 'success' : 'warning'));
         if (ui.staff) {
-            body.append(evidence(r.definition), findings(r.definition), card(L.reason, text(r.reason)));
+            body.append(evidence(r.definition), findings(r.definition), costDetails(r.definition.pell_review?.cost_review), card(L.reason, text(r.reason)));
             if (r.pell_blockers?.length) body.append(card(L.pell_follow_up, ...r.pell_blockers.map(k => text(L.pell_checks[k]))));
             if (r.blockers.length) body.append(card(L.blockers, ...r.blockers.map(k => text(L[`block_${k}`] || L.checks[k]))));
-            if (latest && canDecide()) {
+            if (latest && canDecide() && !r.cost_restricted && (!r.definition.pell_review?.cost_review || canCosts())) {
                 body.append(button(L.revise, () => setup(student, again, r, [r.definition.year]), 'pencil-square'));
                 if (!r.summary.voided) body.append(button(L.void, () => edit(student, again, r, null, true), 'x-circle'));
             }
@@ -104,14 +157,14 @@ window.createAidEligibility = function (ui) {
         const id = `eligibility-${++sequence}`;
         const control = node(type === 'textarea' ? 'textarea' : 'input', { id, value, required: true,
             class: 'form-control', ...(type === 'textarea' ? { rows: 3 } : { type }), maxLength: max });
-        parent.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label' }, label), control));
+        parent.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label text-break' }, label), control));
         return control;
     }
     function select(parent, label, items, value = '') {
         const id = `eligibility-${++sequence}`, control = node('select', { id, class: 'form-select', required: true });
         control.append(node('option', { value: '' }, L.choose), ...items.map(item => node('option', { value: item.value }, item.label)));
         control.value = value;
-        parent.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label' }, label), control));
+        parent.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label text-break' }, label), control));
         return control;
     }
     async function setup(student, back, old, years) {
@@ -180,13 +233,13 @@ window.createAidEligibility = function (ui) {
     }
     function checkbox(parent, label, checked = false) {
         const id = `eligibility-${++sequence}`, control = node('input', { id, type: 'checkbox', class: 'form-check-input', checked });
-        parent.append(node('div', { class: 'form-check mb-3' }, control, node('label', { for: id, class: 'form-check-label' }, label)));
+        parent.append(node('div', { class: 'form-check mb-3' }, control, node('label', { for: id, class: 'form-check-label text-break' }, label)));
         return control;
     }
     async function edit(student, back, old, context, voided = false) {
         const body = open(back, L.back_review), d = old?.definition;
         const form = node('form'), values = {};
-        let restorePell = () => {};
+        let restorePell = () => {}, restoreCosts = () => {};
         body.append(form);
         if (voided) form.append(alert(L.void_help, 'warning'), summary(old.summary));
         else {
@@ -216,6 +269,7 @@ window.createAidEligibility = function (ui) {
                         ['follow_up', 'clear'].map(value => ({ value, label: L[`pell_${value}`] })), saved?.outcome || 'follow_up');
                     values.pell_qualified = checkbox(pellBox, L.pell_qualified);
                     values.pell_qualified.required = true;
+                    if (canCosts()) restoreCosts = costEditor(pellBox, saved?.cost_review, values);
                 }
                 // Disabled hidden controls cannot block native form validation.
                 for (const control of pellBox.querySelectorAll('input, select')) {
@@ -223,6 +277,7 @@ window.createAidEligibility = function (ui) {
                         [...Object.keys(L.pell_checks)].some(code =>
                             [values[`${code}_date`], values[`${code}_reference`]].includes(control) && values[`${code}_status`].value === 'unknown'));
                 }
+                restoreCosts();
             };
             restorePell = renderPell;
             values.include_pell.addEventListener('change', renderPell); renderPell();
@@ -233,14 +288,17 @@ window.createAidEligibility = function (ui) {
         if (!voided) {
             const id = `eligibility-${++sequence}`;
             values.qualified = node('input', { id, type: 'checkbox', class: 'form-check-input', required: true });
-            form.append(node('div', { class: 'form-check mb-3' }, values.qualified, node('label', { for: id, class: 'form-check-label' }, L.qualified)));
+            form.append(node('div', { class: 'form-check mb-3' }, values.qualified, node('label', { for: id, class: 'form-check-label text-break' }, L.qualified)));
         }
         const submit = node('button', { type: 'submit', class: 'btn btn-primary mb-3' }, L.review);
         const review = node('div', { 'aria-live': 'polite', tabIndex: -1 }); form.append(submit); body.append(review);
         let generation = 0;
         const invalidate = event => {
             ++generation; review.replaceChildren();
-            if (values.pell_qualified && event?.target !== values.pell_qualified) values.pell_qualified.checked = false;
+            if (![values.qualified, values.pell_qualified, values.pell_cost_qualified].includes(event?.target)) {
+                if (values.pell_qualified) values.pell_qualified.checked = false;
+                if (values.pell_cost_qualified) values.pell_cost_qualified.checked = false;
+            }
         };
         form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
         form.addEventListener('submit', event => {
@@ -249,6 +307,16 @@ window.createAidEligibility = function (ui) {
                 const current = ++generation, draft = { id: voided ? old.id : context.id,
                     version: voided ? old.version : context.version, student_id: student, kind: voided ? 'void' : 'review' };
                 for (const [key, control] of Object.entries(values)) draft[key] = control.type === 'checkbox' ? control.checked : (control.value === '' ? null : control.value);
+                if (!voided) {
+                    draft.include_pell_costs = Boolean(draft.include_pell && values.include_pell_costs?.checked);
+                    draft.remove_pell_costs = Boolean(draft.include_pell && values.remove_pell_costs?.checked);
+                    if (draft.include_pell_costs) for (const key of Object.keys(L.cost_components)) {
+                        const value = values[`pell_cost_${key}`].value;
+                        if (!/^(0|[1-9][0-9]{0,5})(?:\.[0-9]{1,2})?$/.test(value)) throw new Error(L.pell_cost_amount_error);
+                        const [whole, cents = ''] = value.split('.');
+                        draft[`pell_cost_${key}`] = Number(whole) * 100 + Number(cents.padEnd(2, '0'));
+                    }
+                }
                 if (!voided) Object.assign(draft, { year: context.rules.year, pursuit_id: context.sources.pursuit.assignment_id,
                     period_id: context.period.id, source_id: context.sources.isir.id });
                 review.replaceChildren();
@@ -275,7 +343,7 @@ window.createAidEligibility = function (ui) {
                     }
                 };
                 review.replaceChildren(alert(L.confirm_help), summary(r.proposal.definition),
-                    evidence(r.proposal.definition), findings(r.proposal.definition), card(L.reason, text(draft.reason)),
+                    evidence(r.proposal.definition), findings(r.proposal.definition), costDetails(r.proposal.definition.pell_review?.cost_review), card(L.reason, text(draft.reason)),
                     button(L.confirm, confirm, 'check2-circle'), button(L.revise_draft, async () => { invalidate(); freeze(false); submit.focus(); }, 'pencil'));
                 review.focus();
             }, submit);

@@ -118,10 +118,58 @@ Choose **Review eligibility action**, inspect the exact general and Pell proposa
 
 Students see the Pell outcome or **No Pell review recorded in this version** alongside the general summary and staff-written message. They do not receive the COD percentage, private findings/references, attestation or raw source positions. An earlier absent Pell review remains absent; it is never inferred from a general clear result. The **Recorded sources are current** indicator compares the internal retained sources, program and term only. Recheck external COD, enrollment and assistance evidence before reliance, even when that indicator remains current.
 
-This completes the optional Pell evidence-review workflow. Annual COA qualification/calculation, award formulas, automated limits/assistance monitoring, packaging, actual funding, federal exchanges and institution-led acceptance remain roadmap work.
+This completes the optional Pell evidence-review workflow. A supported annual Pell cost calculation is available below. Other annual/program-specific cost rules, award formulas, automated limits/assistance monitoring, packaging, actual funding, federal exchanges and institution-led acceptance remain roadmap work.
 
 ### Pell authority and retained facts
 
 Sources reviewed November 30, 2026: [student/program eligibility](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol7/ch1-student-eligibility-pell-grants), [Pell criteria and calculations](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol7/ch2-calculating-pell-grants), [enrollment and cost basis](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol7/ch3-pell-grant-enrollment-intensity-and-cost-attendance), [lifetime eligibility](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol7/ch8-pell-grant-lifetime-eligibility-used-leu), and [Volume 3 packaging guidance](https://fsapartners.ed.gov/sites/default/files/2026-2027/2026-2027_Federal_Student_Aid_Handbook/_knowledge-center_fsa-handbook_2026-2027_vol3.pdf). Institutions must review complete current authority and qualifications for actual funding.
 
 The genuine optional `pell_review` belongs to the existing `EligibilityReviewWasRecorded` event and `aid_eligibility` stream. New reviews retain the server-selected Pell catalog, seven findings, integer thousandths of a percentage, separate outcome and qualification. Earlier event bytes and absent fields remain unchanged. Explicit removal records a new null value; a void retains the original value. No migration, projection column, event family, parallel journal, grant, report, notice or payment is introduced. The existing locks, expected versions, input/source-bound proofs, bounded replay, atomic audit and final fences protect acceptance and retries.
+
+
+## Annual Pell cost calculation
+
+The optional annual calculation belongs to the same **pursuit, award year and covered term** as the Pell review. It retains qualified full-time source costs and the institution’s actual academic-year definition, calculates an annual cost basis, and preserves later corrections/removal. It creates no bill, financial-need review, aid package, disbursement or federal submission.
+
+### Supported circumstances and duties
+
+This stage supports USD costs for ordinary semester/quarter credit attendance at least half time, using the **total costs multiplied by the lesser hours/weeks fraction** method. It does not support less-than-half-time, clock-hour, correspondence, prison-education, military-housing, approved reduced-week academic years or other special cost rules. Separate academic/living-expense proration is another method and is not implemented here. Qualified staff must establish the actual program/calendar, enrollment circumstances, allowable components, reasonable amounts, individual adjustments and external evidence. The SIS does not derive these from the term bill, ordinary budget, ISIR or registration load.
+
+In addition to all existing eligibility duties, reading the detailed calculation requires **sis:aid:costs:read** and **sis:finance:read**. Creating, changing, removing or voiding a review containing annual costs also requires **sis:aid:costs:assign**. Those duties protect original accepted retries too, including a retry that removed the whole Pell review. General/Pell evidence remains readable without cost details; editing a current case containing costs requires the additional authority. No grant or new permission is added.
+
+### Enter and review the actual inputs
+
+1. Open the eligibility review and select **Include a Pell-specific evidence review → Include an annual Pell cost calculation**.
+2. Select **Supported cost circumstances** and **Academic-year credit unit**. Enter **Credit hours in the academic year**, **Full-time credit hours in the covered term**, **Instructional weeks in the academic year** and **Instructional weeks in the covered term**. Use the approved academic-year definition for this program, not an award-year date range or counted calendar weeks.
+3. Enter **Qualified full-time term costs** for every displayed component, in USD. Use zero only when a component does not apply. These are the qualified full-time costs for the covered term, even if the student attends part time; do not annualize the student’s smaller actual part-time costs. Food needs a positive ordinary allowance. Housing may be zero where the reviewed ordinary living arrangement justifies it, including an appropriate parent-home allowance treatment. Special housing rules remain outside this stage.
+4. Enter **Private annual-cost qualification reference**. Keep document contents, medical/dependent details, tax information and narrative evidence in the approved private system. Check the separate annual-cost qualification after reviewing the inputs and applicable conditions. No amounts or academic-year defaults are seeded from an assumed institutional policy.
+5. Reconfirm the Pell qualification, write the student message and private staff reason, then choose **Review eligibility action**. Inspect the source costs, year/term counts, exact multiplier and annual amount before **Confirm eligibility action**. Changing source data clears the cost/Pell attestations and earlier confirmation.
+
+Credit hours accept up to three decimal places and are stored as integer thousandths. Supported academic years require at least 24 semester or 36 quarter credits and 30 instructional weeks. The full-time standard-term cost basis requires at least 12 credits. Academic-year hours are bounded at 600 and weeks at 104 as implementation limits, not policy approvals. Term weeks must be positive and no greater than 21 for semesters or 13 for quarters, and cannot exceed the calendar span’s conservative upper bound. Short summer terms still require actual qualification. No date arithmetic invents instructional weeks.
+
+Each source component is bounded at 99,999,999 cents and source/annual totals at 999,999,999 cents. The annual ceiling is checked against the exact result before display rounding. The ordinary term budget and non-Pell term-need review keep their own costs and meanings.
+
+### Understand the calculation
+
+| Step | Retained calculation |
+| --- | --- |
+| Full-time source total | Sum of the explicitly reviewed term components |
+| Hours fraction | Academic-year credit hours divided by full-time term credit hours |
+| Weeks fraction | Academic-year instructional weeks divided by term instructional weeks |
+| Exact multiplier | Lesser of those fractions; a tie is retained explicitly |
+| Exact annual cost | Full-time source total multiplied by that exact fraction |
+| Display amount | Exact annual cost rounded once to the nearest USD cent, half up, for review display |
+
+For a fictional $10,500 source period with 18 full-time semester credits and 20 instructional weeks, a reviewed 24-credit/30-week academic year gives fractions 24/18 and 30/20. The lesser is 4/3, giving **$14,000** annual costs. This is neither a term invoice nor an annual Pell award. The review retains exact rational cents; a repeating fraction is not rounded before multiplication. Subsequent qualified packaging must use the exact retained basis and its applicable award/currency rounding rules, rather than treating the display convention as a federal disbursement rule.
+
+### Corrections, removal and student results
+
+Use **Record new review** to reconsider costs with current internal sources and fresh qualifications. To remove only the annual calculation, clear its inclusion option, explicitly select **Remove the annual Pell cost calculation and retain its history**, then review and confirm. Removing the whole Pell review also preserves the earlier costs and requires cost-assignment authority. **Void mistaken review** retains the original cost inputs/result. Earlier versions and unchanged-operation retries preserve their original evidence; no earlier missing calculation is inferred.
+
+Students can open the review and earlier versions to see the **Annual Pell cost basis (USD)** amount and explanation. They receive no component costs, counts, qualification reference, staff reason or exact internal fractions. A voided/earlier version keeps its surrounding case status. The internal source-current warning covers recorded program/term/ISIR/SAP context; it does not monitor changes in external costs, enrollment circumstances or outside assistance. Reconsider those through the approved process before relying on an earlier calculation.
+
+### Authority and remaining scope
+
+Sources reviewed November 30, 2026: [academic-year definitions and calendar rules](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol3/ch1-academic-years-academic-calendars-payment-periods-and-disbursements), [cost allowances and institutional responsibilities](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol3/ch2-cost-attendance-budget), and [Pell full-time/full-year costs and proration methods](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol7/ch3-pell-grant-enrollment-intensity-and-cost-attendance). The reviewed rule edition covers 2026–27 only. A computed amount does not validate every external qualification or complete institutional/federal acceptance. Remaining cost categories/scopes, alternate proration, other funding programs, complete packaging, award formulas/limits, federal interfaces and actual funding remain roadmap work.
+
+The genuine optional `pell_review.cost_review` uses the existing protected eligibility event and journal. It retains USD component amounts, actual count definitions, qualification/reference, method/edition, limiting basis, exact rational multiplier/result and display convention. Owner output is curated. Earlier absent fields and event bytes remain unchanged. Existing expected versions, locks, actor/input/source-bound proofs, required audits and final authority/source checks apply; no migration, projection column, parallel journal, report or notification is added.

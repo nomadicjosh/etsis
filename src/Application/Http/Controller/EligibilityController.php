@@ -8,6 +8,8 @@ use Application\Http\FormInput;
 use Domain\Aid\Service\EligibilityService;
 use Domain\Aid\ValueObject\EligibilityRules;
 use Domain\Aid\ValueObject\PellReview;
+use Domain\Aid\ValueObject\PellCosts;
+use Domain\Aid\ValueObject\AttendanceCosts;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -112,7 +114,23 @@ final readonly class EligibilityController
             $pell = ['findings' => $pellFindings,
                 'leu_milli' => $percentage === null ? null : PellReview::percentage($percentage),
                 'outcome' => $fields->text('pell_outcome', 20),
-                'qualified' => $fields->requiredBoolean('pell_qualified')];
+                'qualified' => $fields->requiredBoolean('pell_qualified'), 'cost_review' => null];
+            if ($fields->requiredBoolean('include_pell_costs')) {
+                $costs = [];
+                foreach (AttendanceCosts::COMPONENTS as $code) {
+                    $costs[$code] = $fields->integer('pell_cost_' . $code, 0, 99999999);
+                }
+                $pell['cost_review'] = [
+                    'calendar' => $fields->text('pell_cost_calendar', 20),
+                    'year_hours_milli' => PellCosts::credits($fields->text('pell_cost_year_hours', 7)),
+                    'period_hours_milli' => PellCosts::credits($fields->text('pell_cost_period_hours', 7)),
+                    'year_weeks' => $fields->integer('pell_cost_year_weeks', 1, 104),
+                    'period_weeks' => $fields->integer('pell_cost_period_weeks', 1, 104),
+                    'costs' => $costs, 'reference' => $fields->text('pell_cost_reference', 200),
+                    'qualified' => $fields->requiredBoolean('pell_cost_qualified'),
+                    'scope' => $fields->text('pell_cost_scope', 40),
+                ];
+            }
         }
         return [
             'kind' => $kind, 'year' => $fields->integer('year', 2000, 2200),
@@ -121,6 +139,7 @@ final readonly class EligibilityController
             'outcome' => $fields->text('outcome', 20), 'owner_message' => $fields->bodyText('owner_message'),
             'qualified' => $fields->requiredBoolean('qualified'),
             'pell_review' => $pell, 'remove_pell' => $fields->requiredBoolean('remove_pell'),
+            'remove_pell_costs' => $fields->requiredBoolean('remove_pell_costs'),
         ];
     }
 

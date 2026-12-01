@@ -165,6 +165,7 @@ final class EligibilityFixture
             "qualified" => true,
             "pell_review" => null,
             "remove_pell" => false,
+            'remove_pell_costs' => false,
         ];
     }
 

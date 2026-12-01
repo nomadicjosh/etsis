@@ -2,7 +2,7 @@
 
 Cost-of-attendance budgets estimate educational expenses for a term. They help staff and students understand costs beyond the bill, such as books, housing, food and transportation. A budget is separate from an invoice, payment plan, aid offer or financial eligibility decision.
 
-This workflow provides published standard budgets, student assignments, documented individual adjustments, withdrawal and private portal views. An optional [reviewed term financial-need workflow](term-financial-need.md) connects a qualified USD term estimate, actual reviewed ISIR and documented assistance. Pell awards, annual federal budgets and program-specific funding limits remain separate.
+This workflow provides published standard budgets, student assignments, documented individual adjustments, withdrawal and private portal views. An optional [reviewed term financial-need workflow](term-financial-need.md) connects a qualified USD term estimate, actual reviewed ISIR and documented assistance. The [annual Pell cost calculation](federal-aid-eligibility.md#annual-pell-cost-calculation) separately retains qualified full-time costs for supported semester/quarter cases. Pell awards, other annual federal budgets and program-specific funding limits remain separate.
 
 ## Set up a standard term budget
 

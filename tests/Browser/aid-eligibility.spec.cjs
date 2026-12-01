@@ -7,7 +7,7 @@ const id = n => String(n).padStart(26, '0');
 const pellCodes = ['pell_program', 'pell_isir', 'pell_enrollment', 'pell_costs', 'pell_lifetime', 'pell_coordination', 'pell_other'];
 const pellLabels = Object.fromEntries(pellCodes.map(code => [code, ({ pell_program: 'Pell program qualification', pell_isir: 'Pell ISIR qualification', pell_enrollment: 'Pell enrollment qualification', pell_costs: 'Pell cost qualification', pell_lifetime: 'Current COD lifetime use', pell_coordination: 'Pell coordination qualification', pell_other: 'Other Pell qualifications' })[code]]));
 const codes = ['institution_program', 'education', 'citizenship', 'identity', 'aid_history', 'certifications', 'sap_qualification', 'other_conditions'];
-async function fixture(page, owner = false, seeded = false, pellSeed = false) {
+async function fixture(page, owner = false, seeded = false, pellSeed = false, costSeed = false) {
     const s = { calls: [], errors: [], record: null, uncertain: false, changed: false, late: false, sequence: 10, accepted: new Map() };
     const program = { id: id(2), code: 'FICT.UG', title: 'Fictional undergraduate program' };
     const period = { id: id(7), code: 'FICT.SPRING', starts_on: '2027-01-05', ends_on: '2027-05-20' };
@@ -25,8 +25,15 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false) {
         if (data.kind === 'void') return { ...s.record.definition, voided: true, action_on: '2026-12-21', owner_message: data.owner_message };
         return { ...context, year: 2026, pursuit_id: id(5), reviewed_on: '2026-12-21', action_on: '2026-12-21',
             findings: Object.fromEntries(codes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])),
-            pell_review: data.include_pell ? { rules: context.pell_rules, leu_milli: Math.round(Number(data.pell_leu) * 1000), outcome: data.pell_outcome, findings: Object.fromEntries(pellCodes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])) } : null,
+            pell_review: data.include_pell ? { cost_review: data.include_pell_costs ? costDefinition(data) : null, rules: context.pell_rules, leu_milli: Math.round(Number(data.pell_leu) * 1000), outcome: data.pell_outcome, findings: Object.fromEntries(pellCodes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])) } : null,
             outcome: data.outcome, owner_message: data.owner_message, voided: false };
+    }
+    function costDefinition(data) {
+        const costs = Object.fromEntries(['tuition', 'fees', 'books', 'housing', 'food', 'transportation', 'personal', 'dependent_care', 'disability', 'loan_fees', 'licensing'].map(key => [key, Number(data[`pell_cost_${key}`] || 0)]));
+        const total = Object.values(costs).reduce((sum, n) => sum + n, 0);
+        return { calendar: 'semester', year_hours_milli: 24000, period_hours_milli: 12000, year_weeks: 30, period_weeks: 15,
+            costs, reference: 'FICTIONAL.PRIVATE.COST.REFERENCE', scope: 'ordinary_at_least_half_time', edition: 'fictional-reviewed-cost-edition',
+            result: { source_total_minor: total, annual_display_minor: total * 2, multiplier_numerator: '2', multiplier_denominator: '1', annual_numerator: String(total * 2), annual_denominator: '1' } };
     }
     function save(d) {
         const version = (s.record?.version || 0) + 1;
@@ -40,11 +47,12 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false) {
             const h = out.history.find(h => h.version === Number(version));
             Object.assign(out, { selected_version: h.version, summary: h.summary, definition: h.definition });
         }
+        if (owner && out.definition.pell_review?.cost_review) out.pell_cost = { annual_display_minor: out.definition.pell_review.cost_review.result.annual_display_minor, currency: 'USD' };
         if (owner) { delete out.definition; delete out.reason; delete out.blockers; }
         out.history = out.history.map(({ definition, ...h }) => h);
         return out;
     }
-    if (seeded || owner) save(definition({ include_pell: pellSeed, pell_leu: '599.999', pell_outcome: 'clear',
+    if (seeded || owner) save(definition({ include_pell: pellSeed, include_pell_costs: costSeed, pell_cost_tuition: 900000, pell_cost_food: 50000, pell_cost_housing: 100000, pell_leu: '599.999', pell_outcome: 'clear',
         ...Object.fromEntries(pellCodes.flatMap(code => [[`${code}_status`, 'satisfied'], [`${code}_date`, '2026-12-21'], [`${code}_reference`, 'FICTIONAL.PRIVATE.PELL']])), outcome: 'clear', owner_message: 'Your general review is complete.',
         ...Object.fromEntries(codes.flatMap(code => [[`${code}_status`, 'satisfied'], [`${code}_date`, '2026-12-21'], [`${code}_reference`, 'FICTIONAL.PRIVATE.REFERENCE']])) }));
     page.on('pageerror', e => s.errors.push(e.message));
@@ -107,7 +115,7 @@ async function fill(page) {
     const statuses = page.locator('select').filter({ has: page.locator('option[value="unknown"]') });
     for (const control of await statuses.all()) await control.selectOption('satisfied');
     for (const control of await page.locator('input[type="date"]').all()) await control.fill('2026-12-21');
-    for (const control of await page.locator('input[type="text"]:not([inputmode="decimal"])').all()) await control.fill('FICTIONAL.PRIVATE.<script>reference</script>');
+    for (const control of await page.locator('input[type="text"]:not([inputmode="decimal"]):enabled').all()) await control.fill('FICTIONAL.PRIVATE.<script>reference</script>');
     if (await page.getByLabel('Actual COD lifetime use (%)', { exact: true }).count()) {
         await page.getByLabel('Actual COD lifetime use (%)', { exact: true }).fill('599.999');
         await page.getByLabel('Pell review outcome', { exact: true }).selectOption('clear');
@@ -223,4 +231,61 @@ test('Pell enlarged narrow editor is labeled and reflows', async ({ page }) => {
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     expect(s.errors).toEqual([]);
+});
+
+
+async function annualFields(page) {
+    await page.getByLabel('Include an annual Pell cost calculation', { exact: true }).check();
+    await page.getByLabel('Supported cost circumstances', { exact: true }).selectOption('ordinary_at_least_half_time');
+    await page.getByLabel('Academic-year credit unit', { exact: true }).selectOption('semester');
+    for (const [label, value] of [['Credit hours in the academic year', '24'], ['Full-time credit hours in the covered term', '12'],
+        ['Instructional weeks in the academic year', '30'], ['Instructional weeks in the covered term', '15'],
+        ['Tuition (USD)', '9000.00'], ['Housing (USD)', '1000.00'], ['Food (USD)', '500.00'],
+        ['Private annual-cost qualification reference', 'FICTIONAL.PRIVATE.COST.REVIEW']]) await page.getByLabel(label, { exact: true }).fill(value);
+    await page.getByLabel('I verified the supported circumstances', { exact: false }).check();
+    await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).check();
+}
+
+test('annual Pell costs review exact values and require explicit removal with retained history', async ({ page }) => {
+    const s = await fixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check(); await fill(page); await annualFields(page);
+    await review(page); await expect(page.getByRole('heading', { name: 'Annual Pell cost basis (USD)', exact: true })).toBeVisible();
+    await expect(page.getByText('$21,000.00', { exact: true })).toBeVisible();
+    await page.getByLabel('Tuition (USD)', { exact: true }).fill('9000.01');
+    await expect(page.getByLabel('I verified the supported circumstances', { exact: false })).not.toBeChecked();
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await page.getByLabel('I verified the supported circumstances', { exact: false }).check();
+    await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).check();
+    await review(page); await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    expect(s.record.definition.pell_review.cost_review.costs.tuition).toBe(900001);
+    await page.getByRole('button', { name: 'Record new review', exact: true }).click();
+    await page.getByRole('button', { name: 'Load review evidence', exact: true }).click();
+    await page.getByLabel('Include an annual Pell cost calculation', { exact: true }).uncheck();
+    const remove = page.getByLabel('Remove the annual Pell cost calculation and retain its history', { exact: true });
+    await expect(remove).toBeVisible(); expect(await remove.evaluate(el => el.required)).toBe(true);
+    await remove.check(); await fill(page); await review(page);
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    expect(s.record.definition.pell_review.cost_review).toBeNull();
+    await page.getByRole('button', { name: /Review version 1/ }).click();
+    await expect(page.getByText('$21,000.02', { exact: true })).toBeVisible(); expect(s.errors).toEqual([]);
+});
+
+test('annual Pell owner result withholds costs and qualification evidence', async ({ page }) => {
+    const s = await fixture(page, true, true, true, true);
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await expect(page.getByText('$21,000.00', { exact: true })).toBeVisible();
+    const text = await page.locator('#campus-dialog').innerText();
+    expect(text).not.toContain('PRIVATE'); expect(text).not.toContain('9,000');
+    expect(text).not.toContain('Academic-year credit unit'); expect(s.errors).toEqual([]);
+});
+
+test('annual Pell editor supports enlarged narrow keyboard use and accessible labels', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await fixture(page); await begin(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await page.getByLabel('Include an annual Pell cost calculation', { exact: true }).check();
+    await page.getByLabel('Supported cost circumstances', { exact: true }).focus(); await page.keyboard.press('Tab');
+    await expect(page.getByLabel('Academic-year credit unit', { exact: true })).toBeFocused();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true); expect(s.errors).toEqual([]);
 });
