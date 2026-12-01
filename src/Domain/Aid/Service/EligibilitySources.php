@@ -93,16 +93,10 @@ final readonly class EligibilitySources
         ) {
             throw new CorruptHistoryException();
         }
-        $source = $saved['isir'];
-        $r = $this->isir->load(new EntityId($source['id']), $budget, lock: false)
-        ?? throw new CorruptHistoryException();
-        $state = $this->isir->stateBefore($r['history'], $source['version']);
-        if (
-            ($r['history'][$source['version'] - 1]['event_id'] ?? null) !== $source['event_id'] ||
-            LedgerSchema::hash($state) !== $source['source_hash'] ||
-            ($state['person']['person_id'] ?? null) !== $definition['person_id']
-        ) {
-            throw new CorruptHistoryException();
+        $state = $this->verifyIsir($saved['isir'], $definition['person_id'], $budget);
+        $recalculation = $definition['pell_review']['recalculation'] ?? null;
+        if ($recalculation !== null) {
+            $state = $this->verifyIsir($recalculation['isir'], $definition['person_id'], $budget);
         }
         $scheduled = $definition['pell_review']['scheduled_review'] ?? null;
         if (
@@ -111,17 +105,6 @@ final readonly class EligibilitySources
             ])
         ) {
             throw new CorruptHistoryException();
-        }
-        foreach ($source['coordination']['sources'] as $reference) {
-            $related = $this->isir->load(new EntityId($reference['id']), $budget, lock: false)
-            ?? throw new CorruptHistoryException();
-            if (
-                ($related['history'][$reference['version'] - 1]['event_id'] ?? null) !== $reference['event_id'] ||
-                IsirCoordinationSnapshot::basis($this->isir->stateBefore($related['history'], $reference['version']))
-                    !== $reference['source_hash']
-            ) {
-                throw new CorruptHistoryException();
-            }
         }
         if ($saved['sap'] !== null) {
             $actual = $this->sap->eligibilitySource(
@@ -147,6 +130,32 @@ final readonly class EligibilitySources
         ) {
             throw new CorruptHistoryException();
         }
+    }
+
+    private function verifyIsir(array $source, string $person, HistoryReadBudget $budget): array
+    {
+        $r = $this->isir->load(new EntityId($source['id']), $budget, lock: false)
+        ?? throw new CorruptHistoryException();
+        $state = $this->isir->stateBefore($r['history'], $source['version']);
+        if (
+            ($r['history'][$source['version'] - 1]['event_id'] ?? null) !== $source['event_id'] ||
+            LedgerSchema::hash($state) !== $source['source_hash'] ||
+            ($state['person']['person_id'] ?? null) !== $person
+        ) {
+            throw new CorruptHistoryException();
+        }
+        foreach ($source['coordination']['sources'] as $reference) {
+            $related = $this->isir->load(new EntityId($reference['id']), $budget, lock: false)
+            ?? throw new CorruptHistoryException();
+            if (
+                ($related['history'][$reference['version'] - 1]['event_id'] ?? null) !== $reference['event_id'] ||
+                IsirCoordinationSnapshot::basis($this->isir->stateBefore($related['history'], $reference['version']))
+                    !== $reference['source_hash']
+            ) {
+                throw new CorruptHistoryException();
+            }
+        }
+        return $state;
     }
 
     public function priorTerms(

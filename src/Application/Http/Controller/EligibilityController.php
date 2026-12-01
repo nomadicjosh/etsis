@@ -124,6 +124,10 @@ final readonly class EligibilityController
     private function values(FormInput $fields): array
     {
         $kind = $fields->text('kind', 20);
+        if ($kind === 'recalculate_pell') {
+            return ['kind' => $kind, 'source_id' => $fields->id('source_id')->value,
+                'qualified' => $fields->requiredBoolean('qualified')];
+        }
         if ($kind === 'void') {
             return ['kind' => $kind, 'owner_message' => $fields->bodyText('owner_message')];
         }

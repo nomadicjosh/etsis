@@ -33,7 +33,8 @@ window.createAidEligibility = function (ui) {
         return card(d.voided ? L.voided : L[d.outcome], text(`${d.program.code} · ${d.program.title}`),
             text(`${L.year}: ${d.year}–${String(d.year + 1).slice(-2)}`),
             text(`${L.term}: ${d.period.code} · ${d.period.starts_on} – ${d.period.ends_on}`),
-            text(`${L.reviewed_on}: ${d.reviewed_on}`), ...(d.voided ? [text(`${L.action_on}: ${d.action_on}`)] : []),
+            text(`${L.reviewed_on}: ${d.reviewed_on}`),
+            ...((d.pell_recalculated_on || d.pell_review?.recalculation) ? [text(`${L.pell_recalculated_on}: ${d.pell_recalculated_on || d.pell_review.recalculation.reviewed_on}`)] : []), ...(d.voided ? [text(`${L.action_on}: ${d.action_on}`)] : []),
             text(d.owner_message), text(pell ? L[d.voided ? 'pell_voided' : `pell_${pell}`] : L.pell_absent));
     }
     function evidence(d) {
@@ -50,6 +51,12 @@ window.createAidEligibility = function (ui) {
                 ...(sap.plan_required ? [text(sap.plan_active ? L.plan_active : L.plan_inactive)]
                     : sap.outcome === 'probation' ? [text(L.one_period)] : [])] : [text(L.missing_sap)]),
             text(`${L.rule_edition}: ${d.rules.edition}`));
+    }
+    function recalculationDetails(c) {
+        if (!c) return node('div');
+        return card(L.recalculate_pell, text(L.recalculation_saved), text(`${L.pell_recalculated_on}: ${c.reviewed_on}`),
+            text(`${L.recalculation_basis}: ${c.basis.version}`),
+            text(`${L.recalculation_isir}: ${c.isir.number} · ${L.version} ${c.isir.version}`));
     }
     function findings(d) {
         const blocks = [d, ...(d.pell_review ? [d.pell_review] : [])];
@@ -362,13 +369,16 @@ window.createAidEligibility = function (ui) {
         body.append(summary(r.summary), costDetails(r.pell_cost), scheduledDetails(r.pell_scheduled), termDetails(r.pell_term), paymentDetails(r.pell_payment));
         if (r.cost_restricted) body.append(alert(L.pell_cost_restricted));
         if (!latest) body.append(alert(L.historical), button(L.back_current, again, 'arrow-left'));
-        else body.append(alert(r.sources_current ? L.current : L.changed, r.sources_current ? 'success' : 'warning'));
+        else body.append(alert(r.summary.pell_recalculated_on ? L.recalculation_saved : r.sources_current ? L.current : L.changed, r.sources_current ? 'success' : 'warning'));
         if (ui.staff) {
-            body.append(evidence(r.definition), findings(r.definition), costDetails(r.definition.pell_review?.cost_review), scheduledDetails(r.definition.pell_review?.scheduled_review), termDetails(r.definition.pell_review?.term_review), paymentDetails(r.definition.pell_review?.payment_review), card(L.reason, text(r.reason)));
+            body.append(recalculationDetails(r.definition.pell_review?.recalculation), evidence(r.definition), findings(r.definition), costDetails(r.definition.pell_review?.cost_review), scheduledDetails(r.definition.pell_review?.scheduled_review), termDetails(r.definition.pell_review?.term_review), paymentDetails(r.definition.pell_review?.payment_review), card(L.reason, text(r.reason)));
             if (r.pell_blockers?.length) body.append(card(L.pell_follow_up, ...r.pell_blockers.map(k => text(L.pell_checks[k]))));
             if (r.blockers.length) body.append(card(L.blockers, ...r.blockers.map(k => text(L[`block_${k}`] || L.checks[k]))));
             if (latest && canDecide() && !r.cost_restricted && (!r.definition.pell_review?.cost_review || canCosts())) {
                 body.append(button(L.revise, () => setup(student, again, r, [r.definition.year]), 'pencil-square'));
+                if (!r.summary.voided && r.summary.outcome === 'clear' && r.definition.pell_review?.outcome === 'clear' && r.definition.pell_review?.term_review && canCosts()) {
+                    body.append(button(L.recalculate_pell, () => edit(student, again, r, null, false, true), 'calculator'));
+                }
                 if (!r.summary.voided) body.append(button(L.void, () => edit(student, again, r, null, true), 'x-circle'));
             }
         }
@@ -461,7 +471,7 @@ window.createAidEligibility = function (ui) {
         parent.append(node('div', { class: 'form-check mb-3' }, control, node('label', { for: id, class: 'form-check-label text-break' }, label)));
         return control;
     }
-    async function edit(student, back, old, context, voided = false) {
+    async function edit(student, back, old, context, voided = false, recalculation = false) {
         const body = open(back, L.back_review), d = old?.definition;
         const form = node('form'), values = {};
         let restorePell = () => {}, restoreCosts = () => {};
@@ -472,7 +482,24 @@ window.createAidEligibility = function (ui) {
         } };
         body.append(form);
         if (voided) form.append(alert(L.void_help, 'warning'), summary(old.summary));
-        else {
+        else if (recalculation) {
+            form.append(alert(L.recalculation_help), summary(old.summary), termDetails(d.pell_review.term_review));
+            values.source_id = select(form, L.recalculation_isir, []);
+            const load = async (after = null) => {
+                const query = new URLSearchParams({ student_id: student, kind: 'isir', year: d.year });
+                if (after) query.set('after', after);
+                const r = await call(body, `choices/?${query}`);
+                if (!body.isConnected) return;
+                for (const item of r.items) values.source_id.append(node('option', { value: item.id },
+                    `${item.year} · ${L.source_isir} ${item.number} · ${L[item.disposition]}`));
+                if (r.next_after) {
+                    const more = button(L.more, async () => { await load(r.next_after); more.remove(); }, 'plus-circle');
+                    form.append(more);
+                }
+            };
+            await load();
+            if (!body.isConnected) return;
+        } else {
             form.append(evidence(context), alert(L.reference_help), text(L.exception_help));
             findingFields(form, context.rules, d, values, context.today);
             values.outcome = select(form, L.outcome, ['follow_up', 'clear'].map(value => ({ value, label: L[value] })), d?.outcome || 'follow_up');
@@ -513,18 +540,19 @@ window.createAidEligibility = function (ui) {
             values.include_pell.addEventListener('change', renderPell); renderPell();
 
         }
-        values.owner_message = field(form, L.message, d?.owner_message || '', 'textarea');
+        if (!recalculation) values.owner_message = field(form, L.message, d?.owner_message || '', 'textarea');
         values.reason = field(form, L.reason, '', 'textarea');
         if (!voided) {
             const id = `eligibility-${++sequence}`;
             values.qualified = node('input', { id, type: 'checkbox', class: 'form-check-input', required: true });
-            form.append(node('div', { class: 'form-check mb-3' }, values.qualified, node('label', { for: id, class: 'form-check-label text-break' }, L.qualified)));
+            form.append(node('div', { class: 'form-check mb-3' }, values.qualified, node('label', { for: id, class: 'form-check-label text-break' }, recalculation ? L.recalculation_qualified : L.qualified)));
         }
         const submit = node('button', { type: 'submit', class: 'btn btn-primary mb-3' }, L.review);
         const review = node('div', { 'aria-live': 'polite', tabIndex: -1 }); form.append(submit); body.append(review);
         let generation = 0;
         const invalidate = event => {
             ++generation; review.replaceChildren();
+            if (recalculation && event?.target !== values.qualified) values.qualified.checked = false;
             if (![values.qualified, values.pell_qualified, values.pell_cost_qualified, values.scheduled_qualified, values.pell_term_qualified, values.pell_payment_qualified].includes(event?.target)) {
                 if (values.pell_qualified) values.pell_qualified.checked = false;
                 if (values.pell_cost_qualified) values.pell_cost_qualified.checked = false;
@@ -537,10 +565,11 @@ window.createAidEligibility = function (ui) {
         form.addEventListener('submit', event => {
             event.preventDefault(); if (!form.reportValidity()) return;
             task(async () => {
-                const current = ++generation, draft = { id: voided ? old.id : context.id,
-                    version: voided ? old.version : context.version, student_id: student, kind: voided ? 'void' : 'review' };
+                const current = ++generation, draft = { id: voided || recalculation ? old.id : context.id,
+                    version: voided || recalculation ? old.version : context.version, student_id: student,
+                    kind: recalculation ? 'recalculate_pell' : voided ? 'void' : 'review' };
                 for (const [key, control] of Object.entries(values)) draft[key] = control.type === 'checkbox' ? control.checked : (control.value === '' ? null : control.value);
-                if (!voided) {
+                if (!voided && !recalculation) {
                     draft.include_pell_costs = Boolean(draft.include_pell && values.include_pell_costs?.checked);
                     draft.remove_pell_costs = Boolean(draft.include_pell && values.remove_pell_costs?.checked);
                     draft.include_scheduled = Boolean(draft.include_pell_costs && values.include_scheduled?.checked);
@@ -560,7 +589,7 @@ window.createAidEligibility = function (ui) {
                         draft[`pell_cost_${key}`] = minor(values[`pell_cost_${key}`].value);
                     }
                 }
-                if (!voided) Object.assign(draft, { year: context.rules.year, pursuit_id: context.sources.pursuit.assignment_id,
+                if (!voided && !recalculation) Object.assign(draft, { year: context.rules.year, pursuit_id: context.sources.pursuit.assignment_id,
                     period_id: context.period.id, source_id: context.sources.isir.id });
                 review.replaceChildren();
                 const r = await call(body, 'review/', 'POST', draft);
@@ -586,7 +615,7 @@ window.createAidEligibility = function (ui) {
                     }
                 };
                 review.replaceChildren(alert(L.confirm_help), summary(r.proposal.definition),
-                    evidence(r.proposal.definition), findings(r.proposal.definition), costDetails(r.proposal.definition.pell_review?.cost_review), scheduledDetails(r.proposal.definition.pell_review?.scheduled_review), termDetails(r.proposal.definition.pell_review?.term_review), paymentDetails(r.proposal.definition.pell_review?.payment_review), card(L.reason, text(draft.reason)),
+                    recalculationDetails(r.proposal.definition.pell_review?.recalculation), evidence(r.proposal.definition), findings(r.proposal.definition), costDetails(r.proposal.definition.pell_review?.cost_review), scheduledDetails(r.proposal.definition.pell_review?.scheduled_review), termDetails(r.proposal.definition.pell_review?.term_review), paymentDetails(r.proposal.definition.pell_review?.payment_review), card(L.reason, text(draft.reason)),
                     button(L.confirm, confirm, 'check2-circle'), button(L.revise_draft, async () => { invalidate(); freeze(false); submit.focus(); }, 'pencil'));
                 review.focus();
             }, submit);

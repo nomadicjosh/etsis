@@ -7,7 +7,7 @@ const id = n => String(n).padStart(26, '0');
 const pellCodes = ['pell_program', 'pell_isir', 'pell_enrollment', 'pell_costs', 'pell_lifetime', 'pell_coordination', 'pell_other'];
 const pellLabels = Object.fromEntries(pellCodes.map(code => [code, ({ pell_program: 'Pell program qualification', pell_isir: 'Pell ISIR qualification', pell_enrollment: 'Pell enrollment qualification', pell_costs: 'Pell cost qualification', pell_lifetime: 'Current COD lifetime use', pell_coordination: 'Pell coordination qualification', pell_other: 'Other Pell qualifications' })[code]]));
 const codes = ['institution_program', 'education', 'citizenship', 'identity', 'aid_history', 'certifications', 'sap_qualification', 'other_conditions'];
-async function fixture(page, owner = false, seeded = false, pellSeed = false, costSeed = false, scheduledSeed = false, termSeed = false, paymentSeed = false, priorSeed = false) {
+async function fixture(page, owner = false, seeded = false, pellSeed = false, costSeed = false, scheduledSeed = false, termSeed = false, paymentSeed = false, priorSeed = false, recalculationSeed = false) {
     const s = { calls: [], errors: [], record: null, uncertain: false, changed: false, late: false, sequence: 10, accepted: new Map(), priorVersion: 1, paginatePrior: false };
     const program = { id: id(2), code: 'FICT.UG', title: 'Fictional undergraduate program' };
     const period = { id: id(7), code: 'FICT.SPRING', starts_on: '2027-01-05', ends_on: '2027-05-20' };
@@ -21,8 +21,17 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
         pell_rules: { year: 2026, edition: 'fictional-pell-edition', requirements: pellLabels },
         sources: { pursuit: { assignment_id: id(5), status: 'active' }, isir: { id: id(8), number: 1, version: 3, disposition: 'reviewed', intake_ready: true },
             sap: { outcome: 'satisfactory', version: 2, period, notice_pending: false, plan_required: false, plan_active: false } } };
-    const summary = d => ({ pell_outcome: d.pell_review?.outcome ?? null, ...Object.fromEntries(['year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on'].map(k => [k, d[k]])) });
+    const summary = d => ({ ...(d.pell_review?.recalculation ? { pell_recalculated_on: d.pell_review.recalculation.reviewed_on } : {}), pell_outcome: d.pell_review?.outcome ?? null, ...Object.fromEntries(['year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on'].map(k => [k, d[k]])) });
     function definition(data) {
+        if (data.kind === 'recalculate_pell') {
+            const original = s.record.definition, pell = original.pell_review;
+            return { ...original, action_on: '2026-12-21', pell_review: { ...pell, payment_review: null,
+                recalculation: { reviewed_on: '2026-12-21', basis: { version: s.record.version },
+                    isir: { id: id(8), number: 2, version: 5 }, private_reference: 'FICTIONAL.PRIVATE.RECALCULATION' },
+                scheduled_review: { ...pell.scheduled_review, result: { ...pell.scheduled_review.result, scheduled_display_minor: 639500 } },
+                term_review: { ...pell.term_review, result: { ...pell.term_review.result, annual_display_minor: 479625, term_display_minor: 239813 } }
+            } };
+        }
         if (data.kind === 'void') return { ...s.record.definition, voided: true, action_on: '2026-12-21', owner_message: data.owner_message };
         return { ...context, year: 2026, pursuit_id: id(5), reviewed_on: '2026-12-21', action_on: '2026-12-21',
             findings: Object.fromEntries(codes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])),
@@ -77,7 +86,7 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
         }
         if (owner && out.definition.pell_review?.cost_review) out.pell_cost = { annual_display_minor: out.definition.pell_review.cost_review.result.annual_display_minor, currency: 'USD' };
         if (owner && out.definition.pell_review?.payment_review) out.pell_payment = { additional_minor: out.definition.pell_review.payment_review.result.additional_minor, currency: 'USD' };
-        if (owner && out.definition.pell_review?.term_review) out.pell_term = { annual_display_minor: 554625, term_display_minor: 277313, currency: 'USD' };
+        if (owner && out.definition.pell_review?.term_review) out.pell_term = { annual_display_minor: out.definition.pell_review.term_review.result.annual_display_minor, term_display_minor: out.definition.pell_review.term_review.result.term_display_minor, currency: 'USD' };
         if (owner && out.definition.pell_review?.scheduled_review) out.pell_scheduled = { scheduled_display_minor: out.definition.pell_review.scheduled_review.result.scheduled_display_minor, currency: 'USD' };
         if (owner) { delete out.definition; delete out.reason; delete out.blockers; }
         out.history = out.history.map(({ definition, ...h }) => h);
@@ -86,6 +95,7 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
     if (seeded || owner) save(definition({ include_pell_payment: paymentSeed, pell_payment_scope: priorSeed ? 'reviewed_formula_one_terms' : 'settled_constant_formula_one', pell_payment_prior_reviews: priorSeed ? [{ id: id(20), version: 1, paid_minor: 369750, reference: 'FICTIONAL.PRIVATE.PRIOR' }] : null, pell_payment_annual_limit: '100', pell_payment_annual_used: '0', pell_payment_rounding: 'cents', pell_payment_previous_periods: '0', pell_payment_previous_paid: 0, pell_payment_current_paid: 0, pell_payment_reference: 'FICTIONAL.PRIVATE.PAYMENTS', pell_payment_policy_reference: 'FICTIONAL.PRIVATE.POLICY', include_pell_term: termSeed, pell_term_scope: 'traditional_formula_one', pell_term_role: 'spring', pell_term_fall_spring_weeks: '30', pell_term_full_time: '12', pell_term_enrolled: '9', pell_term_evidence_on: '2026-12-21', pell_term_reference: 'FICTIONAL.PRIVATE.TERM.REVIEW', include_scheduled: scheduledSeed, include_pell: pellSeed, include_pell_costs: costSeed, pell_cost_tuition: 900000, pell_cost_food: 50000, pell_cost_housing: 100000, pell_leu: '599.999', pell_outcome: 'clear',
         ...Object.fromEntries(pellCodes.flatMap(code => [[`${code}_status`, 'satisfied'], [`${code}_date`, '2026-12-21'], [`${code}_reference`, 'FICTIONAL.PRIVATE.PELL']])), outcome: 'clear', owner_message: 'Your general review is complete.',
         ...Object.fromEntries(codes.flatMap(code => [[`${code}_status`, 'satisfied'], [`${code}_date`, '2026-12-21'], [`${code}_reference`, 'FICTIONAL.PRIVATE.REFERENCE']])) }));
+    if (recalculationSeed) save(definition({ kind: 'recalculate_pell' }));
     page.on('pageerror', e => s.errors.push(e.message));
     await page.route(/https?:\/\/(?!127\.0\.0\.1:8127)/, route => route.abort());
     // Serve the unchanged local assets directly; avoid serializing a large workspace
@@ -107,6 +117,7 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
         if (path.includes('/aid-eligibility/')) {
             if (path.endsWith('/choices/')) {
                 const kind = u.searchParams.get('kind');
+                if (kind === 'isir' && s.denyRecalculation) return route.fulfill({ status: 403, json: { error: 'Fictional denied calculation source.' } });
                 if (kind === 'prior_terms') {
                     if (s.denyPrior) return route.fulfill({ status: 403, json: { error: 'Fictional denied prior-source read.' } });
                     result = s.paginatePrior && !u.searchParams.has('after') ? { items: [], next_after: id(18) }
@@ -633,4 +644,76 @@ test('Recorded prior term read denial removes the private editor before any late
     await expect(page.getByLabel('Private payment history qualification reference', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Add prior term', exact: true })).toHaveCount(0);
     expect(s.record).toBeNull(); expect(s.errors).toEqual([]);
+});
+
+async function startRecalculation(page) {
+    const s = await fixture(page, false, true, true, true, true, true, true);
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await page.getByRole('button', { name: 'Recalculate the recorded Pell term', exact: true }).click();
+    return s;
+}
+const recalculationQualification = page => page.getByLabel('I verified the valid annual ISIR inputs', { exact: false });
+
+test('Pell recalculation reviews deliberate annual source changes and preserves the original term facts', async ({ page }) => {
+    const s = await startRecalculation(page), before = structuredClone(s.record.definition);
+    await expect(page.getByLabel('General review outcome', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Message for this student', { exact: true })).toHaveCount(0);
+    await page.getByLabel('Reviewed ISIR for the Pell recalculation', { exact: true }).selectOption(id(8));
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional corrected annual inputs.');
+    await recalculationQualification(page).check(); await review(page);
+    await expect(page.getByText('Preceding recorded case version: 1', { exact: true })).toBeVisible();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional deliberate requalification.');
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await expect(recalculationQualification(page)).not.toBeChecked();
+    await recalculationQualification(page).check(); await review(page); s.uncertain = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    expect(s.record.definition.sources).toEqual(before.sources);
+    expect(s.record.definition.reviewed_on).toEqual(before.reviewed_on);
+    expect(s.record.definition.pell_review.cost_review).toEqual(before.pell_review.cost_review);
+    expect(s.record.definition.pell_review.payment_review).toBeNull();
+    expect(s.record.version).toBe(2);
+    const requests = s.calls.filter(c => c.path.endsWith('/confirm/'));
+    expect(requests[0].data).toEqual(requests[1].data);
+    expect(requests[0].data.kind).toBe('recalculate_pell');
+    expect(requests[0].data).not.toHaveProperty('findings');
+    await expect(page.getByText('Pell calculation revised on: 2026-12-21', { exact: true }).first()).toBeVisible();
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell recalculation owners see revised bases and dates without private annual source evidence', async ({ page }) => {
+    const s = await fixture(page, true, true, true, true, true, true, true, false, true);
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    const drawer = page.locator('#campus-dialog');
+    await expect(drawer.getByText('Pell calculation revised on: 2026-12-21', { exact: true })).toBeVisible();
+    expect(await drawer.innerText()).not.toContain('PRIVATE');
+    await expect(page.getByRole('button', { name: 'Recalculate the recorded Pell term', exact: true })).toHaveCount(0);
+    expect(s.calls.some(c => c.path.endsWith('/choices/'))).toBe(false);
+    await page.getByRole('button', { name: /Review version 1/ }).click();
+    await expect(page.getByText('Reviewed additional-payment ceiling (USD): $0.07', { exact: true })).toBeVisible();
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell recalculation supports narrow enlarged keyboard use and accessible confirmation', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await startRecalculation(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    const source = page.getByLabel('Reviewed ISIR for the Pell recalculation', { exact: true });
+    await source.selectOption(id(8)); await source.focus(); await page.keyboard.press('Tab');
+    const reason = page.getByLabel('Private staff reason', { exact: true }); await expect(reason).toBeFocused();
+    await reason.fill('Fictional keyboard recalculation.'); await page.keyboard.press('Tab');
+    await expect(recalculationQualification(page)).toBeFocused(); await page.keyboard.press('Space');
+    await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toBeVisible();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell recalculation source denial removes private calculation controls', async ({ page }) => {
+    const s = await fixture(page, false, true, true, true, true, true, true);
+    await page.getByRole('button', { name: 'View review', exact: true }).click(); s.denyRecalculation = true;
+    await page.getByRole('button', { name: 'Recalculate the recorded Pell term', exact: true }).click();
+    await expect(page.getByLabel('Reviewed ISIR for the Pell recalculation', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveCount(0);
+    expect(s.record.version).toBe(1); expect(s.errors).toEqual([]);
 });

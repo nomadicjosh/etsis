@@ -349,4 +349,23 @@ return [
     'pell_prior_title' => trans('Recorded prior term sources'),
     'pell_prior_chain' => trans('Earlier terms in the current rounding sequence'),
     'pell_prior_resets' => trans('Rounding sequence resets after changed bases or settled differences'),
+    'recalculate_pell' => trans('Recalculate the recorded Pell term'),
+    'pell_recalculated_on' => trans('Pell calculation revised on'),
+    'recalculation_isir' => trans('Reviewed ISIR for the Pell recalculation'),
+    'recalculation_basis' => trans('Preceding recorded case version'),
+    'recalculation_help' => trans(
+        'Recalculate the Scheduled Award and term basis using a reviewed ISIR and this recorded term’s ' .
+        'original eligibility, SAP, costs and enrollment evidence. The original review date and facts stay ' .
+        'retained. This clears the outdated payment-limit review. Review every affected award-year period ' .
+        'separately; this action does not resolve overpayments or authorize funding.',
+    ),
+    'recalculation_qualified' => trans(
+        'I verified the valid annual ISIR inputs and applicable recalculation requirements. The retained ' .
+        'eligibility, costs and term enrollment evidence remain appropriate for this calculation. I ' .
+        'understand that any payment ceiling is removed and other affected periods require separate review.',
+    ),
+    'recalculation_saved' => trans(
+        'This Pell calculation was revised using retained term evidence. The original eligibility review ' .
+        'was not refreshed. Complete a fresh eligibility and payment-limit review before funding.',
+    ),
 ];

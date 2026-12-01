@@ -237,6 +237,24 @@ if (
     throw new RuntimeException("Another owner read eligibility.");
 }
 $eligibilityFixture->sap->sap->aid->asStaff();
+$recalculationInput = ['id' => $saved['id'], 'version' => 7, 'student_id' => $student,
+    'kind' => 'recalculate_pell', 'source_id' => $definition['source_id'], 'qualified' => true,
+    'reason' => 'FICTIONAL.PRIVATE.RECALCULATION'];
+$recalculation = $decode($teachingPost($base . 'review/', $recalculationInput));
+$decode($teachingPost($base . 'confirm/', $recalculationInput + [
+    'operation_id' => $recalculation['operation_id'], 'review_token' => $recalculation['review_token'],
+]));
+$eligibilityFixture->sap->sap->aid->asOwner();
+$recalculatedOwner = $decode($read('/portal/api/aid-eligibility/' . $saved['id'] . '/'));
+$originalOwner = $decode($read('/portal/api/aid-eligibility/' . $saved['id'] . '/?version=7'));
+if (
+    isset($recalculatedOwner['pell_payment']) || !isset($recalculatedOwner['summary']['pell_recalculated_on']) ||
+    str_contains(json_encode($recalculatedOwner, JSON_THROW_ON_ERROR), 'calculation_source') ||
+    $originalOwner['pell_payment']['additional_minor'] !== 7
+) {
+    throw new RuntimeException('Recalculation route changed historical facts or exposed private source evidence.');
+}
+$eligibilityFixture->sap->sap->aid->asStaff();
 $p = $sis->sql->one("sis_access_permissions", [
     "name" => \Domain\Aid\Service\EligibilityService::DECIDE,
 ]);

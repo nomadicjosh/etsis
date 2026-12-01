@@ -193,27 +193,7 @@ final class EligibilityRules
         ) {
             throw new \InvalidArgumentException();
         }
-        $source = $definition['sources']['isir'];
-        LedgerSchema::keys($source, [
-            'id', 'version', 'event_id', 'source_hash', 'person_id', 'year', 'number',
-            'intake_ready', 'disposition', 'coordination',
-        ]);
-        foreach (['id', 'event_id', 'person_id'] as $key) {
-            new EntityId($source[$key]);
-        }
-        IsirCoordinationSnapshot::schema($source['coordination']);
-        if (
-            $source['person_id'] !== $definition['person_id'] || $source['year'] !== $year ||
-            !is_int($source['version']) || $source['version'] < 1 || $source['version'] > 300 ||
-            !is_int($source['number']) || $source['number'] < 1 || $source['number'] > 99 ||
-            !is_bool($source['intake_ready']) || !is_string($source['source_hash']) ||
-            preg_match('/^[a-f0-9]{64}$/D', $source['source_hash']) !== 1 ||
-            !in_array($source['disposition'], ['pending', 'reviewed', 'needs_followup', 'excluded'], true) ||
-            $source['coordination']['target_id'] !== $source['id'] ||
-            $source['coordination']['person_id'] !== $source['person_id']
-        ) {
-            throw new \InvalidArgumentException();
-        }
+        self::isirSource($definition['sources']['isir'], $definition);
         $sap = $definition['sources']['sap'];
         if ($sap !== null) {
             LedgerSchema::keys($sap, [
@@ -253,6 +233,31 @@ final class EligibilityRules
         }
         if (($definition['pell_review'] ?? null) !== null) {
             PellReview::validate($definition['pell_review'], $definition);
+        }
+    }
+
+    public static function isirSource(array $source, array $definition): void
+    {
+        $year = $definition['year'];
+        LedgerSchema::keys($source, [
+            'id', 'version', 'event_id', 'source_hash', 'person_id', 'year', 'number',
+            'intake_ready', 'disposition', 'coordination',
+        ]);
+        foreach (['id', 'event_id', 'person_id'] as $key) {
+            new EntityId($source[$key]);
+        }
+        IsirCoordinationSnapshot::schema($source['coordination']);
+        if (
+            $source['person_id'] !== $definition['person_id'] || $source['year'] !== $year ||
+            !is_int($source['version']) || $source['version'] < 1 || $source['version'] > 300 ||
+            !is_int($source['number']) || $source['number'] < 1 || $source['number'] > 99 ||
+            !is_bool($source['intake_ready']) || !is_string($source['source_hash']) ||
+            preg_match('/^[a-f0-9]{64}$/D', $source['source_hash']) !== 1 ||
+            !in_array($source['disposition'], ['pending', 'reviewed', 'needs_followup', 'excluded'], true) ||
+            $source['coordination']['target_id'] !== $source['id'] ||
+            $source['coordination']['person_id'] !== $source['person_id']
+        ) {
+            throw new \InvalidArgumentException();
         }
     }
 

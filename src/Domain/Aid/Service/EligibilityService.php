@@ -10,6 +10,7 @@ use Domain\Aid\ValueObject\EligibilityRules;
 use Domain\Aid\ValueObject\PellCosts;
 use Domain\Aid\ValueObject\PellPaymentLimits;
 use Domain\Aid\ValueObject\PellPriorTerms;
+use Domain\Aid\ValueObject\PellRecalculation;
 use Domain\Aid\ValueObject\PellReview;
 use Domain\Aid\ValueObject\PellScheduledAward;
 use Domain\Aid\ValueObject\PellTermAward;
@@ -158,7 +159,7 @@ final readonly class EligibilityService
                 $this->costAccess($this->access->authenticatedUserId(), true);
                 $pell['cost_review'] = PellCosts::create($pell['cost_review'], $input['year']);
             }
-            $pell = ['rules' => PellReview::catalog($input['year']), ...$pell];
+            $pell = ['rules' => PellReview::catalog($input['year']), ...$pell, 'recalculation' => null];
         }
         $rules = EligibilityRules::catalog($input['year']);
         $sources = $this->sources->capture($input, $scope);
@@ -207,6 +208,37 @@ final readonly class EligibilityService
         return $definition;
     }
 
+    private function recalculate(array $record, array $input, array $scope, EntityId $actor): array
+    {
+        LedgerSchema::keys($input, ['kind', 'source_id', 'qualified']);
+        if ($input['qualified'] !== true) {
+            throw new \InvalidArgumentException();
+        }
+        $this->costAccess($actor, true);
+        $before = $record['definition'];
+        $this->binding($before, $scope);
+        $this->sources->verify($before, EligibilitySources::budget());
+        $source = $this->sources->capture([
+            'pursuit_id' => $before['pursuit_id'], 'year' => $before['year'], 'source_id' => $input['source_id'],
+        ], $scope)['isir'];
+        $fact = ['reviewed_on' => $this->clock->now()->format('Y-m-d'),
+            'basis' => ['version' => $record['version'],
+                'event_id' => $record['history'][$record['version'] - 1]['event_id'],
+                'source_hash' => LedgerSchema::hash($before)],
+            'isir' => $source, 'calculation_source' => $this->sources->scheduledSource($source), 'qualified' => true];
+        if ($fact['calculation_source'] === null) {
+            throw new \InvalidArgumentException(trans('Choose a reviewed ISIR with actual Pell calculation inputs.'));
+        }
+        $definition = PellRecalculation::apply(
+            $before,
+            $fact,
+            PellScheduledAward::catalog($before['year']),
+            PellTermAward::catalog($before['year'])
+        );
+        EligibilityRules::validate($definition);
+        return $definition;
+    }
+
     private function proposal(
         ?EntityId $id,
         int $version,
@@ -217,7 +249,14 @@ final readonly class EligibilityService
     ): array {
         SapRules::text($reason, 1000, multiline: true);
         $scope = $this->scope($student, 'staff', $actor);
-        if (($input['kind'] ?? null) === 'void') {
+        if (($input['kind'] ?? null) === 'recalculate_pell') {
+            if ($id === null) {
+                throw new \InvalidArgumentException();
+            }
+            $old = $this->ledger->load($id) ?? throw new RecordNotFoundException();
+            $definition = $this->recalculate($old, $input, $scope, $actor);
+            $target = $id;
+        } elseif (($input['kind'] ?? null) === 'void') {
             LedgerSchema::keys($input, ['kind', 'owner_message']);
             if ($id === null) {
                 throw new \InvalidArgumentException();
@@ -431,7 +470,12 @@ final readonly class EligibilityService
             if ($this->scope($student, 'staff', $actor) !== $scope) {
                 throw new ConcurrentModificationException();
             }
-            if ($input['kind'] === 'review') {
+            if ($input['kind'] === 'recalculate_pell') {
+                $fresh = $this->recalculate($current, $input, $this->scope($student, 'staff', $actor), $actor);
+                if (LedgerSchema::hash($fresh) !== LedgerSchema::hash($proposal['definition'])) {
+                    throw new ConcurrentModificationException();
+                }
+            } elseif ($input['kind'] === 'review') {
                 $fresh = $this->definition($input, $this->scope($student, 'staff', $actor));
                 if (LedgerSchema::hash($fresh) !== LedgerSchema::hash($proposal['definition'])) {
                     throw new ConcurrentModificationException();
@@ -451,6 +495,9 @@ final readonly class EligibilityService
 
     private function current(array $definition, array $scope): bool
     {
+        if (($definition['pell_review']['recalculation'] ?? null) !== null) {
+            return false;
+        }
         $payment = $definition['pell_review']['payment_review'] ?? null;
         if (
             $payment !== null && ($definition['reviewed_on'] !== $this->clock->now()->format('Y-m-d') ||
@@ -490,6 +537,9 @@ final readonly class EligibilityService
             'year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on',
         ]));
         $summary['pell_outcome'] = $definition['pell_review']['outcome'] ?? null;
+        if (($definition['pell_review']['recalculation'] ?? null) !== null) {
+            $summary['pell_recalculated_on'] = $definition['pell_review']['recalculation']['reviewed_on'];
+        }
         return $summary;
     }
 
@@ -541,7 +591,8 @@ final readonly class EligibilityService
                             $result['definition']['pell_review']['cost_review'],
                             $result['definition']['pell_review']['scheduled_review'],
                             $result['definition']['pell_review']['term_review'],
-                            $result['definition']['pell_review']['payment_review']
+                            $result['definition']['pell_review']['payment_review'],
+                            $result['definition']['pell_review']['recalculation']
                         );
                         $result['cost_restricted'] = true;
                     }
