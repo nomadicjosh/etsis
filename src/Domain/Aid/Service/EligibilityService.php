@@ -11,6 +11,7 @@ use Domain\Aid\ValueObject\PellCosts;
 use Domain\Aid\ValueObject\PellAnnualOutcome;
 use Domain\Aid\ValueObject\AttendanceCosts;
 use Domain\Aid\ValueObject\PellPaymentLimits;
+use Domain\Aid\ValueObject\PellPaymentReconciliation;
 use Domain\Aid\ValueObject\PellPriorTerms;
 use Domain\Aid\ValueObject\PellRecalculation;
 use Domain\Aid\ValueObject\PellReview;
@@ -126,12 +127,15 @@ final readonly class EligibilityService
         LedgerSchema::keys($input, [
             'kind', 'year', 'pursuit_id', 'period_id', 'source_id', 'findings', 'outcome', 'owner_message', 'qualified',
             'pell_review', 'remove_pell', 'remove_pell_costs', 'remove_scheduled', 'remove_term_calculation',
-            'remove_payment_review',
+            'remove_payment_review', 'remove_payment_reconciliation',
         ]);
         if (!is_bool($input['remove_pell']) || ($input['remove_pell'] && $input['pell_review'] !== null)) {
             throw new \InvalidArgumentException();
         }
         $pell = $input['pell_review'];
+        if (!is_bool($input['remove_payment_reconciliation'])) {
+            throw new \InvalidArgumentException();
+        }
         if (
             !is_bool($input['remove_payment_review']) ||
             ($input['remove_payment_review'] && ($pell === null || ($pell['payment_review'] ?? null) !== null))
@@ -163,7 +167,8 @@ final readonly class EligibilityService
                 $this->costAccess($this->access->authenticatedUserId(), true);
                 $pell['cost_review'] = PellCosts::create($pell['cost_review'], $input['year']);
             }
-            $pell = ['rules' => PellReview::catalog($input['year']), ...$pell, 'recalculation' => null];
+            $pell = ['rules' => PellReview::catalog($input['year']), ...$pell,
+                'recalculation' => null, 'payment_reconciliation' => null];
         }
         $rules = EligibilityRules::catalog($input['year']);
         $sources = $this->sources->capture($input, $scope);
@@ -257,6 +262,70 @@ final readonly class EligibilityService
         return $definition;
     }
 
+    private function paymentSources(array $definition, array $scope): void
+    {
+        PellPaymentReconciliation::scope($definition);
+        $this->sources->verify($definition, EligibilitySources::budget());
+        $pell = $definition['pell_review'];
+        $fact = $pell['recalculation'];
+        $current = $this->sources->capture(['pursuit_id' => $definition['pursuit_id'], 'year' => $definition['year'],
+            'source_id' => $fact['isir']['id']], $scope)['isir'];
+        foreach (
+            [
+            [$current, $fact['isir']],
+            [PellScheduledAward::catalog($definition['year']), $pell['scheduled_review']['rules']],
+            [PellTermAward::catalog($definition['year']), $pell['term_review']['rules']],
+            [PellAnnualOutcome::catalog($definition['year']), $fact['annual_outcome']['rules']],
+            ] as [$actual, $retained]
+        ) {
+            if (LedgerSchema::hash($actual) !== LedgerSchema::hash($retained)) {
+                throw new ConcurrentModificationException(trans(
+                    'Recalculate against the current annual source first.'
+                ));
+            }
+        }
+    }
+
+    private function reconcile(array $record, array $input, array $scope, EntityId $actor): array
+    {
+        LedgerSchema::keys($input, ['kind', ...PellPaymentReconciliation::INPUTS]);
+        $this->costAccess($actor, true);
+        $this->binding($record['definition'], $scope);
+        $this->paymentSources($record['definition'], $scope);
+        $fact = PellPaymentReconciliation::create(
+            array_diff_key($input, ['kind' => true]),
+            $record,
+            $this->clock->now()->format('Y-m-d')
+        );
+        $definition = PellPaymentReconciliation::apply($record['definition'], $fact);
+        EligibilityRules::validate($definition);
+        PellPaymentReconciliation::transition(
+            $record['definition'],
+            $definition,
+            $record['history'][$record['version'] - 1]
+        );
+        return $definition;
+    }
+
+    public function paymentContext(EntityId $id): array
+    {
+        $actor = $this->actor(write: true);
+        $this->costAccess($actor, true);
+        return $this->transactions->run(function () use ($id, $actor): array {
+            $this->roles->lock();
+            $view = $this->show($id);
+            $scope = $this->scope(new EntityId($view['definition']['student_id']), 'staff', $actor);
+            $this->paymentSources($view['definition'], $scope);
+            $ids = [];
+            for ($i = 0; $i < 20; $i++) {
+                $ids[] = EntityId::generate()->value;
+            }
+            $this->actor(write: true, expected: $actor);
+            $this->costAccess($actor, true);
+            return $view + ['entry_ids' => $ids];
+        });
+    }
+
     private function proposal(
         ?EntityId $id,
         int $version,
@@ -273,6 +342,13 @@ final readonly class EligibilityService
             }
             $old = $this->ledger->load($id) ?? throw new RecordNotFoundException();
             $definition = $this->recalculate($old, $input, $scope, $actor);
+            $target = $id;
+        } elseif (($input['kind'] ?? null) === 'reconcile_pell') {
+            if ($id === null) {
+                throw new \InvalidArgumentException();
+            }
+            $old = $this->ledger->load($id) ?? throw new RecordNotFoundException();
+            $definition = $this->reconcile($old, $input, $scope, $actor);
             $target = $id;
         } elseif (($input['kind'] ?? null) === 'void') {
             LedgerSchema::keys($input, ['kind', 'owner_message']);
@@ -311,6 +387,14 @@ final readonly class EligibilityService
             }
         } else {
             throw new \InvalidArgumentException();
+        }
+        if (
+            $input['kind'] === 'review' &&
+            ($old['definition']['pell_review']['payment_reconciliation'] ?? null) !== null &&
+            !$input['remove_pell'] && !$input['remove_pell_costs'] && !$input['remove_scheduled'] &&
+            !$input['remove_term_calculation'] && !$input['remove_payment_reconciliation']
+        ) {
+            throw new \InvalidArgumentException(trans('Explicitly remove the current Pell payment reconciliation.'));
         }
         if (
             $input['kind'] === 'review' && ($old['definition']['pell_review']['payment_review'] ?? null) !== null &&
@@ -493,6 +577,11 @@ final readonly class EligibilityService
                 if (LedgerSchema::hash($fresh) !== LedgerSchema::hash($proposal['definition'])) {
                     throw new ConcurrentModificationException();
                 }
+            } elseif ($input['kind'] === 'reconcile_pell') {
+                $fresh = $this->reconcile($current, $input, $scope, $actor);
+                if (LedgerSchema::hash($fresh) !== LedgerSchema::hash($proposal['definition'])) {
+                    throw new ConcurrentModificationException();
+                }
             } elseif ($input['kind'] === 'review') {
                 $fresh = $this->definition($input, $this->scope($student, 'staff', $actor));
                 if (LedgerSchema::hash($fresh) !== LedgerSchema::hash($proposal['definition'])) {
@@ -594,7 +683,11 @@ final readonly class EligibilityService
             $c = $d['pell_review']['recalculation'] ?? null;
             $annual = $c['annual_outcome'] ?? null;
             if (
-                $record['version'] !== $expected[$id]['version'] + 1 ||
+                !isset($record['history'][$expected[$id]['version']]) ||
+                !PellPaymentReconciliation::sameCalculation(
+                    $record['history'][$expected[$id]['version']]['definition'],
+                    $d
+                ) ||
                 LedgerSchema::hash($c['year_review'] ?? null) !== LedgerSchema::hash($manifest) ||
                 LedgerSchema::hash($c['isir'] ?? null) !== LedgerSchema::hash($fact['isir']) ||
                 LedgerSchema::hash($d['pell_review']['scheduled_review']['rules']) !==
@@ -905,6 +998,11 @@ final readonly class EligibilityService
             'year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on',
         ]));
         $summary['pell_outcome'] = $definition['pell_review']['outcome'] ?? null;
+        $payment = $definition['pell_review']['payment_reconciliation'] ?? null;
+        if ($payment !== null) {
+            $summary['pell_payment_status'] = $payment['result']['status'];
+            $summary['pell_payment_reviewed_on'] = $payment['reviewed_on'];
+        }
         if (($definition['pell_review']['recalculation'] ?? null) !== null) {
             $summary['pell_recalculated_on'] = $definition['pell_review']['recalculation']['reviewed_on'];
             $annual = $definition['pell_review']['recalculation']['annual_outcome'] ?? null;
@@ -964,7 +1062,8 @@ final readonly class EligibilityService
                             $result['definition']['pell_review']['scheduled_review'],
                             $result['definition']['pell_review']['term_review'],
                             $result['definition']['pell_review']['payment_review'],
-                            $result['definition']['pell_review']['recalculation']
+                            $result['definition']['pell_review']['recalculation'],
+                            $result['definition']['pell_review']['payment_reconciliation']
                         );
                         $result['cost_restricted'] = true;
                     }

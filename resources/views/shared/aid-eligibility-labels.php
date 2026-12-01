@@ -5,6 +5,57 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'rec_title' => trans('Pell payment evidence reconciliation'),
+    'rec_start' => trans('Reconcile external Pell payment evidence'),
+    'rec_help' => trans(
+        'For this financial no-award term, verify every actual settled disbursement and completed return ' .
+        'allocation with the aid and business offices. Enter a distinct external identity, settled cash ' .
+        'evidence and accepted COD reference for each. Only completed matched observations count. ' .
+        'Keep documents in the approved private records system.',
+    ),
+    'rec_boundary' => trans(
+        'A reviewed net position does not determine student liability, move funds, submit COD changes, ' .
+        'post the general ledger or establish federal closeout. Follow applicable federal and institutional ' .
+        'procedures for the actual case. Unrecorded changes require a new review.',
+    ),
+    'rec_net_zero' => trans('Reviewed evidence has a zero net position; no pending work reported'),
+    'rec_follow_up' => trans('Payment evidence requires follow-up'),
+    'rec_dated' => trans('Dated evidence review; verify subsequent activity before relying on this position.'),
+    'rec_reviewed_on' => trans('Payment evidence reviewed on'),
+    'rec_gross' => trans('Observed completed disbursements (USD)'),
+    'rec_returned' => trans('Observed completed return allocations (USD)'),
+    'rec_net' => trans('Observed net position (USD)'),
+    'rec_reference' => trans('Private complete-term payment evidence reference'),
+    'rec_pending' => trans('Is any payment, cash or COD work still pending?'),
+    'rec_pending_yes' => trans('Yes, follow-up remains'),
+    'rec_pending_no' => trans('No pending work found in the complete review'),
+    'rec_pending_reference' => trans('Private pending-work reference'),
+    'rec_none' => trans('I verified that this term has no completed disbursement or return observations to record.'),
+    'rec_qualified' => trans(
+        'I am qualified and authorized to reconcile this term. I verified complete actual payment evidence, ' .
+        'settled cash and accepted COD records with the responsible offices, including documented allocations ' .
+        'of any bulk return. I reported pending work. A zero net position does not decide ' .
+        'liability or federal closeout.',
+    ),
+    'rec_observation' => trans('Payment observation'),
+    'rec_kind' => trans('Observation type'),
+    'rec_payment' => trans('Completed disbursement'),
+    'rec_return' => trans('Completed return allocation'),
+    'rec_parent' => trans('Actual disbursement for this return allocation'),
+    'rec_date' => trans('Actual completion date'),
+    'rec_amount' => trans('Actual amount (USD)'),
+    'rec_source_reference' => trans('Private distinct payment or return-allocation identity'),
+    'rec_evidence_reference' => trans('Private settled cash evidence reference'),
+    'rec_cod_reference' => trans('Private accepted COD reference'),
+    'rec_void' => trans('Void this mistaken observation; retain its original evidence'),
+    'rec_void_reason' => trans('Private observation correction reason'),
+    'rec_voided' => trans('Original observation voided'),
+    'rec_correct' => trans('Create linked correction'),
+    'rec_replaces' => trans('Replaces observation'),
+    'rec_add' => trans('Add completed observation'),
+    'rec_remove' => trans('Remove unsaved observation'),
+    'rec_limit' => trans('At most twenty observations, including retained voids, can be reviewed in this workflow.'),
+    'rec_remove_current' => trans('Remove the current payment evidence reconciliation; retain its history'),
     'title' => trans('Federal aid eligibility'),
     'help' => trans(
         'Review general eligibility evidence for one program pursuit, award year and term. ' .
@@ -356,13 +407,15 @@ return [
     'recalculation_help' => trans(
         'Recalculate the Scheduled Award and term basis using a reviewed ISIR and this recorded term’s ' .
         'original eligibility, SAP, costs and enrollment evidence. The original review date and facts stay ' .
-        'retained. This clears the outdated payment-limit review. Review every affected award-year period ' .
+        'retained. This clears the outdated payment-limit review and current payment ' .
+        'reconciliation. Review every affected award-year period ' .
         'separately; this action does not resolve overpayments or authorize funding.',
     ),
     'recalculation_qualified' => trans(
         'I verified the valid annual ISIR inputs and applicable recalculation requirements. The retained ' .
         'eligibility, costs and term enrollment evidence remain appropriate for this calculation. I ' .
-        'understand that any payment ceiling is removed and other affected periods require separate review.',
+        'understand that any payment ceiling and current payment reconciliation are removed; ' .
+        'other affected periods need review.',
     ),
     'recalculation_saved' => trans(
         'This Pell calculation was revised using retained term evidence. The original eligibility review ' .
@@ -408,7 +461,8 @@ return [
         'across their program pursuits. All supported recorded Pell cases participate together. A missing ' .
         'case or search result does not prove that no applicable period exists. Resolve missing evidence ' .
         'and unsupported cases first. This preserves original eligibility, SAP, costs and enrollment ' .
-        'evidence and clears outdated payment ceilings; it does not authorize funding or process returns.',
+        'evidence and clears outdated payment ceilings and current payment reconciliations; ' .
+        'it does not authorize funding or process returns.',
     ),
     'year_complete' => trans(
         'I reviewed every applicable Pell payment period at this institution for this award year. All ' .
@@ -418,7 +472,8 @@ return [
     'year_qualified' => trans(
         'I verified the valid annual ISIR inputs and the applicable recalculation requirements for every ' .
         'included term. Their retained eligibility, costs and enrollment evidence remain appropriate. I ' .
-        'understand that the original eligibility is not refreshed and payment ceilings are removed.',
+        'understand that the original eligibility is not refreshed and payment ceilings and ' .
+        'current payment reconciliations are removed.',
     ),
     'year_confirm_help' => trans(
         'Inspect every revised result and its retained evidence. Confirmation saves all included terms ' .

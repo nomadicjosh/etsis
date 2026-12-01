@@ -9,6 +9,8 @@ use Domain\Aid\Service\EligibilityService;
 use Domain\Aid\ValueObject\EligibilityRules;
 use Domain\Aid\ValueObject\PellReview;
 use Domain\Aid\ValueObject\PellPaymentLimits;
+use Domain\Aid\ValueObject\PellPaymentReconciliation;
+use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Aid\ValueObject\PellPriorTerms;
 use Domain\Aid\ValueObject\PellCosts;
 use Domain\Aid\ValueObject\AttendanceCosts;
@@ -63,6 +65,11 @@ final readonly class EligibilityController
     public function ownerShow(ServerRequest $request, string $id): ResponseInterface
     {
         return $this->record($request, $id, 'owner');
+    }
+
+    public function paymentContext(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->json($this->service->paymentContext(new EntityId($id)));
     }
 
     public function choices(ServerRequest $request): ResponseInterface
@@ -124,6 +131,33 @@ final readonly class EligibilityController
     private function values(FormInput $fields): array
     {
         $kind = $fields->text('kind', 20);
+        if ($kind === 'reconcile_pell') {
+            $entries = [];
+            foreach ($fields->requiredValues('entries', 20) as $raw) {
+                if (!is_array($raw)) {
+                    throw new \InvalidArgumentException();
+                }
+                LedgerSchema::keys($raw, PellPaymentReconciliation::ENTRY);
+                $row = new FormInput($raw);
+                $entries[] = ['id' => $row->id('id')->value, 'kind' => $row->text('kind', 10),
+                    'parent_id' => $row->requiredNullableId('parent_id')?->value,
+                    'occurred_on' => $row->text('occurred_on', 10),
+                    'amount_minor' => $row->integer('amount_minor', 1, 99999999),
+                    'source_reference' => $row->text('source_reference', 200),
+                    'evidence_reference' => $row->text('evidence_reference', 200),
+                    'cod_reference' => $row->text('cod_reference', 200),
+                    'voided' => $row->requiredBoolean('voided'),
+                    'void_reason' => $row->optionalText('void_reason', 200),
+                    'replaces_id' => $row->requiredNullableId('replaces_id')?->value];
+            }
+            if (!$fields->has('pending_reference')) {
+                throw new \InvalidArgumentException();
+            }
+            return ['kind' => $kind, 'entries' => $entries,
+                'pending' => $fields->requiredBoolean('pending'),
+                'pending_reference' => $fields->optionalText('pending_reference', 200),
+                'reference' => $fields->text('reference', 200), 'qualified' => $fields->requiredBoolean('qualified')];
+        }
         if ($kind === 'recalculate_pell') {
             return ['kind' => $kind, 'source_id' => $fields->id('source_id')->value,
                 'qualified' => $fields->requiredBoolean('qualified')];
@@ -195,6 +229,7 @@ final readonly class EligibilityController
             'remove_scheduled' => $fields->requiredBoolean('remove_scheduled'),
             'remove_term_calculation' => $fields->requiredBoolean('remove_term_calculation'),
             'remove_payment_review' => $fields->requiredBoolean('remove_payment_review'),
+            'remove_payment_reconciliation' => $fields->requiredBoolean('remove_payment_reconciliation'),
         ];
     }
 

@@ -1501,6 +1501,8 @@ return static function (Psr7Router $router): void {
         ->name('sis.aid_eligibility.confirm');
     $router->map(['GET'], '/sis/aid-eligibility/{id}/', [$eligibility, 'show'])
         ->name('sis.aid_eligibility.show');
+    $router->map(['GET'], '/sis/aid-eligibility/{id}/payments/context/', [$eligibility, 'paymentContext'])
+        ->name('sis.aid_eligibility.payments.context');
     $router->map(['GET'], '/sis/sap-outcomes/', [$sapOutcomes, 'index'])->name('sis.sap_outcomes.index');
     $router->map(['POST'], '/sis/sap-outcomes/review/', [$sapOutcomes, 'review'])->name('sis.sap_outcomes.review');
     $router->map(['POST'], '/sis/sap-outcomes/confirm/', [$sapOutcomes, 'confirm'])->name('sis.sap_outcomes.confirm');

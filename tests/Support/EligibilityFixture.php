@@ -172,6 +172,7 @@ final class EligibilityFixture
             "remove_pell" => false,
             'remove_pell_costs' => false,
             'remove_scheduled' => false, 'remove_term_calculation' => false, 'remove_payment_review' => false,
+            'remove_payment_reconciliation' => false,
         ];
     }
 

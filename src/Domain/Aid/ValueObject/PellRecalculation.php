@@ -36,6 +36,7 @@ final class PellRecalculation
             'term_review' => $term + ['rules' => $termRules,
                 'result' => PellTermAward::calculate($term, $scheduled, $pell['cost_review'])],
             'payment_review' => null, 'recalculation' => $fact,
+            ...(array_key_exists('payment_reconciliation', $pell) ? ['payment_reconciliation' => null] : []),
         ]);
         return $after;
     }
@@ -82,6 +83,12 @@ final class PellRecalculation
     {
         $fact = $after['pell_review']['recalculation'] ?? null;
         if ($fact === null || $after['voided']) {
+            return;
+        }
+        if (
+            $before !== null && ($after['pell_review']['payment_reconciliation'] ?? null) !== null &&
+            PellPaymentReconciliation::sameCalculation($before, $after)
+        ) {
             return;
         }
         if (

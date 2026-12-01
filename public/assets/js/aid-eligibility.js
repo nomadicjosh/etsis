@@ -37,6 +37,7 @@ window.createAidEligibility = function (ui) {
             text(`${L.term}: ${d.period.code} · ${d.period.starts_on} – ${d.period.ends_on}`),
             text(`${L.reviewed_on}: ${d.reviewed_on}`),
             ...((d.pell_recalculated_on || d.pell_review?.recalculation) ? [text(`${L.pell_recalculated_on}: ${d.pell_recalculated_on || d.pell_review.recalculation.reviewed_on}`)] : []), ...(d.voided ? [text(`${L.action_on}: ${d.action_on}`)] : []),
+            ...((d.pell_payment_status || d.pell_review?.payment_reconciliation) ? [text(L[`rec_${d.pell_payment_status || d.pell_review.payment_reconciliation.result.status}`]), text(`${L.rec_reviewed_on}: ${d.pell_payment_reviewed_on || d.pell_review.payment_reconciliation.reviewed_on}`), text(L.rec_dated), text(L.rec_boundary)] : []),
             text(d.owner_message), text(pell ? L[d.voided ? 'pell_voided' : `pell_${pell}`] : L.pell_absent));
     }
     function evidence(d) {
@@ -379,7 +380,7 @@ window.createAidEligibility = function (ui) {
         if (!latest) body.append(alert(L.historical), button(L.back_current, again, 'arrow-left'));
         else body.append(alert(r.summary.pell_recalculated_on ? L.recalculation_saved : r.sources_current ? L.current : L.changed, r.sources_current ? 'success' : 'warning'));
         if (ui.staff) {
-            body.append(recalculationDetails(r.definition.pell_review?.recalculation), evidence(r.definition), findings(r.definition), costDetails(r.definition.pell_review?.cost_review), scheduledDetails(r.definition.pell_review?.scheduled_review), termDetails(r.definition.pell_review?.term_review), paymentDetails(r.definition.pell_review?.payment_review), card(L.reason, text(r.reason)));
+            body.append(reconciliationDetails(r.definition.pell_review?.payment_reconciliation), recalculationDetails(r.definition.pell_review?.recalculation), evidence(r.definition), findings(r.definition), costDetails(r.definition.pell_review?.cost_review), scheduledDetails(r.definition.pell_review?.scheduled_review), termDetails(r.definition.pell_review?.term_review), paymentDetails(r.definition.pell_review?.payment_review), card(L.reason, text(r.reason)));
             if (r.pell_blockers?.length) body.append(card(L.pell_follow_up, ...r.pell_blockers.map(k => text(L.pell_checks[k]))));
             if (r.blockers.length) body.append(card(L.blockers, ...r.blockers.map(k => text(L[`block_${k}`] || L.checks[k]))));
             if (latest && canDecide() && !r.cost_restricted && (!r.definition.pell_review?.cost_review || canCosts())) {
@@ -387,6 +388,7 @@ window.createAidEligibility = function (ui) {
                 if (!r.summary.voided && r.summary.outcome === 'clear' && r.definition.pell_review?.outcome === 'clear' && r.definition.pell_review?.term_review && canCosts()) {
                     body.append(button(L.recalculate_pell, () => edit(student, again, r, null, false, true), 'calculator'));
                 }
+                if (!r.summary.voided && r.summary.pell_calculation_outcome === 'no_award' && canCosts()) body.append(button(L.rec_start, () => reconcileEditor(id, student, again), 'journal-check'));
                 if (!r.summary.voided) body.append(button(L.void, () => edit(student, again, r, null, true), 'x-circle'));
             }
         }
@@ -409,6 +411,145 @@ window.createAidEligibility = function (ui) {
         control.value = value;
         parent.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label text-break' }, label), control));
         return control;
+    }
+    function reconciliationDetails(c) {
+        if (!c) return node('div');
+        return card(L.rec_title, alert(L[`rec_${c.result.status}`], c.result.status === 'net_zero' ? 'info' : 'warning'),
+            text(`${L.rec_reviewed_on}: ${c.reviewed_on}`), text(L.rec_dated), text(L.rec_boundary),
+            text(`${L.rec_gross}: ${usd(c.result.gross_minor)}`), text(`${L.rec_returned}: ${usd(c.result.returned_minor)}`),
+            text(`${L.rec_net}: ${usd(c.result.net_minor)}`), text(`${L.rec_reference}: ${c.reference}`),
+            ...(c.pending_reference ? [text(`${L.rec_pending_reference}: ${c.pending_reference}`)] : []),
+            ...c.entries.map((entry, i) => card(`${L.rec_observation} ${i + 1}`,
+                text(L[`rec_${entry.kind}`]), text(entry.id), text(`${L.rec_date}: ${entry.occurred_on}`),
+                text(`${L.rec_amount}: ${usd(entry.amount_minor)}`),
+                ...(entry.parent_id ? [text(`${L.rec_parent}: ${entry.parent_id}`)] : []),
+                ...['source_reference', 'evidence_reference', 'cod_reference'].map(key => text(`${L[`rec_${key}`]}: ${entry[key]}`)),
+                ...(entry.replaces_id ? [text(`${L.rec_replaces}: ${entry.replaces_id}`)] : []),
+                ...(entry.voided ? [text(`${L.rec_voided}: ${entry.voided_on}`), text(entry.void_reason)] : []))));
+    }
+    async function reconcileEditor(id, student, back) {
+        const body = open(back), context = await call(body, `${encodeURIComponent(id)}/payments/context/`);
+        if (!body.isConnected) return;
+        const form = node('form'); body.append(alert(L.rec_help), summary(context.summary), form);
+        const rowsBox = node('div'), rows = [], available = [...context.entry_ids];
+        const old = context.definition.pell_review.payment_reconciliation;
+        form.append(alert(L.rec_boundary), rowsBox);
+        const add = button(L.rec_add, () => addRow(), 'plus-circle'); form.append(add, text(L.rec_limit));
+        const noneBox = node('div'), none = checkbox(noneBox, L.rec_none); form.append(noneBox);
+        const pending = select(form, L.rec_pending, [{ value: 'yes', label: L.rec_pending_yes }, { value: 'no', label: L.rec_pending_no }]);
+        const pendingReference = field(form, L.rec_pending_reference, '', 'text', 200);
+        const reference = field(form, L.rec_reference, '', 'text', 200), reason = field(form, L.reason, '', 'textarea');
+        const qualified = checkbox(form, L.rec_qualified); qualified.required = true;
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary mb-3' }, L.review); form.append(submit);
+        const review = node('div', { 'aria-live': 'polite', tabIndex: -1 }); body.append(review);
+        let generation = 0;
+        const invalidate = event => {
+            ++generation; review.replaceChildren();
+            if (event?.target !== qualified) qualified.checked = false;
+        };
+        const restore = () => {
+            noneBox.hidden = rows.length > 0; none.disabled = rows.length > 0; none.required = rows.length === 0;
+            pendingReference.disabled = pending.value !== 'yes'; pendingReference.required = pending.value === 'yes';
+            pendingReference.parentElement.hidden = pending.value !== 'yes';
+            add.disabled = rows.length >= 20 || available.length === 0;
+            for (const row of rows) {
+                for (const [key, control] of Object.entries(row.controls)) control.disabled = Boolean(row.saved) && !['voided', 'void_reason'].includes(key);
+                row.controls.kind.disabled = Boolean(row.saved || row.entry.replaces_id);
+                row.controls.parent_id.disabled = Boolean(row.saved) || row.controls.kind.value !== 'return';
+                row.controls.parent_id.required = row.controls.kind.value === 'return';
+                row.controls.parent_id.parentElement.hidden = row.controls.kind.value !== 'return';
+                row.controls.voided.disabled = !row.saved || row.saved.voided;
+                row.controls.void_reason.disabled = !row.controls.voided.checked || Boolean(row.saved?.voided);
+                row.controls.void_reason.required = row.controls.voided.checked;
+                row.controls.void_reason.parentElement.hidden = !row.controls.voided.checked;
+                if (row.correct) row.correct.disabled = row.controls.voided.checked || rows.length >= 20 || available.length === 0;
+            }
+        };
+        const parents = () => {
+            const options = rows.filter(row => row.controls.kind.value === 'payment');
+            for (const row of rows) {
+                const control = row.controls.parent_id, selected = control.value || row.entry.parent_id;
+                control.replaceChildren(node('option', { value: '' }, L.choose), ...options.filter(p => p !== row).map(p =>
+                    node('option', { value: p.entry.id }, `${L.rec_payment} · ${p.entry.id}`)));
+                control.value = selected || '';
+            }
+        };
+        function addRow(saved = null, replacement = null) {
+            if (rows.length >= 20 || (!saved && !available.length)) return;
+            const entry = saved ? { ...saved } : replacement ? { ...replacement, id: available.shift(),
+                voided: false, void_reason: null, replaces_id: replacement.id } : { id: available.shift(), kind: 'payment',
+                parent_id: null, occurred_on: '', amount_minor: null, source_reference: '', evidence_reference: '',
+                cod_reference: '', voided: false, void_reason: null, replaces_id: null };
+            const box = node('fieldset', { class: 'card card-body bg-white border mb-3' });
+            box.append(node('legend', { class: 'float-none w-auto h6 px-1' }, L.rec_observation), text(entry.id));
+            if (entry.replaces_id) box.append(text(`${L.rec_replaces}: ${entry.replaces_id}`));
+            const controls = {};
+            controls.kind = select(box, L.rec_kind, ['payment', 'return'].map(value => ({ value, label: L[`rec_${value}`] })), entry.kind);
+            controls.parent_id = select(box, L.rec_parent, []);
+            controls.occurred_on = field(box, L.rec_date, entry.occurred_on, 'date'); controls.occurred_on.max = context.today;
+            controls.occurred_on.min = `${context.definition.year}-07-01`;
+            controls.amount_minor = field(box, L.rec_amount, entry.amount_minor == null ? '' : (entry.amount_minor / 100).toFixed(2));
+            controls.amount_minor.inputMode = 'decimal'; controls.amount_minor.pattern = '(0|[1-9][0-9]{0,5})(\\.[0-9]{1,2})?';
+            for (const key of ['source_reference', 'evidence_reference', 'cod_reference']) controls[key] = field(box, L[`rec_${key}`], entry[key], 'text', 200);
+            controls.voided = checkbox(box, L.rec_void, entry.voided);
+            controls.void_reason = field(box, L.rec_void_reason, entry.void_reason || '', 'text', 200);
+            const row = { entry, saved, controls, box }; rows.push(row); rowsBox.append(box);
+            if (saved && !saved.voided) {
+                row.correct = button(L.rec_correct, () => {
+                    if (rows.length >= 20 || !available.length) return;
+                    controls.voided.checked = true; addRow(null, saved); invalidate(); restore(); controls.void_reason.focus();
+                }, 'pencil'); box.append(row.correct);
+            } else if (!saved) box.append(button(L.rec_remove, () => {
+                available.push(entry.id); rows.splice(rows.indexOf(row), 1); box.remove(); parents(); restore(); invalidate(); add.focus();
+            }, 'x-circle'));
+            controls.kind.addEventListener('change', () => { parents(); restore(); });
+            controls.voided.addEventListener('change', restore);
+            parents(); restore();
+            if (!saved) { none.checked = false; invalidate(); controls.source_reference.focus(); }
+        }
+        for (const entry of old?.entries || []) addRow(entry);
+        restore(); pending.addEventListener('change', restore);
+        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
+        form.addEventListener('submit', event => {
+            event.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const current = ++generation, entries = rows.map(row => {
+                    const c = row.controls;
+                    return { id: row.entry.id, kind: c.kind.value, parent_id: c.kind.value === 'return' ? c.parent_id.value : null,
+                        occurred_on: c.occurred_on.value, amount_minor: minor(c.amount_minor.value),
+                        source_reference: c.source_reference.value, evidence_reference: c.evidence_reference.value,
+                        cod_reference: c.cod_reference.value, voided: c.voided.checked,
+                        void_reason: c.voided.checked ? c.void_reason.value : null, replaces_id: row.entry.replaces_id };
+                });
+                const draft = { id, version: context.version, student_id: student, kind: 'reconcile_pell', entries,
+                    pending: pending.value === 'yes', pending_reference: pending.value === 'yes' ? pendingReference.value : null,
+                    reference: reference.value, qualified: qualified.checked, reason: reason.value };
+                review.replaceChildren();
+                const r = await call(body, 'review/', 'POST', draft);
+                if (!body.isConnected || current !== generation) return;
+                const payload = { ...draft, operation_id: r.operation_id, review_token: r.review_token };
+                const freeze = disabled => { for (const control of form.elements) control.disabled = disabled; if (!disabled) restore(); };
+                const confirm = async () => {
+                    if (current !== generation) return;
+                    freeze(true);
+                    try {
+                        const saved = await call(body, 'confirm/', 'POST', payload);
+                        if (body.isConnected) await show(saved.id, student, back);
+                    } catch (error) {
+                        if (body.isConnected && current === generation && ![401, 403].includes(error.status)) {
+                            if (!error.status || error.status >= 500) review.replaceChildren(alert(L.uncertain, 'warning'),
+                                button(L.retry, confirm, 'arrow-clockwise'), button(L.check_saved, () => show(id, student, back), 'eye'));
+                            else { freeze(false); invalidate(); }
+                        }
+                        throw error;
+                    }
+                };
+                review.replaceChildren(alert(L.confirm_help), reconciliationDetails(r.proposal.definition.pell_review.payment_reconciliation),
+                    card(L.reason, text(draft.reason)), button(L.confirm, confirm, 'check2-circle'),
+                    button(L.revise_draft, () => { invalidate(); freeze(false); submit.focus(); }, 'pencil'));
+                review.focus();
+            }, submit);
+        });
     }
     async function yearSetup(student, back, years) {
         const body = open(back), form = node('form'); body.append(form);
@@ -618,6 +759,7 @@ window.createAidEligibility = function (ui) {
             const removalBox = node('div');
             form.append(pellBox, removalBox);
             values.remove_pell = checkbox(removalBox, L.remove_pell);
+            if (d?.pell_review?.payment_reconciliation) values.remove_payment_reconciliation = checkbox(form, L.rec_remove_current);
             const renderPell = () => {
                 pellBox.hidden = !values.include_pell.checked;
                 removalBox.hidden = values.include_pell.checked || !d?.pell_review;
@@ -687,6 +829,7 @@ window.createAidEligibility = function (ui) {
                     draft.include_pell_term = Boolean(draft.include_scheduled && values.include_pell_term?.checked);
                     draft.remove_term_calculation = Boolean(draft.include_scheduled && values.remove_term_calculation?.checked);
                     draft.include_pell_payment = Boolean(draft.include_pell_term && values.include_pell_payment?.checked);
+                    draft.remove_payment_reconciliation = Boolean(values.remove_payment_reconciliation?.checked);
                     draft.remove_payment_review = Boolean(draft.include_pell_term && values.remove_payment_review?.checked);
                     if (draft.include_pell_payment) {
                         const linked = draft.pell_payment_scope === 'reviewed_formula_one_terms';

@@ -21,7 +21,7 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
         pell_rules: { year: 2026, edition: 'fictional-pell-edition', requirements: pellLabels },
         sources: { pursuit: { assignment_id: id(5), status: 'active' }, isir: { id: id(8), number: 1, version: 3, disposition: 'reviewed', intake_ready: true },
             sap: { outcome: 'satisfactory', version: 2, period, notice_pending: false, plan_required: false, plan_active: false } } };
-    const summary = d => ({ ...(d.pell_review?.recalculation?.annual_outcome ? { pell_calculation_outcome: d.pell_review.recalculation.annual_outcome.result.status } : {}), ...(d.pell_review?.recalculation ? { pell_recalculated_on: d.pell_review.recalculation.reviewed_on } : {}), pell_outcome: d.pell_review?.outcome ?? null, ...Object.fromEntries(['year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on'].map(k => [k, d[k]])) });
+    const summary = d => ({ ...(d.pell_review?.payment_reconciliation ? { pell_payment_status: d.pell_review.payment_reconciliation.result.status, pell_payment_reviewed_on: d.pell_review.payment_reconciliation.reviewed_on } : {}), ...(d.pell_review?.recalculation?.annual_outcome ? { pell_calculation_outcome: d.pell_review.recalculation.annual_outcome.result.status } : {}), ...(d.pell_review?.recalculation ? { pell_recalculated_on: d.pell_review.recalculation.reviewed_on } : {}), pell_outcome: d.pell_review?.outcome ?? null, ...Object.fromEntries(['year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on'].map(k => [k, d[k]])) });
     function annualOutcome() {
         return { rules: { edition: 'fictional-annual-outcome-edition' }, result: {
             status: s.noAward ? 'no_award' : 'award', reason: s.noAward ? 'sai_ceiling' : null } };
@@ -33,9 +33,18 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
                 scheduled_display_minor: s.noAward ? 0 : 639500 } };
     }
     function definition(data) {
+        if (data.kind === 'reconcile_pell') {
+            const entries = data.entries.map(row => ({ ...row, voided_on: row.voided ? '2026-12-21' : null }));
+            const active = entries.filter(row => !row.voided), gross = active.filter(row => row.kind === 'payment').reduce((n, row) => n + row.amount_minor, 0);
+            const returned = active.filter(row => row.kind === 'return').reduce((n, row) => n + row.amount_minor, 0);
+            const fact = { entries, pending: data.pending, pending_reference: data.pending_reference, reference: data.reference,
+                reviewed_on: '2026-12-21', result: { gross_minor: gross, returned_minor: returned, net_minor: gross - returned,
+                    status: gross === returned && !data.pending ? 'net_zero' : 'follow_up' } };
+            return { ...s.record.definition, pell_review: { ...s.record.definition.pell_review, payment_reconciliation: fact } };
+        }
         if (data.kind === 'recalculate_pell') {
             const original = s.record.definition, pell = original.pell_review;
-            return { ...original, action_on: '2026-12-21', pell_review: { ...pell, payment_review: null,
+            return { ...original, action_on: '2026-12-21', pell_review: { ...pell, payment_review: null, payment_reconciliation: null,
                 recalculation: { reviewed_on: '2026-12-21', basis: { version: s.record.version },
                     annual_outcome: annualOutcome(), isir: { id: id(8), number: 2, version: 5 }, private_reference: 'FICTIONAL.PRIVATE.RECALCULATION' },
                 scheduled_review: revisedScheduled(pell),
@@ -198,11 +207,15 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
                         ], next_after: null };
                 } else result.items = kind === 'pursuits' ? [{ id: id(5), program, status: 'active' }]
                     : kind === 'terms' ? [period] : [{ id: id(8), year: 2026, number: 1, disposition: 'reviewed' }];
+            } else if (path.endsWith('/payments/context/')) {
+                if (s.denyReconcile) return route.fulfill({ status: 403, json: { error: 'Fictional denied private evidence.' } });
+                result = { ...visible(), entry_ids: Array.from({ length: 20 }, (_, n) => id(100 + n + s.record.version * 20)) };
             } else if (path.endsWith('/context/')) result = { ...context, version: s.record?.version || 0 };
             else if (path.endsWith('/review/')) {
                 if (s.late) await new Promise(resolve => setTimeout(resolve, 250));
                 s.proposal = definition(data); result = { proposal: { id: id(6), definition: s.proposal }, operation_id: id(++s.sequence), review_token: 'fictional-eligibility-proof' };
             } else if (path.endsWith('/confirm/')) {
+                if (s.denyReconcile) return route.fulfill({ status: 403, json: { error: 'Fictional denied private evidence.' } });
                 if (data.pell_payment_scope === 'reviewed_formula_one_terms' && (data.pell_payment_prior_reviews || []).some(row => row.version !== s.priorVersion)) return route.fulfill({ status: 409, json: { error: 'Fictional prior source changed.' } });
                 if (!s.accepted.has(data.operation_id)) {
                     save(s.proposal); s.accepted.set(data.operation_id, { id: id(6), version: s.record.version });
@@ -954,4 +967,135 @@ test('Pell no-award prior sources are identified and disabled in the positive pa
     await page.getByRole('button', { name: 'Add prior term', exact: true }).click();
     const option = page.getByRole('option', { name: /FICT.FALL.*No Pell award in the revised annual calculation/ });
     await expect(option).toBeDisabled(); expect(s.errors).toEqual([]);
+});
+
+async function openPaymentEvidence(page) {
+    const s = await fixture(page, false, true, true, true, true, true, true, false, true, true);
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await page.getByRole('button', { name: 'Reconcile external Pell payment evidence', exact: true }).click();
+    await expect(page.getByLabel('Is any payment, cash or COD work still pending?', { exact: true })).toBeVisible();
+    return s;
+}
+const paymentQualification = page => page.getByLabel(/^I am qualified and authorized to reconcile this term/);
+async function completePaymentEvidence(page, pending = 'no') {
+    await page.getByLabel('Is any payment, cash or COD work still pending?', { exact: true }).selectOption(pending);
+    if (pending === 'yes') await page.getByLabel('Private pending-work reference', { exact: true }).fill('FICTIONAL.PRIVATE.PENDING');
+    await page.getByLabel('Private complete-term payment evidence reference', { exact: true }).fill('FICTIONAL.PRIVATE.COMPLETE.TERM');
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional completed evidence review.');
+    await paymentQualification(page).check();
+}
+async function addPaymentObservation(page, kind = 'payment', parent = null) {
+    await page.getByRole('button', { name: 'Add completed observation', exact: true }).click();
+    const row = page.locator('fieldset').last();
+    await row.getByLabel('Observation type', { exact: true }).selectOption(kind);
+    if (parent) await row.getByLabel('Actual disbursement for this return allocation', { exact: true }).selectOption(parent);
+    await row.getByLabel('Actual completion date', { exact: true }).fill('2026-12-20');
+    await row.getByLabel('Actual amount (USD)', { exact: true }).fill(kind === 'payment' ? '100.00' : '40.00');
+    await row.getByLabel('Private distinct payment or return-allocation identity', { exact: true }).fill(`FICTIONAL.PRIVATE.${kind}.IDENTITY`);
+    await row.getByLabel('Private settled cash evidence reference', { exact: true }).fill('FICTIONAL.PRIVATE.SETTLED.CASH');
+    await row.getByLabel('Private accepted COD reference', { exact: true }).fill('FICTIONAL.PRIVATE.ACCEPTED.COD');
+    return row;
+}
+
+test('Pell payment evidence records matched observations and retries the exact confirmation after an uncertain reply', async ({ page }) => {
+    const s = await openPaymentEvidence(page);
+    const first = await addPaymentObservation(page), parent = (await first.locator('p').first().innerText());
+    await addPaymentObservation(page, 'return', parent); await completePaymentEvidence(page, 'yes');
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await expect(page.getByText('Observed net position (USD): $60.00', { exact: true })).toBeVisible();
+    s.uncertain = true; await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Reconcile external Pell payment evidence', exact: true })).toBeVisible();
+    const confirmations = s.calls.filter(c => c.path.endsWith('/confirm/'));
+    expect(confirmations).toHaveLength(2); expect(confirmations[0].data).toEqual(confirmations[1].data);
+    expect(confirmations[0].csrf).toBeTruthy(); expect(s.record.version).toBe(3);
+    expect(confirmations[0].data.entries.map(e => e.amount_minor)).toEqual([10000, 4000]);
+    expect(confirmations[0].data.entries[1].parent_id).toBe(parent);
+    expect(s.record.definition.pell_review.payment_reconciliation.result.net_minor).toBe(6000); expect(s.errors).toEqual([]);
+});
+
+test('Pell payment evidence corrections lock accepted fields and retain a linked original', async ({ page }) => {
+    const s = await openPaymentEvidence(page); await addPaymentObservation(page); await completePaymentEvidence(page);
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    const original = s.record.definition.pell_review.payment_reconciliation.entries[0];
+    await page.getByRole('button', { name: 'Reconcile external Pell payment evidence', exact: true }).click();
+    await expect(page.getByLabel('Actual amount (USD)', { exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Create linked correction', exact: true }).click();
+    await page.getByLabel('Private observation correction reason', { exact: true }).first().fill('Fictional transcription correction.');
+    await page.getByLabel('Actual amount (USD)', { exact: true }).last().fill('90.00'); await completePaymentEvidence(page);
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    const entries = s.record.definition.pell_review.payment_reconciliation.entries;
+    expect(entries).toHaveLength(2); expect(entries[0].amount_minor).toBe(original.amount_minor);
+    expect(entries[0].voided).toBe(true); expect(entries[1].replaces_id).toBe(original.id);
+    expect(s.record.definition.pell_review.payment_reconciliation.result.net_minor).toBe(9000); expect(s.errors).toEqual([]);
+});
+
+test('Pell payment evidence requires explicit empty and pending choices, invalidates changed drafts and clears denied evidence', async ({ page }) => {
+    const s = await openPaymentEvidence(page);
+    await expect(page.getByLabel('Is any payment, cash or COD work still pending?', { exact: true })).toHaveValue('');
+    await completePaymentEvidence(page);
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    expect(s.calls.filter(c => c.path.endsWith('/review/'))).toHaveLength(0);
+    await page.getByLabel(/^I verified that this term has no completed disbursement/).check();
+    await paymentQualification(page).check(); s.late = true;
+    const response = page.waitForResponse(r => r.url().endsWith('/review/'));
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByLabel('Private complete-term payment evidence reference', { exact: true }).fill('FICTIONAL.PRIVATE.CHANGED');
+    await response; await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await expect(paymentQualification(page)).not.toBeChecked(); s.late = false; await paymentQualification(page).check();
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    s.denyReconcile = true; await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByLabel('Private complete-term payment evidence reference', { exact: true })).toHaveCount(0);
+    expect(await page.locator('#record-drawer').innerText()).not.toContain('FICTIONAL.PRIVATE.CHANGED'); expect(s.errors).toEqual([]);
+});
+
+test('Pell payment evidence owner summaries show a dated status without private amounts, references or controls', async ({ page }) => {
+    const s = await fixture(page, true, true, true, true, true, true, true, false, true, true);
+    s.record.summary.pell_payment_status = 'follow_up'; s.record.summary.pell_payment_reviewed_on = '2026-12-20';
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    const drawer = page.locator('#campus-dialog');
+    await expect(drawer.getByText('Payment evidence requires follow-up', { exact: true })).toBeVisible();
+    expect(await drawer.innerText()).toContain('Payment evidence reviewed on: 2026-12-20');
+    expect(await drawer.innerText()).not.toContain('PRIVATE'); expect(await drawer.innerText()).not.toContain('Observed net position');
+    await expect(page.getByRole('button', { name: 'Reconcile external Pell payment evidence', exact: true })).toHaveCount(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell payment evidence supports narrow enlarged keyboard review and accessible errors and fields', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await openPaymentEvidence(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' }); await addPaymentObservation(page);
+    await completePaymentEvidence(page); await paymentQualification(page).uncheck(); await paymentQualification(page).focus();
+    await page.keyboard.press('Space'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toBeVisible();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true); expect(s.errors).toEqual([]);
+});
+
+test('Pell payment evidence explicit removal is sent on a fresh review and denied context clears the drawer', async ({ page }) => {
+    const s = await openPaymentEvidence(page);
+    await page.getByLabel(/^I verified that this term has no completed disbursement/).check(); await completePaymentEvidence(page);
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await page.getByRole('button', { name: 'Record new review', exact: true }).click();
+    await page.getByRole('button', { name: 'Load review evidence', exact: true }).click();
+    await page.getByLabel('Remove the current payment evidence reconciliation; retain its history', { exact: true }).check();
+    await fill(page);
+    for (const [label, value] of [['Instructional weeks in the academic year', '30'], ['Instructional weeks in the covered term', '15'], ['Actual instructional weeks from fall through spring', '30']]) await page.getByLabel(label, { exact: true }).fill(value);
+    await paymentQualifications(page);
+    expect(await page.locator('#drawer-body form').evaluate(form => [...form.elements].filter(control => !control.checkValidity()).map(control => ({ label: control.labels?.[0]?.textContent, message: control.validationMessage })))).toEqual([]);
+    await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toBeVisible();
+    const request = s.calls.filter(c => c.path.endsWith('/review/')).at(-1);
+    expect(request.data.remove_payment_reconciliation).toBe(true);
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    expect(s.record.definition.pell_review.payment_reconciliation).toBeUndefined();
+    await page.getByRole('button', { name: /Review version 3/ }).click();
+    await expect(page.getByText('Reviewed evidence has a zero net position; no pending work reported', { exact: true }).first()).toBeVisible();
+    s.record.summary.pell_calculation_outcome = 'no_award'; s.denyReconcile = true;
+    await page.getByRole('button', { name: 'Back to current review', exact: true }).click();
+    await page.getByRole('button', { name: 'Reconcile external Pell payment evidence', exact: true }).click();
+    await expect(page.getByLabel('Private complete-term payment evidence reference', { exact: true })).toHaveCount(0);
+    expect(await page.locator('#record-drawer').innerText()).not.toContain('FICTIONAL.PRIVATE'); expect(s.errors).toEqual([]);
 });

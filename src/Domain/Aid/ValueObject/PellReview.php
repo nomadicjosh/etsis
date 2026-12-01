@@ -70,7 +70,11 @@ final class PellReview
             ...(array_key_exists('scheduled_review', $review) ? ['scheduled_review'] : []),
             ...(array_key_exists('term_review', $review) ? ['term_review'] : []),
             ...(array_key_exists('payment_review', $review) ? ['payment_review'] : []),
+            ...(array_key_exists('payment_reconciliation', $review) ? ['payment_reconciliation'] : []),
             ...(array_key_exists('recalculation', $review) ? ['recalculation'] : [])]);
+        if (($review['payment_reconciliation'] ?? null) !== null) {
+            PellPaymentReconciliation::validate($review['payment_reconciliation'], $general);
+        }
         if (($review['recalculation'] ?? null) !== null) {
             PellRecalculation::validate($review['recalculation'], $general);
         }

@@ -57,7 +57,7 @@ $decode(
 $input = array_diff_key($definition, ["findings" => true, 'pell_review' => true]) + [
     'include_pell' => false, 'include_pell_costs' => false, 'include_scheduled' => false,
     'include_pell_term' => false, 'include_pell_payment' => false,
-    'remove_term_calculation' => false, 'remove_payment_review' => false,
+    'remove_term_calculation' => false, 'remove_payment_review' => false, 'remove_payment_reconciliation' => false,
     "id" => null,
     "version" => 0,
     "student_id" => $student,
@@ -304,6 +304,39 @@ if (
     str_contains(json_encode($noAwardOwner, JSON_THROW_ON_ERROR), 'sai_ceiling')
 ) {
     throw new RuntimeException('No-award route failed to preserve its private source-bound result.');
+}
+$eligibilityFixture->sap->sap->aid->asStaff();
+$eligibilityFixture->sap->sap->aid->asStaff();
+$paymentContext = $decode($read($base . $saved['id'] . '/payments/context/'));
+if ($paymentContext['version'] !== 10 || count(array_unique($paymentContext['entry_ids'])) !== 20) {
+    throw new RuntimeException('Payment reconciliation context did not retain the genuine current zero case.');
+}
+$paymentObservation = ['id' => $paymentContext['entry_ids'][0], 'kind' => 'payment', 'parent_id' => null,
+    'occurred_on' => '2026-12-20', 'amount_minor' => 10000, 'source_reference' => 'FICTIONAL.PRIVATE.EXTERNAL.ID',
+    'evidence_reference' => 'FICTIONAL.PRIVATE.SETTLED.CASH', 'cod_reference' => 'FICTIONAL.PRIVATE.ACCEPTED.COD',
+    'voided' => false, 'void_reason' => null, 'replaces_id' => null];
+$paymentInput = ['id' => $saved['id'], 'version' => 10, 'student_id' => $student, 'kind' => 'reconcile_pell',
+    'entries' => [$paymentObservation], 'pending' => true, 'pending_reference' => 'FICTIONAL.PRIVATE.PENDING',
+    'reference' => 'FICTIONAL.PRIVATE.COMPLETE.TERM', 'qualified' => true,
+    'reason' => 'Fictional payment evidence review.'];
+$paymentReview = $decode($teachingPost($base . 'review/', $paymentInput));
+$paymentPayload = $paymentInput + [
+    'operation_id' => $paymentReview['operation_id'], 'review_token' => $paymentReview['review_token'],
+];
+$paymentSaved = $decode($teachingPost($base . 'confirm/', $paymentPayload));
+if ($paymentSaved['version'] !== 11 || $decode($teachingPost($base . 'confirm/', $paymentPayload)) !== $paymentSaved) {
+    throw new RuntimeException('Payment reconciliation routes lost their original accepted retry.');
+}
+$eligibilityFixture->sap->sap->aid->asOwner();
+$paymentOwner = $decode($read('/portal/api/aid-eligibility/' . $saved['id'] . '/'));
+$encodedPaymentOwner = json_encode($paymentOwner, JSON_THROW_ON_ERROR);
+if (
+    $paymentOwner['summary']['pell_payment_status'] !== 'follow_up' ||
+    str_contains($encodedPaymentOwner, 'PRIVATE') || str_contains($encodedPaymentOwner, 'net_minor') ||
+    str_contains($encodedPaymentOwner, 'entries') ||
+    $read($base . $saved['id'] . '/payments/context/')->getStatusCode() !== 403
+) {
+    throw new RuntimeException('Payment reconciliation routes exposed private financial evidence.');
 }
 $eligibilityFixture->sap->sap->aid->asStaff();
 $p = $sis->sql->one("sis_access_permissions", [
