@@ -18,7 +18,7 @@ final class SapRules
     public const array MEASURES = ['attempted_milli', 'completed_milli', 'remaining_milli', 'gpa_milli',
         'evidence_reference', 'complete_review', 'evaluated_on'];
 
-    public static function text(mixed $value, int $maximum, bool $multiline = false): void
+    public static function text(#[\SensitiveParameter] mixed $value, int $maximum, bool $multiline = false): void
     {
         if (
             !is_string($value) || !mb_check_encoding($value, 'UTF-8') || trim($value) === '' ||

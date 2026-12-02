@@ -29,12 +29,14 @@ final class EligibilityFixture
     public IsirLedger $isirLedger;
     public IsirService $isir;
     public EntityId $source;
+    public int $year;
 
-    public function __construct(?SapOutcomeFixture $prepared = null, ?array $pellFlags = null)
+    public function __construct(?SapOutcomeFixture $prepared = null, ?array $pellFlags = null, int $year = 2026)
     {
         require_once __DIR__ . "/SapOutcomeFixture.php";
         require_once __DIR__ . "/IsirFixture.php";
         $this->sap = $prepared ?? new SapOutcomeFixture();
+        $this->year = $year;
         $s = $this->sap->sap->aid->g->sis;
         $duties = [
             EligibilityService::READ,
@@ -66,11 +68,12 @@ final class EligibilityFixture
             new ReviewProof($s->dropCipher, $s->clock),
             new IsirCoordination($this->isirLedger),
         );
-        $this->source = IsirSchema::id(IsirFixture::source());
         $received = IsirFixture::source();
+        $received['year'] = $year;
         if ($pellFlags !== null) {
             $received['pell'] = $pellFlags;
         }
+        $this->source = IsirSchema::id($received);
         $this->isir->receive($received);
         $person = $s->admissions->person(
             $s->admissions->student($this->sap->sap->aid->student)->personId,
@@ -159,7 +162,7 @@ final class EligibilityFixture
         }
         return [
             "kind" => "review",
-            "year" => 2026,
+            "year" => $this->year,
             "pursuit_id" => $this->sap->sap->pursuit->value,
             "period_id" => $this->sap->next->value,
             "source_id" => $this->source->value,

@@ -136,6 +136,9 @@ final class StudentAccount extends EventSourcedAggregate
     private array $checkoutOrigins = [];
     private array $invoiceCharges = [];
     private array $aidReceipts = [];
+    /** @var array<string, \Domain\Aid\ValueObject\PellReceipt> */
+    private array $pellReceipts = [];
+    private array $pellCashReceipts = [];
 
     public function captures(): array
     {
@@ -309,7 +312,9 @@ final class StudentAccount extends EventSourcedAggregate
             $this->refundLinks($id) + $this->registrationLinks($id) + $this->chargeSource($id)
             + (isset($this->checkoutOrigins[$id]) ? ['payment_origin' => $this->checkoutOrigins[$id]] : [])
             + (isset($this->aidReceipts[$id])
-                ? ['aid_package_id' => $this->aidReceipts[$id]->facts['package_id']] : []);
+                ? ['aid_package_id' => $this->aidReceipts[$id]->facts['package_id']] : [])
+            + $this->pellCreditLinks($id)
+            + $this->cashLinks($id);
             $entries[] = ["operation_id" => $id] + $entry + $flags;
         }
 
@@ -330,7 +335,57 @@ final class StudentAccount extends EventSourcedAggregate
         $this->refundLinks($operation->value) +
         $this->registrationLinks($operation->value) + $this->chargeSource($operation->value)
         + (isset($this->aidReceipts[$operation->value])
-                ? ['aid_package_id' => $this->aidReceipts[$operation->value]->facts['package_id']] : []);
+                ? ['aid_package_id' => $this->aidReceipts[$operation->value]->facts['package_id']] : [])
+        + $this->pellCreditLinks($operation->value)
+        + $this->cashLinks($operation->value);
+    }
+
+    private function cashLinks(string $id): array
+    {
+        $receipt = $this->pellCashReceipts[$id] ?? null;
+        if ($receipt === null) {
+            return [];
+        }
+        $p = $receipt->facts;
+        if ($p['kind'] === 'return_program') {
+            return ['pell_program_return_id' => $p['movement_id'], 'pell_cash_payment_id' => $p['payment_id'],
+                'pell_award_id' => $p['award_id']];
+        }
+        if (in_array($p['kind'], ['restore', 'void_check'], true)) {
+            return [$receipt->marker() => $p['movement_id'], 'pell_cash_payment_id' => $p['payment_id'],
+                'pell_award_id' => $p['award_id']];
+        }
+        $restored = 0;
+        foreach ($this->pellCashReceipts as $other) {
+            if (
+                in_array($other->facts['kind'], ['restore', 'void_check'], true) &&
+                $other->facts['payment_id'] === $p['payment_id']
+            ) {
+                $restored += $other->facts['minor'];
+            }
+        }
+        return ['pell_cash_payment_id' => $p['payment_id'], 'pell_award_id' => $p['award_id'],
+            'returned_minor' => $restored];
+    }
+
+    private function pellCreditLinks(string $id): array
+    {
+        $original = $this->pellReceipts[$id] ?? null;
+        if ($original === null) {
+            return [];
+        }
+        $returned = 0;
+        foreach ($this->pellCashReceipts as $receipt) {
+            if ($receipt->facts['kind'] !== 'return_program') {
+                continue;
+            }
+            foreach ($receipt->facts['credit_allocations'] as $r) {
+                if (\Domain\Aid\ValueObject\PellReceipt::forAction(new EntityId($r['id']))->value === $id) {
+                    $returned += $r['amount_minor'];
+                }
+            }
+        }
+        return ['pell_award_id' => $original->facts['award_id'], 'pell_returned_minor' => $returned];
     }
 
     public function post(
@@ -347,7 +402,27 @@ final class StudentAccount extends EventSourcedAggregate
         ?\Domain\Finance\ValueObject\GatewayReceipt $gatewayReceipt = null,
         ?\Domain\Tuition\ValueObject\InvoiceCharge $invoiceCharge = null,
         ?\Domain\Aid\ValueObject\AidReceipt $aidReceipt = null,
+        ?\Domain\Aid\ValueObject\PellReceipt $pellReceipt = null,
+        ?\Domain\Aid\ValueObject\PellCashReceipt $pellCashReceipt = null,
     ): void {
+        if (
+            $pellCashReceipt !== null && ($type !== $pellCashReceipt->type() || $staffRecorded ||
+            $pellReceipt !== null || $aidReceipt !== null || $gatewayReceipt !== null || $paymentDetails !== null ||
+            $allocation !== null || $registrationPrice !== null || $invoiceCharge !== null || $chargeSource !== null ||
+            $pellCashReceipt->operation()->value !== $operationId->value)
+        ) {
+            throw new DomainException(trans('Retain the exact actual recipient cash source.'));
+        }
+        if (
+            $pellReceipt !== null && ($type !== EntryType::Payment || $staffRecorded || $aidReceipt !== null ||
+            $gatewayReceipt !== null || $paymentDetails !== null || $allocation !== null ||
+            $registrationPrice !== null || $invoiceCharge !== null || $chargeSource !== null ||
+            $pellReceipt->operation()->value !== $operationId->value ||
+            $pellReceipt->facts['account_id'] !== (string) $this->aggregateId() ||
+            $pellReceipt->facts['minor'] !== $amount->minor || $pellReceipt->facts['currency'] !== $amount->currency)
+        ) {
+            throw new DomainException(trans('Retain the exact approved Pell account-credit source.'));
+        }
         if (
             $aidReceipt !== null && ($type !== EntryType::Payment || $staffRecorded || $gatewayReceipt !== null ||
             $paymentDetails !== null || $aidReceipt->operation()->value !== $operationId->value ||
@@ -408,6 +483,8 @@ final class StudentAccount extends EventSourcedAggregate
             if (
                 $this->operations[$operationId->value] !== $entry ||
                 ($this->aidReceipts[$operationId->value] ?? null)?->facts !== $aidReceipt?->facts ||
+                ($this->pellReceipts[$operationId->value] ?? null)?->facts !== $pellReceipt?->facts ||
+                ($this->pellCashReceipts[$operationId->value] ?? null)?->facts !== $pellCashReceipt?->facts ||
                 ($this->invoiceCharges[$operationId->value] ?? null)?->values() !== $invoiceCharge?->values() ||
                 ($this->gatewayReceipts[$operationId->value] ?? null)?->values() !== $gatewayReceipt?->values() ||
                 ($this->openingPaymentDetails[$operationId->value] ?? null)?->values() !==
@@ -424,7 +501,7 @@ final class StudentAccount extends EventSourcedAggregate
         if ($reviewHash !== null && (!$staffRecorded || preg_match('/^[a-f0-9]{64}$/D', $reviewHash) !== 1)) {
             throw new DomainException("A reviewed staff posting requires a valid instruction hash.");
         }
-        $this->postingBalance($type, $amount, $allocation);
+        $this->postingBalance($type, $amount, $allocation, $pellCashReceipt);
         $this->recordThat(
             AccountEntryWasPosted::occur(
                 $this->aggregateId(),
@@ -441,13 +518,19 @@ final class StudentAccount extends EventSourcedAggregate
                     ($chargeSource === null ? [] : ['charge_source' => $chargeSource->value]) +
                     ($gatewayReceipt === null ? [] : ['gateway_receipt' => $gatewayReceipt->values()]) +
                     ($invoiceCharge === null ? [] : ['invoice_charge' => $invoiceCharge->values()]) +
-                    ($aidReceipt === null ? [] : ['aid_receipt' => $aidReceipt->facts]),
+                    ($aidReceipt === null ? [] : ['aid_receipt' => $aidReceipt->facts]) +
+                    ($pellReceipt === null ? [] : ['pell_receipt' => $pellReceipt->facts]) +
+                    ($pellCashReceipt === null ? [] : ['pell_cash_receipt' => $pellCashReceipt->facts]),
             ),
         );
     }
 
-    public function postingBalance(EntryType $type, Money $amount, ?RefundAllocation $allocation = null): Money
-    {
+    public function postingBalance(
+        EntryType $type,
+        Money $amount,
+        ?RefundAllocation $allocation = null,
+        ?\Domain\Aid\ValueObject\PellCashReceipt $pellCashReceipt = null,
+    ): Money {
         $this->assertBankReturnsPosted();
         if ($type === EntryType::ChargeCredit) {
             throw new DomainException("A charge credit requires its original charge and a reviewed instruction.");
@@ -455,17 +538,56 @@ final class StudentAccount extends EventSourcedAggregate
         if ($amount->minor <= 0 || $amount->currency !== $this->balance->currency) {
             throw new DomainException("A positive amount in the account currency is required.");
         }
-        if ($type === EntryType::Refund && $amount->minor > -$this->balance->minor) {
+        if (
+            $pellCashReceipt !== null && ($type !== $pellCashReceipt->type() || $allocation !== null ||
+            $pellCashReceipt->facts['account_id'] !== (string) $this->aggregateId() ||
+            $pellCashReceipt->facts['minor'] !== $amount->minor ||
+            $pellCashReceipt->facts['currency'] !== $amount->currency)
+        ) {
+            throw new DomainException(trans('Retain the exact protected recipient cash amount and account.'));
+        }
+        if ($pellCashReceipt !== null && in_array($pellCashReceipt->facts['kind'], ['restore', 'void_check'], true)) {
+            $source = \Domain\Aid\ValueObject\PellCashPaymentRules::operation(
+                new EntityId($pellCashReceipt->facts['payment_id'])
+            )->value;
+            $original = $this->pellCashReceipts[$source] ?? null;
+            $returned = $this->cashLinks($source)['returned_minor'] ?? 0;
+            if (
+                $original === null || $original->facts['kind'] !== 'pay' ||
+                $original->facts['award_id'] !== $pellCashReceipt->facts['award_id'] ||
+                $original->facts['source_id'] !== $pellCashReceipt->facts['source_id'] ||
+                $returned + $amount->minor > $original->facts['minor']
+            ) {
+                throw new DomainException(trans('Restore only the genuine outstanding original recipient payment.'));
+            }
+        }
+        if ($pellCashReceipt?->facts['kind'] === 'return_program') {
+            foreach ($pellCashReceipt->facts['credit_allocations'] as $row) {
+                $id = \Domain\Aid\ValueObject\PellReceipt::forAction(new EntityId($row['id']))->value;
+                $original = $this->pellReceipts[$id] ?? null;
+                if (
+                    $original === null || $original->facts['award_id'] !== $pellCashReceipt->facts['award_id'] ||
+                    $original->facts['source_id'] !== $pellCashReceipt->facts['source_id'] ||
+                    $original->facts['minor'] !== $row['original_minor'] ||
+                    $original->facts['counterpart'] !== $row['counterpart'] ||
+                    $this->pellCreditLinks($id)['pell_returned_minor'] + $row['amount_minor'] >
+                        $row['original_minor']
+                ) {
+                    throw new DomainException(trans('Reduce only the remaining genuine protected Pell credit.'));
+                }
+            }
+        }
+        if ($pellCashReceipt === null && $type === EntryType::Refund && $amount->minor > -$this->balance->minor) {
             throw new DomainException("A refund cannot exceed available credit.");
         }
         if (
-            $type === EntryType::Refund && $allocation === null && array_any(
-                array_keys($this->aidReceipts),
+            $pellCashReceipt === null && $type === EntryType::Refund && $allocation === null && array_any(
+                [...array_keys($this->aidReceipts), ...array_keys($this->pellReceipts)],
                 fn(string $id): bool => !isset($this->reversedOperations[$id])
             )
         ) {
             throw new DomainException(trans(
-                'Allocate refunds to non-aid receipts; return institutional aid through its package.'
+                'Allocate ordinary refunds to non-aid receipts; resolve aid through its protected award workflow.'
             ));
         }
         if ($allocation !== null) {
@@ -546,7 +668,8 @@ final class StudentAccount extends EventSourcedAggregate
             "linked_refund_minor" => $totals["minor"],
             "linked_refund_count" => $totals["count"],
             "remaining_refundable_minor" =>
-                $current !== $payment->value || isset($this->aidReceipts[$payment->value])
+                $current !== $payment->value || isset($this->aidReceipts[$payment->value]) ||
+                    isset($this->pellReceipts[$payment->value]) || isset($this->pellCashReceipts[$payment->value])
                     ? 0 : max(0, $received - $totals["minor"]),
         ];
     }
@@ -613,6 +736,11 @@ final class StudentAccount extends EventSourcedAggregate
         foreach ($allocation->values() as $payment) {
             $id = $payment["payment_operation_id"];
             $entry = $this->operations[$id] ?? null;
+            if (isset($this->pellReceipts[$id]) || isset($this->pellCashReceipts[$id])) {
+                throw new DomainException(trans(
+                    'Resolve Pell cash or program returns through its protected award workflow.'
+                ));
+            }
             if (isset($this->aidReceipts[$id])) {
                 throw new DomainException(trans(
                     'Return institutional aid through its original package.'
@@ -682,6 +810,11 @@ final class StudentAccount extends EventSourcedAggregate
 
     public function reversalBalance(EntityId $operation, bool $aidReturn = false): Money
     {
+        if (isset($this->pellReceipts[$operation->value]) || isset($this->pellCashReceipts[$operation->value])) {
+            throw new DomainException(trans(
+                'Resolve Pell corrections and returns through its protected award workflow.'
+            ));
+        }
         $this->assertBankReturnsPosted($operation);
         if (isset($this->aidReceipts[$operation->value]) && !$aidReturn) {
             throw new DomainException(trans(
@@ -1078,6 +1211,24 @@ final class StudentAccount extends EventSourcedAggregate
 
     public function paymentDetails(EntityId $entry): ?PaymentDetails
     {
+        if (($this->pellCashReceipts[$entry->value] ?? null)?->facts['kind'] === 'void_check') {
+            return new PaymentDetails(
+                \Domain\Finance\Enum\PaymentMethod::Other,
+                'PELL.CHECK.VOID.' . $this->pellCashReceipts[$entry->value]->facts['movement_id']
+            );
+        }
+        if (($this->pellCashReceipts[$entry->value] ?? null)?->facts['kind'] === 'return_program') {
+            return new PaymentDetails(
+                \Domain\Finance\Enum\PaymentMethod::BankTransfer,
+                'PELL.RETURN.' . $this->pellCashReceipts[$entry->value]->facts['movement_id']
+            );
+        }
+        if (isset($this->pellReceipts[$entry->value])) {
+            return new PaymentDetails(
+                \Domain\Finance\Enum\PaymentMethod::Grant,
+                'PELL.' . $this->pellReceipts[$entry->value]->facts['award_id']
+            );
+        }
         if (isset($this->aidReceipts[$entry->value])) {
             return new PaymentDetails(
                 \Domain\Finance\Enum\PaymentMethod::Grant,
@@ -1316,6 +1467,38 @@ final class StudentAccount extends EventSourcedAggregate
     protected function whenAccountEntryWasPosted(AccountEntryWasPosted $event): void
     {
         $payload = $event->payload();
+        if (isset($event->metadata()['pell_cash_receipt'])) {
+            $receipt = new \Domain\Aid\ValueObject\PellCashReceipt($event->metadata()['pell_cash_receipt']);
+            if (
+                $payload['type'] !== $receipt->type()->value || ($event->metadata()['staff_recorded'] ?? false) ||
+                isset($event->metadata()['pell_receipt']) || isset($event->metadata()['aid_receipt']) ||
+                isset($event->metadata()['gateway_receipt']) || isset($event->metadata()['payment_details']) ||
+                isset($event->metadata()['invoice_charge']) || isset($event->metadata()['refund_allocations']) ||
+                $receipt->operation()->value !== $payload['operation_id']
+            ) {
+                throw new DomainException(trans('The cash source does not match its protected account payment.'));
+            }
+            $this->postingBalance(
+                $receipt->type(),
+                new Money($payload['minor'], $payload['currency']),
+                pellCashReceipt: $receipt
+            );
+            $this->pellCashReceipts[$payload['operation_id']] = $receipt;
+        }
+        if (isset($event->metadata()['pell_receipt'])) {
+            $receipt = new \Domain\Aid\ValueObject\PellReceipt($event->metadata()['pell_receipt']);
+            if (
+                $payload['type'] !== 'payment' || ($event->metadata()['staff_recorded'] ?? false) ||
+                isset($event->metadata()['aid_receipt']) || isset($event->metadata()['gateway_receipt']) ||
+                isset($event->metadata()['payment_details']) || isset($event->metadata()['invoice_charge']) ||
+                $receipt->operation()->value !== $payload['operation_id'] ||
+                $receipt->facts['account_id'] !== (string) $this->aggregateId() ||
+                $receipt->facts['minor'] !== $payload['minor'] || $receipt->facts['currency'] !== $payload['currency']
+            ) {
+                throw new DomainException(trans('The Pell source does not match its actual account credit.'));
+            }
+            $this->pellReceipts[$payload['operation_id']] = $receipt;
+        }
         if (isset($event->metadata()['aid_receipt'])) {
             $receipt = new \Domain\Aid\ValueObject\AidReceipt($event->metadata()['aid_receipt']);
             if (

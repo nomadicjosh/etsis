@@ -93,9 +93,105 @@ window.createAidEligibility = function (ui) {
                 text(`${L.pell_cost_year_weeks}: ${c.year_weeks}`), text(`${L.pell_cost_period_weeks}: ${c.period_weeks}`),
                 ...Object.entries(c.costs).map(([key, minor]) => text(`${L.cost_components[key]}: ${usd(minor)}`)),
                 text(`${L.pell_cost_source}: ${usd(result.source_total_minor)}`),
-                text(`${L.pell_cost_multiplier}: ${result.multiplier_numerator}/${result.multiplier_denominator}`),
+                text(`${L.pell_cost_method}: ${L[c.method]}`),
+                ...(result.groups ? Object.entries(result.groups).map(([basis, group]) =>
+                    card(L[`pell_separate_${basis}`], text(group.components.map(key => L.cost_components[key]).join(', ')),
+                        text(`${L.pell_cost_source}: ${usd(group.source_total_minor)}`),
+                        text(`${L.pell_cost_multiplier}: ${group.multiplier_numerator}/${group.multiplier_denominator}`),
+                        text(`${L.pell_cost_exact}: ${group.annual_numerator}/${group.annual_denominator}`)))
+                    : [text(`${L.pell_cost_multiplier}: ${result.multiplier_numerator}/${result.multiplier_denominator}`)]),
                 text(`${L.pell_cost_exact}: ${result.annual_numerator}/${result.annual_denominator}`),
-                text(`${L.rule_edition}: ${c.edition}`), text(`${L.pell_cost_reference}: ${c.reference}`)] : []));
+                ...(c.less_half ? [lessHalfDetails(c)] : []),
+                text(`${L.rule_edition}: ${c.edition}`), text(`${L.pell_cost_rules_on}: ${c.rules_reviewed_on}`),
+                node('details', { class: 'mb-3' }, node('summary', {}, L.pell_cost_rules_sources),
+                    ...(c.references || []).map(url => node('p', { class: 'text-break' }, node('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, url)))),
+                text(`${L.pell_cost_reference}: ${c.reference}`)] : []));
+    }
+    function separateCostEditor(parent, saved, values, rules) {
+        if (!rules.methods.includes('separate_hours_weeks')) return () => {};
+        const panel = node('fieldset', { class: 'border rounded p-3 mb-3', style: 'min-width: 0' });
+        panel.append(node('legend', { class: 'float-none w-auto h6 px-1 text-break' }, L.separate_hours_weeks),
+            text(L.pell_separate_help), text(L.pell_separate_components));
+        parent.append(panel);
+        values.pell_separate_licensing = select(panel, L.pell_separate_licensing,
+            ['hours', 'weeks'].map(value => ({ value, label: L[`pell_separate_${value}`] })), saved?.licensing_basis || '');
+        values.pell_separate_qualified = checkbox(panel, L.pell_separate_qualified);
+        values.pell_separate_qualified.required = true;
+        const refresh = () => {
+            panel.hidden = !values.include_pell.checked || !values.include_pell_costs.checked ||
+                values.pell_cost_method.value !== 'separate_hours_weeks';
+            values.pell_separate_qualified.disabled = panel.hidden;
+            values.pell_separate_licensing.disabled = panel.hidden || !Number(values.pell_cost_licensing.value);
+            values.pell_separate_licensing.required = !values.pell_separate_licensing.disabled;
+        };
+        for (const control of [values.pell_cost_method, values.pell_cost_scope, values.pell_cost_calendar, values.pell_cost_reference,
+            values.pell_separate_licensing, ...Object.keys(L.cost_components).map(key => values[`pell_cost_${key}`]),
+            ...['year_hours', 'period_hours', 'year_weeks', 'period_weeks'].map(key => values[`pell_cost_${key}`])]) {
+            const changed = () => { values.pell_separate_qualified.checked = false; refresh(); };
+            control.addEventListener('input', changed); control.addEventListener('change', changed);
+        }
+        refresh();
+        return refresh;
+    }
+    function semesterPeriods(thirds) {
+        const whole = Math.floor(thirds / 3), fraction = ['', '⅓', '⅔'][thirds % 3];
+        return `${whole || !fraction ? whole : ''}${whole && fraction ? ' ' : ''}${fraction}`;
+    }
+    function lessHalfDetails(cost) {
+        const history = cost.less_half.history, result = cost.result.housing_food;
+        if (!history) return card(L.pell_lth_title, text(L.pell_lth_excluded));
+        return card(L.pell_lth_title,
+            text(`${L.pell_lth_observed_on}: ${history.observed_on}`),
+            text(`${L.pell_lth_total_equivalent}: ${semesterPeriods(result.total_after_thirds)} / 3`),
+            text(`${L.pell_lth_consecutive_equivalent}: ${semesterPeriods(result.consecutive_after_thirds)} / 2`),
+            text(`${L.pell_lth_known_prior}: ${semesterPeriods(result.known_prior_thirds)}`),
+            text(`${L.pell_lth_future}: ${semesterPeriods(result.future_reserved_thirds)}`),
+            text(`${L.pell_lth_reference}: ${history.reference}`),
+            node('details', {}, node('summary', {}, L.pell_lth_sources),
+                ...history.institution.map(source => text(`${source.starts_on} – ${source.ends_on} · ${L.version} ${source.version} · ${semesterPeriods(source.claimed_thirds)}`))));
+    }
+    function lessHalfEditor(section, saved, values, rules) {
+        if (!rules.scopes.includes('ordinary_less_than_half_time')) return () => {};
+        const panel = node('fieldset', { class: 'border rounded p-3 mb-3', style: 'min-width: 0' }), historyBox = node('div');
+        section.append(panel);
+        panel.append(node('legend', { class: 'float-none w-auto h6 text-break' }, L.pell_lth_title), text(L.pell_lth_help));
+        values.pell_lth_include_living = checkbox(panel, L.pell_lth_include_living, Boolean(saved?.include_living));
+        panel.append(historyBox);
+        const history = saved?.history;
+        const counts = thirds => {
+            if (thirds == null) return ['', ''];
+            for (let semesters = Math.floor(thirds / 3); semesters >= 0; --semesters) {
+                if ((thirds - semesters * 3) % 2 === 0) return [String(semesters), String((thirds - semesters * 3) / 2)];
+            }
+            return ['', ''];
+        };
+        for (const kind of ['total', 'consecutive']) {
+            const [semesters, quarters] = counts(history?.[`prior_${kind}_thirds`]);
+            for (const [calendar, initial] of [['semesters', semesters], ['quarters', quarters]]) {
+                const control = field(historyBox, L[`pell_lth_${kind}_${calendar}`], initial, 'text', 1);
+                control.inputMode = 'numeric';
+                control.pattern = calendar === 'semesters' ? (kind === 'total' ? '[0-3]' : '[0-2]')
+                    : (kind === 'total' ? '[0-4]' : '[0-3]');
+                values[`pell_lth_${kind}_${calendar}`] = control;
+            }
+        }
+        values.pell_lth_observed_on = field(historyBox, L.pell_lth_observed_on, history?.observed_on || '', 'date');
+        values.pell_lth_reference = field(historyBox, L.pell_lth_reference, history?.reference || '', 'text', 200);
+        historyBox.append(text(L.pell_lth_history_help));
+        values.pell_lth_qualified = checkbox(historyBox, L.pell_lth_qualified);
+        values.pell_lth_qualified.required = true;
+        const refresh = () => {
+            panel.hidden = !values.include_pell.checked || !values.include_pell_costs.checked ||
+                values.pell_cost_scope.value !== 'ordinary_less_than_half_time';
+            historyBox.hidden = panel.hidden || !values.pell_lth_include_living.checked;
+            for (const control of panel.querySelectorAll('input, select')) control.disabled = panel.hidden || (historyBox.contains(control) && historyBox.hidden);
+        };
+        for (const control of [values.pell_cost_scope, values.pell_cost_calendar, values.pell_lth_include_living,
+            ...[...historyBox.querySelectorAll('input')].filter(control => control !== values.pell_lth_qualified)]) {
+            const changed = () => { values.pell_lth_qualified.checked = false; refresh(); };
+            control.addEventListener('input', changed); control.addEventListener('change', changed);
+        }
+        return refresh;
     }
     function scheduledSource(source) {
         if (!source) return alert(L.scheduled_missing, 'warning');
@@ -293,14 +389,17 @@ window.createAidEligibility = function (ui) {
             if (active && values.include_pell_payment.checked) values.remove_payment_review.checked = false;
         };
     }
-    function costEditor(parent, saved, values, savedScheduled, source, savedTerm, savedPayment, priorOptions) {
+    function costEditor(parent, saved, values, savedScheduled, source, savedTerm, savedPayment, priorOptions, rules, allowAwards) {
         values.include_pell_costs = checkbox(parent, L.include_pell_costs, Boolean(saved));
         const section = node('fieldset', { class: 'border rounded p-3 mb-3', style: 'min-width: 0' }), removal = node('div');
         parent.append(section, removal);
         values.remove_pell_costs = checkbox(removal, L.remove_pell_costs);
-        section.append(node('legend', { class: 'float-none w-auto h6 px-1' }, L.pell_cost_title), text(L.pell_cost_help), text(L.pell_cost_limits));
+        section.append(node('legend', { class: 'float-none w-auto h6 px-1' }, L.pell_cost_title), text(L.pell_cost_help), text(L.pell_cost_limits),
+            text(`${L.rule_edition}: ${rules.edition}`), text(`${L.pell_cost_rules_on}: ${rules.rules_reviewed_on}`));
         values.pell_cost_scope = select(section, L.pell_cost_scope,
-            [{ value: 'ordinary_at_least_half_time', label: L.ordinary_at_least_half_time }], saved?.scope || '');
+            rules.scopes.map(value => ({ value, label: L[value] })), saved?.scope || '');
+        values.pell_cost_method = select(section, L.pell_cost_method,
+            rules.methods.map(value => ({ value, label: L[value] })), saved?.method || 'total_lesser_fraction');
         values.pell_cost_calendar = select(section, L.pell_cost_calendar,
             ['semester', 'quarter'].map(value => ({ value, label: L[value] })), saved?.calendar || '');
         for (const key of ['year_hours', 'period_hours', 'year_weeks', 'period_weeks']) {
@@ -316,21 +415,39 @@ window.createAidEligibility = function (ui) {
             c.inputMode = 'decimal'; c.pattern = '(0|[1-9][0-9]{0,5})(\\.[0-9]{1,2})?';
             values[`pell_cost_${key}`] = c;
         }
+        const restoreLessHalf = lessHalfEditor(section, saved?.less_half, values, rules);
         values.pell_cost_reference = field(section, L.pell_cost_reference, saved?.reference || '', 'text', 200);
+        const restoreSeparate = separateCostEditor(section, saved?.separate, values, rules);
         values.pell_cost_qualified = checkbox(section, L.pell_cost_qualified); values.pell_cost_qualified.required = true;
-        section.append(text(L.scheduled_remove_costs));
-        values.include_scheduled = checkbox(section, L.include_scheduled, Boolean(savedScheduled));
-        const scheduled = node('fieldset', { class: 'border rounded p-3 mb-3', style: 'min-width: 0' }), scheduledRemoval = node('div');
-        section.append(scheduled, scheduledRemoval);
-        scheduled.append(node('legend', { class: 'float-none w-auto h6 px-1 text-break' }, L.scheduled_title),
-            text(L.scheduled_boundary), scheduledSource(source));
-        values.scheduled_qualified = checkbox(scheduled, L.scheduled_qualified);
-        values.scheduled_qualified.required = true;
-        values.remove_scheduled = checkbox(scheduledRemoval, L.remove_scheduled);
-        section.append(text(L.pell_term_remove_scheduled));
-        const restoreTerm = termEditor(section, savedTerm, values);
-        section.append(text(L.pell_payment_remove_term));
-        const restorePayment = paymentEditor(section, savedPayment, values, priorOptions);
+        let restoreAwards = () => {};
+        if (allowAwards) {
+            section.append(text(L.scheduled_remove_costs));
+            values.include_scheduled = checkbox(section, L.include_scheduled, Boolean(savedScheduled));
+            const scheduled = node('fieldset', { class: 'border rounded p-3 mb-3', style: 'min-width: 0' }), scheduledRemoval = node('div');
+            section.append(scheduled, scheduledRemoval);
+            scheduled.append(node('legend', { class: 'float-none w-auto h6 px-1 text-break' }, L.scheduled_title),
+                text(L.scheduled_boundary), scheduledSource(source));
+            values.scheduled_qualified = checkbox(scheduled, L.scheduled_qualified);
+            values.scheduled_qualified.required = true;
+            values.remove_scheduled = checkbox(scheduledRemoval, L.remove_scheduled);
+            section.append(text(L.pell_term_remove_scheduled));
+            const restoreTerm = termEditor(section, savedTerm, values);
+            section.append(text(L.pell_payment_remove_term));
+            const restorePayment = paymentEditor(section, savedPayment, values, priorOptions);
+            restoreAwards = active => {
+                scheduled.hidden = !active || !values.include_scheduled.checked;
+                for (const control of scheduled.querySelectorAll('input')) control.disabled = scheduled.hidden;
+                scheduledRemoval.hidden = !active || values.include_scheduled.checked || !savedScheduled;
+                values.remove_scheduled.required = !scheduledRemoval.hidden;
+                if (active && values.include_scheduled.checked) values.remove_scheduled.checked = false;
+                restoreTerm(active && values.include_scheduled.checked);
+                restorePayment(active && values.include_scheduled.checked && values.include_pell_term.checked);
+            };
+            for (const control of [values.pell_payment_scope, values.pell_payment_annual_limit,
+                values.include_pell_payment, values.include_pell_term, values.include_scheduled]) {
+                control.addEventListener('change', () => refresh());
+            }
+        } else section.append(alert(L.calculations_pending));
         const refresh = () => {
             const active = values.include_pell.checked && values.include_pell_costs.checked;
             section.hidden = !active;
@@ -338,19 +455,10 @@ window.createAidEligibility = function (ui) {
             values.remove_pell_costs.required = !removal.hidden;
             if (active) values.remove_pell_costs.checked = false;
             for (const control of section.querySelectorAll('input, select')) control.disabled = !active;
-            scheduled.hidden = !active || !values.include_scheduled.checked;
-            for (const control of scheduled.querySelectorAll('input')) control.disabled = scheduled.hidden;
-            scheduledRemoval.hidden = !active || values.include_scheduled.checked || !savedScheduled;
-            values.remove_scheduled.required = !scheduledRemoval.hidden;
-            if (active && values.include_scheduled.checked) values.remove_scheduled.checked = false;
-            restoreTerm(active && values.include_scheduled.checked);
-            restorePayment(active && values.include_scheduled.checked && values.include_pell_term.checked);
+            restoreAwards(active);
+            restoreLessHalf();
+            restoreSeparate();
         };
-        values.pell_payment_scope.addEventListener('change', refresh);
-        values.pell_payment_annual_limit.addEventListener('change', refresh);
-        values.include_pell_payment.addEventListener('change', refresh);
-        values.include_pell_term.addEventListener('change', refresh);
-        values.include_scheduled.addEventListener('change', refresh);
         values.include_pell_costs.addEventListener('change', refresh); refresh();
         return refresh;
     }
@@ -363,9 +471,13 @@ window.createAidEligibility = function (ui) {
         if (!body.isConnected) return;
         const again = () => list(student, back, after);
         if (canDecide()) body.append(button(L.new, () => setup(student, again, null, r.years), 'plus-circle'));
-        if (canDecide() && canCosts()) body.append(button(L.year_recalculation, () => yearSetup(student, again, r.years), 'calendar-check'));
-        if (!ui.staff || ['sis:aid:costs:read', 'sis:finance:read'].every(p => ui.can(p))) body.append(button(L.ov_title,
-            () => ovSetup(student, again, ui.staff ? r.years : [...new Set(r.items.map(item => item.summary.year).concat([2026]))]), 'journal-text'));
+        if (canDecide() && canCosts() && r.calculation_years.length) body.append(button(L.year_recalculation,
+            () => yearSetup(student, again, r.calculation_years), 'calendar-check'));
+        if (r.calculation_years.length && (!ui.staff || ['sis:aid:costs:read', 'sis:finance:read'].every(p => ui.can(p)))) body.append(button(L.ov_title,
+            () => ovSetup(student, again, r.calculation_years), 'journal-text'));
+        if (!ui.staff || ['sis:aid:read', 'sis:aid:costs:read', 'sis:finance:read'].every(p => ui.can(p))) {
+            body.append(button(L.pa_title, () => awardSetup(student, again), 'wallet2'));
+        }
         if (!r.items.length) body.append(text(L.empty));
         for (const item of r.items) body.append(summary(item.summary), button(L.view, () => show(item.id, student, again), 'eye'));
         if (r.next_after) body.append(button(L.next, () => list(student, back, r.next_after), 'chevron-right'));
@@ -417,6 +529,175 @@ window.createAidEligibility = function (ui) {
         control.value = value;
         parent.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label text-break' }, label), control));
         return control;
+    }
+    const awardBase = `${ui.staff ? '/sis' : '/portal/api'}/pell-awards/`;
+    const awardCall = (body, path, method = 'GET', data) => call(body, path, method, data, awardBase);
+    function openAward(back) {
+        const body = ui.open(L.pa_title);
+        body.append(button(L.back_list, back, 'arrow-left'), alert(L.pa_help));
+        return body;
+    }
+    function awardSummary(d) {
+        if (!d) return alert(L.pa_empty);
+        return card(L.pa_title, text(L[`pa_${d.status}`]), text(`${L.year}: ${d.year}–${String(d.year + 1).slice(-2)}`),
+            text(`${L.action_on}: ${d.action_on}`), text(`${L.pa_reserved}: ${usd(d.reserved_minor)}`),
+            ...(d.paid_minor > 0 ? [text(`${L.pa_paid}: ${usd(d.paid_minor)}`)] : []),
+            ...(d.revision_target_minor != null ? [text(`${L.pa_revision_target}: ${usd(d.revision_target_minor)}`),
+                text(`${L.pa_revision_effective}: ${d.revision_effective_on}`)] : []),
+            ...(d.allocation_approved_minor != null ? [text(`${L.pa_allocation_approved}: ${usd(d.allocation_approved_minor)}`),
+                text(`${L.pa_allocation_effective}: ${d.allocation_effective_on}`),
+                ...(d.allocation_periods || []).map(p => text(`${L.pa_allocation_period}: ${p.starts_on} – ${p.ends_on} · ${usd(p.approved_minor)}`))] : []),
+            ...d.periods.map(p => text(`${d.revision_target_minor != null ? `${L.pa_retained_period}: ` : ''}${p.starts_on} – ${p.ends_on} · ${usd(p.authorized_minor)}`)));
+    }
+    async function awardSetup(student, back) {
+        const body = openAward(back), form = node('form'); body.append(form);
+        const year = select(form, L.year, [{ value: '2026', label: '2026–27' }], '2026');
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.pa_load); form.append(submit);
+        form.addEventListener('submit', event => { event.preventDefault(); if (form.reportValidity()) task(() => awardView(student, Number(year.value), back), submit); });
+    }
+    async function awardView(student, year, back, version = null, before = null) {
+        const body = openAward(back), query = new URLSearchParams({ student_id: student, year });
+        if (version) query.set('version', version);
+        if (before) query.set('before', before);
+        const r = await awardCall(body, `?${query}`);
+        if (!body.isConnected) return;
+        const again = () => awardView(student, year, back), latest = r.version === r.selected_version;
+        body.append(awardSummary(r.summary), alert(L.pa_help));
+        if (!latest) body.append(alert(L.historical), button(L.back_current, again, 'arrow-left'));
+        else if (r.summary) body.append(alert(r.sources_current ? L.pa_current : L.pa_stale, r.sources_current ? 'info' : 'warning'));
+        if (ui.staff && r.definition) body.append(card(L.pa_reference, text(r.definition.reference)),
+            card(L.pa_school, text(r.definition.institution.attended_routing_id), text(r.definition.institution.participation_reference)));
+        if (ui.staff && latest && r.federal_blocked) body.append(alert(L.pa_federal_blocked, 'warning'));
+        if (ui.staff && latest && r.financial_blocked) body.append(alert(L.pa_paid_blocked, 'warning'));
+        if (ui.staff && latest && ui.federalExchanges && ui.can('sis:aid:exchange:read')) {
+            body.append(button(L.pa_exchange, () => ui.federalExchanges(student, year, again), 'file-earmark-lock'));
+        }
+        if (ui.staff && latest && ui.pellPosting && r.sources_current && r.summary?.reserved_minor > 0 && r.version < 64 &&
+            ['sis:aid:disburse', 'sis:finance:post', 'sis:finance:ledger'].every(p => ui.can(p))) {
+            body.append(button(L.pa_post, () => ui.pellPosting(student, year, again), 'cash-coin'));
+        }
+        if (ui.staff && latest && ui.pellPaidRevision && r.summary?.paid_minor > 0 && r.version < 64 &&
+            ['sis:aid:award', 'sis:finance:post'].every(p => ui.can(p))) {
+            body.append(button(L.pa_paid_revision, () => ui.pellPaidRevision(student, year, again), 'journal-check'));
+        }
+        if (ui.staff && latest && ui.pellPaidAllocation && r.summary?.revision_target_minor != null && r.version < 64 &&
+            ['sis:aid:award', 'sis:finance:post'].every(p => ui.can(p))) {
+            body.append(button(L.pa_paid_allocation, () => ui.pellPaidAllocation(student, year, again), 'journal-check'));
+        }
+        if (ui.staff && latest && ui.pellCash && r.summary?.paid_minor > 0 &&
+            ['sis:aid:disburse', 'sis:finance:post', 'sis:finance:ledger'].every(p => ui.can(p))) {
+            body.append(button(L.pa_cash, () => ui.pellCash(student, year, again), 'cash-stack'));
+        }
+        if (!ui.staff && latest && r.summary?.paid_minor > 0) {
+            const cash = await call(body, `?${new URLSearchParams({ student_id: student, year })}`, 'GET', undefined, '/portal/api/pell-cash/');
+            if (!body.isConnected) return;
+            if (cash.version !== r.version) {
+                body.append(alert(L.pa_cash_changed, 'warning'), button(L.pa_cash_reload, again, 'arrow-clockwise')); return;
+            }
+            if (cash.program_reduced_minor > 0) body.append(text(`${L.pa_cash_program_reduced}: ${usd(cash.program_reduced_minor)}`),
+                text(`${L.pa_cash_program_net}: ${usd(cash.net_pell_minor)}`));
+            body.append(card(L.pa_cash, text(L.pa_cash_help), ...cash.items.map(p => card(L[`pa_cash_${p.status}`],
+                ...(p.is_reissue ? [text(L.pa_cash_reissue_record)] : []),
+                text(usd(p.amount_minor)), text(`${L.pa_cash_issued_on}: ${p.issued_on}`),
+                ...(p.received_on ? [text(`${L.pa_cash_received_on}: ${p.received_on}`)] : []),
+                ...(p.voided_minor > 0 ? [text(`${L.pa_cash_voided}: ${usd(p.voided_minor)}`),
+                    text(`${L.pa_cash_unclaimed_on}: ${p.unclaimed_on}`), text(`${L.pa_cash_voided_on}: ${p.voided_on}`)] : []),
+                ...(p.restored_minor > 0 ? [text(`${L.pa_cash_restored}: ${usd(p.restored_minor)}`)] : []),
+                ...(p.reissued_minor > 0 ? [text(`${L.pa_cash_reissued_amount}: ${usd(p.reissued_minor)}`)] : []),
+                ...(p.program_returns || []).flatMap(a => [text(`${L.pa_cash_program_reduced}: ${usd(a.amount_minor)}`),
+                    ...(a.cod_reconciled_on ? [text(`${L.pa_cash_cod_on}: ${a.cod_reconciled_on}`)] : []),
+                    text(`${L.pa_cash_program_on}: ${a.on}`),
+                    text(a.settled_on ? `${L.pa_cash_program_settled_on}: ${a.settled_on}` : L.pa_cash_program_unknown),
+                    ...['current_attempt_minor', 'settled_minor', 'failed_unrecovered_minor', 'held_minor']
+                        .map(key => text(`${L[`pa_bank_${key}`]}: ${usd(a.bank[key])}`)),
+                    text(a.cod_reconciliation_current === true ? L.pa_cash_cod_current
+                        : a.cod_reconciliation_current === false ? L.pa_cash_cod_stale : L.pa_cash_program_pending)])))));
+        }
+        if (ui.staff && latest && !r.federal_blocked && !r.financial_blocked && ui.can('sis:aid:award') && r.version < 64) {
+            body.append(button(L.pa_authorize, async () => {
+                const context = await awardCall(body, `context/?${new URLSearchParams({ student_id: student, year })}`);
+                if (body.isConnected) {
+                    if (context.institution_ready !== true) body.append(alert(L.pa_not_configured, 'warning'));
+                    else awardEditor(student, year, again, context);
+                }
+            }, 'clipboard-check'));
+            if (r.summary?.status === 'authorized') body.append(button(L.pa_cancel, () => awardEditor(student, year, again, r, true), 'x-circle'));
+        }
+        for (const h of r.history) body.append(awardSummary(h.summary),
+            ...(ui.staff && h.reason ? [text(h.reason)] : []),
+            button(`${L.view_version} ${h.version}`, () => awardView(student, year, back, h.version), 'clock-history'));
+        if (r.next_before) body.append(button(L.next, () => awardView(student, year, back, version, r.next_before), 'chevron-right'));
+    }
+    function awardEditor(student, year, back, context, cancelled = false) {
+        const body = openAward(back), form = node('form'); body.append(alert(cancelled ? L.pa_cancel_help : L.pa_authorize_help), form);
+        const rows = [], values = {}, original = context.definition?.periods || [];
+        if (!cancelled) {
+            for (const item of context.items) {
+                const section = node('fieldset', { class: 'border rounded p-3 mb-3' });
+                section.append(node('legend', { class: 'float-none w-auto px-1 fs-6 text-break' }, `${item.summary.program.code} · ${item.summary.period.code}`));
+                form.append(section);
+                section.append(text(`${item.summary.period.starts_on} – ${item.summary.period.ends_on}`),
+                    text(`${L.pa_ceiling}: ${item.additional_minor == null ? L.unknown : usd(item.additional_minor)}`));
+                if (!item.eligible) { section.append(alert(L.pa_refresh, 'warning')); continue; }
+                const saved = original.find(p => p.source.id === item.id), selected = checkbox(section, L.pa_include, Boolean(saved));
+                const amount = field(section, L.pa_amount, ((saved?.amount_minor ?? item.additional_minor) / 100).toFixed(2), 'text', 12);
+                amount.inputMode = 'decimal'; amount.disabled = !selected.checked;
+                selected.addEventListener('change', () => { amount.disabled = !selected.checked; });
+                rows.push({ item, selected, amount });
+            }
+            values.reference = field(form, L.pa_reference, context.definition?.reference || '', 'text', 200);
+        } else form.append(awardSummary(context.summary));
+        const reason = field(form, L.reason, '', 'textarea');
+        for (const key of cancelled ? ['qualified'] : ['scope_qualified', 'funding_qualified', 'duplicate_qualified', 'qualified']) {
+            values[key] = checkbox(form, cancelled ? L.pa_cancel_qualified : L[`pa_${key}`]); values[key].required = true;
+        }
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary mb-3' }, L.pa_review); form.append(submit);
+        const review = node('div', { 'aria-live': 'polite', tabIndex: -1 }); body.append(review);
+        let generation = 0;
+        const invalidate = event => {
+            ++generation; review.replaceChildren();
+            if (!Object.values(values).filter(c => c.type === 'checkbox').includes(event?.target)) {
+                Object.values(values).filter(c => c.type === 'checkbox').forEach(c => { c.checked = false; });
+            }
+        };
+        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
+        form.addEventListener('submit', event => {
+            event.preventDefault(); if (!form.reportValidity()) return;
+            task(async () => {
+                const current = ++generation, draft = { student_id: student, year, version: context.version,
+                    kind: cancelled ? 'cancel' : 'authorize', reason: reason.value };
+                if (!cancelled) {
+                    const periods = rows.filter(row => row.selected.checked).map(row => ({ id: row.item.id,
+                        version: row.item.version, amount_minor: minor(row.amount.value) }));
+                    if (!periods.length || periods.length > 6) throw new Error(L.pa_select_error);
+                    draft.periods = JSON.stringify(periods);
+                }
+                for (const [key, control] of Object.entries(values)) draft[key] = control.type === 'checkbox' ? control.checked : control.value;
+                review.replaceChildren(); const result = await awardCall(body, 'review/', 'POST', draft);
+                if (!body.isConnected || generation !== current) return;
+                const d = result.proposal.definition, payload = { ...draft, operation_id: result.operation_id, review_token: result.review_token };
+                const freeze = disabled => { for (const control of form.elements) control.disabled = disabled; };
+                const confirm = async () => {
+                    if (current !== generation) return;
+                    freeze(true);
+                    try { await awardCall(body, 'confirm/', 'POST', payload); if (body.isConnected) await awardView(student, year, back); }
+                    catch (error) {
+                        if (body.isConnected && generation === current && ![401, 403].includes(error.status)) {
+                            if (!error.status || error.status >= 500) review.replaceChildren(alert(L.uncertain, 'warning'),
+                                button(L.retry, confirm, 'arrow-clockwise'), button(L.check_saved, () => awardView(student, year, back), 'eye'));
+                            else { freeze(false); rows.forEach(row => { row.amount.disabled = !row.selected.checked; }); invalidate(); }
+                        }
+                        throw error;
+                    }
+                };
+                review.replaceChildren(alert(L.confirm_help), awardSummary({ year: d.year, action_on: d.action_on,
+                    status: d.cancelled ? 'cancelled' : 'authorized', reserved_minor: d.cancelled ? 0 : d.total_minor,
+                    periods: d.periods.map(p => ({ starts_on: p.source.starts_on, ends_on: p.source.ends_on, authorized_minor: p.amount_minor })) }),
+                    card(L.reason, text(draft.reason)), button(L.pa_confirm, confirm, 'check2-circle'),
+                    button(L.revise_draft, () => { invalidate(); freeze(false); rows.forEach(row => { row.amount.disabled = !row.selected.checked; }); submit.focus(); }, 'pencil'));
+                review.focus();
+            }, submit);
+        });
     }
     const ovBase = `${ui.staff ? '/sis' : '/portal/api'}/pell-overpayments/`;
     const ovCall = (body, path = '', method = 'GET', data) => call(body, path, method, data, ovBase);
@@ -1004,6 +1285,7 @@ window.createAidEligibility = function (ui) {
         body.append(form);
         const d = old?.definition;
         const year = select(form, L.year, years.map(y => ({ value: String(y), label: `${y}–${String(y + 1).slice(-2)}` })), String(d?.year || years[0]));
+        year.disabled = true;
         const controls = {};
         const choices = async (kind, label, selected, describe) => {
             const group = node('div'), control = select(group, label, [], selected || ''); form.append(group);
@@ -1025,7 +1307,9 @@ window.createAidEligibility = function (ui) {
         controls.source = await choices('isir', L.isir, d?.sources.isir.id, p => `${p.year} · ${L.source_isir} ${p.number} · ${L[p.disposition]}`);
         if (!body.isConnected) return;
         // A correction retains its pursuit/year/term; its current matched ISIR may change.
-        year.disabled = true;
+        year.disabled = Boolean(d);
+        if (!d) year.addEventListener('change', () => task(() => setup(student, back, null,
+            [Number(year.value), ...years.filter(value => value !== Number(year.value))])));
         if (d) { controls.pursuit.disabled = true; controls.period.disabled = true; }
         const submit = node('button', { type: 'submit', class: 'btn btn-primary align-self-start' }, L.load);
         const result = node('div', { class: 'mt-3', 'aria-live': 'polite' }); form.append(submit); body.append(result);
@@ -1124,7 +1408,11 @@ window.createAidEligibility = function (ui) {
                         ['follow_up', 'clear'].map(value => ({ value, label: L[`pell_${value}`] })), saved?.outcome || 'follow_up');
                     values.pell_qualified = checkbox(pellBox, L.pell_qualified);
                     values.pell_qualified.required = true;
-                    if (canCosts()) restoreCosts = costEditor(pellBox, saved?.cost_review, values, saved?.scheduled_review, context.scheduled_source, saved?.term_review, saved?.payment_review, priorOptions);
+                    if (canCosts() && context.capabilities.cost_review_available) {
+                        restoreCosts = costEditor(pellBox, saved?.cost_review, values, saved?.scheduled_review,
+                            context.scheduled_source, saved?.term_review, saved?.payment_review, priorOptions,
+                            context.cost_rules, context.capabilities.calculations_available);
+                    } else if (canCosts()) pellBox.append(alert(L.calculations_pending));
                 }
                 // Disabled hidden controls cannot block native form validation.
                 for (const control of pellBox.querySelectorAll('input, select')) {
@@ -1151,7 +1439,7 @@ window.createAidEligibility = function (ui) {
         const invalidate = event => {
             ++generation; review.replaceChildren();
             if (recalculation && event?.target !== values.qualified) values.qualified.checked = false;
-            if (![values.qualified, values.pell_qualified, values.pell_cost_qualified, values.scheduled_qualified, values.pell_term_qualified, values.pell_payment_qualified].includes(event?.target)) {
+            if (![values.qualified, values.pell_qualified, values.pell_cost_qualified, values.pell_lth_qualified, values.pell_separate_qualified, values.scheduled_qualified, values.pell_term_qualified, values.pell_payment_qualified].includes(event?.target)) {
                 if (values.pell_qualified) values.pell_qualified.checked = false;
                 if (values.pell_cost_qualified) values.pell_cost_qualified.checked = false;
                 if (values.scheduled_qualified) values.scheduled_qualified.checked = false;
@@ -1166,7 +1454,7 @@ window.createAidEligibility = function (ui) {
                 const current = ++generation, draft = { id: voided || recalculation ? old.id : context.id,
                     version: voided || recalculation ? old.version : context.version, student_id: student,
                     kind: recalculation ? 'recalculate_pell' : voided ? 'void' : 'review' };
-                for (const [key, control] of Object.entries(values)) draft[key] = control.type === 'checkbox' ? control.checked : (control.value === '' ? null : control.value);
+                for (const [key, control] of Object.entries(values)) if (!key.startsWith('pell_lth_') && !key.startsWith('pell_separate_')) draft[key] = control.type === 'checkbox' ? control.checked : (control.value === '' ? null : control.value);
                 if (!voided && !recalculation) {
                     draft.include_pell_costs = Boolean(draft.include_pell && values.include_pell_costs?.checked);
                     draft.remove_pell_costs = Boolean(draft.include_pell && values.remove_pell_costs?.checked);
@@ -1186,6 +1474,20 @@ window.createAidEligibility = function (ui) {
                     }
                     if (draft.include_pell_costs) for (const key of Object.keys(L.cost_components)) {
                         draft[`pell_cost_${key}`] = minor(values[`pell_cost_${key}`].value);
+                    }
+                    if (draft.include_pell_costs && draft.pell_cost_method === 'separate_hours_weeks') {
+                        draft.pell_separate_licensing = draft.pell_cost_licensing > 0 ? values.pell_separate_licensing.value : null;
+                        draft.pell_separate_qualified = values.pell_separate_qualified.checked;
+                    }
+                    if (draft.include_pell_costs && draft.pell_cost_scope === 'ordinary_less_than_half_time') {
+                        draft.pell_lth_include_living = values.pell_lth_include_living.checked;
+                        if (draft.pell_lth_include_living) {
+                            for (const kind of ['total', 'consecutive']) draft[`pell_lth_prior_${kind}`] =
+                                Number(values[`pell_lth_${kind}_semesters`].value) * 3 + Number(values[`pell_lth_${kind}_quarters`].value) * 2;
+                            draft.pell_lth_observed_on = values.pell_lth_observed_on.value;
+                            draft.pell_lth_reference = values.pell_lth_reference.value;
+                            draft.pell_lth_qualified = values.pell_lth_qualified.checked;
+                        }
                     }
                 }
                 if (!voided && !recalculation) Object.assign(draft, { year: context.rules.year, pursuit_id: context.sources.pursuit.assignment_id,

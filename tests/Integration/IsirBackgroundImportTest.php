@@ -194,6 +194,8 @@ final class IsirBackgroundImportTest extends TestCase
                 self::assertSame(-1500, $received['sai']);
                 if ($year === 2027) {
                     self::assertSame('2026-08-09T14:34:56-05:00', $received['processed_at']);
+                    self::assertEquals(['eligible' => 'Y', 'maximum' => '1', 'minimum' => '',
+                        'iasg' => '', 'cfh' => '', 'version' => '1.0'], $received['pell']);
                 } else {
                     self::assertArrayNotHasKey('processed_at', $received);
                 }

@@ -7,20 +7,27 @@ const id = n => String(n).padStart(26, '0');
 const pellCodes = ['pell_program', 'pell_isir', 'pell_enrollment', 'pell_costs', 'pell_lifetime', 'pell_coordination', 'pell_other'];
 const pellLabels = Object.fromEntries(pellCodes.map(code => [code, ({ pell_program: 'Pell program qualification', pell_isir: 'Pell ISIR qualification', pell_enrollment: 'Pell enrollment qualification', pell_costs: 'Pell cost qualification', pell_lifetime: 'Current COD lifetime use', pell_coordination: 'Pell coordination qualification', pell_other: 'Other Pell qualifications' })[code]]));
 const codes = ['institution_program', 'education', 'citizenship', 'identity', 'aid_history', 'certifications', 'sap_qualification', 'other_conditions'];
-async function fixture(page, owner = false, seeded = false, pellSeed = false, costSeed = false, scheduledSeed = false, termSeed = false, paymentSeed = false, priorSeed = false, recalculationSeed = false, noAwardSeed = false) {
+async function fixture(page, owner = false, seeded = false, pellSeed = false, costSeed = false, scheduledSeed = false, termSeed = false, paymentSeed = false, priorSeed = false, recalculationSeed = false, noAwardSeed = false, releaseYear = false) {
+    const year = releaseYear ? 2027 : 2026, today = releaseYear ? '2027-08-01' : '2026-12-21';
     const s = { calls: [], errors: [], record: null, uncertain: false, changed: false, late: false, sequence: 10, accepted: new Map(), priorVersion: 1, paginatePrior: false, yearRevision: 1, yearAccepted: new Map(), noAward: noAwardSeed };
     const program = { id: id(2), code: 'FICT.UG', title: 'Fictional undergraduate program' };
-    const period = { id: id(7), code: 'FICT.SPRING', starts_on: '2027-01-05', ends_on: '2027-05-20' };
+    const period = releaseYear ? { id: id(7), code: 'FICT.2728.FALL', starts_on: '2027-08-15', ends_on: '2027-12-20' }
+        : { id: id(7), code: 'FICT.SPRING', starts_on: '2027-01-05', ends_on: '2027-05-20' };
     const student = { id: id(1), primary_program_id: program.id, name: 'Alex Example', given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001', active: true };
     const labels = { institution_program: 'Eligible institution, program and regular-student enrollment', education: 'Educational qualification or documented eligible pathway',
         citizenship: 'Citizenship or eligible-noncitizen requirements', identity: 'Identity and applicable Social Security number matching',
         aid_history: 'Federal aid history and applicable restrictions', certifications: 'Required certifications and application requirements',
         sap_qualification: 'Complete federal SAP and institutional notice qualification', other_conditions: 'Other applicable general requirements and special circumstances' };
-    const context = { id: id(6), version: 0, program, period, today: '2026-12-21', rules: { year: 2026, edition: 'fictional-reviewed-edition', requirements: labels },
+    const context = { id: id(6), version: 0, program, period, today, rules: { year, edition: `fictional-reviewed-${year}-edition`, requirements: labels },
+        capabilities: { general_review_available: true, pell_review_available: true, cost_review_available: true, calculations_available: !releaseYear },
+        cost_rules: { year, edition: `fictional-reviewed-cost-${year}-edition`, rules_reviewed_on: releaseYear ? '2026-12-02' : '2026-11-30',
+            scopes: releaseYear ? ['ordinary_at_least_half_time', 'ordinary_less_than_half_time'] : ['ordinary_at_least_half_time'],
+            methods: releaseYear ? ['total_lesser_fraction', 'separate_hours_weeks'] : ['total_lesser_fraction'] },
         scheduled_source: { sai: -1500, pell: { eligible: 'Y', maximum: '1', minimum: '', iasg: '', cfh: '', version: '1' } },
-        pell_rules: { year: 2026, edition: 'fictional-pell-edition', requirements: pellLabels },
+        pell_rules: { year, edition: `fictional-pell-${year}-edition`, requirements: pellLabels },
         sources: { pursuit: { assignment_id: id(5), status: 'active' }, isir: { id: id(8), number: 1, version: 3, disposition: 'reviewed', intake_ready: true },
             sap: { outcome: 'satisfactory', version: 2, period, notice_pending: false, plan_required: false, plan_active: false } } };
+    if (releaseYear) delete context.scheduled_source;
     const summary = d => ({ ...(d.pell_review?.institutional_correction ? { pell_school_status: d.pell_review.institutional_correction.result.status, pell_school_reviewed_on: d.pell_review.institutional_correction.reviewed_on } : {}), ...(d.pell_review?.payment_reconciliation ? { pell_payment_status: d.pell_review.payment_reconciliation.result.status, pell_payment_reviewed_on: d.pell_review.payment_reconciliation.reviewed_on } : {}), ...(d.pell_review?.recalculation?.annual_outcome ? { pell_calculation_outcome: d.pell_review.recalculation.annual_outcome.result.status } : {}), ...(d.pell_review?.recalculation ? { pell_recalculated_on: d.pell_review.recalculation.reviewed_on } : {}), pell_outcome: d.pell_review?.outcome ?? null, ...Object.fromEntries(['year', 'program', 'period', 'outcome', 'reviewed_on', 'owner_message', 'voided', 'action_on'].map(k => [k, d[k]])) });
     function annualOutcome() {
         return { rules: { edition: 'fictional-annual-outcome-edition' }, result: {
@@ -63,7 +70,7 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
             } };
         }
         if (data.kind === 'void') return { ...s.record.definition, voided: true, action_on: '2026-12-21', owner_message: data.owner_message };
-        return { ...context, year: 2026, pursuit_id: id(5), reviewed_on: '2026-12-21', action_on: '2026-12-21',
+        return { ...context, year, pursuit_id: id(5), reviewed_on: today, action_on: today,
             findings: Object.fromEntries(codes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])),
             pell_review: data.include_pell ? { payment_review: data.include_pell_payment ? paymentDefinition(data) : null, term_review: data.include_pell_term ? termDefinition(data) : null, scheduled_review: data.include_scheduled ? { source: context.scheduled_source, rules: { edition: 'fictional-scheduled-edition', maximum_minor: 739500, minimum_minor: 74000 }, result: { route: 'maximum', scheduled_display_minor: 739500, coa_limited: false } } : null, cost_review: data.include_pell_costs ? costDefinition(data) : null, rules: context.pell_rules, leu_milli: Math.round(Number(data.pell_leu) * 1000), outcome: data.pell_outcome, findings: Object.fromEntries(pellCodes.map(code => [code, { status: data[`${code}_status`], reviewed_on: data[`${code}_date`] || null, reference: data[`${code}_reference`] || null }])) } : null,
             outcome: data.outcome, owner_message: data.owner_message, voided: false };
@@ -136,14 +143,35 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
     function costDefinition(data) {
         const costs = Object.fromEntries(['tuition', 'fees', 'books', 'housing', 'food', 'transportation', 'personal', 'dependent_care', 'disability', 'loan_fees', 'licensing'].map(key => [key, Number(data[`pell_cost_${key}`] || 0)]));
         const total = Object.values(costs).reduce((sum, n) => sum + n, 0);
-        return { calendar: 'semester', year_hours_milli: 24000, period_hours_milli: 12000, year_weeks: 30, period_weeks: 15,
-            costs, reference: 'FICTIONAL.PRIVATE.COST.REFERENCE', scope: 'ordinary_at_least_half_time', edition: 'fictional-reviewed-cost-edition',
-            result: { source_total_minor: total, annual_display_minor: total * 2, multiplier_numerator: '2', multiplier_denominator: '1', annual_numerator: String(total * 2), annual_denominator: '1' } };
+        const less = data.pell_cost_scope === 'ordinary_less_than_half_time';
+        const history = data.pell_lth_include_living ? { observed_on: data.pell_lth_observed_on,
+            prior_total_thirds: data.pell_lth_prior_total, prior_consecutive_thirds: data.pell_lth_prior_consecutive,
+            reference: data.pell_lth_reference, qualified: data.pell_lth_qualified, institution: [], period } : null;
+        const separate = data.pell_cost_method === 'separate_hours_weeks';
+        const groups = separate ? {
+            hours: { components: ['tuition', 'fees', 'books', 'loan_fees'], source_total_minor: 450000,
+                multiplier_numerator: '4', multiplier_denominator: '3', annual_numerator: '600000', annual_denominator: '1' },
+            weeks: { components: ['housing', 'food', 'transportation', 'personal', 'dependent_care', 'disability'], source_total_minor: 600000,
+                multiplier_numerator: '3', multiplier_denominator: '2', annual_numerator: '900000', annual_denominator: '1' }
+        } : null;
+        return { calendar: 'semester', year_hours_milli: 24000, period_hours_milli: separate ? 18000 : 12000, year_weeks: 30, period_weeks: separate ? 20 : 15,
+            costs, reference: 'FICTIONAL.PRIVATE.COST.REFERENCE', scope: data.pell_cost_scope || 'ordinary_at_least_half_time', edition: context.cost_rules.edition,
+            method: separate ? 'separate_hours_weeks' : 'total_lesser_fraction',
+            ...(separate ? { separate: { licensing_basis: data.pell_separate_licensing, qualified: data.pell_separate_qualified } } : {}),
+            ...(less ? { less_half: { include_living: Boolean(data.pell_lth_include_living), history } } : {}),
+            rules_reviewed_on: context.cost_rules.rules_reviewed_on, references: ['https://fsa.example.invalid/fictional-cost-rules/'],
+            result: { source_total_minor: total,
+                ...(separate ? { groups, annual_display_minor: 1500000, annual_numerator: '1500000', annual_denominator: '1' }
+                    : { annual_display_minor: total * 2, multiplier_numerator: '2', multiplier_denominator: '1', annual_numerator: String(total * 2), annual_denominator: '1' }),
+                ...(less ? { housing_food: { included: Boolean(history), term_thirds: history ? 3 : 0,
+                    total_after_thirds: history ? history.prior_total_thirds + 3 : null,
+                    consecutive_after_thirds: history ? history.prior_consecutive_thirds + 3 : null,
+                    known_prior_thirds: 0, future_reserved_thirds: 0 } } : {}) } };
     }
     function save(d) {
         const version = (s.record?.version || 0) + 1;
-        s.record = { id: id(6), version, selected_version: version, definition: d, summary: summary(d), today: '2026-12-21',
-            history: [{ version, recorded_at: '2026-12-21T12:00:00Z', summary: summary(d), definition: d }, ...(s.record?.history || [])], next_before: null,
+        s.record = { id: id(6), version, selected_version: version, definition: d, summary: summary(d), today,
+            history: [{ version, recorded_at: `${today}T12:00:00Z`, summary: summary(d), definition: d }, ...(s.record?.history || [])], next_before: null,
             sources_current: !s.changed, reason: 'FICTIONAL.PRIVATE.REASON', blockers: [] };
     }
     function visible(version) {
@@ -176,7 +204,7 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
     await page.route(/\/(sis|portal\/api)\//, async route => {
         const req = route.request(), u = new URL(req.url()), path = u.pathname;
         const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json') || '{}') : {};
-        s.calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
+        s.calls.push({ path, data, query: Object.fromEntries(u.searchParams), csrf: req.headers()['x-csrf-token'] });
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         if (path === '/sis/ui/data/students/') result.items = [student];
@@ -302,7 +330,7 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
                             { id: id(6), version: 1, pursuit_id: id(5), summary: { period } }
                         ], next_after: null };
                 } else result.items = kind === 'pursuits' ? [{ id: id(5), program, status: 'active' }]
-                    : kind === 'terms' ? [period] : [{ id: id(8), year: 2026, number: 1, disposition: 'reviewed' }];
+                    : kind === 'terms' ? [period] : [{ id: id(8), year: Number(u.searchParams.get('year')), number: 1, disposition: 'reviewed' }];
             } else if (path.endsWith('/institutional-correction/context/')) {
                 if (s.denySchool) return route.fulfill({ status: 403, json: { error: 'Fictional denied financial review.' } });
                 if (s.schoolStale) return route.fulfill({ status: 409, json: { error: 'Fictional annual calculations need review.' } });
@@ -310,12 +338,15 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
             } else if (path.endsWith('/payments/context/')) {
                 if (s.denyReconcile) return route.fulfill({ status: 403, json: { error: 'Fictional denied private evidence.' } });
                 result = { ...visible(), entry_ids: Array.from({ length: 20 }, (_, n) => id(100 + n + s.record.version * 20)) };
-            } else if (path.endsWith('/context/')) result = { ...context, version: s.record?.version || 0 };
+            } else if (path.endsWith('/context/')) {
+                if (s.denyContext) return route.fulfill({ status: 403, json: { error: 'Fictional denied release-year context.' } });
+                result = { ...context, version: s.record?.version || 0 };
+            }
             else if (path.endsWith('/review/')) {
                 if (s.late) await new Promise(resolve => setTimeout(resolve, 250));
                 s.proposal = definition(data); result = { proposal: { id: id(6), definition: s.proposal }, operation_id: id(++s.sequence), review_token: 'fictional-eligibility-proof' };
             } else if (path.endsWith('/confirm/')) {
-                if (s.denyReconcile || s.denySchool) return route.fulfill({ status: 403, json: { error: 'Fictional denied private evidence.' } });
+                if (s.denyReconcile || s.denySchool || s.denyContext) return route.fulfill({ status: 403, json: { error: 'Fictional denied private evidence.' } });
                 if (data.pell_payment_scope === 'reviewed_formula_one_terms' && (data.pell_payment_prior_reviews || []).some(row => row.version !== s.priorVersion)) return route.fulfill({ status: 409, json: { error: 'Fictional prior source changed.' } });
                 if (!s.accepted.has(data.operation_id)) {
                     save(s.proposal); s.accepted.set(data.operation_id, { id: id(6), version: s.record.version });
@@ -323,7 +354,7 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
                 if (s.uncertain) { s.uncertain = false; return route.fulfill({ status: 503, json: { error: 'Fictional lost reply.' } }); }
                 result = s.accepted.get(data.operation_id);
             } else if (path.endsWith(`/${id(6)}/`)) result = visible(u.searchParams.get('version'));
-            else result = { items: s.record ? [visible()] : [], next_after: null, years: owner ? [] : [2026] };
+            else result = { items: s.record ? [visible()] : [], next_after: null, years: owner ? [] : releaseYear ? [2027, 2026] : [2026], calculation_years: [2026] };
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -346,10 +377,10 @@ async function begin(page) {
     await page.getByRole('button', { name: 'Load review evidence', exact: true }).click();
     await expect(page.getByLabel('General review outcome', { exact: true })).toBeVisible();
 }
-async function fill(page) {
+async function fill(page, today = '2026-12-21') {
     const statuses = page.locator('select').filter({ has: page.locator('option[value="unknown"]') });
     for (const control of await statuses.all()) await control.selectOption('satisfied');
-    for (const control of await page.locator('input[type="date"]:enabled').all()) await control.fill('2026-12-21');
+    for (const control of await page.locator('input[type="date"]:enabled').all()) await control.fill(today);
     for (const control of await page.locator('input[type="text"]:not([inputmode="decimal"]):enabled').all()) await control.fill('FICTIONAL.PRIVATE.<script>reference</script>');
     if (await page.getByLabel('Actual COD lifetime use (%)', { exact: true }).count()) {
         await page.getByLabel('Actual COD lifetime use (%)', { exact: true }).fill('599.999');
@@ -362,6 +393,79 @@ async function fill(page) {
     if (await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).count()) await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).check();
 }
 async function review(page) { await page.getByRole('button', { name: 'Review eligibility action', exact: true }).click(); }
+
+async function releaseFixture(page, owner = false, cost = false) {
+    return fixture(page, owner, owner, owner, cost, false, false, false, false, false, false, true);
+}
+
+test('2027 release-year selection reloads its own choices and clears earlier selections', async ({ page }) => {
+    const s = await releaseFixture(page);
+    await page.getByRole('button', { name: 'Start eligibility review', exact: true }).click();
+    const year = page.getByLabel('Award year', { exact: true });
+    await expect(year).toBeEnabled(); await expect(year).toHaveValue('2027');
+    await page.getByLabel('Program pursuit', { exact: true }).selectOption(id(5));
+    await page.getByLabel('Covered term', { exact: true }).selectOption(id(7));
+    await year.selectOption('2026'); await expect(year).toBeEnabled();
+    await expect(page.getByLabel('Program pursuit', { exact: true })).toHaveValue('');
+    await expect(page.getByLabel('Covered term', { exact: true })).toHaveValue('');
+    await expect(page.getByLabel('Matched ISIR application', { exact: true })).toHaveValue('');
+    await year.selectOption('2027'); await expect(year).toBeEnabled();
+    for (const value of ['2026', '2027']) expect(s.calls.filter(c => c.path.endsWith('/choices/') && c.query.year === value)).toHaveLength(value === '2027' ? 6 : 3);
+    expect(s.calls.filter(c => c.path.endsWith('/context/'))).toEqual([]);
+    expect(s.errors).toEqual([]);
+});
+
+test('2027 release-year Pell evidence excludes unqualified calculations and preserves its exact uncertain receipt', async ({ page }) => {
+    const s = await releaseFixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await expect(page.getByLabel('Include an annual Pell cost calculation', { exact: true })).toBeVisible();
+    for (const label of ['Include a Pell Scheduled Award calculation', 'Include a Pell Formula 1 term calculation', 'Include a Pell payment-limit review']) {
+        await expect(page.getByLabel(label, { exact: true })).toHaveCount(0);
+    }
+    await fill(page, '2027-08-01'); await review(page); s.uncertain = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry confirmation', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Private staff reason', { exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    await expect(page.getByText('Pell review clear', { exact: true })).toBeVisible();
+    expect(s.record.definition.year).toBe(2027); expect(s.record.definition.pell_review.cost_review).toBeNull();
+    const calls = s.calls.filter(c => c.path.endsWith('/confirm/'));
+    expect(calls).toHaveLength(2); expect(calls[0].data).toEqual(calls[1].data);
+    expect(calls[0].data.year).toBe(2027); expect(calls[0].csrf).toBe('fictional-test-token');
+    expect(s.errors).toEqual([]);
+});
+
+test('2027 release-year evidence clears denied private drafts and supports narrow enlarged keyboard review', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await releaseFixture(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' }); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page, '2027-08-01');
+    await page.getByLabel('Actual COD lifetime use (%)', { exact: true }).focus(); await page.keyboard.press('Tab');
+    await expect(page.getByLabel('Pell review outcome', { exact: true })).toBeFocused();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await review(page); s.denyContext = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Actual COD lifetime use (%)', { exact: true })).toHaveCount(0);
+    expect(s.record).toBeNull(); expect(s.errors).toEqual([]);
+});
+
+test('2027 release-year owner sees only the dated private summary and no staff mutation', async ({ page }) => {
+    const s = await releaseFixture(page, true);
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await expect(page.getByText('Pell review clear', { exact: true })).toBeVisible();
+    const text = await page.locator('#campus-dialog').innerText();
+    expect(text).toContain('2027'); expect(text).not.toContain('PRIVATE'); expect(text).not.toContain('599.999');
+    await expect(page.getByRole('button', { name: 'Record new review', exact: true })).toHaveCount(0);
+    expect(s.calls.every(c => !c.path.endsWith('/review/') && !c.path.endsWith('/confirm/'))).toBe(true);
+    expect((await new AxeBuilder({ page }).include('#campus-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    await page.getByRole('button', { name: 'Back to eligibility reviews', exact: true }).click();
+    await page.getByRole('button', { name: 'Annual Pell overpayment assessment', exact: true }).click();
+    await expect(page.getByLabel('Award year', { exact: true })).toHaveValue('2026');
+    await expect(page.getByLabel('Award year', { exact: true }).locator('option[value="2027"]')).toHaveCount(0);
+    expect(s.errors).toEqual([]);
+});
 
 test('staff reviews exact evidence, revises the draft and confirms with contextual returns', async ({ page }) => {
     const s = await fixture(page); await begin(page); await fill(page); await review(page);
@@ -481,6 +585,121 @@ async function annualFields(page) {
     await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).check();
 }
 
+async function separateCostFields(page) {
+    await page.getByLabel('Annual cost proration method', { exact: true }).selectOption('separate_hours_weeks');
+    for (const [label, value] of [['Full-time credit hours in the covered term', '18'],
+        ['Instructional weeks in the covered term', '20'], ['Tuition (USD)', '4500.00'],
+        ['Housing (USD)', '5000.00'], ['Food (USD)', '1000.00']]) {
+        await page.getByLabel(label, { exact: true }).fill(value);
+    }
+    await page.getByLabel('I verified the separate hours and weeks associations', { exact: false }).check();
+    await page.getByLabel('I verified the supported circumstances', { exact: false }).check();
+    await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).check();
+}
+
+test('2027 separate cost proration reviews both exact groups and retries the same confirmed operation', async ({ page }) => {
+    const s = await releaseFixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page, '2027-08-01'); await annualFields(page); await separateCostFields(page);
+    await review(page);
+    await expect(page.getByText('$15,000.00', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Costs associated with credit hours', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Costs associated with instructional weeks', exact: true })).toBeVisible();
+    await expect(page.getByText(/undefined\/undefined/)).toHaveCount(0);
+    s.uncertain = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry confirmation', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Annual cost proration method', { exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    const calls = s.calls.filter(c => c.path.endsWith('/confirm/'));
+    expect(calls).toHaveLength(2); expect(calls[0].data).toEqual(calls[1].data);
+    expect(calls[0].data.pell_cost_method).toBe('separate_hours_weeks');
+    expect(calls[0].data.pell_separate_licensing).toBeNull();
+    expect(calls[0].data.pell_separate_qualified).toBe(true);
+    expect(calls[0].data.include_scheduled).toBe(false); expect(s.errors).toEqual([]);
+});
+
+test('2027 separate cost proration requires an actual licensing association and renewed component qualification', async ({ page }) => {
+    const s = await releaseFixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page, '2027-08-01'); await annualFields(page); await separateCostFields(page);
+    const licensing = page.getByLabel('Qualified licensing cost association', { exact: true });
+    await expect(licensing).toBeDisabled();
+    await page.getByLabel('Professional licensing or certification (USD)', { exact: true }).fill('300.00');
+    await expect(licensing).toBeEnabled(); await expect(licensing).toHaveValue('');
+    await expect(page.getByLabel('I verified the separate hours and weeks associations', { exact: false })).not.toBeChecked();
+    for (const label of ['I verified the separate hours and weeks associations', 'I verified the supported circumstances', 'I qualified the Pell-specific findings']) {
+        await page.getByLabel(label, { exact: false }).check();
+    }
+    await review(page); expect(s.calls.filter(c => c.path.endsWith('/review/'))).toHaveLength(0);
+    await licensing.selectOption('hours');
+    for (const label of ['I verified the separate hours and weeks associations', 'I verified the supported circumstances', 'I qualified the Pell-specific findings']) {
+        await page.getByLabel(label, { exact: false }).check();
+    }
+    await review(page);
+    expect(s.calls.find(c => c.path.endsWith('/review/')).data.pell_separate_licensing).toBe('hours');
+    expect(s.errors).toEqual([]);
+});
+
+test('2027 separate cost proration clears changed proofs and omits unused component classifications', async ({ page }) => {
+    const s = await releaseFixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page, '2027-08-01'); await annualFields(page); await separateCostFields(page);
+    await review(page);
+    await page.getByLabel('Private annual-cost qualification reference', { exact: true }).fill('FICTIONAL.PRIVATE.CHANGED.COST');
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('I verified the separate hours and weeks associations', { exact: false })).not.toBeChecked();
+    await page.getByLabel('Annual cost proration method', { exact: true }).selectOption('total_lesser_fraction');
+    await expect(page.getByLabel('I verified the separate hours and weeks associations', { exact: false })).toBeHidden();
+    await page.getByLabel('I verified the supported circumstances', { exact: false }).check();
+    await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).check();
+    await review(page);
+    const data = s.calls.filter(c => c.path.endsWith('/review/')).at(-1).data;
+    expect(data.pell_cost_method).toBe('total_lesser_fraction');
+    expect(data).not.toHaveProperty('pell_separate_licensing');
+    expect(data).not.toHaveProperty('pell_separate_qualified'); expect(s.errors).toEqual([]);
+});
+
+test('2027 separate cost proration clears denied private drafts and classifications', async ({ page }) => {
+    const s = await releaseFixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page, '2027-08-01'); await annualFields(page); await separateCostFields(page);
+    await review(page); s.denyContext = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByLabel('Qualified licensing cost association', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Private annual-cost qualification reference', { exact: true })).toHaveCount(0);
+    expect(s.record).toBeNull(); expect(s.errors).toEqual([]);
+});
+
+test('2027 separate cost proration supports narrow enlarged keyboard controls and exact group disclosures', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await releaseFixture(page); await begin(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page, '2027-08-01'); await annualFields(page); await separateCostFields(page);
+    await page.getByLabel('Annual cost proration method', { exact: true }).focus(); await page.keyboard.press('Tab');
+    await expect(page.getByLabel('Academic-year credit unit', { exact: true })).toBeFocused();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    await review(page);
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+test('2027 separate cost proration owner view withholds method groups and component qualifications', async ({ page }) => {
+    const s = await releaseFixture(page, true, true);
+    const cost = s.record.definition.pell_review.cost_review;
+    cost.method = 'separate_hours_weeks';
+    cost.separate = { licensing_basis: 'hours', qualified: true };
+    cost.result.annual_display_minor = 1500000;
+    cost.result.groups = { hours: { source_total_minor: 450000 }, weeks: { source_total_minor: 600000 } };
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await expect(page.getByText('$15,000.00', { exact: true })).toBeVisible();
+    const text = await page.locator('#campus-dialog').innerText();
+    for (const privateText of ['PRIVATE', 'licensing', 'associations', 'Costs associated', 'Annual cost proration method']) expect(text).not.toContain(privateText);
+    expect(s.calls.every(c => !c.path.endsWith('/review/') && !c.path.endsWith('/confirm/'))).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
 test('annual Pell costs review exact values and require explicit removal with retained history', async ({ page }) => {
     const s = await fixture(page); await begin(page);
     await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check(); await fill(page); await annualFields(page);
@@ -505,6 +724,192 @@ test('annual Pell costs review exact values and require explicit removal with re
     await expect(page.getByText('$21,000.02', { exact: true })).toBeVisible(); expect(s.errors).toEqual([]);
 });
 
+test('2027 annual costs review their own publication without exposing award or payment controls', async ({ page }) => {
+    const s = await releaseFixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page, '2027-08-01'); await annualFields(page);
+    await expect(page.getByText('fictional-reviewed-cost-2027-edition', { exact: false })).toBeVisible();
+    await expect(page.getByText('Annual award and payment calculations remain unavailable', { exact: false })).toBeVisible();
+    await expect(page.getByLabel('Include a Pell Scheduled Award calculation', { exact: true })).toHaveCount(0);
+    await review(page); await expect(page.getByText('$21,000.00', { exact: true })).toBeVisible();
+    s.uncertain = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry confirmation', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Tuition (USD)', { exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    const cost = s.record.definition.pell_review.cost_review;
+    expect(cost.edition).toBe('fictional-reviewed-cost-2027-edition'); expect(cost.result.annual_display_minor).toBe(2100000);
+    const calls = s.calls.filter(c => c.path.endsWith('/confirm/'));
+    expect(calls).toHaveLength(2); expect(calls[0].data).toEqual(calls[1].data); expect(calls[0].data.include_scheduled).toBe(false);
+    await page.getByRole('button', { name: 'Record new review', exact: true }).click();
+    await page.getByRole('button', { name: 'Load review evidence', exact: true }).click();
+    await page.getByLabel('Include an annual Pell cost calculation', { exact: true }).uncheck();
+    await page.getByLabel('Remove the annual Pell cost calculation and retain its history', { exact: true }).check();
+    await fill(page, '2027-08-01'); await review(page);
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    expect(s.record.definition.pell_review.cost_review).toBeNull();
+    await page.getByRole('button', { name: /Review version 1/ }).click();
+    await expect(page.getByText('$21,000.00', { exact: true })).toBeVisible(); expect(s.errors).toEqual([]);
+});
+
+test('2027 annual costs keep a minimized owner result without institutional expense evidence', async ({ page }) => {
+    const s = await releaseFixture(page, true, true);
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await expect(page.getByText('$21,000.00', { exact: true })).toBeVisible();
+    const text = await page.locator('#campus-dialog').innerText();
+    for (const privateText of ['PRIVATE', '9,000', 'Academic-year credit unit', 'fictional-reviewed-cost', 'Retained cost rule sources']) expect(text).not.toContain(privateText);
+    expect(s.calls.every(c => !c.path.endsWith('/review/') && !c.path.endsWith('/confirm/'))).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+async function lessHalfFields(page, living = true) {
+    await page.getByLabel('Supported cost circumstances', { exact: true }).selectOption('ordinary_less_than_half_time');
+    await page.getByLabel('Personal expenses (USD)', { exact: true }).fill('0.00');
+    if (living) {
+        await page.getByLabel('Include the institution-approved housing and food allowance', { exact: true }).check();
+        for (const [label, value] of [['Prior allowance semesters, all schools', '2'],
+            ['Additional prior allowance quarters, all schools', '0'],
+            ['Consecutive prior allowance semesters at this school', '1'],
+            ['Additional consecutive prior allowance quarters at this school', '0'],
+            ['Actual allowance-history review date', '2027-08-01'],
+            ['Private complete allowance-history reference', 'FICTIONAL.PRIVATE.COMPLETE.ALLOWANCE']]) {
+            await page.getByLabel(label, { exact: true }).fill(value);
+        }
+        await page.getByLabel('I verified complete prior housing and food allowance use', { exact: false }).check();
+    } else {
+        await page.getByLabel('Housing (USD)', { exact: true }).fill('0.00');
+        await page.getByLabel('Food (USD)', { exact: true }).fill('0.00');
+    }
+    await page.getByLabel('I verified the supported circumstances', { exact: false }).check();
+    await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).check();
+}
+
+test('2027 less-than-half-time costs review exact allowance limits and retry the original operation', async ({ page }) => {
+    const s = await releaseFixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page, '2027-08-01'); await annualFields(page); await lessHalfFields(page);
+    await review(page);
+    await expect(page.getByText('Semester-equivalent total including this term: 3 / 3', { exact: true })).toBeVisible();
+    await expect(page.getByText('Semester-equivalent consecutive use including this term: 2 / 2', { exact: true })).toBeVisible();
+    s.uncertain = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry confirmation', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Private complete allowance-history reference', { exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    const calls = s.calls.filter(c => c.path.endsWith('/confirm/'));
+    expect(calls).toHaveLength(2); expect(calls[0].data).toEqual(calls[1].data);
+    expect(calls[0].data.pell_lth_prior_total).toBe(6); expect(calls[0].data.pell_lth_prior_consecutive).toBe(3);
+    expect(calls[0].data).not.toHaveProperty('pell_lth_total_semesters');
+    expect(s.record.definition.pell_review.cost_review.less_half.history.prior_total_thirds).toBe(6);
+    expect(s.errors).toEqual([]);
+});
+
+test('2027 less-than-half-time costs can deliberately exclude living expenses without supplying history', async ({ page }) => {
+    const s = await releaseFixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page, '2027-08-01'); await annualFields(page); await lessHalfFields(page, false);
+    await expect(page.getByLabel('Private complete allowance-history reference', { exact: true })).toBeDisabled();
+    await review(page); await expect(page.getByText('$18,000.00', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    expect(s.record.definition.pell_review.cost_review.less_half.history).toBeNull();
+    const data = s.calls.find(c => c.path.endsWith('/confirm/')).data;
+    expect(data.pell_lth_include_living).toBe(false); expect(data).not.toHaveProperty('pell_lth_reference');
+    expect(s.errors).toEqual([]);
+});
+
+test('2027 less-than-half-time costs require deliberate history and clear changed qualifications and denied evidence', async ({ page }) => {
+    const s = await releaseFixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page, '2027-08-01'); await annualFields(page);
+    await page.getByLabel('Supported cost circumstances', { exact: true }).selectOption('ordinary_less_than_half_time');
+    await page.getByLabel('Include the institution-approved housing and food allowance', { exact: true }).check();
+    await review(page); expect(s.calls.filter(c => c.path.endsWith('/review/'))).toHaveLength(0);
+    await lessHalfFields(page); await review(page);
+    await page.getByLabel('Additional prior allowance quarters, all schools', { exact: true }).fill('1');
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('I verified complete prior housing and food allowance use', { exact: false })).not.toBeChecked();
+    await page.getByLabel('Additional prior allowance quarters, all schools', { exact: true }).fill('0');
+    await page.getByLabel('I verified complete prior housing and food allowance use', { exact: false }).check();
+    await page.getByLabel('I verified the supported circumstances', { exact: false }).check();
+    await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).check();
+    await review(page); s.denyContext = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByLabel('Private complete allowance-history reference', { exact: true })).toHaveCount(0);
+    expect(s.record).toBeNull(); expect(s.errors).toEqual([]);
+});
+
+test('2027 less-than-half-time history controls and reviewed disclosures support enlarged narrow keyboard use', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await releaseFixture(page); await begin(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page, '2027-08-01'); await annualFields(page); await lessHalfFields(page);
+    await page.getByLabel('Private complete allowance-history reference', { exact: true }).focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel('I verified complete prior housing and food allowance use', { exact: false })).toBeFocused();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    await review(page); await page.getByText('Inspect retained institutional allowance decisions', { exact: true }).click();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+test('2027 less-than-half-time prior semester and quarter counts preserve exact equivalence', async ({ page }) => {
+    const s = await releaseFixture(page); await begin(page);
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page, '2027-08-01'); await annualFields(page); await lessHalfFields(page);
+    await page.getByLabel('Prior allowance semesters, all schools', { exact: true }).fill('1');
+    await page.getByLabel('Additional prior allowance quarters, all schools', { exact: true }).fill('1');
+    await page.getByLabel('Consecutive prior allowance semesters at this school', { exact: true }).fill('0');
+    await page.getByLabel('Additional consecutive prior allowance quarters at this school', { exact: true }).fill('1');
+    await page.getByLabel('I verified complete prior housing and food allowance use', { exact: false }).check();
+    await page.getByLabel('I verified the supported circumstances', { exact: false }).check();
+    await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).check();
+    await review(page);
+    await expect(page.getByText('Semester-equivalent total including this term: 2 ⅔ / 3', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    const data = s.calls.find(c => c.path.endsWith('/confirm/')).data;
+    expect(data.pell_lth_prior_total).toBe(5); expect(data.pell_lth_prior_consecutive).toBe(2);
+    expect(s.errors).toEqual([]);
+});
+
+test('2027 less-than-half-time owner amounts withhold allowance history and staff controls', async ({ page }) => {
+    const s = await releaseFixture(page, true, true);
+    const cost = s.record.definition.pell_review.cost_review;
+    cost.scope = 'ordinary_less_than_half_time';
+    cost.less_half = { include_living: true, history: { reference: 'FICTIONAL.PRIVATE.ALLOWANCE.OWNER',
+        prior_total_thirds: 6, prior_consecutive_thirds: 3 } };
+    await page.getByRole('button', { name: 'View review', exact: true }).click();
+    await expect(page.getByText('$21,000.00', { exact: true })).toBeVisible();
+    const text = await page.locator('#campus-dialog').innerText();
+    for (const privateText of ['PRIVATE', 'Prior allowance', 'Semester-equivalent', 'allowance decisions']) expect(text).not.toContain(privateText);
+    await expect(page.getByLabel('Include the institution-approved housing and food allowance', { exact: true })).toHaveCount(0);
+    expect(s.calls.every(c => !c.path.endsWith('/review/') && !c.path.endsWith('/confirm/'))).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+test('2027 annual costs reflow with enlarged text and clear changed qualifications and denied drafts', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 }); const s = await releaseFixture(page); await begin(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
+    await fill(page, '2027-08-01'); await annualFields(page);
+    await page.getByLabel('Food (USD)', { exact: true }).focus(); await page.keyboard.press('Tab');
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await review(page);
+    await page.getByText('Retained cost rule sources', { exact: true }).click();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.getByLabel('Tuition (USD)', { exact: true }).fill('8000.00');
+    await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('I verified the supported circumstances', { exact: false })).not.toBeChecked();
+    await page.getByLabel('I verified the supported circumstances', { exact: false }).check();
+    await page.getByLabel('I qualified the Pell-specific findings', { exact: false }).check();
+    await review(page); s.denyContext = true;
+    await page.getByRole('button', { name: 'Confirm eligibility action', exact: true }).click();
+    await expect(page.getByLabel('Private annual-cost qualification reference', { exact: true })).toHaveCount(0);
+    expect(s.record).toBeNull(); expect(s.errors).toEqual([]);
+});
+
 test('annual Pell owner result withholds costs and qualification evidence', async ({ page }) => {
     const s = await fixture(page, true, true, true, true);
     await page.getByRole('button', { name: 'View review', exact: true }).click();
@@ -520,6 +925,8 @@ test('annual Pell editor supports enlarged narrow keyboard use and accessible la
     await page.getByLabel('Include a Pell-specific evidence review', { exact: true }).check();
     await page.getByLabel('Include an annual Pell cost calculation', { exact: true }).check();
     await page.getByLabel('Supported cost circumstances', { exact: true }).focus(); await page.keyboard.press('Tab');
+    await expect(page.getByLabel('Annual cost proration method', { exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(page.getByLabel('Academic-year credit unit', { exact: true })).toBeFocused();
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true); expect(s.errors).toEqual([]);
@@ -987,7 +1394,7 @@ test('Pell award-year review supports narrow enlarged keyboard use and retained-
     await page.keyboard.press('Enter');
     await expect(page.getByRole('button', { name: 'Confirm all Pell term recalculations', exact: true })).toBeVisible();
     const disclosure = page.locator('details').filter({ has: page.getByText('Inspect retained eligibility, SAP and cost evidence', { exact: true }) }).first();
-    await disclosure.locator('summary').focus(); await page.keyboard.press('Enter'); await expect(disclosure).toHaveAttribute('open', '');
+    await disclosure.locator(':scope > summary').focus(); await page.keyboard.press('Enter'); await expect(disclosure).toHaveAttribute('open', '');
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     expect(s.errors).toEqual([]);
@@ -1605,4 +2012,226 @@ test('Pell repayment evidence supports narrow enlarged keyboard schedules and ac
     await expect(page.getByRole('button', { name: 'Confirm eligibility action', exact: true })).toBeVisible();
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true); expect(s.errors).toEqual([]);
+});
+
+async function awardFixture(page, owner = false, seeded = false, federalBlocked = false, paidMinor = 0, options = {}) {
+    const state = await fixture(page, owner);
+    Object.assign(state, { awardVersion: seeded ? 1 : 0, awardCalls: [], awardAccepted: new Map(), awardHistory: [], awardDeny: false, awardLate: false });
+    const period = { starts_on: '2027-01-05', ends_on: '2027-05-20' };
+    const source = { id: id(6), version: 1, ...period };
+    const initial = { year: 2026, institution: { attended_routing_id: '22222222', participation_reference: 'FICTIONAL.PRIVATE.PARTICIPATION' },
+        periods: [{ source, amount_minor: 369750 }], reference: 'FICTIONAL.PRIVATE.AUTHORIZATION', cancelled: false, action_on: '2026-12-21', total_minor: 369750 };
+    state.awardDefinition = seeded ? initial : null;
+    if (seeded) state.awardHistory.push({ version: 1, definition: initial });
+    const summary = d => d ? { year: d.year, action_on: paidMinor ? '2027-01-06' : d.action_on,
+        status: d.cancelled ? 'cancelled' : paidMinor ? 'partially_disbursed' : 'authorized', paid_minor: paidMinor,
+        reserved_minor: d.cancelled ? 0 : d.total_minor - paidMinor, currency: 'USD',
+        periods: d.periods.map(p => ({ ...period, authorized_minor: p.amount_minor, paid_minor: paidMinor })) } : null;
+    const view = () => ({ id: id(40), version: state.awardVersion, selected_version: state.awardVersion,
+        summary: summary(state.awardDefinition), sources_current: true, history: state.awardHistory.map(h => ({ version: h.version, summary: summary(h.definition) })),
+        ...(!owner && state.awardDefinition ? { definition: state.awardDefinition, federal_blocked: federalBlocked,
+            financial_blocked: paidMinor > 0 } : {}) });
+    state.cashCalls = []; state.cashMismatch = options.cashMismatch || false;
+    if (owner && paidMinor > 0) await page.route('**/portal/api/pell-cash/**', async route => {
+        state.cashCalls.push(new URL(route.request().url()).pathname);
+        return route.fulfill({ json: { version: state.awardVersion + (state.cashMismatch ? 1 : 0),
+            gross_pell_minor: paidMinor, program_reduced_minor: 500, net_pell_minor: paidMinor - 500,
+            items: [{ id: id(90), version: 1,
+            amount_minor: 2500, issued_on: '2027-01-06', received_on: null, restored_minor: 0, status: 'issued' },
+            { id: id(91), version: 3, amount_minor: 2500, issued_on: '2027-01-06', received_on: null,
+                restored_minor: 2500, status: 'restored_pending_resolution' },
+            { id: id(92), version: 4, amount_minor: 1000, issued_on: '2027-01-06', received_on: null,
+                restored_minor: 1000, reissued_minor: 1000, status: 'reissued' },
+            { id: id(93), version: 1, amount_minor: 1000, issued_on: '2027-01-07', received_on: null,
+                restored_minor: 0, reissued_minor: 0, is_reissue: true, status: 'issued' },
+            { id: id(94), version: 4, amount_minor: 500, issued_on: '2027-01-06', received_on: null,
+                restored_minor: 500, program_reduced_minor: 500, status: options.cod ? 'program_returned_cod_reconciled' : 'program_return_bank_reconciliation',
+                program_returns: [{ amount_minor: 500, on: '2027-01-08', settled_on: null,
+                    cod_reconciliation_current: options.cod ? true : null, cod_reconciled_on: options.cod ? '2027-01-09' : null,
+                    bank: { current_attempt_minor: options.cod ? 500 : 0, settled_minor: 0,
+                        failed_unrecovered_minor: options.cod ? 0 : 200, held_minor: options.cod ? 0 : 300, attempts: [] } }] },
+            { id: id(95), version: 2, amount_minor: 500, issued_on: '2027-01-06', received_on: null,
+                restored_minor: 0, voided_minor: 500, unclaimed_on: '2027-01-25', voided_on: '2027-01-26',
+                status: 'unclaimed_pending_return' }] },
+            headers: { 'Cache-Control': 'private, no-store' } });
+    });
+    await page.route('**/pell-awards/**', async route => {
+        const request = route.request(), pathname = new URL(request.url()).pathname;
+        const data = request.postData() ? JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json') || '{}') : {};
+        state.awardCalls.push({ path: pathname, data, csrf: request.headers()['x-csrf-token'] });
+        if (state.awardDeny) return route.fulfill({ status: 403, json: { error: 'Fictional denied.' } });
+        let response = view();
+        if (pathname.endsWith('/context/')) response = { ...response, institution_ready: true, items: [{ id: id(6), version: 1, eligible: true,
+            additional_minor: 369750, quantum_minor: 1, summary: { program: { code: 'FICT.UG' }, period: { code: 'FICT.SPRING', ...period } } }] };
+        if (pathname.endsWith('/review/')) {
+            const definition = data.kind === 'cancel' ? { ...state.awardDefinition, cancelled: true }
+                : { ...initial, reference: data.reference, periods: JSON.parse(data.periods).map(p => ({ source, amount_minor: p.amount_minor })),
+                    total_minor: JSON.parse(data.periods).reduce((n, p) => n + p.amount_minor, 0) };
+            state.awardProposal = definition;
+            if (state.awardLate) await new Promise(resolve => setTimeout(resolve, 300));
+            response = { proposal: { definition }, operation_id: id(41 + state.awardVersion), review_token: 'FICTIONAL.PROTECTED.PROOF' };
+        }
+        if (pathname.endsWith('/confirm/')) {
+            if (!state.awardAccepted.has(data.operation_id)) {
+                state.awardVersion++;
+                state.awardDefinition = state.awardProposal;
+                state.awardHistory.push({ version: state.awardVersion, definition: state.awardDefinition });
+                state.awardAccepted.set(data.operation_id, { id: id(40), version: state.awardVersion });
+            }
+            if (state.uncertain) { state.uncertain = false; return route.fulfill({ status: 503, json: { error: 'Fictional lost reply.' } }); }
+            response = state.awardAccepted.get(data.operation_id);
+        }
+        await route.fulfill({ json: response, headers: { 'Cache-Control': 'private, no-store' } });
+    });
+    await page.getByRole('button', { name: 'Pell award authorization', exact: true }).click();
+    await page.getByRole('button', { name: 'Load Pell award', exact: true }).click();
+    return state;
+}
+async function fillAward(page) {
+    await page.getByRole('button', { name: 'Authorize or amend unpaid Pell periods', exact: true }).click();
+    await page.getByLabel('Include this payment period', { exact: true }).check();
+    await page.getByLabel('Amount to authorize in USD', { exact: true }).fill('100.01');
+    await page.getByLabel('Private institutional authorization reference', { exact: true }).fill('FICTIONAL.PRIVATE.AUTHORIZATION');
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional current unpaid authorization.');
+    for (const control of await page.locator('#drawer-body form .form-check-input[required]').all()) await control.check();
+}
+
+test('Pell award retains readable history while a federal file controls amendments and cancellation', async ({ page }) => {
+    const s = await awardFixture(page, false, true, true);
+    await expect(page.locator('#drawer-body')).toContainText('A retained federal file controls this authorization.');
+    await expect(page.locator('#drawer-body')).toContainText('$3,697.50');
+    await expect(page.getByRole('button', { name: 'Authorize or amend unpaid Pell periods', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Cancel this unpaid authorization', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'View version 1', exact: true })).toBeVisible();
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell award actual credits keep amounts visible and block ordinary unpaid mutation', async ({ page }) => {
+    const s = await awardFixture(page, false, true, false, 5000);
+    const drawer = page.locator('#drawer-body');
+    await expect(drawer).toContainText('Pell partly credited to student accounts');
+    await expect(drawer).toContainText('Pell credited to student accounts: $50.00');
+    await expect(drawer).toContainText('Current reserved amount: $3,647.50');
+    await expect(page.getByRole('button', { name: 'Authorize or amend unpaid Pell periods', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Cancel this unpaid authorization', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'View version 1', exact: true })).toBeVisible();
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell award owner sees actual credited and remaining amounts without private funding facts', async ({ page }) => {
+    const s = await awardFixture(page, true, true, false, 5000);
+    const dialog = page.locator('#campus-dialog');
+    await expect(dialog).toContainText('Pell credited to student accounts: $50.00');
+    await expect(dialog).toContainText('Current reserved amount: $3,647.50');
+    await expect(dialog).toContainText('2027-01-06');
+    await expect(dialog).toContainText('Recipient payment issued; actual receipt not yet confirmed');
+    await expect(dialog).toContainText('Recipient funds restored to institution; resolution pending');
+    await expect(dialog).toContainText('Actual funds restored to institution: $25.00');
+    await expect(dialog).toContainText('Original failed recipient payment reissued');
+    await expect(dialog).toContainText('Restored funds actually reissued: $10.00');
+    await expect(dialog).toContainText('Actual recipient reissue');
+    await expect(dialog).toContainText('Unclaimed check cancelled; actual program return pending');
+    await expect(dialog).toContainText('Original check amount actually cancelled: $5.00');
+    await expect(dialog).toContainText('Actual unclaimed-check determination: 2027-01-25');
+    await expect(dialog).toContainText('Actual effective check cancellation: 2027-01-26');
+    await expect(dialog).toContainText('Pell credits reduced for program returns: $5.00');
+    await expect(dialog).toContainText('Current net Pell credits after program returns: $45.00');
+    await expect(dialog).toContainText('Actual program return initiated: 2027-01-08');
+    await expect(dialog).toContainText('Bank settlement is not yet confirmed');
+    await expect(dialog).toContainText('Program return requires bank reconciliation');
+    await expect(dialog).toContainText('Failed program return awaiting actual fund recovery: $2.00');
+    await expect(dialog).toContainText('Recovered funds awaiting an actual program-return retry: $3.00');
+    await expect(dialog).toContainText('The separate downward COD adjustment still requires reconciliation.');
+    await expect(dialog).toContainText('$25.00');
+    await expect(dialog).toContainText('These actual recipient payments are separate from the Pell credits on your student account.');
+    await expect(dialog.getByRole('button', { name: 'Record an actual recipient payment', exact: true })).toHaveCount(0);
+    await expect(dialog).not.toContainText('PRIVATE');
+    await expect(dialog).not.toContainText('22222222');
+    expect(s.awardCalls.every(c => c.path.startsWith('/portal/api/'))).toBe(true);
+    expect(s.cashCalls).toEqual(['/portal/api/pell-cash/']);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('Pell award owner reloads changed cash versions before displaying combined current amounts', async ({ page }) => {
+    const s = await awardFixture(page, true, true, false, 5000, { cashMismatch: true });
+    const dialog = page.locator('#campus-dialog');
+    await expect(dialog).toContainText('Pell payment records changed. Reload this award to view current amounts together.');
+    await expect(dialog).not.toContainText('Current net Pell credits after program returns');
+    await expect(dialog).not.toContainText('Pell credits reduced for program returns');
+    s.cashMismatch = false;
+    await dialog.getByRole('button', { name: 'Reload current Pell award', exact: true }).click();
+    await expect(dialog).toContainText('Current net Pell credits after program returns: $45.00');
+    expect(s.cashCalls).toEqual(['/portal/api/pell-cash/', '/portal/api/pell-cash/']); expect(s.errors).toEqual([]);
+});
+
+test('Pell award authorization preserves exact uncertain receipts and separately cancels unpaid reservations', async ({ page }) => {
+    const s = await awardFixture(page); await fillAward(page);
+    await page.getByRole('button', { name: 'Review Pell authorization', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('$100.01');
+    s.uncertain = true;
+    await page.getByRole('button', { name: 'Confirm Pell authorization', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click();
+    const confirmations = s.awardCalls.filter(c => c.path.endsWith('/confirm/'));
+    expect(confirmations).toHaveLength(2); expect(confirmations[0].data).toEqual(confirmations[1].data);
+    expect(confirmations.every(c => Boolean(c.csrf))).toBe(true); expect(s.awardVersion).toBe(1);
+    await page.getByRole('button', { name: 'Cancel this unpaid authorization', exact: true }).click();
+    await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional release.');
+    await page.getByLabel(/^I verified this unpaid reservation can be released/).check();
+    await page.getByRole('button', { name: 'Review Pell authorization', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm Pell authorization', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Authorization cancelled');
+    expect(s.awardVersion).toBe(2); expect(s.errors).toEqual([]);
+});
+
+test('Pell award authorization rejects late proofs resets changed qualifications and clears denied private forms', async ({ page }) => {
+    const s = await awardFixture(page); await fillAward(page); s.awardLate = true;
+    const review = page.getByRole('button', { name: 'Review Pell authorization', exact: true });
+    await review.click();
+    await page.getByLabel('Amount to authorize in USD', { exact: true }).fill('90.00');
+    await expect(page.locator('#drawer-body form .form-check-input[required]:checked')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Confirm Pell authorization', exact: true })).toHaveCount(0);
+    s.awardDeny = true;
+    for (const control of await page.locator('#drawer-body form .form-check-input[required]').all()) await control.check();
+    await review.click();
+    await expect(page.getByLabel('Private institutional authorization reference', { exact: true })).toHaveCount(0);
+    await expect(page.locator('#drawer-body')).not.toContainText('FICTIONAL.PRIVATE.AUTHORIZATION');
+});
+
+test('Pell award owner sees only their authorized unpaid amounts and dated retained outcomes', async ({ page }) => {
+    const s = await awardFixture(page, true, true);
+    await expect(page.locator('#campus-dialog')).toContainText('$3,697.50');
+    await expect(page.getByRole('button', { name: 'Authorize or amend unpaid Pell periods', exact: true })).toHaveCount(0);
+    await expect(page.locator('#campus-dialog')).not.toContainText('PRIVATE');
+    await expect(page.locator('#campus-dialog')).not.toContainText('22222222');
+    expect(s.awardCalls.every(c => c.path.startsWith('/portal/api/'))).toBe(true);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('Pell award authorization supports narrow enlarged keyboard review and accessible explicit amounts', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const s = await awardFixture(page); await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await fillAward(page);
+    const qualified = page.getByLabel(/^I authorize the exact reviewed unpaid Pell reservation/);
+    await qualified.uncheck(); await qualified.focus(); await page.keyboard.press('Space');
+    await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Confirm Pell authorization', exact: true })).toBeVisible();
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(s.errors).toEqual([]);
+});
+
+
+test('Pell award owner sees verified original-return COD status while bank settlement remains unknown', async ({ page }) => {
+    const s = await awardFixture(page, true, true, false, 5000, { cod: true });
+    const dialog = page.locator('#campus-dialog');
+    await expect(dialog).toContainText('Pell return has verified COD reconciliation; bank outcomes remain separate');
+    await expect(dialog).toContainText('The original return has current verified COD reconciliation.');
+    await expect(dialog).toContainText('Last recorded COD reconciliation date: 2027-01-09');
+    await expect(dialog).toContainText('Bank settlement is not yet confirmed');
+    await expect(dialog.getByRole('button', { name: /Reconcile original return/ })).toHaveCount(0);
+    await expect(dialog).not.toContainText('PRIVATE');
+    expect(s.cashCalls).toEqual(['/portal/api/pell-cash/']);
+    expect(s.awardCalls.every(c => c.path.startsWith('/portal/api/'))).toBe(true);
+    expect(s.errors).toEqual([]);
 });

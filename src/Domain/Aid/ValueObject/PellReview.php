@@ -16,17 +16,41 @@ final class PellReview
         'pell_lifetime', 'pell_coordination', 'pell_other',
     ];
 
+    private const array PUBLICATIONS = [
+        2026 => ['edition' => 'fsa-2026-2027-pell-2026-11-30', 'reviewed_on' => '2026-11-30',
+            'references' => [
+                'https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol7',
+                'https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol3',
+            ]],
+        2027 => ['edition' => 'fsa-2027-2028-pell-evidence-2026-12-02', 'reviewed_on' => '2026-12-02',
+            'references' => [
+                'https://fsapartners.ed.gov/sites/default/files/2026-06/' .
+                    '2728StudentAidIndexSAIandPellGrantEligibilityGuide.pdf',
+                'https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2027-2028/' .
+                    'application-and-verification-guide/ch3-student-aid-index-sai-and-pell-grant-eligibility',
+                'https://www.ecfr.gov/current/title-34/part-690',
+                'https://www.ecfr.gov/current/title-34/section-668.32',
+                'https://www.govinfo.gov/content/pkg/FR-2026-05-19/html/2026-10013.htm',
+            ]],
+    ];
+
+    public static function years(): array
+    {
+        return array_reverse(array_keys(self::PUBLICATIONS));
+    }
+
     public static function catalog(int $year): array
     {
-        if ($year !== 2026) {
-            throw new \InvalidArgumentException(trans('No reviewed Pell rules exist for this award year.'));
-        }
+        $publication = self::PUBLICATIONS[$year]
+        ?? throw new \InvalidArgumentException(trans('No reviewed Pell rules exist for this award year.'));
         return [
             'year' => $year,
-            'edition' => 'fsa-2026-2027-pell-2026-11-30',
-            'reviewed_on' => '2026-11-30',
+            'edition' => $publication['edition'],
+            'reviewed_on' => $publication['reviewed_on'],
             'requirements' => [
-                'pell_program' => trans('Pell program, prior credentials and any permitted pathway'),
+                'pell_program' => $year === 2027
+                    ? trans('Pell program, prior credentials and any approved teacher or workforce pathway')
+                    : trans('Pell program, prior credentials and any permitted pathway'),
                 'pell_isir' => trans('Pell ISIR indicators, SAI limit and any permitted special rule'),
                 'pell_enrollment' => trans('Pell coursework, enrollment and payment-period qualification'),
                 'pell_costs' => trans('Pell cost basis and non-federal grant or scholarship restriction'),
@@ -34,10 +58,7 @@ final class PellReview
                 'pell_coordination' => trans('Prior-school, concurrent, annual and year-round Pell coordination'),
                 'pell_other' => trans('Remaining Pell requirements, deadlines and special circumstances'),
             ],
-            'references' => [
-                'https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol7',
-                'https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol3',
-            ],
+            'references' => $publication['references'],
         ];
     }
 
@@ -63,7 +84,7 @@ final class PellReview
         return array_values(array_unique($blocked));
     }
 
-    public static function validate(array $review, array $general): void
+    public static function validate(#[\SensitiveParameter] array $review, #[\SensitiveParameter] array $general): void
     {
         LedgerSchema::keys($review, ['rules', 'findings', 'leu_milli', 'outcome', 'qualified',
             ...(array_key_exists('cost_review', $review) ? ['cost_review'] : []),

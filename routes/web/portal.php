@@ -54,6 +54,15 @@ return static function (Psr7Router $router): void {
     $aid = \Application\Http\Controller\AidController::class;
     $sapOutcomes = \Application\Http\Controller\SapOutcomeController::class;
     $eligibility = \Application\Http\Controller\EligibilityController::class;
+    $router->get(
+        '/portal/api/pell-cash/',
+        [\Application\Http\Controller\PellRecipientCashController::class, 'ownerShow']
+    );
+    $router->map(
+        ['GET'],
+        '/portal/api/pell-awards/',
+        [\Application\Http\Controller\PellAwardController::class, 'ownerShow']
+    )->name('portal.pell_award.show');
     $router->map(
         ['GET'],
         '/portal/api/pell-overpayments/',

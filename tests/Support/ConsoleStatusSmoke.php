@@ -94,6 +94,23 @@ try {
                 'check-sap-applicability',
                 'check-sap-academic-years',
                 'check-aid-eligibility',
+                'check-release-year-eligibility',
+                'check-pell-awards',
+                'check-pell-posting',
+                'check-pell-cash',
+                'check-pell-program-return',
+                'check-pell-return-bank',
+                'check-pell-return-cod',
+                'check-pell-check-void',
+                'check-pell-settings',
+                'check-pell-paid-revision',
+                'check-pell-paid-allocation',
+                'check-federal-exchanges',
+                'check-pell-web-checkpoints',
+                'check-pell-web-reconciliation',
+                'check-pell-correction-school',
+                'check-pell-correction-web',
+                'check-pell-origination-rejection',
                 'check-sap-outcomes',
                 'check-sap-assessments',
                 'check-document-storage',
@@ -563,6 +580,236 @@ try {
             $httpSis = $appealFixture->outcomes->sap->aid->g->sis;
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/SapAppealBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-pell-check-void') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PellCashCheckVoidFixture.php';
+            $checkVoidFixture = new \Tests\Support\PellCashCheckVoidFixture();
+            $httpSis = $checkVoidFixture->recovery->f->posting->p->f->sap->sap->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(
+                \Domain\Aid\Service\PellInstitutionPolicy::class,
+                static fn() => $checkVoidFixture->recovery->f->posting->p->institution
+            );
+            require __DIR__ . '/PellCashCheckVoidBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-pell-return-cod') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PellReturnCodFixture.php';
+            $returnCodFixture = new \Tests\Support\PellReturnCodFixture(false);
+            $httpSis = $returnCodFixture->reports->exchange->f->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(
+                \Domain\Aid\Service\PellInstitutionPolicy::class,
+                static fn() => $returnCodFixture->reports->posting->p->institution
+            );
+            require __DIR__ . '/PellReturnCodBootChecks.php';
+            $returnCodFixture->reports->exchange->close();
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-pell-return-bank') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PellReturnBankFixture.php';
+            $returnBankFixture = new \Tests\Support\PellReturnBankFixture();
+            $httpSis = $returnBankFixture->returns->bank->f->posting->p->f->sap->sap->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(
+                \Domain\Aid\Service\PellInstitutionPolicy::class,
+                static fn() => $returnBankFixture->returns->bank->f->posting->p->institution
+            );
+            require __DIR__ . '/PellReturnBankBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-pell-program-return') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PellCashProgramReturnFixture.php';
+            $programReturnFixture = new \Tests\Support\PellCashProgramReturnFixture();
+            $httpSis = $programReturnFixture->bank->f->posting->p->f->sap->sap->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(
+                \Domain\Aid\Service\PellInstitutionPolicy::class,
+                static fn() => $programReturnFixture->bank->f->posting->p->institution
+            );
+            require __DIR__ . '/PellCashProgramReturnBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-pell-cash') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PellCashPaymentFixture.php';
+            $pellCashFixture = new \Tests\Support\PellCashPaymentFixture();
+            $httpSis = $pellCashFixture->posting->p->f->sap->sap->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(
+                \Domain\Aid\Service\PellInstitutionPolicy::class,
+                static fn() => $pellCashFixture->posting->p->institution
+            );
+            require __DIR__ . '/PellCashBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-pell-posting') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PellPostingFixture.php';
+            $pellPostingFixture = new \Tests\Support\PellPostingFixture();
+            $httpSis = $pellPostingFixture->p->f->sap->sap->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(
+                \Domain\Aid\Service\PellInstitutionPolicy::class,
+                static fn() => $pellPostingFixture->p->institution
+            );
+            require __DIR__ . '/PellPostingBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-pell-origination-rejection') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PellOriginationRejectionFixture.php';
+            $rejectionFixture = new \Tests\Support\PellOriginationRejectionFixture('student');
+            $federalExchangeFixture = $rejectionFixture->exchange;
+            $httpSis = $federalExchangeFixture->f->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(
+                \Domain\Aid\Service\PellInstitutionPolicy::class,
+                static fn() => $federalExchangeFixture->f->pell->institution
+            );
+            $app->delegate(
+                \Domain\Aid\Service\FederalFileStorage::class,
+                static fn() => $federalExchangeFixture->files
+            );
+            try {
+                require __DIR__ . '/PellOriginationRejectionBootChecks.php';
+            } finally {
+                $federalExchangeFixture->close();
+            }
+            $status = 0;
+        } elseif (in_array(($argv[1] ?? ''), ['check-pell-correction-school', 'check-pell-correction-web'], true)) {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PellCorrectionFixture.php';
+            $correctionFixture = new \Tests\Support\PellCorrectionFixture($argv[1] === 'check-pell-correction-web');
+            $federalExchangeFixture = $correctionFixture->return->reports->exchange;
+            $httpSis = $federalExchangeFixture->f->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(
+                \Domain\Aid\Service\PellInstitutionPolicy::class,
+                static fn() => $federalExchangeFixture->f->pell->institution
+            );
+            $app->delegate(
+                \Domain\Aid\Service\FederalFileStorage::class,
+                static fn() => $federalExchangeFixture->files
+            );
+            try {
+                require __DIR__ . '/PellCorrectionBootChecks.php';
+            } finally {
+                $federalExchangeFixture->close();
+            }
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-pell-web-reconciliation') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PellReturnCodFixture.php';
+            require_once __DIR__ . '/PellWebCheckpointFixture.php';
+            $returnCodFixture = new \Tests\Support\PellReturnCodFixture(reported: false, zeroNet: true);
+            $federalExchangeFixture = $returnCodFixture->reports->exchange;
+            $httpSis = $federalExchangeFixture->f->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(
+                \Domain\Aid\Service\PellInstitutionPolicy::class,
+                static fn() => $federalExchangeFixture->f->pell->institution
+            );
+            $app->delegate(
+                \Domain\Aid\Service\FederalFileStorage::class,
+                static fn() => $federalExchangeFixture->files
+            );
+            try {
+                require __DIR__ . '/PellWebReconciliationBootChecks.php';
+            } finally {
+                $federalExchangeFixture->close();
+            }
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-pell-web-checkpoints') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PellWebCheckpointFixture.php';
+            $webCheckpointFixture = new \Tests\Support\PellWebCheckpointFixture(schemaVersion: $argv[2] ?? '5.0d');
+            $federalExchangeFixture = $webCheckpointFixture->exchange;
+            $httpSis = $federalExchangeFixture->f->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(
+                \Domain\Aid\Service\PellInstitutionPolicy::class,
+                static fn() => $federalExchangeFixture->f->pell->institution
+            );
+            $app->delegate(
+                \Domain\Aid\Service\FederalFileStorage::class,
+                static fn() => $federalExchangeFixture->files
+            );
+            try {
+                require __DIR__ . '/PellWebCheckpointBootChecks.php';
+            } finally {
+                $federalExchangeFixture->close();
+            }
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-federal-exchanges') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/FederalExchangeFixture.php';
+            $federalExchangeFixture = new \Tests\Support\FederalExchangeFixture();
+            $httpSis = $federalExchangeFixture->f->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(
+                \Domain\Aid\Service\PellInstitutionPolicy::class,
+                static fn() => $federalExchangeFixture->f->pell->institution
+            );
+            $app->delegate(
+                \Domain\Aid\Service\FederalFileStorage::class,
+                static fn() => $federalExchangeFixture->files
+            );
+            try {
+                require __DIR__ . '/FederalExchangeBootChecks.php';
+            } finally {
+                $federalExchangeFixture->close();
+            }
+            $status = 0;
+        } elseif (in_array(($argv[1] ?? ''), ['check-pell-paid-revision', 'check-pell-paid-allocation'], true)) {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PellPaidRevisionFixture.php';
+            $paidRevisionFixture = new \Tests\Support\PellPaidRevisionFixture();
+            if ($argv[1] === 'check-pell-paid-allocation') {
+                $paidRevisionContext = $paidRevisionFixture->context();
+                $paidRevisionInput = $paidRevisionFixture->input($paidRevisionContext);
+                $paidRevisionFixture->confirm($paidRevisionFixture->review(
+                    $paidRevisionInput,
+                    $paidRevisionContext['version']
+                ), $paidRevisionInput, $paidRevisionContext['version']);
+            }
+            $httpSis = $paidRevisionFixture->posting->p->f->sap->sap->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(
+                \Domain\Aid\Service\PellInstitutionPolicy::class,
+                static fn() => $paidRevisionFixture->posting->p->institution
+            );
+            if ($argv[1] === 'check-pell-paid-allocation') {
+                require __DIR__ . '/PellPaidAllocationBootChecks.php';
+            } else {
+                require __DIR__ . '/PellPaidRevisionBootChecks.php';
+            }
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-pell-settings') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PellSettingsFixture.php';
+            $pellSettingsFixture = new \Tests\Support\PellSettingsFixture();
+            $httpSis = $pellSettingsFixture->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/PellSettingsBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-pell-awards') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/PellAwardFixture.php';
+            $pellAwardFixture = new \Tests\Support\PellAwardFixture();
+            $httpSis = $pellAwardFixture->f->sap->sap->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            $app->delegate(
+                \Domain\Aid\Service\PellInstitutionPolicy::class,
+                static fn() => $pellAwardFixture->institution
+            );
+            require __DIR__ . '/PellAwardBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-release-year-eligibility') {
+            $kernel->bootstrap();
+            require_once __DIR__ . '/ReleaseYearEligibilityFixture.php';
+            $releaseFixture = new \Tests\Support\ReleaseYearEligibilityFixture();
+            $httpSis = $releaseFixture->f->sap->sap->aid->g->sis;
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/ReleaseYearEligibilityBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-aid-eligibility') {
             $kernel->bootstrap();

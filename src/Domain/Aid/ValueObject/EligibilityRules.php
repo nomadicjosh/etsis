@@ -18,35 +18,53 @@ final class EligibilityRules
     ];
     public const array FINDINGS = ['unknown', 'satisfied', 'not_satisfied', 'documented_exception'];
 
+    private const array PUBLICATIONS = [
+        2026 => ['edition' => 'fsa-2026-2027-general-2026-11-30', 'reviewed_on' => '2026-11-30',
+            'references' => [
+                'https://www.ecfr.gov/current/title-34/section-668.32',
+                'https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol1',
+            ]],
+        2027 => ['edition' => 'fsa-2027-2028-general-2026-12-02', 'reviewed_on' => '2026-12-02',
+            'references' => [
+                'https://www.ecfr.gov/current/title-34/section-668.32',
+                'https://www.ecfr.gov/current/title-34/section-668.34',
+                'https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2027-2028/' .
+                    'application-and-verification-guide',
+                'https://www.govinfo.gov/content/pkg/FR-2026-05-19/html/2026-10013.htm',
+            ]],
+    ];
+
+    public static function years(): array
+    {
+        return array_reverse(array_keys(self::PUBLICATIONS));
+    }
+
     public static function catalog(int $year): array
     {
-        if ($year !== 2026) {
-            throw new \InvalidArgumentException(trans(
-                'No reviewed general eligibility rules exist for this award year.'
-            ));
-        }
+        $publication = self::PUBLICATIONS[$year] ?? throw new \InvalidArgumentException(trans(
+            'No reviewed general eligibility rules exist for this award year.'
+        ));
         return [
             'year' => $year,
-            'edition' => 'fsa-2026-2027-general-2026-11-30',
-            'reviewed_on' => '2026-11-30',
+            'edition' => $publication['edition'],
+            'reviewed_on' => $publication['reviewed_on'],
             'requirements' => [
                 'institution_program' => trans('Eligible institution, program and regular-student enrollment'),
                 'education' => trans('Educational qualification or documented eligible pathway'),
                 'citizenship' => trans('Citizenship or eligible-noncitizen requirements'),
-                'identity' => trans('Identity and applicable Social Security number matching'),
+                'identity' => $year === 2027
+                    ? trans('Identity, applicable fraud holds and Social Security number or agency matching')
+                    : trans('Identity and applicable Social Security number matching'),
                 'aid_history' => trans('Federal aid history and applicable restrictions'),
                 'certifications' => trans('Required certifications and application requirements'),
                 'sap_qualification' => trans('Complete federal SAP and institutional notice qualification'),
                 'other_conditions' => trans('Other applicable general requirements and special circumstances'),
             ],
-            'references' => [
-                'https://www.ecfr.gov/current/title-34/section-668.32',
-                'https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol1',
-            ],
+            'references' => $publication['references'],
         ];
     }
 
-    public static function date(mixed $value): void
+    public static function date(#[\SensitiveParameter] mixed $value): void
     {
         $date = is_string($value) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $value) : false;
         if ($date === false || $date->format('Y-m-d') !== $value) {
@@ -106,7 +124,7 @@ final class EligibilityRules
         return $blocked;
     }
 
-    public static function validate(array $definition): void
+    public static function validate(#[\SensitiveParameter] array $definition): void
     {
         LedgerSchema::keys($definition, [
             'student_id', 'person_id', 'pursuit_id', 'year', 'program', 'period', 'rules',
@@ -261,7 +279,7 @@ final class EligibilityRules
         }
     }
 
-    public static function transition(?array $before, array $after): void
+    public static function transition(#[\SensitiveParameter] ?array $before, #[\SensitiveParameter] array $after): void
     {
         self::validate($after);
         if ($before === null) {

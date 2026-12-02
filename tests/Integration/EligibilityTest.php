@@ -74,7 +74,7 @@ final class EligibilityTest extends TestCase
             } elseif ($kind === "unqualified") {
                 $input["qualified"] = false;
             } else {
-                $input["year"] = 2027;
+                $input["year"] = 2028;
             }
             $this->reject(
                 fn() => $f->save(input: $input),

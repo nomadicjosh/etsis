@@ -5,6 +5,132 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'pa_title' => trans('Pell award authorization'),
+    'pa_exchange' => trans('Pell federal exchange'),
+    'pa_post' => trans('Credit approved Pell to student account'),
+    'pa_cash' => trans('Pell recipient payments'),
+    'pa_cash_issued' => trans('Recipient payment issued; actual receipt not yet confirmed'),
+    'pa_cash_received' => trans('Recipient payment receipt confirmed'),
+    'pa_cash_reconciliation_required' => trans('Recipient payment requires reconciliation'),
+    'pa_cash_restored_pending_resolution' => trans('Recipient funds restored to institution; resolution pending'),
+    'pa_cash_restored' => trans('Actual funds restored to institution'),
+    'pa_cash_reissued' => trans('Original failed recipient payment reissued'),
+    'pa_cash_reissued_amount' => trans('Restored funds actually reissued'),
+    'pa_cash_reissue_record' => trans('Actual recipient reissue'),
+    'pa_cash_unclaimed_pending_return' => trans('Unclaimed check cancelled; actual program return pending'),
+    'pa_cash_voided' => trans('Original check amount actually cancelled'),
+    'pa_cash_unclaimed_on' => trans('Actual unclaimed-check determination'),
+    'pa_cash_voided_on' => trans('Actual effective check cancellation'),
+    'pa_cash_program_returned_pending_cod' => trans('Pell program return initiated; COD reconciliation pending'),
+    'pa_cash_program_returned_cod_reconciled' => trans(
+        'Pell return has verified COD reconciliation; bank outcomes remain ' .
+        'separate'
+    ),
+    'pa_cash_cod_current' => trans('The original return has current verified COD reconciliation.'),
+    'pa_cash_cod_stale' => trans('Changed records require renewed COD reconciliation.'),
+    'pa_cash_cod_on' => trans('Last recorded COD reconciliation date'),
+    'pa_cash_program_reduced' => trans('Pell credits reduced for program returns'),
+    'pa_cash_program_return_bank_reconciliation' => trans('Program return requires bank reconciliation'),
+    'pa_bank_current_attempt_minor' => trans('Program return initiated without a recorded bank failure'),
+    'pa_bank_settled_minor' => trans('Bank-confirmed settlement on current attempts'),
+    'pa_bank_failed_unrecovered_minor' => trans('Failed program return awaiting actual fund recovery'),
+    'pa_bank_held_minor' => trans('Recovered funds awaiting an actual program-return retry'),
+    'pa_cash_program_net' => trans('Current net Pell credits after program returns'),
+    'pa_cash_program_on' => trans('Actual program return initiated'),
+    'pa_cash_program_settled_on' => trans('Bank settlement confirmed'),
+    'pa_cash_program_unknown' => trans('Bank settlement is not yet confirmed'),
+    'pa_cash_program_pending' => trans('The separate downward COD adjustment still requires reconciliation.'),
+    'pa_cash_changed' => trans('Pell payment records changed. Reload this award to view current amounts together.'),
+    'pa_cash_reload' => trans('Reload current Pell award'),
+    'pa_cash_issued_on' => trans('Original issue date'),
+    'pa_cash_received_on' => trans('Actual receipt date'),
+    'pa_cash_help' => trans(
+        'These actual recipient payments are separate from the Pell credits on your student account.'
+    ),
+    'pa_not_configured' => trans(
+        'An authorized administrator must configure approved Pell participation and routing for this ' .
+        'award year before a new authorization can be reviewed.'
+    ),
+    'pa_review' => trans('Review Pell authorization'),
+    'pa_confirm' => trans('Confirm Pell authorization'),
+    'pa_help' => trans(
+        'An authorization reserves an unpaid Pell amount. Disbursement, account credit, ' .
+        'required notices and federal acceptance are separate steps. Contact financial aid ' .
+        'about your actual payment schedule.',
+    ),
+    'pa_load' => trans('Load Pell award'),
+    'pa_empty' => trans('No Pell award authorization has been recorded for this year.'),
+    'pa_authorized' => trans('Authorized unpaid Pell award'),
+    'pa_paid_revision_pending' => trans('Revised paid Pell award awaiting cash and federal reconciliation'),
+    'pa_paid_revision' => trans('Revise a recorded paid Pell award'),
+    'pa_paid_allocation_pending' => trans('Revised Pell allocation awaiting financial and federal clearance'),
+    'pa_paid_allocation' => trans('Approve the revised paid Pell allocation'),
+    'pa_allocation_approved' => trans('Recorded revised allocation; payment clearance pending'),
+    'pa_allocation_effective' => trans('Recorded allocation effective date'),
+    'pa_allocation_period' => trans('Revised period allocation'),
+    'pa_retained_period' => trans('Retained period approval'),
+    'pa_revision_target' => trans('Recorded revised target; reconciliation pending'),
+    'pa_revision_effective' => trans('Recorded revision effective date'),
+    'pa_partially_disbursed' => trans('Pell partly credited to student accounts'),
+    'pa_disbursed' => trans('Approved Pell credited to student accounts'),
+    'pa_paid' => trans('Pell credited to student accounts'),
+    'pa_paid_blocked' => trans(
+        'Actual Pell account credits are retained. Use the qualified financial correction and ' .
+        'reconciliation workflow before changing this authorization.'
+    ),
+    'pa_cancelled' => trans('Authorization cancelled; original amounts retained below'),
+    'pa_reserved' => trans('Current reserved amount'),
+    'pa_current' => trans('The selected unpaid authorization still matches its reviewed sources.'),
+    'pa_stale' => trans(
+        'Refresh eligibility and financial sources before further funding decisions. Earlier ' .
+        'authorization remains retained.',
+    ),
+    'pa_federal_blocked' => trans(
+        'A retained federal file controls this authorization. Complete its custody or reconciliation ' .
+        'review before changing the amounts.',
+    ),
+    'pa_reference' => trans('Private institutional authorization reference'),
+    'pa_school' => trans('Approved attended-school routing and participation'),
+    'pa_authorize' => trans('Authorize or amend unpaid Pell periods'),
+    'pa_cancel' => trans('Cancel this unpaid authorization'),
+    'pa_cancel_help' => trans(
+        'Release this unpaid reservation and retain its original authorization. Verify that no ' .
+        'external payment or submission requires separate reconciliation.',
+    ),
+    'pa_authorize_help' => trans(
+        'Select the actual unpaid periods, review their exact ceilings and verify institutional ' .
+        'participation and funding authority. This replaces the current unpaid reservation; ' .
+        'omitted periods are released. Required institution routing must be configured by an ' .
+        'authorized administrator.',
+    ),
+    'pa_ceiling' => trans('Reviewed additional-payment ceiling'),
+    'pa_refresh' => trans(
+        'This period needs a current clear eligibility and unpaid payment-limit review before ' .
+        'authorization.',
+    ),
+    'pa_include' => trans('Include this payment period'),
+    'pa_amount' => trans('Amount to authorize in USD'),
+    'pa_select_error' => trans('Select one to six actual reviewed unpaid payment periods.'),
+    'pa_scope_qualified' => trans(
+        'I verified the actual planned periods, program and approved institution participation ' .
+        'scope.',
+    ),
+    'pa_funding_qualified' => trans(
+        'I verified institutional funding authority for these exact unpaid amounts and the ' .
+        'remaining applicable requirements.',
+    ),
+    'pa_duplicate_qualified' => trans(
+        'I reconciled existing awards and payments; this reservation will not duplicate another ' .
+        'institutional authorization or external disbursement.',
+    ),
+    'pa_qualified' => trans(
+        'I authorize the exact reviewed unpaid Pell reservation under current institutional ' .
+        'duties.',
+    ),
+    'pa_cancel_qualified' => trans(
+        'I verified this unpaid reservation can be released and authorize its cancellation with ' .
+        'retained history.',
+    ),
     'rec_title' => trans('Pell payment evidence reconciliation'),
     'rec_start' => trans('Reconcile external Pell payment evidence'),
     'rec_help' => trans(
@@ -393,6 +519,7 @@ return [
         'active agreed plan.',
     ),
     'version' => trans('Version'),
+    'view_version' => trans('View version'),
     'active' => trans('Active'),
     'closed' => trans('Closed'),
     'pending' => trans('Pending review'),
@@ -410,6 +537,10 @@ return [
     'pell' => trans('Pell-specific review'),
     'include_pell' => trans('Include a Pell-specific evidence review'),
     'remove_pell' => trans('Remove the current Pell review and retain its earlier history'),
+    'calculations_pending' => trans(
+        'Annual award and payment calculations ' .
+        'remain unavailable until their year-specific rules are qualified. An evidence review authorizes no payment.'
+    ),
     'pell_help' => trans(
         'Review all seven Pell findings for this same pursuit, year and term. Verify current external ' .
         'COD and institutional evidence through the approved process. These findings do not calculate an award.',
@@ -434,16 +565,70 @@ return [
     'include_pell_costs' => trans('Include an annual Pell cost calculation'),
     'remove_pell_costs' => trans('Remove the annual Pell cost calculation and retain its history'),
     'pell_cost_title' => trans('Annual Pell cost basis (USD)'),
+    'pell_cost_rules_on' => trans('Cost rules reviewed'),
+    'pell_cost_rules_sources' => trans('Retained cost rule sources'),
     'pell_cost_help' => trans(
         'Enter qualified full-time costs for the covered term, separately from the student’s bill or actual ' .
-        'part-time costs. The calculation multiplies their total by the lesser academic-year hours or weeks ' .
-        'fraction. Enter the institution’s actual academic-year definition; an award year is a different period.',
+        'part-time costs. Choose the qualified proration method and enter the institution’s actual ' .
+        'academic-year definition; an award year is a different period.',
+    ),
+    'pell_cost_method' => trans('Annual cost proration method'),
+    'total_lesser_fraction' => trans('Total costs using the lesser hours or weeks fraction'),
+    'separate_hours_weeks' => trans('Separate academic and living cost proration'),
+    'pell_separate_help' => trans(
+        'The hours group uses academic-year credits divided by full-time covered-term credits. The weeks ' .
+        'group uses academic-year instructional weeks divided by covered-term instructional weeks. ' .
+        'The exact group results are added before any display rounding.'
+    ),
+    'pell_separate_components' => trans(
+        'Tuition, fees, books and loan fees use hours. Housing, food, transportation, personal expenses, ' .
+        'dependent care and disability expenses use weeks. For any licensing amount, independently qualify ' .
+        'its actual association with hours or weeks. Do not assume a basis when that association is unresolved.'
+    ),
+    'pell_separate_hours' => trans('Costs associated with credit hours'),
+    'pell_separate_weeks' => trans('Costs associated with instructional weeks'),
+    'pell_separate_licensing' => trans('Qualified licensing cost association'),
+    'pell_separate_qualified' => trans(
+        'I verified the separate hours and weeks associations of every included component, including the ' .
+        'actual basis of any licensing cost, against the approved cost evidence.'
     ),
     'pell_cost_scope' => trans('Supported cost circumstances'),
     'ordinary_at_least_half_time' => trans('Ordinary attendance, at least half time'),
+    'ordinary_less_than_half_time' => trans('Ordinary attendance, less than half time'),
+    'pell_lth_title' => trans('Less-than-half-time housing and food allowance'),
+    'pell_lth_help' => trans(
+        'Use the qualified full-time cost basis with only the components allowed for this attendance scope. ' .
+        'Miscellaneous personal expenses must be zero. Housing and food must be zero unless you deliberately ' .
+        'include the permitted allowance. The supported periods are whole standard semesters or quarters.'
+    ),
+    'pell_lth_include_living' => trans('Include the institution-approved housing and food allowance'),
+    'pell_lth_excluded' => trans('Housing and food are excluded from this cost basis.'),
+    'pell_lth_total_semesters' => trans('Prior allowance semesters, all schools'),
+    'pell_lth_total_quarters' => trans('Additional prior allowance quarters, all schools'),
+    'pell_lth_consecutive_semesters' => trans('Consecutive prior allowance semesters at this school'),
+    'pell_lth_consecutive_quarters' => trans('Additional consecutive prior allowance quarters at this school'),
+    'pell_lth_observed_on' => trans('Actual allowance-history review date'),
+    'pell_lth_reference' => trans('Private complete allowance-history reference'),
+    'pell_lth_history_help' => trans(
+        'Enter complete prior use before this covered term, including known institutional decisions. ' .
+        'Do not count a period twice. The limit is three semester-equivalent periods in total and two ' .
+        'consecutive semester-equivalent periods at this school. A quarter is two thirds of a semester. ' .
+        'Unknown, partial-period or unresolved history needs separate resolution before inclusion.'
+    ),
+    'pell_lth_qualified' => trans(
+        'I verified complete prior housing and food allowance use at all schools and consecutive use at ' .
+        'this school, including intervening attendance and known local decisions. These counts exclude ' .
+        'the covered term, contain no duplicate or unresolved periods, and use the supported equivalence.'
+    ),
+    'pell_lth_total_equivalent' => trans('Semester-equivalent total including this term'),
+    'pell_lth_consecutive_equivalent' => trans('Semester-equivalent consecutive use including this term'),
+    'pell_lth_known_prior' => trans('Known institutional prior use, semester equivalents'),
+    'pell_lth_future' => trans('Other recorded future inclusions, semester equivalents'),
+    'pell_lth_sources' => trans('Inspect retained institutional allowance decisions'),
     'pell_cost_limits' => trans(
         'This stage supports semester/quarter credit programs with ordinary housing and food allowances. ' .
-        'Less-than-half-time, clock-hour, correspondence, prison education, military housing and other ' .
+        'Use the separate less-than-half-time controls where that annual scope is installed. ' .
+        'Clock-hour, correspondence, prison education, military housing and other ' .
         'special cost rules need a separately qualified workflow. Do not use this calculation for them.',
     ),
     'pell_cost_calendar' => trans('Academic-year credit unit'),

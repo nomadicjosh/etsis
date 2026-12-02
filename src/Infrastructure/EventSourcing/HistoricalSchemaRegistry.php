@@ -53,6 +53,22 @@ final readonly class HistoricalSchemaRegistry
     private function definition(string $class): array
     {
         return match ($class) {
+            \Domain\Aid\Event\PellInstitutionSettingsWereRecorded::class => [
+                'type' => 'pell_institution_settings', 'root' => \Domain\Aid\PellInstitutionSettings::class,
+                'fields' => \Domain\Aid\PellInstitutionSettings::FIELDS,
+            ],
+            \Domain\Aid\Event\FederalExchangeWasRecorded::class => [
+                'type' => 'federal_exchange', 'root' => \Domain\Aid\FederalExchange::class,
+                'fields' => \Domain\Aid\FederalExchange::FIELDS,
+            ],
+            \Domain\Aid\Event\PellAwardWasRecorded::class => [
+                'type' => 'pell_award', 'root' => \Domain\Aid\PellAward::class,
+                'fields' => \Domain\Aid\PellAward::FIELDS,
+            ],
+            \Domain\Aid\Event\PellCashPaymentWasRecorded::class => [
+                'type' => 'pell_cash_payment', 'root' => \Domain\Aid\PellCashPayment::class,
+                'fields' => ['action', 'operation_id', 'basis_hash', 'input_hash', 'intent'],
+            ],
             \Domain\Aid\Event\PellOverpaymentWasAssessed::class => [
                 'type' => 'pell_overpayment', 'root' => \Domain\Aid\PellOverpaymentAssessment::class,
                 'fields' => \Domain\Aid\PellOverpaymentAssessment::FIELDS,
@@ -802,6 +818,11 @@ final readonly class HistoricalSchemaRegistry
                 throw new CorruptHistoryException();
             }
             match ($class) {
+                \Domain\Aid\Event\PellInstitutionSettingsWereRecorded::class =>
+                \Domain\Aid\PellInstitutionSettings::validate($payload),
+                \Domain\Aid\Event\FederalExchangeWasRecorded::class => \Domain\Aid\FederalExchange::validate($payload),
+                \Domain\Aid\Event\PellAwardWasRecorded::class => \Domain\Aid\PellAward::validate($payload),
+                \Domain\Aid\Event\PellCashPaymentWasRecorded::class => \Domain\Aid\PellCashPayment::validate($payload),
                 \Domain\Aid\Event\PellOverpaymentWasAssessed::class =>
                 \Domain\Aid\PellOverpaymentAssessment::validate($payload),
                 \Domain\Aid\Event\SapOutcomeWasRecorded::class =>
@@ -1958,11 +1979,52 @@ final readonly class HistoricalSchemaRegistry
                     }
                     continue;
                 }
+                if ($name === 'pell_cash_receipt') {
+                    if (
+                        !is_array($value) || $class !== \Domain\Finance\Event\AccountEntryWasPosted::class ||
+                        ($metadata['staff_recorded'] ?? false) ||
+                        isset($metadata['pell_receipt']) || isset($metadata['aid_receipt']) ||
+                        isset($metadata['gateway_receipt']) || isset($metadata['payment_details']) ||
+                        isset($metadata['invoice_charge']) || isset($metadata['refund_allocations'])
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    $receipt = new \Domain\Aid\ValueObject\PellCashReceipt($value);
+                    if (
+                        $receipt->operation()->value !== $payload['operation_id'] ||
+                        $payload['type'] !== $receipt->type()->value ||
+                        $value['account_id'] !== (string) $stream->aggregateId ||
+                        $value['minor'] !== $payload['minor'] || $value['currency'] !== $payload['currency']
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    continue;
+                }
+                if ($name === 'pell_receipt') {
+                    if (
+                        !is_array($value) || $class !== \Domain\Finance\Event\AccountEntryWasPosted::class ||
+                        $payload['type'] !== 'payment' || ($metadata['staff_recorded'] ?? false) ||
+                        isset($metadata['aid_receipt']) || isset($metadata['gateway_receipt']) ||
+                        isset($metadata['payment_details']) || isset($metadata['invoice_charge'])
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    $receipt = new \Domain\Aid\ValueObject\PellReceipt($value);
+                    if (
+                        $receipt->operation()->value !== $payload['operation_id'] ||
+                        $value['account_id'] !== (string) $stream->aggregateId ||
+                        $value['minor'] !== $payload['minor'] || $value['currency'] !== $payload['currency']
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    continue;
+                }
                 if ($name === 'aid_receipt') {
                     if (
                         !is_array($value) || $class !== \Domain\Finance\Event\AccountEntryWasPosted::class ||
                         $payload['type'] !== 'payment' || ($metadata['staff_recorded'] ?? false) ||
-                        (isset($metadata['gateway_receipt']) || isset($metadata['invoice_charge']))
+                        (isset($metadata['gateway_receipt']) || isset($metadata['invoice_charge']) ||
+                            isset($metadata['pell_receipt']))
                     ) {
                         throw new CorruptHistoryException();
                     }
@@ -2391,6 +2453,10 @@ final readonly class HistoricalSchemaRegistry
             \Domain\DegreeAudit\RequirementsPublication::class => "degree_audit_requirements",
             \Domain\Registration\SectionCourseBinding::class => "section_course_binding",
             \Domain\Catalog\CoursePublication::class => "course_publication",
+            \Domain\Aid\PellAward::class => 'pell_award',
+            \Domain\Aid\PellCashPayment::class => 'pell_cash_payment',
+            \Domain\Aid\PellInstitutionSettings::class => 'pell_institution_settings',
+            \Domain\Aid\FederalExchange::class => 'federal_exchange',
             \Domain\Finance\StudentAccount::class => "student_account",
             \Domain\Finance\BillingRule::class => "billing_rule",
             \Domain\Finance\Journal::class => "journal",
@@ -2481,6 +2547,10 @@ final readonly class HistoricalSchemaRegistry
             "section_course_binding" => new \Domain\Registration\ValueObject\SectionCourseBindingId($id),
             "course_publication" => new \Domain\Catalog\ValueObject\CoursePublicationId($id),
             "program_publication" => new \Domain\Catalog\ValueObject\ProgramPublicationId($id),
+            'pell_award' => new \Domain\Aid\ValueObject\PellAwardId($id),
+            'pell_cash_payment' => new \Domain\Aid\ValueObject\PellCashPaymentId($id),
+            'pell_institution_settings' => new \Domain\Aid\ValueObject\PellInstitutionSettingsId($id),
+            'federal_exchange' => new \Domain\Aid\ValueObject\FederalExchangeId($id),
             "student_account" => new \Domain\Finance\ValueObject\AccountId($id),
             "billing_rule" => new \Domain\Finance\ValueObject\BillingRuleId($id),
             "journal" => new \Domain\Finance\ValueObject\JournalId($id),

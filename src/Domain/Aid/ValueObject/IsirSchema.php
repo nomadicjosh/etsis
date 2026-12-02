@@ -23,7 +23,7 @@ final class IsirSchema
         );
     }
 
-    public static function text(mixed $value, int $maximum): void
+    public static function text(#[\SensitiveParameter] mixed $value, int $maximum): void
     {
         if (
             !is_string($value) || trim($value) === '' || mb_strlen($value) > $maximum ||
@@ -33,7 +33,7 @@ final class IsirSchema
         }
     }
 
-    public static function source(array $s): void
+    public static function source(#[\SensitiveParameter] array $s): void
     {
         LedgerSchema::keys($s, ['year', 'application_uuid', 'transaction_uuid', 'person_uuid', 'number',
             'processed_on', 'given_name', 'family_name', 'birth_date', 'sai', 'verification', 'c_flag',
@@ -41,13 +41,13 @@ final class IsirSchema
             ...(array_key_exists('processed_at', $s) ? ['processed_at'] : []),
             ...(array_key_exists('pell', $s) ? ['pell'] : []),
         ]);
-        if (array_key_exists('pell', $s)) {
-            self::pell($s['pell']);
-        }
         if (!is_int($s['year'])) {
             throw new InvalidArgumentException('Invalid ISIR award year.');
         }
         new AwardYear($s['year']);
+        if (array_key_exists('pell', $s)) {
+            self::pell($s['pell'], $s['year']);
+        }
         if (!is_int($s['number']) || $s['number'] < 1 || $s['number'] > 99) {
             throw new InvalidArgumentException('Invalid ISIR transaction.');
         }
@@ -94,23 +94,30 @@ final class IsirSchema
         }
     }
 
-    public static function pell(array $flags): void
+    public static function pell(#[\SensitiveParameter] array $flags, int $year): void
     {
         LedgerSchema::keys($flags, ['eligible', 'maximum', 'minimum', 'iasg', 'cfh', 'version']);
         foreach (
             [
             'eligible' => ['', 'Y'], 'maximum' => ['', '1', '2', '3'],
             'minimum' => ['', '1', '2', '3', '4', '5'],
-            'iasg' => ['', '1', '2', '3'], 'cfh' => ['', '1', '2', '3'], 'version' => ['', '1'],
+                    'iasg' => ['', '1', '2', '3'], 'cfh' => ['', '1', '2', '3'],
             ] as $key => $values
         ) {
             if (!in_array($flags[$key], $values, true)) {
                 throw new InvalidArgumentException(trans('Invalid retained Pell processing indicator.'));
             }
         }
+        if (
+            !in_array($year, [2026, 2027], true) || !is_string($flags['version']) ||
+            ($year === 2026 ? !in_array($flags['version'], ['', '1'], true)
+                : $flags['version'] !== '1.0')
+        ) {
+            throw new InvalidArgumentException(trans('Invalid observed ISIR version for this award year.'));
+        }
     }
 
-    public static function action(string $action, array $data): void
+    public static function action(string $action, #[\SensitiveParameter] array $data): void
     {
         if (in_array($action, IsirExclusion::ACTIONS, true)) {
             IsirExclusion::schema($action, $data);

@@ -46,7 +46,7 @@ final class PellCostsTest extends TestCase
         return ['calendar' => 'semester', 'year_hours_milli' => 24000, 'period_hours_milli' => 18000,
             'year_weeks' => 30, 'period_weeks' => 20, 'costs' => $costs,
             'reference' => 'FICTIONAL.PRIVATE.COST.QUALIFICATION', 'qualified' => true,
-            'scope' => 'ordinary_at_least_half_time'];
+            'scope' => 'ordinary_at_least_half_time', 'method' => 'total_lesser_fraction'];
     }
 
     private function input(EligibilityFixture $f): array

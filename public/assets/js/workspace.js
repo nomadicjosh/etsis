@@ -300,8 +300,21 @@
     datasets.transcripts = { title: 'Transcript requests', description: 'Review a request, prepare the official record, and record delivery after it is complete.', icon: 'file-earmark-text', permission: 'sis:transcript:manage', columns: [['Request', 'short_id'], ['Delivery', 'delivery'], ['Status', 'status'], ['Requested', 'requested_at']] };
     const historyChecks = window.createWorkspaceHistoryChecks({ node, request, task, openDrawer, labels: config.history_check_labels });
     const isirIntake = window.createIsirIntake({ node, request, task, can, labels: config.isir_labels, open: title => openDrawer(title) });
+    const federalExchanges = window.createFederalExchanges({ node, request, requestFile, can, openDrawer,
+        labels: config.federal_exchange_labels });
+    const pellReturnBank = window.createPellReturnBank({ node, request, openDrawer, labels: config.pell_cash_labels.bank });
+    const pellReturnCod = window.createPellReturnCod({ node, request, openDrawer, labels: config.pell_cash_labels.cod });
+    const pellPaidRevision = window.createPellPaidRevision({ node, request, openDrawer, labels: config.pell_paid_revision_labels });
+    const pellPaidAllocation = window.createPellPaidAllocation({ node, request, openDrawer, labels: config.pell_paid_allocation_labels });
+    const pellPosting = window.createPellPosting({ node, request, openDrawer, labels: config.pell_posting_labels,
+        cashLabels: config.pell_cash_labels, returnBank: pellReturnBank, returnCod: pellReturnCod, can });
     const aidEligibility = window.createAidEligibility({ node, request, task, can, staff: true,
-        labels: config.eligibility_labels, open: title => openDrawer(title) });
+        labels: config.eligibility_labels, open: title => openDrawer(title),
+        federalExchanges: (student, year, back) => federalExchanges.open(student, year, back),
+        pellPaidRevision: (student, year, back) => pellPaidRevision.open(student, year, back),
+        pellPaidAllocation: (student, year, back) => pellPaidAllocation.open(student, year, back),
+        pellPosting: (student, year, back) => pellPosting.open(student, year, back),
+        pellCash: (student, year, back) => pellPosting.openCash(student, year, back) });
     const sapAssessments = window.createSapAssessments({ node, request, task, can, staff: true,
         labels: config.sap_labels, open: title => openDrawer(title) });
     const attendanceBudgets = window.createAttendanceBudgets({ node, request, task, can, staff: true,
@@ -633,6 +646,10 @@
         }, icon(iconName), node('span', {}, label));
         if (section === 'students' && can('sis:gradebook:amend') && can('sis:student:read')) tools.append(
             tool('Grade corrections', () => teachingStudio.gradeChanges(), 'Review requested grade corrections', 'clipboard-check'));
+        if (section === 'students' && can('sis:aid:configure')) {
+            const labels = JSON.parse(document.getElementById('pell-settings-labels').textContent);
+            tools.append(tool(labels.title, () => window.createPellSettings({ node, request, openDrawer, labels }).open(), labels.title, 'sliders'));
+        }
         if (section === 'students' && can('sis:load:policy')) tools.append(
             tool('Load policy', () => enrollmentLoad.policy(), 'Configure enrollment load policies', 'sliders'));
         if (section === 'students' && can('sis:advising:policy')) {
@@ -706,6 +723,9 @@
         if (['accounts', 'journals', 'ledger'].includes(section) && can('sis:finance:ledger') && can('sis:finance:read') && can('sis:payments:reconcile')) tools.append(tool(config.settlement_labels.title, () => settlements.open(), config.settlement_labels.title, 'bank'));
         if (['accounts', 'students'].includes(section) && can('sis:isir:read') && can('sis:student:read'))
             tools.append(tool(config.isir_labels.title, () => isirIntake.open(() => drawer.hide()), config.isir_labels.title, 'file-earmark-lock'));
+        if (['accounts', 'students'].includes(section) && config.federal_exchange_labels.queue_duties.every(permission => can(permission)))
+            tools.append(tool(config.federal_exchange_labels.queue_title, () => federalExchanges.queue(() => drawer.hide()),
+                config.federal_exchange_labels.queue_title, 'inboxes'));
         if (['accounts', 'students'].includes(section) && can('sis:aid:sap:read') && can('sis:student:read'))
             tools.append(tool(config.sap_labels.policies, () => sapAssessments.list(null, () => drawer.hide()), config.sap_labels.policies, 'mortarboard'));
         if (section === 'accounts' && can('sis:aid:costs:read') && can('sis:finance:read') && can('sis:student:read'))

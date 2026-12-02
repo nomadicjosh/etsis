@@ -236,7 +236,25 @@ final readonly class EligibilityController
                     'costs' => $costs, 'reference' => $fields->text('pell_cost_reference', 200),
                     'qualified' => $fields->requiredBoolean('pell_cost_qualified'),
                     'scope' => $fields->text('pell_cost_scope', 40),
+                    'method' => $fields->text('pell_cost_method', 40),
                 ];
+                if ($pell['cost_review']['method'] === \Domain\Aid\ValueObject\PellCostProration::SEPARATE) {
+                    $pell['cost_review']['separate'] = [
+                        'licensing_basis' => $costs['licensing'] > 0
+                        ? $fields->text('pell_separate_licensing', 10) : null,
+                        'qualified' => $fields->requiredBoolean('pell_separate_qualified'),
+                    ];
+                }
+                if ($pell['cost_review']['scope'] === \Domain\Aid\ValueObject\PellLessThanHalfCosts::SCOPE) {
+                    $living = $fields->requiredBoolean('pell_lth_include_living');
+                    $pell['cost_review']['less_half'] = ['include_living' => $living, 'history' => $living ? [
+                        'observed_on' => $fields->text('pell_lth_observed_on', 10),
+                        'prior_total_thirds' => $fields->integer('pell_lth_prior_total', 0, 9),
+                        'prior_consecutive_thirds' => $fields->integer('pell_lth_prior_consecutive', 0, 6),
+                        'reference' => $fields->text('pell_lth_reference', 200),
+                        'qualified' => $fields->requiredBoolean('pell_lth_qualified'),
+                    ] : null];
+                }
             }
         }
         return [

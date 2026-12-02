@@ -51,6 +51,14 @@ return [
         ],
         'sis:catalog:policy' => ['description' => 'Configure institutional academic catalog policy boundaries.'],
         "sis:moodle:manage" => ["description" => "Review optional Moodle status and request connection checks."],
+        'sis:aid:configure' => [
+            'description' => 'Review and configure annual institutional Pell participation and routing.',
+        ],
+        'sis:aid:exchange:read' => ['description' => 'Read restricted federal exchange status and history.'],
+        'sis:aid:exchange:submit' => ['description' => 'Prepare, hand off and record federal aid file exchanges.'],
+        'sis:aid:exchange:resolve' => [
+            'description' => 'Resolve controlled untransmitted federal file custody and release its fence.',
+        ],
         "sis:aid:eligibility:read" => ["description" => "Read restricted general federal aid eligibility reviews."],
         "sis:aid:eligibility:decide" => [
             "description" => "Record, correct or void reviewed general federal aid outcomes.",

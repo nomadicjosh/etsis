@@ -136,6 +136,9 @@ final class IsirInboxTest extends TestCase
         $record = substr_replace($record, 'Y', 3989, 1);
         $record = substr_replace($record, 'A 1 1346', 3993, 8);
         $record = substr_replace($record, 'V4', 2809, 2);
+        foreach ([3987 => 'Y', 236 => '2', 237 => '5', 238 => '1.0', 2793 => '3', 2794 => '1'] as $start => $text) {
+            $record = substr_replace($record, $text, $start - 1, strlen($text));
+        }
         $s = new FixedWidthIsirInbox($this->config)->extract($this->file($record), 'FICTIONAL.2027', 2027)[0];
         self::assertSame(2027, $s['year']);
         self::assertSame(-1500, $s['sai']);
@@ -147,6 +150,8 @@ final class IsirInboxTest extends TestCase
         self::assertSame('V4', $s['verification']);
         self::assertSame('Fictional', $s['given_name']);
         self::assertSame('012345', $s['school_code']);
+        self::assertSame(['eligible' => 'Y', 'maximum' => '2', 'minimum' => '5',
+            'iasg' => '3', 'cfh' => '1', 'version' => '1.0'], $s['pell']);
         $json = json_encode($s, JSON_THROW_ON_ERROR);
         self::assertStringNotContainsString('999001234', $json);
         self::assertStringNotContainsString('FICTIONAL-TAX', $json);
@@ -173,6 +178,71 @@ final class IsirInboxTest extends TestCase
             } catch (\RuntimeException) {
                 self::assertTrue(true);
             }
+        }
+    }
+
+    public function testTheThreeByte2027VersionIsRetainedWithoutInventingAnAwardCalculation(): void
+    {
+        $record = \Tests\Support\FictionalIsirRecords::record(2027);
+        $s = new FixedWidthIsirInbox($this->config)->extract($this->file($record), 'FICTIONAL.VERSION', 2027)[0];
+        self::assertSame('1.0', $s['pell']['version']);
+        self::assertSame('Y', $s['pell']['eligible']);
+        $this->expectException(\InvalidArgumentException::class);
+        \Domain\Aid\ValueObject\PellScheduledAward::catalog(2027);
+    }
+
+    public function testPellVersionFormatsCannotBeCopiedAcrossAwardYears(): void
+    {
+        foreach (
+            [[2027, ''], [2027, '1'], [2027, '10'], [2027, 'x.y'], [2027, '1.1'],
+            [2027, '2.0'], [2026, '1.0']] as [$year, $version]
+        ) {
+            try {
+                \Domain\Aid\ValueObject\IsirSchema::pell(['eligible' => 'Y', 'maximum' => '1', 'minimum' => '',
+                    'iasg' => '', 'cfh' => '', 'version' => $version], $year);
+            } catch (\InvalidArgumentException) {
+                self::assertTrue(true);
+                continue;
+            }
+            self::fail('An ISIR version was silently converted across award years.');
+        }
+    }
+
+    public function testAnUnreviewed2027VersionCannotBeParsedUsingTheOldOffsets(): void
+    {
+        foreach (['', '1.1', '2.0'] as $version) {
+            $raw = substr_replace(\Tests\Support\FictionalIsirRecords::record(2027), str_pad($version, 3), 237, 3);
+            try {
+                new FixedWidthIsirInbox($this->config)->extract($this->file($raw), 'FICTIONAL.UNKNOWN.VERSION', 2027);
+            } catch (\InvalidArgumentException $e) {
+                self::assertStringNotContainsString('FICTIONAL-TAX', $e->getMessage());
+                self::assertStringNotContainsString('999001234', $e->getMessage());
+                continue;
+            }
+            self::fail('An unreviewed record version was read through known-year offsets.');
+        }
+    }
+
+    public function testRejectedNewYearIndicatorsDoNotExposeSourceDataWhenExceptionArgumentsAreCaptured(): void
+    {
+        $previous = ini_set('zend.exception_ignore_args', '0');
+        try {
+            $raw = substr_replace(\Tests\Support\FictionalIsirRecords::record(2027), '2.0', 237, 3);
+            try {
+                new FixedWidthIsirInbox($this->config)->extract($this->file($raw), 'FICTIONAL.PRIVATE.REFERENCE', 2027);
+            } catch (\InvalidArgumentException $e) {
+                $trace = $e->__toString();
+                foreach (
+                    ['FICTIONAL-TAX', '999001234', 'Fictional', 'Applicant', 'FICTIONAL.PRIVATE.REFERENCE'] as $secret
+                ) {
+                    self::assertStringNotContainsString($secret, $trace);
+                }
+                self::assertStringContainsString('SensitiveParameterValue', $trace);
+                return;
+            }
+            self::fail('The unreviewed source version was accepted.');
+        } finally {
+            ini_set('zend.exception_ignore_args', $previous === false ? '1' : $previous);
         }
     }
 

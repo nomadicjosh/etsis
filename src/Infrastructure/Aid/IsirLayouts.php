@@ -16,13 +16,15 @@ final class IsirLayouts
                 'indicator' => '7', 'processed' => [133, 8], 'processed_format' => 'date',
                 'status' => [141, 30], 'sai' => [176, 6], 'schools_start' => 875,
                 'c_flag' => [3954, 1], 'rejects' => [3958, 110],
-                'pell' => ['eligible' => 3951, 'maximum' => 191, 'minimum' => 192,
-                    'iasg' => 2793, 'cfh' => 2794, 'version' => 193],
+                'pell' => ['eligible' => [3951, 1], 'maximum' => [191, 1], 'minimum' => [192, 1],
+                    'iasg' => [2793, 1], 'cfh' => [2794, 1], 'version' => [193, 1]],
             ],
             2027 => [
                 'indicator' => '8', 'processed' => [163, 23], 'processed_format' => 'central_timestamp',
                 'status' => [186, 30], 'sai' => [221, 6], 'schools_start' => 895,
                 'c_flag' => [3990, 1], 'rejects' => [3994, 110],
+                'pell' => ['eligible' => [3987, 1], 'maximum' => [236, 1], 'minimum' => [237, 1],
+                    'iasg' => [2793, 1], 'cfh' => [2794, 1], 'version' => [238, 3]],
             ],
     ];
 

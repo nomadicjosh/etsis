@@ -2,6 +2,16 @@
 
 declare(strict_types=1);
 
+$federalFiles = $app->make(\Domain\Aid\Service\FederalFileStorage::class);
+$federalTransport = $app->make(\Domain\Aid\Service\FederalExchangeTransport::class);
+if (
+    !$federalFiles instanceof \Infrastructure\Aid\Federal\PrivateFederalFiles ||
+    !$federalTransport instanceof \Infrastructure\Aid\Federal\InstitutionManagedSaig ||
+    $app->make(\Application\Aid\FederalTransports::class)->select()->name() !== 'saig'
+) {
+    throw new RuntimeException('The federal file custody and default SAIG transport bindings failed.');
+}
+
 $decode = static function ($response): array {
     if (
         $response->getStatusCode() !== 200 ||
@@ -138,7 +148,7 @@ $costInput = array_replace($pellInput, [
     'pell_cost_calendar' => 'semester', 'pell_cost_year_hours' => '24', 'pell_cost_period_hours' => '12',
     'pell_cost_year_weeks' => 30, 'pell_cost_period_weeks' => 15,
     'pell_cost_reference' => 'FICTIONAL.PRIVATE.ANNUAL.COST', 'pell_cost_qualified' => true,
-    'pell_cost_scope' => 'ordinary_at_least_half_time',
+    'pell_cost_scope' => 'ordinary_at_least_half_time', 'pell_cost_method' => 'total_lesser_fraction',
 ]);
 foreach (\Domain\Aid\ValueObject\AttendanceCosts::COMPONENTS as $code) {
     $costInput['pell_cost_' . $code] = match ($code) {

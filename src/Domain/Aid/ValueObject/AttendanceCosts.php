@@ -18,7 +18,7 @@ final class AttendanceCosts
         'dependent_care', 'disability', 'loan_fees', 'licensing',
     ];
 
-    public static function text(mixed $value, int $maximum, bool $multiline = false): void
+    public static function text(#[\SensitiveParameter] mixed $value, int $maximum, bool $multiline = false): void
     {
         $controls = $multiline ? '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/' : '/[\x00-\x1F\x7F]/';
         if (
@@ -37,7 +37,7 @@ final class AttendanceCosts
         }
     }
 
-    public static function total(array $costs): int
+    public static function total(#[\SensitiveParameter] array $costs): int
     {
         LedgerSchema::keys($costs, self::COMPONENTS);
         foreach ($costs as $value) {

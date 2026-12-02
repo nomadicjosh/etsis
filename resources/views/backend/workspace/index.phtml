@@ -95,6 +95,11 @@ $client = [
     'isir_labels' => require dirname(__DIR__, 2) . '/shared/isir-labels.php',
     'aid_labels' => require dirname(__DIR__, 2) . '/shared/aid-labels.php',
     'eligibility_labels' => require dirname(__DIR__, 2) . '/shared/aid-eligibility-labels.php',
+    'federal_exchange_labels' => require dirname(__DIR__, 2) . '/shared/federal-exchange-labels.php',
+    'pell_paid_revision_labels' => require dirname(__DIR__, 2) . '/shared/pell-paid-revision-labels.php',
+    'pell_paid_allocation_labels' => require dirname(__DIR__, 2) . '/shared/pell-paid-allocation-labels.php',
+    'pell_posting_labels' => require dirname(__DIR__, 2) . '/shared/pell-posting-labels.php',
+    'pell_cash_labels' => require dirname(__DIR__, 2) . '/shared/pell-cash-labels.php',
     'sap_labels' => require dirname(__DIR__, 2) . '/shared/sap-labels.php',
     'attendance_cost_labels' => require dirname(__DIR__, 2) . '/shared/attendance-cost-labels.php',
     'tuition_labels' => require dirname(__DIR__, 2) . '/shared/tuition-labels.php',
@@ -185,6 +190,12 @@ $client = [
         <script defer src="/assets/js/sap-coursework.js"></script>
         <script defer src="/assets/js/sap-policies.js"></script>
         <script defer src="/assets/js/sap-assessments.js"></script>
+        <script defer src="/assets/js/federal-exchanges.js"></script>
+        <script defer src="/assets/js/pell-return-bank.js"></script>
+        <script defer src="/assets/js/pell-return-cod.js"></script>
+        <script defer src="/assets/js/pell-paid-revision.js"></script>
+        <script defer src="/assets/js/pell-paid-allocation.js"></script>
+        <script defer src="/assets/js/pell-posting.js"></script>
         <script defer src="/assets/js/aid-eligibility.js"></script>
         <script defer src="/assets/js/attendance-budgets.js"></script>
         <script defer src="/assets/js/isir-intake.js"></script>
@@ -289,6 +300,11 @@ $client = [
         <script defer src="/assets/js/workspace-prerequisites.js"></script>
         <script defer src="/assets/js/workspace-ceus.js"></script>
         <script defer src="/assets/js/earned-ceus.js"></script>
+        <script id="pell-settings-labels" type="application/json"><?= json_encode(
+            require dirname(__DIR__, 2) . '/shared/pell-settings-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
+        ) ?></script>
+        <script defer src="/assets/js/pell-settings.js"></script>
         <script defer src="/assets/js/workspace-credit-policy.js"></script>
         <script defer src="/assets/js/workspace-catalog.js"></script>
         <script defer src="/assets/js/workspace-classifications.js"></script>

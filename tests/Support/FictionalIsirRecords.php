@@ -21,7 +21,8 @@ final class FictionalIsirRecords
         ];
         $fields += match ($awardYear) {
             2026 => [1 => '7', 133 => '20260809', 141 => 'Processed', 176 => '-01500', 875 => '012345'],
-            2027 => [1 => '8', 163 => $timestamp, 186 => 'Processed', 221 => '-01500', 895 => '012345'],
+            2027 => [1 => '8', 163 => $timestamp, 186 => 'Processed', 221 => '-01500', 895 => '012345',
+                236 => '1', 238 => '1.0', 3987 => 'Y'],
             default => throw new \InvalidArgumentException('No fictional record layout for this year.'),
         };
         $record = str_repeat(' ', 7944);

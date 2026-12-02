@@ -361,12 +361,32 @@ if ($path === '/admin/profile/') {
     ]);
     return;
 }
+$pellReads = ['sis:student:read', 'sis:aid:read', 'sis:aid:costs:read', 'sis:finance:read',
+    'sis:aid:eligibility:read', 'sis:isir:read', 'sis:aid:sap:read'];
+$pellPermissions = match ($_GET['pell_exchange_role'] ?? '') {
+    'read' => [...$pellReads, 'sis:aid:exchange:read'],
+    'resolver' => [...$pellReads, 'sis:aid:exchange:read', 'sis:aid:exchange:submit', 'sis:aid:exchange:resolve'],
+    'submit' => [...$pellReads, 'sis:aid:exchange:read', 'sis:aid:exchange:submit'],
+    'operator' => [...$pellReads, 'sis:aid:exchange:read', 'sis:aid:exchange:submit',
+        'sis:aid:exchange:resolve', 'sis:person:ssn:read'],
+    'denied' => $pellReads,
+    default => null,
+};
+$pellPermissions = match ($_GET['pell_posting_role'] ?? '') {
+    'reviser' => [...$pellReads, 'sis:aid:award', 'sis:finance:post'],
+    'cod' => [...$pellReads, 'sis:aid:disburse', 'sis:finance:post', 'sis:finance:ledger',
+        'sis:aid:exchange:read', 'sis:aid:exchange:submit', 'sis:aid:exchange:resolve'],
+    'poster' => [...$pellReads, 'sis:aid:disburse', 'sis:finance:post', 'sis:finance:ledger'],
+    'read' => $pellReads,
+    'missing_ledger' => [...$pellReads, 'sis:aid:disburse', 'sis:finance:post'],
+    default => $pellPermissions,
+};
 echo $loader->render('framework::backend/workspace/index', [
     'consoleAvailable' => $path === '/admin/workspace/operations/',
     'title' => 'Fictional campus · Workspace test',
     'section' => preg_match('~^/admin/workspace/([^/]+)/?$~', (string) $path, $workspaceMatch) === 1
         ? $workspaceMatch[1] : 'overview',
-    'permissions' => match ($path) {
+    'permissions' => $pellPermissions ?? match ($path) {
         '/admin/admissions-only-fixture/' => ['sis:admissions:manage'],
         '/admin/form-editor-fixture/' => ['sis:forms:manage'],
         '/admin/academic-support-fixture/' => [

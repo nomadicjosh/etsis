@@ -44,7 +44,7 @@ final class PellScheduledAward
             throw new \InvalidArgumentException();
         }
         LedgerSchema::keys($source, ['sai', 'pell']);
-        IsirSchema::pell($source['pell']);
+        IsirSchema::pell($source['pell'], $rules['year']);
         $sai = $source['sai'];
         $flags = $source['pell'];
         if (

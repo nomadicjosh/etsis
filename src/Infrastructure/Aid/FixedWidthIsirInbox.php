@@ -16,7 +16,7 @@ final readonly class FixedWidthIsirInbox implements IsirInbox
     {
     }
 
-    public function admit(array $source): void
+    public function admit(#[\SensitiveParameter] array $source): void
     {
         $this->authorize();
         IsirSchema::source($source);
@@ -33,8 +33,11 @@ final readonly class FixedWidthIsirInbox implements IsirInbox
         }
     }
 
-    public function extract(#[\SensitiveParameter] string $file, string $reference, int $awardYear): array
-    {
+    public function extract(
+        #[\SensitiveParameter] string $file,
+        #[\SensitiveParameter] string $reference,
+        int $awardYear
+    ): array {
         $this->authorize();
         $layout = IsirLayouts::forYear(new AwardYear($awardYear));
         IsirSchema::text($reference, 100);
@@ -118,7 +121,7 @@ final readonly class FixedWidthIsirInbox implements IsirInbox
     private static function parse(
         #[\SensitiveParameter] string $raw,
         string $school,
-        string $reference,
+        #[\SensitiveParameter] string $reference,
         array $layout,
     ): array {
         if (
@@ -129,6 +132,8 @@ final readonly class FixedWidthIsirInbox implements IsirInbox
         }
         $field = static fn(int $start, int $length): string => trim(substr($raw, $start - 1, $length));
         $value = static fn(string $name): string => $field(...$layout[$name]);
+        $pell = array_map(static fn(array $position): string => $field($position[0], $position[1]), $layout['pell']);
+        IsirSchema::pell($pell, $layout['year']);
         $schools = [];
         for ($i = 0; $i < 20; ++$i) {
             $schools[] = $field($layout['schools_start'] + $i * 6, 6);
@@ -146,7 +151,7 @@ final readonly class FixedWidthIsirInbox implements IsirInbox
         ) {
             throw new \RuntimeException('Invalid ISIR transaction values.');
         }
-        $date = static function (string $value): string {
+        $date = static function (#[\SensitiveParameter] string $value): string {
             if (preg_match('/^[0-9]{8}$/D', $value) !== 1) {
                 throw new \RuntimeException('Invalid ISIR source date.');
             }
@@ -172,9 +177,7 @@ final readonly class FixedWidthIsirInbox implements IsirInbox
             'c_flag' => $cFlag === 'Y', 'rejects' => $rejects, 'status' => $value('status'),
             'school_code' => $school,
             'source_reference' => $reference];
-        if (isset($layout['pell'])) {
-            $source['pell'] = array_map(static fn(int $position): string => $field($position, 1), $layout['pell']);
-        }
+        $source['pell'] = $pell;
         IsirSchema::source($source);
         return $source;
     }

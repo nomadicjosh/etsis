@@ -70,7 +70,7 @@ final readonly class StudentLedgerPosting
                 $source,
             );
             $journal = Journal::post(
-                new JournalId(),
+                $this->control->sourceJournalIdentity($event) ?? new JournalId(),
                 "SA." . $event->eventId(),
                 new DateTimeImmutable($date),
                 $mapped["lines"],

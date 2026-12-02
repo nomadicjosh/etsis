@@ -16,7 +16,7 @@ final class LedgerSchema
 {
     public const string ZERO = "0000000000000000000000000000000000000000000000000000000000000000";
 
-    public static function keys(array $data, array $keys): void
+    public static function keys(#[\SensitiveParameter] array $data, array $keys): void
     {
         if (
             count($data) !== count($keys) ||
@@ -230,6 +230,12 @@ final class LedgerSchema
             new EntityId($data[$field]);
         }
         if ($data["source"] === null) {
+            return;
+        }
+        if (($data['source']['kind'] ?? null) === 'pell_return_bank') {
+            self::keys($data['source'], ['kind', 'payment_id', 'event_id']);
+            new EntityId($data['source']['payment_id']);
+            new EntityId($data['source']['event_id']);
             return;
         }
         if (($data['source']['kind'] ?? null) === 'processor_settlement') {

@@ -52,7 +52,7 @@ final class PellTermAwardTest extends TestCase
             'cost_review' => ['calendar' => 'semester', 'year_hours_milli' => 24000, 'period_hours_milli' => 12000,
                 'year_weeks' => 30, 'period_weeks' => 15, 'costs' => $costs,
                 'reference' => 'FICTIONAL.PRIVATE.ANNUAL', 'qualified' => true,
-                'scope' => 'ordinary_at_least_half_time'],
+                'scope' => 'ordinary_at_least_half_time', 'method' => 'total_lesser_fraction'],
             'scheduled_review' => ['qualified' => true], 'payment_review' => null, 'term_review' => $this->term()];
         return $input;
     }

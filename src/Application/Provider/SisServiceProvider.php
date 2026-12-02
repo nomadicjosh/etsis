@@ -15,6 +15,20 @@ final class SisServiceProvider extends CodefyServiceProvider
     public function register(): void
     {
         $bindings = [
+            \Domain\Aid\Repository\PellPostingChoices::class =>
+                \Infrastructure\Persistence\Repository\SqlPellPostingChoices::class,
+            \Domain\Aid\Repository\FederalExchangeRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlFederalExchangeRepository::class,
+            \Domain\Aid\Service\PellFederalProtocol::class => \Infrastructure\Aid\Cod\PellCodProtocol::class,
+            \Domain\Aid\Repository\PellAwardRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlPellAwardRepository::class,
+            \Domain\Aid\Service\FederalTransportCatalog::class => \Application\Aid\FederalTransports::class,
+            \Domain\Aid\Service\PellInstitutionPolicy::class =>
+                \Domain\Aid\Service\PellInstitutionSettingsLedger::class,
+            \Domain\Aid\Service\FederalFileStorage::class =>
+                \Infrastructure\Aid\Federal\PrivateFederalFiles::class,
+            \Domain\Aid\Service\FederalExchangeTransport::class =>
+                \Infrastructure\Aid\Federal\InstitutionManagedSaig::class,
             \Domain\Aid\Repository\PellOverpaymentRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlPellOverpaymentRepository::class,
             \Domain\Aid\Repository\EligibilityRepository::class =>

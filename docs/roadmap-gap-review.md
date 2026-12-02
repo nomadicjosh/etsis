@@ -1,5 +1,17 @@
 # Roadmap gap review: sections 1–8
 
+## Beta-priority refresh started December 2, 2026
+
+The user now targets a mid-December 2026 beta and an early-spring 2027 release. Completing all other workflows takes priority before beta; Pell remains a staggered optional track targeting the 2027–2028 award year, with unqualified financial actions disabled. This supersedes the earlier uninterrupted Pell-development cadence. The historical scan below remains evidence of its review date, not today's completion status.
+
+A fresh inventory of the current roadmap finds **73 unchecked planning entries**: 69 other/cross-cutting entries, three mixed federal-aid entries and one explicitly Pell-only entry. These are not 73 verified missing implementations. Several entries are broad parent requirements or older wording beside later completed leaves; each requires current source/runtime evidence before closing or treating it as a beta blocker. Mixed federal-aid entries retain their non-Pell requirements rather than being silently excluded with Pell. The bounded source inventory is recorded in `/tmp/etsis-beta-roadmap-inventory.json`; preserve the roadmap's full scope when refreshing it.
+
+Prioritize complete registrar/admissions-to-graduation and registration-to-billing/refund flows, current degree-evaluation requirements, financial operations, and security/recovery/accessibility acceptance. Provider/institutional acceptance must remain explicit; fictional tests and compiler coverage cannot stand in for it. The beta date is a target, not evidence that all workflows are ready.
+
+**Next non-Pell implementation:** verify and complete the requested General Ledger report's date-range summary and transaction-detail workflow. Current `LedgerService` exposes account creation, journal posting/reversal and individually authorized journal reads; `FinancialReportSchema` exposes student-account postings rather than a General Ledger dataset. `student-ledger-accounting.md` connects actual journal/reconciliation navigation, but the roadmap's distinct General Ledger report requirement remains unchecked. Inspect remaining workspace/repository paths before implementation, then deliver the actual authorized report with exact integer money, separate currencies, retained original/reversal facts, private bounded reads and connected accessible summary/detail returns. Do not introduce raw event-stream reporting or call the entire finance/release scope complete from this one leaf.
+
+## Historical scan
+
 Reviewed 2026-11-21 against the current roadmap, domain services, private routes, domain guides and focused test inventory. This is a source-level gap review, not a full test run, independent security audit or institutional release acceptance. Completed adjacent features do not close a broader unfinished item. Sections 9–10 are outside this requested scan.
 
 | Section | Unfinished entries at scan | Assessment |

@@ -5,8 +5,6 @@ declare(strict_types=1);
 use Qubus\Expressive\Migration\Migration;
 use Qubus\Expressive\Schema\CreateTable;
 
-use function Codefy\Framework\Helpers\trans;
-
 final class CreateSisPellOverpayments extends Migration
 {
     public static function assessments(CreateTable $table): void
@@ -31,6 +29,6 @@ final class CreateSisPellOverpayments extends Migration
 
     public function down(): void
     {
-        throw new LogicException(trans('Preserve Pell overpayment assessments and their original evidence.'));
+        throw new LogicException('Preserve Pell overpayment assessments and their original evidence.');
     }
 }
