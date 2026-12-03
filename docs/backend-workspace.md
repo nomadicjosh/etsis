@@ -699,3 +699,11 @@ Saved offering plans now open an inline definition chooser before publication. O
 ## Correct registered credits from enrollment load
 
 Staff with student-read, registration management and the independent **registered-credit correction** duty can open **Student programs → Enrollment load**, choose the term and select **Registered credits · course**. The editor preserves institutional-evidence drafts through review/history/reload and confirms against exact recorded source versions. Current load changes; original registration quantity, awarded units/grade/GPA, charges and earlier load determinations remain separate. Students/advisors see current totals without correction controls or staff routing. [Workflow, authority, retained history and limits](registered-credit-corrections.md).
+
+## Workspace entry
+
+The workspace is reserved for accounts with current institutional workspace authority. Parent, student and ordinary-user roles are portal-only. Current role-based entry, direct-URL protection, custom staff roles and combined staff/student accounts follow [workspace and portal audiences](authorization.md#workspace-and-portal-audiences). A general own-profile permission does not open a backend page, and workspace entry alone does not grant an office duty.
+
+## Future primary-position plans
+
+The [employee primary-position drawer](human-resources.md#schedule-a-future-primary-position-change) shows the current designation separately from one pending future change. Authorized HR can review a future date, replace the pending plan, schedule clearing or cancel before its date. History cards label the plan/cancellation and intended date. Current reads switch on the institution calendar date without a background status write. Reviews preserve reason/date drafts on stale sources, uncertain confirmations retry the frozen original command/proof, and closing or replacing the drawer ignores delayed results. Current owner/staff scopes, CSRF, private/no-store responses, escaped text and independent HR duties apply. Earlier time approvals, compensation and access stay unchanged.

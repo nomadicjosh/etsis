@@ -10,7 +10,7 @@ window.createGraduation = function (ui) {
         onclick: () => task(run) },
         icons.has(label) ? node('i', { class: `bi bi-${icons.get(label)}`, 'aria-hidden': 'true' }) : null,
         node('span', {}, label));
-    const card = (...children) => node('section', { class: 'record-section bg-white border rounded p-3 mb-3' }, ...children);
+    const card = (...children) => node('section', { class: 'record-section bg-white border rounded p-3 mb-3 text-break' }, ...children);
     const text = value => node('p', { class: 'mb-2 text-break' }, value);
     const base = (student, pursuit) => `/sis/students/${student}/programs/${pursuit}/graduation/`;
     const credential = c => card(node('h3', { class: 'h5' }, c.proposal.title),
@@ -22,7 +22,61 @@ window.createGraduation = function (ui) {
         node('h3', { class: 'h6' }, data.eligibility?.eligible ? t.eligible : data.eligibility ? t.deferred : t.current),
         text(t.empty), data.eligibility ? text(`${data.eligibility.proposal.title} · ${data.eligibility.proposal.awarded_on}`) : null);
 
-    async function history(host, path, cursor = null) {
+    function denied(error, scope, anchor) {
+        if (![401, 403, 404].includes(error.status) || !scope.isConnected || !scope.contains(anchor)) return false;
+        const notice = node('p', { role: 'alert', tabindex: -1 }, t.evaluation_denied);
+        scope.replaceChildren(notice);
+        notice.focus();
+        return true;
+    }
+
+    function evaluation(item, path, scope) {
+        const panel = node('div');
+        const launch = btn(t.view_evaluation, () => {
+            if (launch.getAttribute('aria-expanded') === 'true') close();
+            else return load();
+        });
+        panel.id = `graduation-evaluation-${++window.graduationEvaluationSequence}`;
+        launch.setAttribute('aria-controls', panel.id);
+        launch.setAttribute('aria-expanded', 'false');
+        let generation = 0;
+        function close() {
+            ++generation;
+            panel.replaceChildren();
+            launch.setAttribute('aria-expanded', 'false');
+            launch.focus();
+        }
+        async function load() {
+            const current = ++generation;
+            const notice = node('p', { role: 'status', 'aria-live': 'polite', tabindex: -1 }, t.loading_evaluation);
+            const dismiss = btn(t.close_evaluation, close);
+            panel.replaceChildren(notice, dismiss);
+            launch.setAttribute('aria-expanded', 'true');
+            const valid = () => current === generation && scope.isConnected && scope.contains(panel) && panel.contains(notice);
+            try {
+                const data = await request(path + 'evaluation/', 'POST', { version: item.evaluation_version });
+                if (!valid()) return;
+                const heading = node('h4', { class: 'h5', tabindex: -1 }, t.recorded_evaluation);
+                const result = card(heading, text(`${t.recorded}: ${data.recorded_at}`),
+                    text(`${t.credential_title}: ${data.proposal.title}`), text(`${t.awarded_on}: ${data.proposal.awarded_on}`),
+                    text(data.eligible ? t.eligible : t.deferred));
+                if (data.institutional_review) result.append(
+                    text(`${t.attested}: ${data.institutional_review.attested ? t.confirmed : t.unconfirmed}`),
+                    text(`${t.history_acknowledged}: ${data.institutional_review.history_acknowledged ? t.confirmed : t.unconfirmed}`));
+                result.append(window.renderRecordedDegreeProgress({ node, labels: t.evaluation_summary }, data.summary));
+                panel.replaceChildren(result, dismiss);
+                heading.focus();
+            } catch (error) {
+                if (!valid() || denied(error, scope, panel)) return;
+                notice.textContent = t.evaluation_failed;
+                panel.append(btn(t.retry_evaluation, load));
+                notice.focus();
+            }
+        }
+        return node('div', {}, launch, panel);
+    }
+
+    async function history(host, path, cursor = null, scope = host) {
         const page = await request(path + 'history/', 'POST', { cursor });
         if (!host.isConnected) return;
         const names = { eligibility: t.eligibility, confer: t.conferred, correct: t.corrected, revoke: t.revoked };
@@ -31,10 +85,11 @@ window.createGraduation = function (ui) {
         page.items.forEach(item => list.append(card(
             node('h4', { class: 'h6' }, names[item.action]), text(`${t.recorded}: ${item.recorded_at}`),
             item.credential ? credential(item.credential) : null,
-            item.eligible === null ? null : text(item.eligible ? t.eligible : t.deferred))));
+            item.eligible === null ? null : text(item.eligible ? t.eligible : t.deferred),
+            item.evaluation_version ? evaluation(item, path, scope) : null)));
         if (page.next_cursor) {
             const more = btn(t.more, async () => { more.disabled = true;
-                try { await history(host, path, page.next_cursor); more.remove(); }
+                try { await history(host, path, page.next_cursor, scope); more.remove(); }
                 finally { more.disabled = false; } });
             list.append(more);
         }
@@ -49,7 +104,7 @@ window.createGraduation = function (ui) {
         const historyHost = node('div');
         const launch = btn(t.history, async () => {
             launch.disabled = true;
-            try { await history(historyHost, path); launch.remove(); }
+            try { await history(historyHost, path, null, host); launch.remove(); }
             finally { launch.disabled = false; }
         });
         host.replaceChildren(node('h2', { class: 'h4' }, t.title), status(data), launch, historyHost);
@@ -75,7 +130,7 @@ window.createGraduation = function (ui) {
         const historyHost = node('div');
         const viewHistory = btn(t.history, async () => {
             viewHistory.disabled = true;
-            try { historyHost.replaceChildren(); await history(historyHost, base(student, pursuit)); }
+            try { historyHost.replaceChildren(); await history(historyHost, base(student, pursuit), null, body); }
             finally { viewHistory.disabled = false; }
         });
         actions.append(viewHistory);
@@ -209,3 +264,4 @@ window.createGraduation = function (ui) {
     }
     return { open, queue, owner };
 };
+window.graduationEvaluationSequence = 0;

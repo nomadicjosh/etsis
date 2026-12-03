@@ -40,10 +40,10 @@ async function fixture(page) {
             return route.fulfill({ json: { version, request_version: 0, status: 'pending', assignee_id: assignee,
                 assignee_person_id: pin, assignee_name: name, actor_id: actor, actor_person_id: actorPerson, can_assign: true } });
         }
-        if (path.endsWith('/fulfillment/')) return route.fulfill({ json: { status: 'pending', version: 0, document: null } });
+        if (path.endsWith('/fulfillment/')) return route.fulfill({ json: { request_id: id(100), status: 'pending', version: 0, document: null } });
         return route.fallback();
     });
-    await page.route('**/portal/api/transcripts/**', route => route.fulfill({ json: { id: id(100), status: 'pending', delivery: 'pickup', recipient: '' } }));
+    await page.route('**/portal/api/transcripts/**', route => route.fulfill({ json: { id: id(100), student_id: id(200), status: 'pending', delivery: 'pickup', recipient: '' } }));
     await page.locator('[data-workspace="transcripts"].workspace-nav-link').click();
     await expect(page.locator('#directory-results')).toContainText('Unassigned');
     const open = async () => { await page.locator('#directory-results button[aria-label^="Open "]').first().click();

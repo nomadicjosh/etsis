@@ -46,10 +46,31 @@ final readonly class FrameworkLoginCookieReader implements LoginCookieReader
         ) {
             return null;
         }
+        $keys = array_keys($data);
+        sort($keys);
+        $reference = null;
+        $method = 'password';
+        if ($keys !== ['expires', 'token', 'version']) {
+            if (
+                $keys !== ['expires', 'institutional_provider', 'institutional_session_id', 'token', 'version']
+                || !in_array($data['institutional_provider'], ['google', 'microsoft'], true)
+                || !is_string($data['institutional_session_id'])
+            ) {
+                return null;
+            }
+            try {
+                $reference = new \Domain\Shared\ValueObject\EntityId($data['institutional_session_id']);
+                $method = $data['institutional_provider'];
+            } catch (\Throwable) {
+                return null;
+            }
+        }
         return new VerifiedLoginCookie(
             hash("sha256", $cookie),
             hash("sha256", $data["token"]),
             $data["expires"],
+            $reference,
+            $method,
         );
     }
 }

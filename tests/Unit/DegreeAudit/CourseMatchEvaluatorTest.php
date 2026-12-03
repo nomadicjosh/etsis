@@ -57,6 +57,7 @@ final class CourseMatchEvaluatorTest extends TestCase
             "course_id" => $course,
             "course_version_id" => $version,
             "status" => "A",
+            'credit_type' => 'institutional',
             "grade_recorded" => true,
             "grade" => $grade,
             "attempted_milli" => 3000,
@@ -144,6 +145,7 @@ final class CourseMatchEvaluatorTest extends TestCase
     public function testNamedCardOriginIsAnHonestGroupUnionAndUnknownOriginIsNotInferred(): void
     {
         [$work, $r, $e] = $this->inputs();
+        unset($work['credit_type']);
         $group = self::id(4);
         $r["group_details"][$group]["definition"]["rules"][0]["credit_origin"] = "institutional";
         self::assertSame("origin_unknown", $this->first($work, $r, $e)["status"]);
@@ -192,7 +194,7 @@ final class CourseMatchEvaluatorTest extends TestCase
             "late drop" => [["status" => "W", "grade" => null], "dropped"],
             "removed early drop" => [["status" => "D"], "dropped"],
             "ungraded" => [
-                ["grade_recorded" => false, "completed_milli" => 0, "grade" => null],
+                ["grade_recorded" => false, "completed_milli" => 0, "grade" => null, 'quality_points_milli' => 0],
                 "in_progress",
             ],
             "unknown prior grade" => [["grade" => null], "grade_unknown"],
@@ -203,6 +205,33 @@ final class CourseMatchEvaluatorTest extends TestCase
                 "course_version_differs",
             ],
         ];
+    }
+
+    public function testMissingTransferGradeDoesNotBecomeAPendingInstitutionalRegistration(): void
+    {
+        [$work, $requirements, $effective] = $this->inputs();
+        $work = array_replace($work, [
+            'credit_type' => 'transfer', 'grade_recorded' => false, 'grade' => null,
+            'completed_milli' => 0, 'quality_points_milli' => 0,
+        ]);
+        self::assertSame('grade_unknown', $this->first($work, $requirements, $effective)['status']);
+    }
+
+    public function testPendingGradeClassificationIsConsistentForPagedCandidatesAndAllocation(): void
+    {
+        [$work, $requirements, $effective] = $this->inputs();
+        foreach (['institutional', 'transfer'] as $origin) {
+            foreach ([0, 8400] as $quality) {
+                $item = array_replace($work, [
+                    'credit_type' => $origin, 'grade_recorded' => false, 'grade' => null,
+                    'completed_milli' => 0, 'quality_points_milli' => $quality,
+                ]);
+                $expected = $origin === 'institutional' && $quality === 0 ? 'in_progress' : 'grade_unknown';
+                self::assertSame($expected, $this->first($item, $requirements, $effective)['status']);
+                $allocation = new CourseMatchEvaluator()->allocation([$item], $requirements, $effective);
+                self::assertSame($expected, $allocation[0]['requirement_matches'][0]['status']);
+            }
+        }
     }
 
     #[DataProvider("states")]

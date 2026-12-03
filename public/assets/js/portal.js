@@ -693,6 +693,16 @@
             );
         });
         container.append(surface('Stay connected', form));
+        if (me.students.length) {
+            const privacy = el('section', { 'aria-label': config.directory_privacy_labels.owner_title });
+            container.append(surface(config.directory_privacy_labels.owner_title, privacy));
+            requestAnimationFrame(() => {
+                if (pageLeaving || !privacy.isConnected) return;
+                window.createOwnerDirectoryPrivacy({ node: el, request, labels: config.directory_privacy_labels })
+                    .mount(privacy, me.person.id, me.students.map(student => student.id));
+            });
+        }
+
         const verificationLabels = config.email_verification_labels;
         container.append(surface(verificationLabels.title, el('p', {}, verificationLabels.help),
             el('a', { class: 'btn campus-button-outline', href: '/portal/verify-email/', target: '_blank', rel: 'noopener' },
@@ -1011,7 +1021,7 @@
                                             class: 'btn campus-button',
                                             href: `/register/?${new URLSearchParams({ program: program.value, term: term.value })}`,
                                         },
-                                        'Create your account',
+                                        config.application_auth_labels.apply,
                                     ),
                                     el(
                                         'a',
@@ -1019,7 +1029,7 @@
                                             class: 'btn campus-button-outline',
                                             href: `${config.loginUrl || '/login/'}?${new URLSearchParams({ continue: 'apply', program: program.value, term: term.value })}`,
                                         },
-                                        'Sign in to apply',
+                                        config.application_auth_labels.login,
                                     ),
                                 ),
                             ),

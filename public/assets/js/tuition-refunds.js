@@ -103,9 +103,10 @@ window.createTuitionRefunds = function (ui) {
     }
     async function policy(saved, back) {
         const body = ui.open(saved ? L.edit : L.new); body.append(button(L.back, back, "arrow-left"), text(L.help), text(L.calculation));
-        const fields = [["name", L.name], ...["term_tuition", "section_fee", "credit_fee"].map(k => [k, L[k], "checkbox"]),
+        const sources = ["term_tuition", "section_fee", "credit_fee", "term_fee"];
+        const fields = [["name", L.name], ...sources.map(k => [k, L[k], "checkbox"]),
             ["reason", L.reason, "textarea"]];
-        const preset = { name: saved?.definition.name || "", ...Object.fromEntries(["term_tuition", "section_fee", "credit_fee"]
+        const preset = { name: saved?.definition.name || "", ...Object.fromEntries(sources
             .map(k => [k, saved ? saved.definition.sources.includes(k) : k === "term_tuition"])) };
         const form = await ui.buildForm(fields, preset); if (!body.isConnected) return;
         const host = node("div"), rows = []; let serial = 0;

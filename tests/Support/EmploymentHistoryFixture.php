@@ -74,6 +74,7 @@ final class EmploymentHistoryFixture
                     new DateTimeImmutable("2026-08-10T09:00:00Z"),
                     new DateTimeImmutable("2026-08-10T10:00:00Z"),
                 ),
+                EntityId::generate(),
                 $this->position,
                 1,
             );

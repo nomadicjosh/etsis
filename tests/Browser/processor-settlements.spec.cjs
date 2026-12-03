@@ -16,7 +16,9 @@ async function fixture(page, kind = 'payment_fee', certifiable = false) {
         : [{ account_id: expense.id, minor: d.action === 'correct' ? -300 : 300 }, { account_id: asset.id, minor: d.action === 'correct' ? 300 : -300 }];
     const allocations = () => ({ complete: false, version: state.saved ? 1 : 0,
         remaining: [{ account_id: asset.id, code: asset.code, title: asset.title, minor: state.saved && state.preview?.action !== 'correct' ? -300 : -600 },
-            { account_id: expense.id, code: expense.code, title: expense.title, minor: state.saved && state.preview?.action !== 'correct' ? 300 : 600 }],
+            { account_id: expense.id, code: expense.code, title: expense.title, minor: state.saved && state.preview?.action !== 'correct' ? 300 : 600 },
+            ...(state.opposing ? [{ account_id: asset.id, code: asset.code, title: asset.title, minor: 200 },
+                { account_id: expense.id, code: expense.code, title: expense.title, minor: -200 }] : [])],
         allocations: state.saved && state.preview?.action !== 'correct' ? [{ settlement_id: id(20), claim_version: 1, lines: lines(state.preview) }] : [] });
     await page.route('**/sis/**', async route => {
         const req = route.request(), u = new URL(req.url()), path = u.pathname;
@@ -262,8 +264,8 @@ test('complete accounting review reflows and supports keyboard review on narrow 
     expect(state.errors).toEqual([]);
 });
 
-async function manualDraft(page, allocated = false) {
-    const state = await fixture(page); state.grouped = allocated; await inspect(page); await draft(page);
+async function manualDraft(page, allocated = false, opposing = false) {
+    const state = await fixture(page); state.grouped = allocated; state.opposing = opposing; await inspect(page); await draft(page);
     await page.getByLabel('Accounting treatment', { exact: true }).selectOption(allocated ? 'allocate' : 'associate');
     await expect(page.getByLabel('Earlier manual journal', { exact: true })).toBeEnabled();
     await page.getByLabel('Earlier manual journal', { exact: true }).selectOption(id(22));
@@ -354,5 +356,48 @@ test('grouped journal allocation supports narrow enlarged-text keyboard review',
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: '/tmp/etsis-journal-allocations/phone.png' });
+    expect(state.errors).toEqual([]);
+});
+
+test('opposing recorded amounts display separate debit and credit capacity per account', async ({ page }) => {
+    const state = await manualDraft(page, true, true);
+    const region = page.getByRole('region', { name: 'Unallocated journal amounts', exact: true });
+    const cost = region.getByRole('row').filter({ hasText: 'COST · Fictional cost' });
+    const clearing = region.getByRole('row').filter({ hasText: 'CLEAR · Fictional clearing' });
+    await expect(cost).toHaveCount(1); await expect(clearing).toHaveCount(1);
+    await expect(cost.getByRole('cell').nth(0)).toHaveText('$6.00');
+    await expect(cost.getByRole('cell').nth(1)).toHaveText('$2.00');
+    await expect(clearing.getByRole('cell').nth(0)).toHaveText('$2.00');
+    await expect(clearing.getByRole('cell').nth(1)).toHaveText('$6.00');
+    await expect(page.getByText('Each side is tracked independently', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Review reconciliation', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm reconciliation', exact: true }).click();
+    await expect(page.getByText('Journal has unallocated amounts', { exact: true })).toBeVisible();
+    await expect(region.getByRole('row').filter({ hasText: 'COST · Fictional cost' }).getByRole('cell').nth(0)).toHaveText('$3.00');
+    await expect(region.getByRole('row').filter({ hasText: 'COST · Fictional cost' }).getByRole('cell').nth(1)).toHaveText('$2.00');
+    expect(state.calls.filter(c => c.path === '/sis/settlements/confirm/')).toHaveLength(1);
+    expect(state.errors).toEqual([]);
+});
+
+test('opposing-capacity review remains accessible at narrow width and doubled text', async ({ page }) => {
+    const state = await manualDraft(page, true, true);
+    await page.setViewportSize({ width: 320, height: 850 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    const remaining = page.getByRole('region', { name: 'Unallocated journal amounts', exact: true });
+    await expect(remaining).toContainText('$2.00');
+    await remaining.scrollIntoViewIfNeeded(); await remaining.focus(); await expect(remaining).toBeFocused();
+    expect(await remaining.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => remaining.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+    for (const cell of await remaining.getByRole('cell').all()) {
+        if ((await cell.textContent()).includes('$')) {
+            expect(await cell.evaluate(el => getComputedStyle(el).whiteSpace)).toBe('nowrap');
+        }
+    }
+    expect(await remaining.evaluate(el => el.clientWidth)).toBeGreaterThan(180);
+    await remaining.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: '/tmp/etsis-gross-journal-phone.png' });
     expect(state.errors).toEqual([]);
 });

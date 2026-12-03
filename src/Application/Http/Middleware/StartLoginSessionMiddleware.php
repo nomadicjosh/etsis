@@ -24,6 +24,8 @@ final readonly class StartLoginSessionMiddleware implements MiddlewareInterface
         private UserSessionMiddleware $framework,
         private MaintenanceMode $maintenance,
         private MaintenanceAccess $maintenanceAccess,
+        private \Application\Http\Security\InstitutionalBrowserCookies $institutionalCookies,
+        private \Domain\User\Service\InstitutionalLoginAttempts $institutionalAttempts,
     ) {
     }
     public function process(
@@ -48,6 +50,7 @@ final readonly class StartLoginSessionMiddleware implements MiddlewareInterface
                 return $denied;
             }
         }
+        $this->institutionalAttempts->cancel($this->institutionalCookies->read($request)?->secret);
         $this->sessions->revokeCurrent($this->cookies->read($request));
         $values = $request->getCookieParams();
         unset($values[$this->cookies->name()]);
@@ -62,7 +65,7 @@ final readonly class StartLoginSessionMiddleware implements MiddlewareInterface
                 return $denied;
             }
         }
-        return $response;
+        return $this->institutionalCookies->clear($response);
     }
     private function maintenanceDenies(object $authenticated): bool
     {

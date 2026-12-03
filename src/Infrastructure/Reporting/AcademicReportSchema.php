@@ -999,6 +999,6 @@ final class AcademicReportSchema
             AdmissionCaseworkReportSchema::extend(FinancialReportSchema::extend($datasets))
                 + SchedulingReportSchema::datasets(),
         );
-        return StudentContactReportSchema::extend($datasets);
+        return GraduationReportSchema::extend(StudentContactReportSchema::extend($datasets));
     }
 }

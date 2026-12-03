@@ -1,0 +1,86 @@
+# Student directory privacy and FERPA notices
+
+Students can record an explicit online directory-information request and rescind that online request. Authorized staff can record requests and rescissions received outside the portal, or void an erroneous received record with a reason. Staff notices combine these protected sources with existing FERPA-coded restrictions. Legacy reconciliation and coverage of every independent student worklist remain unfinished. The FERPA roadmap parent remains open.
+
+## Meaning and scope
+
+FERPA permits an institution to designate certain information as directory information after the required public notice and opt-out process. A valid opt-out made during attendance continues after the student leaves unless rescinded. See the Department of Education's [directory-information guidance](https://studentprivacy.ed.gov/content/directory-information), [regulations, especially §99.37](https://studentprivacy.ed.gov/ferpa), and [former-student opt-out guidance](https://studentprivacy.ed.gov/faq/eligible-student-opted-out-directory-information-has-left-school-now-student-no-longer).
+
+A directory-information opt-out is separate from ordinary authorization to access education records. This notice grants no disclosure permission and changes no legitimate staff access, registration decision, account, academic record, LMS synchronization or federal exchange. Institutional notice, designated information categories and lawful disclosures still require the institution's approved procedures.
+
+## Read the staff notice
+
+Open a student from **Students**. **Student directory privacy** appears at the start of the drawer and follows its known student context through connected tasks. Direct generic records carrying a student ID also select that student's notice. Independently opened transcript-processing screens resolve the actual request before selecting current privacy, as described below. The identity printed in the notice identifies its scope.
+
+| Notice | Actual source |
+| --- | --- |
+| FERPA directory restriction recorded | An online or externally received request is current, or an active FERPA-coded restriction matches its protected restriction history. |
+| FERPA-coded restriction needs history review | A current FERPA-coded row exists without protected decision history. This includes rows with end dates; an unverified end date does not prove rescission. |
+| FERPA-coded restriction is not active today | The protected legacy record's dates are scheduled or ended. This describes that record; it does not independently establish a valid student rescission or release authority. |
+| No current FERPA directory restriction is recorded | No current online/external request or current FERPA-coded source is recorded. Earlier decisions remain in history. This does not authorize disclosure. |
+| Privacy status is unavailable | Authority, source integrity, audit, replay budget or transport did not permit a verified result. Check with the registrar before directory disclosure. |
+
+The separate **person-directory privacy setting** is displayed when restricted. Its default value is not evidence that a student requested a FERPA opt-out. An inactive student record does not remove a recorded restriction. The application clock's date/timezone controls the displayed status date; legacy end dates are inclusive.
+
+Choose **Refresh privacy status** before relying on an earlier notice. Opening another known student task obtains a fresh read. The notice clears its own private identity on denial/failure, ignores detached or superseded responses, and uses no browser storage. It does not display private office notes, reasons, holding-office details, restriction identifiers or raw events.
+
+## Record your online choice
+
+With your own student account, open **Personal information** → **Your directory-information choice**. Prospects without a student record do not receive this control. An inactive student record retains both the choice and this owner-only access while the account can sign in.
+
+1. Read your current online choice and any separate FERPA-coded record notice. The default person-directory setting does not count as an online request.
+2. Choose **Request directory restriction**, read the explanation, check **I have read the explanation and confirm this choice**, then choose **Confirm directory restriction**.
+3. The current status refreshes after acceptance. This request has no automatic expiration and creates no registration or financial hold.
+4. To change your mind about that online request, choose **Rescind my online request**, read and explicitly confirm its separate explanation. The earlier request remains in protected history. You can make a new request later.
+
+An online rescission removes only the online election. It does not release or rewrite a separately recorded registrar restriction, including a legacy row requiring review. The separate-record notice remains; contact the registrar about its evidence and any remaining restriction. Neither a rescission nor absence of a current flag grants disclosure permission. The institution still needs its own directory-information designation, notice, lawful disclosure procedures and acceptance of the full workflow.
+
+The portal also shows whether a request received outside the portal is current or rescinded. Your online choice does not remove that separate received record. It shows no private evidence reference, policy reference or staff reason; contact the registrar about that request.
+
+A temporary submission failure keeps **Retry the same choice**, with the original command unchanged. Refreshing obtains current status before another choice. Changed/stale records require a new read and explicit confirmation. Access denial removes the local choice and confirmation; closed or replaced views cannot be restored by delayed responses.
+
+## Record an externally received request
+
+Staff need current `sis:student:read` and `sis:person:manage` duties. Existing canonical-person safeguards also protect a super-administrator's person record. This is a person-privacy receipt task; it grants no office-hold, registration or financial authority.
+
+1. Open the actual student and, after its privacy status loads, choose **Received directory requests** in the privacy notice. Read the named identity, separate online/legacy statuses and the current received record.
+2. Select **Record received request**, or **Record received rescission** when a received request is current. Choose the actual **Date received** and **Evidence source**.
+3. Enter a **Private evidence reference**, **Institutional policy reference** and **Reason for recording or correcting this receipt**. Retain the original actual evidence in approved private institutional custody; this task records references and a staff attestation, not uploaded document contents or automatic verification of a policy/document.
+4. Check **I verified the student’s actual request or correction evidence and the applicable policy**, then choose **Review received record**. Read the normalized action, date, references and reason. Editing a draft field invalidates the review.
+5. Choose **Confirm received record**. Read the refreshed current context; the staff student notice follows the combined current sources.
+
+**Date received** cannot be in the future or precede the surviving received record being changed. It records actual receipt evidence. The event's effective time is the server's recording time; a past received date does not manufacture earlier system enforcement or an earlier historical event. Inactive student status does not remove the record.
+
+For an erroneous current received record, choose **Void the current received record**, provide correction evidence/policy references and a reason, and review/confirm explicitly. Void targets the current surviving external decision, preserves it in protected history and restores its previous external state. Voiding a rescission can restore the preceding restriction. Void is not a claim that the student rescinded a request. It changes no online choice or legacy hold; older/superseded received decisions cannot be targeted out of order.
+
+An uncertain confirmation locks the reviewed draft and offers **Retry the same choice** with the exact original proof/input. Stale/invalid confirmation removes the old proof and retains the draft; refresh and review current sources before a new confirmation. Denial clears private received details. Closing or replacing the drawer invalidates pending responses. Drafts and reviews stay only in page memory.
+
+## Privacy during transcript processing
+
+Open **Transcript requests** and choose the actual request. **Student directory privacy** appears above its task navigation, even when the request was opened directly from the office worklist. Request details, preparation review, prepared-document review, delivery entry, refreshed delivery checks and delivery confirmation each resolve the request's current student metadata before selecting the notice. The loading notice has no student name. A previously opened student's header is never used as evidence of a transcript's identity.
+
+The privacy notice describes the current canonical student and directory choices. An earlier prepared document keeps its historical name, institutional ID and academic facts. Those labels may differ from the current notice. Privacy is an operational staff notice and is not printed into or used to regenerate a retained PDF/HTML original. A directory-information restriction, lack of one or a failed status read does not replace the institution's separate transcript release authorization, recipient checks or explicit preparation/delivery confirmations. Refreshing status creates no hold and records no delivery.
+
+Staff who can read only request metadata receive an unavailable privacy notice and the existing explanation that academic document work needs student-read authority. The screen makes no student-status or academic read for that account. It grants no permission to obtain the flag. An authorized reader can use **Refresh privacy status** to check again after an ordinary status-read failure.
+
+Missing, malformed or mismatched request/student/document context removes the named notice and processing controls. A change in the student associated with a delivery draft or review cannot relabel that evidence for another student. Context denial clears private details and invalidates pending work; a delayed preview or reply cannot restore the old screen. Close and reopen the actual request after resolving context access or source problems. Closing begins invalidation immediately, including during the drawer's closing animation. Transcript setup is institution-wide and does not inherit a student's notice.
+
+The additional metadata/status requests use the existing authenticated private endpoints and their current permissions. They do not write a privacy election, change a restriction severity, alter a transcript artifact, grant disclosure authority or add browser persistence. Other independent worklists and export/disclosure paths remain under the open FERPA roadmap parent.
+
+## Verification boundary
+
+`GET /sis/students/{id}/directory-privacy/` requires the current `sis:student:read` duty. It locks the actual student and canonical person, verifies the profile, restriction and online-choice sources, requires an access audit, and rechecks actor, ownership/binding, date and all sources before returning curated status. Reads create no person/profile/restriction event and perform no historical backfill. Unprotected current rows remain explicitly unverified.
+
+`GET/POST /portal/api/directory-privacy/` resolves the signed-in canonical owner and actual student. Staff permissions cannot choose for a different owner. POST requires explicit confirmation plus the original person/student/identity, stream version, legacy-source revision and operation reference. Its effective time and actor come from the server. Fresh choices require current versions; an already accepted exact retry returns its original receipt after current authorization and source verification, even after a later rescission. It never reapplies the old choice.
+
+Actual requests/rescissions are `directory_privacy` streams keyed by the canonical person in the sole protected journal. Their typed events retain actor, identity/student context, previous operation, explicit action, source reference and effective time. No current profile or hold row is interpreted as an earlier student choice. There is no new table, parallel journal or mutable election projection: bounded replay reconstructs the current online choice. A required audit and final source/authority checks complete inside the same transaction as the event and receipt; changed sources or nested decisions roll back a false completion. Existing browser CSRF, private/no-store and debug suppression apply.
+
+Staff `GET /sis/students/{id}/directory-privacy/received/`, `POST .../received/review/` and `POST .../received/confirm/` retain genuine `DirectoryPrivacyRequestWasRecorded` events in that same stream. Online and external states are reconstructed independently across the shared operation/version chain; earlier owner events keep their original bytes and meaning. A twenty-minute actor/input/source-bound review is required for a new receipt. Exact accepted retries preserve their original receipt after later rescission/void/expiry while current authority and protected sources remain verified. Private reference/reason fields appear only in the authorized staff receipt task, never the ordinary notice, owner summary or raw reporting stream.
+
+One shared verification budget covers all profile/restriction/online-choice replay passes: 2,000 events, 400 pages, four MiB of replay payload/metadata and five seconds of checked replay work. A new write also verifies the newly accepted stream before its final pass. Exceeding a limit refuses the operation; it never returns a partial all-clear. These checks are private operational reads, not a reporting dataset or proof of legal compliance.
+
+## Remaining work
+
+- Connect every independently opened student-related record, worklist and applicable export/disclosure path to the correct current privacy context.
+- Complete reasoned reconciliation of legacy FERPA-coded records into the dedicated privacy workflow. New online choices are separate from registration/financial holds; existing hold severities and historical effects remain recorded. Review inappropriate blocking settings through a reasoned correction rather than silently rewriting facts.
+- Qualify the institution's notice, scope, retention, accessibility and actual disclosure practices. No public student-directory release is enabled here.

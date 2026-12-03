@@ -54,13 +54,13 @@ final class AdmissionChangeRequest
         string $at,
     ): self {
         if (
-            !in_array($area, ["program", "entry_term"], true) ||
+            !in_array($area, ["program", "entry_term", "answers"], true) ||
             $applicationRevision < 0
         ) {
             throw new ValidationException([
                 [
                     "field" => "area",
-                    "message" => trans("Choose planned program or entry term."),
+                    "message" => trans("Choose planned program, entry term or submitted answers."),
                 ],
             ]);
         }

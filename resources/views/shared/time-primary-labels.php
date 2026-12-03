@@ -3,8 +3,17 @@
 declare(strict_types=1);
 
 use function Codefy\Framework\Helpers\trans_html;
+use function Codefy\Framework\Helpers\trans;
 
 return [
+    'submission_send' => trans('Submit time entry'),
+    'submission_retry' => trans('Retry original time submission'),
+    'submission_saved' => trans('Time submitted for review.'),
+    'submission_unknown' => trans(
+        'The submission result is unavailable. Retry the original submission before changing the work details. '
+        . 'You can also inspect time history.',
+    ),
+    'submission_denied' => trans('Time submission is unavailable with your current access.'),
     'setting' => trans_html('Require a current primary position before time approval'),
     'setting_help' => trans_html(
         'Pending work can still be submitted. HR must record or reaffirm a primary appointment covering today '

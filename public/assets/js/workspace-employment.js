@@ -670,6 +670,8 @@ window.createWorkspaceEmployment = function (ui) {
         ];
         const form = await buildForm(fields, preset, { layout: "work_time" });
         if (!body.isConnected) return;
+        const operation = (await request('/sis/ui/operation-id/')).id;
+        if (!body.isConnected) return;
         const positionGroup = node("div", { class: "mb-3" });
         const position = node("select", {
             id: "time-work-position",
@@ -714,6 +716,7 @@ window.createWorkspaceEmployment = function (ui) {
             );
         }
         async function loadPositions(force = false) {
+            if (pending) return;
             if (!validWork()) {
                 positionStatus.textContent = "Choose the team member and work times first.";
                 return;
@@ -780,44 +783,83 @@ window.createWorkspaceEmployment = function (ui) {
             });
         }
         positionStatus.textContent = "Choose the team member and work times first.";
-        form.append(
-            node("button", { type: "submit", class: "btn btn-primary" }, "Submit time entry"),
-        );
+        const send = node("button", { type: "submit", class: "btn btn-primary" }, primaryLabels.submission_send);
+        const submissionStatus = node('p', { class: 'form-text', role: 'status', 'aria-live': 'polite' });
+        let pending = null;
+        const disabled = new Map();
+        const lockSubmission = locked => {
+            if (locked) {
+                epoch++;
+                for (const control of form.querySelectorAll('input, select, textarea, button')) {
+                    if (control === send) continue;
+                    disabled.set(control, control.disabled);
+                    control.disabled = true;
+                }
+            } else {
+                for (const [control, wasDisabled] of disabled) control.disabled = wasDisabled;
+                disabled.clear();
+            }
+        };
+        form.append(submissionStatus, send);
         form.addEventListener("input", () => form.elements.ends_at.setCustomValidity(""));
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             task(async () => {
-                form.elements.ends_at.setCustomValidity("");
-                if (!form.reportValidity()) return;
-                const elapsed =
-                    new Date(form.elements.ends_at.value) - new Date(form.elements.starts_at.value);
-                form.elements.ends_at.setCustomValidity(
-                    elapsed <= 0
-                        ? "Choose an end after the start."
-                        : elapsed > 86400000
-                          ? "An entry can span at most 24 elapsed hours."
-                          : "",
-                );
-                if (!form.reportValidity()) return;
-                await loadPositions();
-                if (!body.isConnected || !choices || loadedKey !== workKey()) return;
-                if (choices.position_required && !position.value) {
-                    position.disabled = false;
-                    position.required = true;
-                    position.reportValidity();
-                    return;
+                if (!pending) {
+                    form.elements.ends_at.setCustomValidity("");
+                    if (!form.reportValidity()) return;
+                    const elapsed =
+                        new Date(form.elements.ends_at.value) - new Date(form.elements.starts_at.value);
+                    form.elements.ends_at.setCustomValidity(
+                        elapsed <= 0
+                            ? "Choose an end after the start."
+                            : elapsed > 86400000
+                              ? "An entry can span at most 24 elapsed hours."
+                              : "",
+                    );
+                    if (!form.reportValidity()) return;
+                    await loadPositions();
+                    if (!body.isConnected || !choices || loadedKey !== workKey()) return;
+                    if (choices.position_required && !position.value) {
+                        position.disabled = false;
+                        position.required = true;
+                        position.reportValidity();
+                        return;
+                    }
+                    const selected = choices.items.find((item) => item.id === position.value);
+                    pending = Object.freeze({
+                        ...formData(form, fields),
+                        operation_id: operation,
+                        position_id: selected?.id ?? null,
+                        position_version: selected?.version ?? null,
+                    });
+                    lockSubmission(true);
                 }
-                const selected = choices.items.find((item) => item.id === position.value);
-                const saved = await request("/sis/timesheets/", "POST", {
-                    ...formData(form, fields),
-                    position_id: selected?.id ?? null,
-                    position_version: selected?.version ?? null,
-                });
-                if (!body.isConnected) return;
-                notify("Time submitted for review.");
-                await ui.refreshDirectory();
-                await entry(saved.id);
-            }, form.querySelector('[type="submit"]'));
+                try {
+                    const saved = await request("/sis/timesheets/", "POST", pending);
+                    if (!body.isConnected) return;
+                    notify(primaryLabels.submission_saved);
+                    await ui.refreshDirectory();
+                    if (body.isConnected) await entry(saved.id);
+                } catch (error) {
+                    if (!body.isConnected) return;
+                    if ([401, 403, 404].includes(error.status)) {
+                        pending = null; epoch++; choices = null; loadedKey = null; disabled.clear(); form.reset();
+                        const status = node('p', { class: 'alert alert-warning', role: 'alert', tabindex: '-1' },
+                            primaryLabels.submission_denied);
+                        body.replaceChildren(status); status.focus();
+                        if (error.status !== 401) return;
+                    } else if ([400, 409, 422].includes(error.status)) {
+                        pending = null; lockSubmission(false);
+                        submissionStatus.textContent = '';
+                        send.textContent = primaryLabels.submission_send;
+                    } else {
+                        submissionStatus.textContent = primaryLabels.submission_unknown;
+                        send.textContent = primaryLabels.submission_retry;
+                    }
+                    throw error;
+                }
+            }, send);
         });
         body.append(form);
     }

@@ -152,6 +152,9 @@ final class SisPrivacyMiddleware implements MiddlewareInterface
             $response = PrivateErrorResponse::make($request, 500, 'Unable to complete the request.');
         }
 
+        if (preg_match('~(?:^|/)auth/sso(?:/|$)~i', rawurldecode($request->getUri()->getPath())) === 1) {
+            $response = $response->withHeader('Referrer-Policy', 'no-referrer');
+        }
         return $response->withoutHeader('ETag')->withoutHeader('Last-Modified')
             ->withHeader('Cache-Control', 'private, no-store, max-age=0')
             ->withHeader('Pragma', 'no-cache')

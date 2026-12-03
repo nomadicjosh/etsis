@@ -1,10 +1,12 @@
 <?php
+
 declare(strict_types=1);
+
 // Included only by the isolated bootstrap process; no institutional .env, database or mail.
 require_once __DIR__ . "/SisFixture.php";
 $sis = new SisFixture();
 $sis->clock->time = new DateTimeImmutable("now", new DateTimeZone("UTC"));
-foreach (["token", "password"] as $column) {
+foreach (["token", "password", "username", "middle_name", "created_on"] as $column) {
     $sis->connection->pdo->exec("ALTER TABLE users ADD COLUMN " . $column . " VARCHAR(191)");
 }
 $password = "Fictional sign-in password only";
@@ -22,17 +24,46 @@ $app->delegate(\Qubus\Expressive\Database::class, static fn() => $sis->connectio
 $app->delegate(\Infrastructure\Persistence\SqlRecords::class, static fn() => $sis->sql);
 $app->delegate(\Domain\Shared\Persistence\UnitOfWork::class, static fn() => $sis->transactions);
 $app->delegate(\Domain\Shared\Service\Clock::class, static fn() => $sis->clock);
+$app->delegate(\Infrastructure\EventSourcing\ProtectedEventCodec::class, static fn() =>
+    new \Infrastructure\EventSourcing\ProtectedEventCodec(EventStoreFixture::config($sis->connection->queryBuilder())));
+
 // The isolated probe is not a CMS page; keep the unrelated catch-all router out of this fixture.
 $app->booting(static function () use ($app): void {
     $app->configContainer->getConfigKey("vihzhuo");
     $app->configContainer->setConfigKey("vihzhuo", ["router" => ["use_router" => false]]);
 });
 $kernel->bootstrap();
+if (
+    !$app->make(\Domain\User\Service\InstitutionalIdentityProvider::class)
+    instanceof \Infrastructure\Security\OpenIdInstitutionalProvider
+    || !$app->make(\Domain\User\Repository\InstitutionalAccountReader::class)
+        instanceof \Infrastructure\Security\SqlInstitutionalAccountReader
+) {
+    throw new RuntimeException('Institutional sign-in verification and account source ports did not resolve.');
+}
 // Several independent sign-in scenarios share this fixture's one address; production remains five attempts.
-$app->configContainer->setConfigKey("throttle", ["max_attempts" => 10, "ttl" => 600]);
+$app->configContainer->setConfigKey("throttle", ["max_attempts" => 20, "ttl" => 600]);
 $app->configContainer->setConfigKey("app", [
     "crypto_key" => \Defuse\Crypto\Key::createNewRandomKey()->saveToAsciiSafeString(),
 ]);
+$attempts = $app->make(\Domain\User\Service\InstitutionalLoginAttempts::class);
+if (
+    !$app->make(\Domain\User\Repository\InstitutionalAttemptRepository::class)
+    instanceof \Infrastructure\Security\SqlInstitutionalAttemptRepository
+    || $attempts->prune()['examined'] !== 0
+) {
+    throw new RuntimeException('Institutional attempt storage did not resolve through the actual provider.');
+}
+$attemptCleanup = new \Symfony\Component\Console\Tester\CommandTester(
+    $kernel->all()['sis:auth:prune-institutional-attempts']
+);
+if (
+    $attemptCleanup->execute([]) !== 0
+    || !str_contains($attemptCleanup->getDisplay(), 'Preview only; no records changed')
+    || $attemptCleanup->execute(['--limit' => '501']) !== 2
+) {
+    throw new RuntimeException('Institutional attempt cleanup registration/default/bounds failed.');
+}
 $app->router->baseMiddleware = [
     "sis.privacy",
     "moodle.session.channel",
@@ -40,6 +71,7 @@ $app->router->baseMiddleware = [
     "auth.session.authority",
     "csrf.protection",
     "bind.request",
+    "workspace.access",
     "php.debugbar",
 ];
 $app->router->get("/portal/session-probe/", static function () use (
@@ -55,6 +87,12 @@ $app->router->get("/portal/session-probe/", static function () use (
     return new \Laminas\Diactoros\Response\JsonResponse(["reference" => $session->id->value]);
 });
 $app->router->post('/sis/session-probe/', static fn() => new \Laminas\Diactoros\Response\JsonResponse(['ok' => true]));
+$app->router->get('/admin/workspace-access-probe/', static fn() =>
+    new \Laminas\Diactoros\Response\JsonResponse(['workspace' => true]));
+$app->router->post('/admin/workspace-access-probe/', static fn() =>
+    new \Laminas\Diactoros\Response\JsonResponse(['workspace' => true]));
+$app->router->get('/sis/ui/access-probe/', static fn() =>
+    new \Laminas\Diactoros\Response\JsonResponse(['workspace' => true]));
 $request = static function (
     string $path,
     string $method = "GET",
@@ -90,6 +128,12 @@ $cookieFrom = static function (\Psr\Http\Message\ResponseInterface $response): ?
     }
     return null;
 };
+foreach (['/admin/', '/admin/profile/', '/admin/workspace-access-probe/'] as $guestPage) {
+    $guest = $app->router->match($request($guestPage));
+    if ($guest->getStatusCode() !== 302 || $guest->getHeaderLine('Location') !== '/login/') {
+        throw new RuntimeException('A workspace page did not require current browser authentication.');
+    }
+}
 $credentials = ["email" => "fictional@example.invalid", "password" => $password];
 $missing = $app->router->match($request("/auth/", "POST", body: $credentials, csrf: false));
 if ($missing->getStatusCode() !== 403 || $sis->sql->rows("sis_login_sessions") !== []) {
@@ -111,6 +155,210 @@ if ($probe->getStatusCode() !== 200) {
     throw new RuntimeException("The real Gate could not register its sign-in reference.");
 }
 $firstRef = json_decode((string) $probe->getBody(), true, flags: JSON_THROW_ON_ERROR)["reference"];
+
+// Exercise workspace exclusion with the real SQL Gate and the authenticated browser envelope.
+$accessRepository = $app->make(\Domain\Access\Repository\AccessRepository::class);
+foreach (['parent', 'student', 'user', 'staff', 'faculty', 'admin', 'super', 'manager'] as $roleName) {
+    $roleId = $accessRepository->roleNamed($roleName)->id;
+    $accessRepository->assign(\Domain\Access\Enum\GrantKind::UserRole, $sis->access->actor, $roleId, true);
+    $portalOnly = in_array($roleName, ['parent', 'student', 'user'], true);
+    if ($portalOnly) {
+        $dashboardId = new \Domain\Shared\ValueObject\EntityId(
+            $sis->sql->one('sis_access_permissions', ['name' => 'admin:dashboard'])['id']
+        );
+        $accessRepository->assign(\Domain\Access\Enum\GrantKind::RolePermission, $roleId, $dashboardId, true);
+    }
+
+    foreach (['/admin/', '/admin/profile/', '/admin/workspace/people/', '/admin/workspace-access-probe/'] as $path) {
+        $result = $app->router->match($request($path, cookie: $first));
+        if (
+            $portalOnly && ($result->getStatusCode() !== 302
+            || $result->getHeaderLine('Location') !== '/portal/student/')
+        ) {
+            throw new RuntimeException('A portal-only role reached a direct workspace page.');
+        }
+        if (!str_contains($result->getHeaderLine('Cache-Control'), 'no-store')) {
+            throw new RuntimeException('Workspace access responses lost their privacy headers.');
+        }
+    }
+    $api = $app->router->match($request('/sis/ui/access-probe/', cookie: $first));
+    $write = $app->router->match($request('/admin/workspace-access-probe/', 'POST', $first));
+    if (
+        $api->getStatusCode() !== ($portalOnly ? 403 : 200)
+        || $write->getStatusCode() !== ($portalOnly ? 403 : 200)
+    ) {
+        throw new RuntimeException('The workspace server boundary disagreed with current role authority.');
+    }
+    $landing = $app->router->match($request('/portal/sign-in/', cookie: $first));
+    if (
+        $landing->getStatusCode() !== 302
+        || $landing->getHeaderLine('Location') !== ($portalOnly ? '/portal/student/' : '/admin/')
+    ) {
+        throw new RuntimeException('The post-login landing did not match the current workspace audience.');
+    }
+    if ($app->router->match($request('/portal/session-probe/', cookie: $first))->getStatusCode() !== 200) {
+        throw new RuntimeException('Workspace exclusion blocked the signed-in owner portal.');
+    }
+    if ($portalOnly) {
+        $accessRepository->assign(\Domain\Access\Enum\GrantKind::RolePermission, $roleId, $dashboardId, false);
+    }
+    $accessRepository->assign(\Domain\Access\Enum\GrantKind::UserRole, $sis->access->actor, $roleId, false);
+}
+
+// Institutional connection settings use real Gate, protected storage, request binding and CSRF.
+$ssoPermission = new \Domain\Shared\ValueObject\EntityId(
+    $sis->sql->one('sis_access_permissions', ['name' => 'admin:sso:configure'])['id']
+);
+$staffRole = $accessRepository->roleNamed('staff')->id;
+$accessRepository->assign(\Domain\Access\Enum\GrantKind::UserRole, $sis->access->actor, $staffRole, true);
+$ssoPath = '/sis/ui/sso/settings/';
+if ($app->router->match($request($ssoPath, cookie: $first))->getStatusCode() !== 403) {
+    throw new RuntimeException('Workspace entry alone granted sign-in configuration.');
+}
+$accessRepository->assign(\Domain\Access\Enum\GrantKind::UserPermission, $sis->access->actor, $ssoPermission, true);
+$settingsView = $app->router->match($request($ssoPath, cookie: $first));
+if (
+    $settingsView->getStatusCode() !== 200 || $settingsView->hasHeader('phpdebugbar-id')
+    || !str_contains($settingsView->getHeaderLine('Cache-Control'), 'private, no-store')
+) {
+    throw new RuntimeException('Private sign-in configuration did not resolve through actual providers.');
+}
+$ssoCommand = ['version' => 0, 'reason' => 'Fictional institutional setup.', 'settings' => [
+    'enabled' => true, 'students_enabled' => false, 'remove_credentials' => false,
+    'client_id' => 'fictional-client.apps.googleusercontent.com',
+    'client_secret' => 'Fictional-secret-for-route-only',
+    'authority' => 'fictional.example', 'email_domains' => ['fictional.example'],
+]];
+$reviewPath = '/sis/ui/sso/google/review/';
+if ($app->router->match($request($reviewPath, 'POST', $first, $ssoCommand, csrf: false))->getStatusCode() !== 403) {
+    throw new RuntimeException('Sign-in setup review lost CSRF protection.');
+}
+$ssoReviewResponse = $app->router->match($request($reviewPath, 'POST', $first, $ssoCommand));
+$ssoReview = json_decode((string) $ssoReviewResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    $ssoReviewResponse->getStatusCode() !== 200 || !isset($ssoReview['operation_id'], $ssoReview['review_token'])
+    || str_contains((string) $ssoReviewResponse->getBody(), $ssoCommand['settings']['client_secret'])
+) {
+    throw new RuntimeException('Sign-in review failed or exposed a client secret.');
+}
+$ssoCommand += array_intersect_key($ssoReview, array_flip(['operation_id', 'review_token']));
+$confirmPath = '/sis/ui/sso/google/confirm/';
+if ($app->router->match($request($confirmPath, 'POST', $first, $ssoCommand, csrf: false))->getStatusCode() !== 403) {
+    throw new RuntimeException('Sign-in confirmation lost CSRF protection.');
+}
+$ssoResult = $app->router->match($request($confirmPath, 'POST', $first, $ssoCommand));
+$ssoRetry = $app->router->match($request($confirmPath, 'POST', $first, $ssoCommand));
+if (
+    $ssoResult->getStatusCode() !== 200 || (string) $ssoResult->getBody() !== (string) $ssoRetry->getBody()
+    || str_contains((string) $ssoResult->getBody(), $ssoCommand['settings']['client_secret'])
+) {
+    throw new RuntimeException('Sign-in configuration did not preserve its private accepted retry.');
+}
+$accessRepository->assign(\Domain\Access\Enum\GrantKind::UserPermission, $sis->access->actor, $ssoPermission, false);
+if ($app->router->match($request($ssoPath, cookie: $first))->getStatusCode() !== 403) {
+    throw new RuntimeException('Revoked sign-in configuration authority remained usable.');
+}
+$accessRepository->assign(\Domain\Access\Enum\GrantKind::UserRole, $sis->access->actor, $staffRole, false);
+
+// A real protected User/person supplies the identity-link workflow; the signed-in actor stays the same.
+$target = \Domain\User\User::createUser(
+    new \Domain\User\ValueObject\UserId(),
+    new \Domain\User\ValueObject\Username('sso_directory_target'),
+    new \Domain\User\ValueObject\UserToken(),
+    new \Qubus\ValueObjects\Person\Name(
+        new \Qubus\ValueObjects\StringLiteral\StringLiteral('Fictional'),
+        new \Qubus\ValueObjects\StringLiteral\StringLiteral(''),
+        new \Qubus\ValueObjects\StringLiteral\StringLiteral('Directory target')
+    ),
+    new \Qubus\ValueObjects\Web\EmailAddress('directory-target@fictional.example'),
+    new \Domain\User\ValueObject\UserRole('user'),
+    new \Qubus\ValueObjects\StringLiteral\StringLiteral(
+        password_hash('Fictional target password', PASSWORD_BCRYPT, ['cost' => 4])
+    ),
+    $sis->clock->now()
+);
+$app->make(\Domain\User\Repository\UserAggregateRepository::class)->saveAggregateRoot($target);
+$targetUser = new \Domain\Shared\ValueObject\EntityId((string) $target->userId());
+$targetPerson = $sis->sql->one('sis_persons', ['owner_user_id' => $targetUser->value]);
+$accessRepository->assign(\Domain\Access\Enum\GrantKind::UserRole, $targetUser, $staffRole, true);
+$accessRepository->assign(\Domain\Access\Enum\GrantKind::UserRole, $sis->access->actor, $staffRole, true);
+$bindingDuties = [];
+foreach (['sis:person:manage', 'admin:edit:user'] as $duty) {
+    $dutyId = new \Domain\Shared\ValueObject\EntityId(
+        $sis->sql->one('sis_access_permissions', ['name' => $duty])['id']
+    );
+    $bindingDuties[] = $dutyId;
+    $accessRepository->assign(\Domain\Access\Enum\GrantKind::UserPermission, $sis->access->actor, $dutyId, true);
+}
+$bindingPath = '/sis/ui/people/' . $targetPerson['id'] . '/institutional-identities/';
+if ($app->router->match($request($bindingPath, cookie: $first))->getStatusCode() !== 403) {
+    throw new RuntimeException('Ordinary account management implicitly granted identity linking.');
+}
+$linkDuty = new \Domain\Shared\ValueObject\EntityId(
+    $sis->sql->one('sis_access_permissions', ['name' => 'admin:sso:link'])['id']
+);
+$accessRepository->assign(\Domain\Access\Enum\GrantKind::UserPermission, $sis->access->actor, $linkDuty, true);
+$bindingContextResponse = $app->router->match($request($bindingPath, cookie: $first));
+$bindingContext = json_decode((string) $bindingContextResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    $bindingContextResponse->getStatusCode() !== 200 || ($bindingContext['person_id'] ?? null) !== $targetPerson['id']
+    || $bindingContextResponse->hasHeader('phpdebugbar-id')
+    || !str_contains($bindingContextResponse->getHeaderLine('Cache-Control'), 'private, no-store')
+) {
+    throw new RuntimeException('The real identity link context lost its protected owner or private boundary.');
+}
+$linkBody = ['version' => 0, 'reason' => 'Fictional verified directory reference.', 'identity' => [
+    'provider' => 'google', 'action' => 'linked', 'subject' => 'fictional-protected-route-subject',
+    'provider_email' => 'directory-target@fictional.example', 'evidence_reference' => 'FICTIONAL-IT-CASE-1',
+    'verified_identity' => true,
+]];
+if (
+    $app->router->match($request(
+        $bindingPath . 'review/',
+        'POST',
+        $first,
+        $linkBody,
+        csrf: false
+    ))->getStatusCode() !== 403
+) {
+    throw new RuntimeException('Identity review lost CSRF protection.');
+}
+$linkReviewResponse = $app->router->match($request($bindingPath . 'review/', 'POST', $first, $linkBody));
+$linkReview = json_decode((string) $linkReviewResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if ($linkReviewResponse->getStatusCode() !== 200 || !isset($linkReview['review_token'], $linkReview['operation_id'])) {
+    throw new RuntimeException('Identity-link review did not resolve through the real providers.');
+}
+$linkBody += array_intersect_key($linkReview, array_flip(['operation_id', 'review_token']));
+if (
+    $app->router->match($request(
+        $bindingPath . 'confirm/',
+        'POST',
+        $first,
+        $linkBody,
+        csrf: false
+    ))->getStatusCode() !== 403
+) {
+    throw new RuntimeException('Identity confirmation lost CSRF protection.');
+}
+$linkResult = $app->router->match($request($bindingPath . 'confirm/', 'POST', $first, $linkBody));
+$linkEvents = $sis->sql->rows('sis_history_events');
+$linkRetry = $app->router->match($request($bindingPath . 'confirm/', 'POST', $first, $linkBody));
+if (
+    $linkResult->getStatusCode() !== 200 || (string) $linkResult->getBody() !== (string) $linkRetry->getBody()
+    || $linkEvents !== $sis->sql->rows('sis_history_events')
+) {
+    throw new RuntimeException('The actual identity link retry changed its accepted protected facts.');
+}
+require __DIR__ . '/InstitutionalSessionBootChecks.php';
+require __DIR__ . '/InstitutionalOwnershipBootChecks.php';
+$accessRepository->assign(\Domain\Access\Enum\GrantKind::UserPermission, $sis->access->actor, $linkDuty, false);
+if ($app->router->match($request($bindingPath, cookie: $first))->getStatusCode() !== 403) {
+    throw new RuntimeException('A revoked identity-link duty retained private access.');
+}
+foreach ($bindingDuties as $dutyId) {
+    $accessRepository->assign(\Domain\Access\Enum\GrantKind::UserPermission, $sis->access->actor, $dutyId, false);
+}
+$accessRepository->assign(\Domain\Access\Enum\GrantKind::UserRole, $sis->access->actor, $staffRole, false);
 
 foreach ([null, 'fictional-invalid-cookie'] as $cookie) {
     $expiredWorkspace = $app->router->match($request('/sis/session-probe/', 'POST', $cookie, csrf: false));

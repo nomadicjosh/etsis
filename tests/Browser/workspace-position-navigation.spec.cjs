@@ -44,7 +44,7 @@ async function fixture(page, { dense = false } = {}) {
             items: (dense ? f.positions : [f.positions[data.after ? 1 : 0]]).map(p => ({ ...p, title: p.job.title, job_code: p.job.code, currency: p.job.currency, basis: p.job.basis })),
             next_after: dense || data.after ? null : id(100), new_id: id(300), today: '2026-11-22',
         };
-        else if (path === `${base}/primary-position/`) result = { selection: null, status: 'unrecorded', version: f.history.length, operation_id: id(900) };
+        else if (path === `${base}/primary-position/`) result = { today: '2026-11-15', scheduled: null, selection: null, status: 'unrecorded', version: f.history.length, operation_id: id(900) };
         else if (path === `${base}/primary-position/history/`) {
             const through = data.through_version ?? f.history.length;
             result = { items: f.history.slice(data.after, Math.min(data.after + 1, through)), through_version: through, next_after: data.after + 1 < through ? data.after + 1 : null };

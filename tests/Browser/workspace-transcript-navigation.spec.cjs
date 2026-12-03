@@ -6,7 +6,7 @@ async function fixture(page, { status = 'ready', limited = false, check = 'verif
     const calls = [], errors = [];
     let release;
     const pending = new Promise(resolve => { release = resolve; });
-    const metadata = { id: id(3), created_at: '2026-11-20T12:00:00Z', prepared_version: 7 };
+    const metadata = { request_id: id(1), id: id(3), created_at: '2026-11-20T12:00:00Z', prepared_version: 7 };
     const layout = { code: 'classic-letter', label: 'Classic · Letter', revision: 'fictional-layout' };
     const snapshot = {
         presentation: layout, student: { name: 'Alex <script>Example</script>', institutional_id: 'S-FICTIONAL' },
@@ -23,21 +23,21 @@ async function fixture(page, { status = 'ready', limited = false, check = 'verif
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if ((path === '/sis/ui/data/transcripts/' || path === '/sis/transcript-worklist/')) result.items = [{ id: id(1), status, delivery: 'pickup', version: 7 }];
-        else if (path === `/portal/api/transcripts/${id(1)}/`) result = { id: id(1), status, recipient: '', delivery: 'pickup' };
+        else if (path === `/portal/api/transcripts/${id(1)}/`) result = { id: id(1), student_id: id(2), status, recipient: '', delivery: 'pickup' };
         else if (path.endsWith('/fulfillment/')) {
             if (delayed === 'request') await pending;
-            result = { status, version: 7, document: ['ready', 'fulfilled'].includes(status) ? metadata : null };
+            result = { request_id: id(1), status, version: 7, document: ['ready', 'fulfilled'].includes(status) ? metadata : null };
         } else if (path === `/sis/transcript-requests/${id(1)}/documents/${id(3)}/`) {
             if (delayed === 'document') await pending;
             result = { ...metadata, snapshot, is_latest: !historical, academic_check: check,
                 academic_changed: check === 'unavailable' ? null : false, delivery: null };
         } else if (path.endsWith('/review/')) result = {
-            snapshot, layout, layouts: [layout], release_policy: policy, operation_id: id(20), revision: 'fictional-review',
+            request_id: id(1), student_id: id(2), snapshot, layout, layouts: [layout], release_policy: policy, operation_id: id(20), revision: 'fictional-review',
             review_token: 'fictional-preparation-token', delivery: 'pickup',
         };
         else if (path === '/sis/transcript-policy/') result = policy;
         else if (path.endsWith('/delivery-review/')) result = {
-            delivery: data, release_policy: policy, operation_id: id(21), review_token: 'fictional-delivery-token',
+            delivery: { ...data, request_id: id(1), document_id: id(3) }, release_policy: policy, operation_id: id(21), review_token: 'fictional-delivery-token',
         };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     };
@@ -158,7 +158,7 @@ for (const delayed of ['request', 'document']) {
     test(`a delayed transcript ${delayed} read cannot restore a closed drawer`, async ({ page }) => {
         const f = await fixture(page, { delayed });
         if (delayed === 'document') await page.getByRole('button', { name: 'Review transcript', exact: true }).click();
-        await expect(page.locator('#drawer-body').getByRole('status')).toContainText('Loading');
+        await expect(page.locator('#drawer-body > .record-task-content').getByRole('status')).toContainText('Loading');
         await page.getByRole('button', { name: 'Close record', exact: true }).click();
         await expect(page.locator('#drawer-body')).toBeEmpty();
         const finished = page.waitForEvent('requestfinished', { predicate: request => {

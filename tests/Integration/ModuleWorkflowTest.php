@@ -95,7 +95,7 @@ final class ModuleWorkflowTest extends TestCase
             new DateTimeImmutable("2026-08-10T08:00:00Z"),
             new DateTimeImmutable("2026-08-10T12:00:00Z"),
         );
-        $entry = $service->submit($employee, $work);
+        $entry = $service->submit($employee, $work, EntityId::generate());
         try {
             $service->decide($entry->id, true);
             self::fail("A timesheet owner approved their own entry.");
@@ -103,7 +103,7 @@ final class ModuleWorkflowTest extends TestCase
             self::assertSame("pending", $service->get($entry->id)->status);
         }
         try {
-            $service->submit($employee, $work);
+            $service->submit($employee, $work, EntityId::generate());
             self::fail("An overlapping shift was accepted.");
         } catch (DomainException) {
             self::assertCount(1, $f->sql->rows("sis_timesheets"));
@@ -119,6 +119,7 @@ final class ModuleWorkflowTest extends TestCase
                 new DateTimeImmutable("2026-08-11T08:00:00Z"),
                 new DateTimeImmutable("2026-08-11T12:00:00Z"),
             ),
+            EntityId::generate(),
         );
     }
 

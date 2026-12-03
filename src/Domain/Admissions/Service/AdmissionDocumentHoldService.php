@@ -59,6 +59,12 @@ final readonly class AdmissionDocumentHoldService
         return $state['person']['active'] || $state['case']['active'];
     }
 
+    /** Internal bounded source reference; caller verifies authority and the canonical person/application. */
+    public function preservationReference(EntityId $person, EntityId $application): string
+    {
+        return $this->revision($this->state($person, $application));
+    }
+
     /** @return array<string, mixed> */
     public function listing(EntityId $application, ?EntityId $before = null): array
     {

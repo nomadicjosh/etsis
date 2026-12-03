@@ -95,6 +95,7 @@ $decode(
         "review_token" => $c["review_token"],
     ]),
 );
+require __DIR__ . '/GrossJournalBootChecks.php';
 $sis->access->actor = $sis->user();
 $sis->access->staff = false;
 $sis->access->grants = ["sis:finance:read"];

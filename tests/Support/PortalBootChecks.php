@@ -65,7 +65,32 @@ $app->delegate(
 );
 $app->delegate(\Domain\Shared\Service\Clock::class, static fn() => $sis->clock);
 // Substitute fictional artifact IO before any decision service resolves its collaborators.
-$documentStorage = new class implements \Domain\Admissions\Service\AdmissionDocumentStorage {
+$documentStorage = new class implements
+    \Domain\Admissions\Service\AdmissionDocumentStorage,
+    \Domain\Admissions\Service\AdmissionDocumentArchive
+{
+    public function completeStaged(
+        \Domain\Shared\ValueObject\EntityId $application,
+        \Domain\Shared\ValueObject\EntityId $document,
+    ): bool {
+        return false;
+    }
+    public function offload(
+        \Domain\Shared\ValueObject\EntityId $application,
+        \Domain\Shared\ValueObject\EntityId $document,
+    ): bool {
+        return false;
+    }
+    public function cache(
+        \Domain\Shared\ValueObject\EntityId $application,
+        \Domain\Shared\ValueObject\EntityId $document,
+    ): bool {
+        return false;
+    }
+    public function assertBackupReady(\Domain\Shared\Backup\BackupBudget $budget): void
+    {
+        throw new LogicException('The fictional memory store does not qualify backup readiness.');
+    }
     private array $values = [];
     public function put(
         \Domain\Shared\ValueObject\EntityId $application,
@@ -677,7 +702,10 @@ if (
 ) {
     throw new RuntimeException("The private employment profile route failed.");
 }
-$timeResponse = $teachingPost("/sis/timesheets/", $planningWindow + ["employee_id" => $employeeId]);
+$timeResponse = $teachingPost("/sis/timesheets/", $planningWindow + [
+    "employee_id" => $employeeId,
+    "operation_id" => \Domain\Shared\ValueObject\EntityId::generate()->value,
+]);
 if ($timeResponse->getStatusCode() !== 201) {
     throw new RuntimeException("The time submit route failed.");
 }
@@ -2329,9 +2357,11 @@ $sis->access->grants = [];
 $matriculationPath = "/sis/applications/" . $catalogApplication->id->value . "/matriculate/";
 $matriculationBefore = $sis->sql->rows("sis_history_events");
 $matriculationReview = json_decode((string) $teachingPost($matriculationPath . "review/", [
-    "reason" => "Fictional confirmed matriculation",
+    "reason" => " Fictional confirmed matriculation ",
 ])->getBody(), true, flags: JSON_THROW_ON_ERROR);
-if (!isset($matriculationReview["review_token"]) || $sis->sql->rows("sis_history_events") !== $matriculationBefore) {
+if (!isset($matriculationReview["review_token"])
+    || ($matriculationReview['reason'] ?? null) !== 'Fictional confirmed matriculation'
+    || $sis->sql->rows("sis_history_events") !== $matriculationBefore) {
     throw new RuntimeException("Matriculation review failed or wrote history before confirmation.");
 }
 $matriculationCommit = $teachingPost($matriculationPath . "commit/", ["review_token" => $matriculationReview["review_token"]]);

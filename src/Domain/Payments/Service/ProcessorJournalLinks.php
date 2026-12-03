@@ -117,9 +117,7 @@ final readonly class ProcessorJournalLinks
                 if ($d['linked']) {
                     $remaining = JournalAllocations::subtract($remaining, $lines);
                 } else {
-                    foreach ($lines as $line) {
-                        $remaining[$line['account_id']] += $line['minor'];
-                    }
+                    $remaining = JournalAllocations::release($remaining, $lines, $full);
                 }
             } catch (\InvalidArgumentException) {
                 throw new CorruptHistoryException();
@@ -137,15 +135,12 @@ final readonly class ProcessorJournalLinks
         foreach ($state['active'] as $claim) {
             $this->verifyActive($claim, $j, $budget);
         }
-        return ['complete' => array_filter($remaining) === [], 'remaining' => array_map(
-            static fn (string $id, int $minor): array => ['account_id' => $id, 'minor' => $minor],
-            array_keys($remaining),
-            array_values($remaining),
-        ), 'version' => $state['version'], 'allocations' => array_map(
-            static fn (array $r): array => ['settlement_id' => $r['definition']['settlement_id'],
+        return ['complete' => array_filter($remaining) === [], 'remaining' => JournalAllocations::summary($remaining),
+            'version' => $state['version'], 'allocations' => array_map(
+                static fn (array $r): array => ['settlement_id' => $r['definition']['settlement_id'],
                 'claim_version' => $r['version'], 'lines' => $r['definition']['allocation']['lines'] ?? $j['lines']],
-            array_values($state['active']),
-        )];
+                array_values($state['active']),
+            )];
     }
 
     private function verifyActive(array $claim, array $journal, HistoryReadBudget $budget): void

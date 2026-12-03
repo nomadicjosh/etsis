@@ -394,6 +394,7 @@ final readonly class StudentLedgerService
             "action" => $action,
             "definition" => $definition,
             "position" => $position,
+            "reason" => $reason,
             "review_token" => $this->seal($claim),
         ];
     }
@@ -503,18 +504,7 @@ final readonly class StudentLedgerService
                 }
                 $this->control->saveBook($claim['id'], $definition, $claim['position'], $context, $operation);
             } elseif ($claim['action'] === 'expense') {
-                foreach (['asset' => 'asset', 'expense' => 'expense'] as $key => $kind) {
-                    if (
-                        LedgerSchema::hash($this->classified(
-                            $definition[$key]['id'],
-                            $definition['currency'],
-                            $kind,
-                            $book['definition']['receivable']['id']
-                        )) !== LedgerSchema::hash($definition[$key])
-                    ) {
-                        throw new ConcurrentModificationException('A selected expense account changed. Review again.');
-                    }
-                }
+                $this->assertExpenseAccounts($definition, $book);
                 $journal = \Domain\Finance\Journal::post(
                     new JournalId($claim['id']),
                     $definition['reference'],
@@ -635,6 +625,11 @@ final readonly class StudentLedgerService
                     "Choose a supported accounting action.",
                 );
             }
+            $acceptedBook = $this->control->book($definition['currency']);
+            $periodId = $claim['action'] === 'expense'
+                ? $journal->accounting()['period_id']
+                : (in_array($claim['action'], ['open', 'close', 'reopen'], true) ? $claim['id'] : null);
+            $acceptedPeriod = $periodId === null ? null : $this->control->period($periodId);
             $this->audit->record(
                 $actor,
                 "ledger." . $claim["action"],
@@ -645,12 +640,37 @@ final readonly class StudentLedgerService
             if ($claim['action'] === 'fee_mapping') {
                 $this->commands->assertActor($actor, 'sis:fees:configure');
             }
+            if (
+                LedgerSchema::hash($this->control->book($definition['currency'])) !== LedgerSchema::hash($acceptedBook)
+                || ($periodId !== null
+                    && LedgerSchema::hash($this->control->period($periodId)) !== LedgerSchema::hash($acceptedPeriod))
+            ) {
+                throw new ConcurrentModificationException('The accounting sources changed. Review again.');
+            }
+            if ($claim['action'] === 'expense') {
+                $this->assertExpenseAccounts($definition, $acceptedBook);
+            }
             return [
                 "id" => $claim["id"],
                 "action" => $claim["action"],
                 "position" => $claim["position"] + 1,
             ];
         });
+    }
+
+    private function assertExpenseAccounts(array $definition, array $book): void
+    {
+        foreach (['asset' => 'asset', 'expense' => 'expense'] as $key => $kind) {
+            $account = $this->control->records->account($definition[$key]['id']);
+            if (
+                $account['kind'] !== $kind || $account['currency'] !== $definition['currency']
+                || $account['id'] === $book['definition']['receivable']['id']
+                || LedgerSchema::hash($this->account($account['id'], $definition['currency']))
+                    !== LedgerSchema::hash($definition[$key])
+            ) {
+                throw new ConcurrentModificationException('A selected expense account changed. Review again.');
+            }
+        }
     }
 
     /** Shared complete-period proof for deliberate closing and opening-position activation. */
@@ -796,6 +816,12 @@ final readonly class StudentLedgerService
         $this->audit->record($actor, "ledger.reconciliation_read", $periodId);
         $this->fresh($actor);
         $this->commands->assertActor($actor, "sis:finance:read");
+        if (
+            LedgerSchema::hash($this->control->period($periodId->value)) !== LedgerSchema::hash($period)
+            || LedgerSchema::hash($this->control->book($d['currency'])) !== LedgerSchema::hash($book)
+        ) {
+            throw new ConcurrentModificationException('The accounting sources changed. Start reconciliation again.');
+        }
         return [
             "items" => $items,
             "checked" => $scan["after"],

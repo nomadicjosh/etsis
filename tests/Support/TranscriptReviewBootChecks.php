@@ -93,6 +93,50 @@ $sis->sql->insert("sis_transcript_requests", [
     "version" => 0,
 ]);
 $base = "/sis/transcript-requests/" . $requestId->value;
+// The independently opened staff drawer resolves current routing before reading its curated privacy notice.
+$privacyRestriction = new \Domain\Student\Restriction(
+    \Domain\Shared\ValueObject\EntityId::generate(),
+    $student->personId,
+    'FERPA',
+    0,
+    new \Domain\Shared\ValueObject\DateRange($sis->clock->now())
+);
+$sis->restrictions()->create($privacyRestriction, 'Fictional private directory-request evidence.');
+$privacyEvents = $sis->sql->rows('sis_history_events');
+$metadataRead = $app->router->match($get->withUri(new \Laminas\Diactoros\Uri(
+    'https://campus.example.invalid/portal/api/transcripts/' . $requestId->value . '/'
+)));
+$metadata = json_decode((string) $metadataRead->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    $metadataRead->getStatusCode() !== 200 || $metadata['id'] !== $requestId->value
+    || $metadata['student_id'] !== $student->id->value
+) {
+    throw new RuntimeException('Transcript metadata did not bind its actual request and student.');
+}
+$privacyPath = 'https://campus.example.invalid/sis/students/' . $metadata['student_id'] . '/directory-privacy/';
+$privacyRead = $app->router->match($get->withUri(new \Laminas\Diactoros\Uri($privacyPath)));
+$privacy = json_decode((string) $privacyRead->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    $privacyRead->getStatusCode() !== 200 || $privacy['student_id'] !== $student->id->value
+    || $privacy['status'] !== 'restricted' || $privacyEvents !== $sis->sql->rows('sis_history_events')
+    || str_contains((string) $privacyRead->getBody(), $privacyRestriction->id->value)
+    || str_contains((string) $privacyRead->getBody(), 'Fictional private directory-request evidence.')
+) {
+    throw new RuntimeException('Transcript privacy context changed history or disclosed private restriction evidence.');
+}
+foreach ([$metadataRead, $privacyRead] as $privateRead) {
+    if (
+        $privateRead->hasHeader('phpdebugbar-id')
+        || !str_contains($privateRead->getHeaderLine('Cache-Control'), 'private, no-store')
+    ) {
+        throw new RuntimeException('Transcript privacy context lost its private provider boundary.');
+    }
+}
+$sis->access->staff = false;
+if ($app->router->match($get->withUri(new \Laminas\Diactoros\Uri($privacyPath)))->getStatusCode() !== 403) {
+    throw new RuntimeException('Transcript context granted privacy reads without current student-read authority.');
+}
+$sis->access->staff = true;
 $reviewResponse = $teachingPost($base . "/review/", []);
 $review = json_decode(
     (string) $reviewResponse->getBody(),

@@ -138,30 +138,11 @@ final readonly class RefundCalculator
                         $line["source"],
                         $policy["definition"]["sources"],
                         true,
-                    ) ||
-                    ($early && $line["source"] !== "term_tuition")
+                    )
                 ) {
                     continue;
                 }
-                $eligible = 0;
-                if (
-                    $line["source"] === "term_tuition" &&
-                    isset($courses[$enrollment->value])
-                ) {
-                    $credits = array_sum(
-                        array_column($courses, "credits_milli"),
-                    );
-                    if ($credits > 0) {
-                        $eligible = intdiv(
-                            $line["minor"] *
-                                $courses[$enrollment->value]["credits_milli"] +
-                                intdiv($credits, 2),
-                            $credits,
-                        );
-                    }
-                } elseif ($line["enrollment_id"] === $enrollment->value) {
-                    $eligible = $line["minor"];
-                }
+                $eligible = RefundSchema::eligibleMinor($line, $courses, $enrollment->value, $early);
                 if ($eligible === 0) {
                     continue;
                 }

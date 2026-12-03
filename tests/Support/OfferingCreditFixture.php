@@ -6,6 +6,7 @@ namespace Tests\Support;
 
 use Domain\Catalog\Service\CatalogEditor;
 use Domain\Catalog\ValueObject\CreditPolicy;
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Registration\Section;
 use Domain\Registration\Service\SectionCourseBindingService;
 use Domain\Registration\Service\SectionPublicationService;
@@ -45,7 +46,6 @@ final class OfferingCreditFixture
             new ProtectedEventCodec(EventStoreFixture::config($s->connection->queryBuilder())),
             new HistoricalSchemaRegistry()
         );
-        $relationships = new SqlCatalogWorkflowRepository($s->sql);
         $bound = new SqlSectionCourseBindingRepository($s->sql);
         $this->bindings = new SectionCourseBindingService(
             $catalog,
@@ -58,21 +58,28 @@ final class OfferingCreditFixture
             $s->dropCipher,
             $s->clock
         );
-        $this->publications = new SectionPublicationService(
-            $catalog,
-            $relationships,
-            $bound,
+        $this->publications = $this->publicationService();
+    }
+
+    public function publicationService(?AuditTrail $audit = null): SectionPublicationService
+    {
+        $s = $this->sis;
+        return new SectionPublicationService(
+            new SqlCatalogRevisionRepository($s->sql),
+            new SqlCatalogWorkflowRepository($s->sql),
+            new SqlSectionCourseBindingRepository($s->sql),
             $s->coursePublications(),
-            $history,
+            $this->history,
             $s->access,
             $s->transactions,
-            $s->audit,
+            $audit ?? $s->audit,
             $s->dropCipher,
             $s->clock,
             new SqlSectionVersionRepository($s->sql),
             new SqlSectionClassificationRepository($s->sql, new SqlClassificationRepository($s->sql)),
             $s->sectionContactHours(),
             new \Infrastructure\Persistence\Repository\SqlSectionProgramPolicyRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository($s->sql),
         );
     }
 
@@ -128,8 +135,16 @@ final class OfferingCreditFixture
 
     public function amend(EntityId $publication): void
     {
+        $service = $this->amendmentService();
+        $review = $service->review($this->section->id, $publication, 'Fictional credits for future registrations.');
+        $service->commit($this->section->id, $review['review_token']);
+    }
+
+    public function amendmentService(
+        ?AuditTrail $audit = null,
+    ): \Domain\Registration\Service\SectionOfferingAmendmentService {
         $s = $this->sis;
-        $service = new \Domain\Registration\Service\SectionOfferingAmendmentService(
+        return new \Domain\Registration\Service\SectionOfferingAmendmentService(
             $this->publications,
             new SqlSectionVersionRepository($s->sql),
             new SqlCatalogRevisionRepository($s->sql),
@@ -138,11 +153,9 @@ final class OfferingCreditFixture
             $this->history,
             $s->access,
             $s->transactions,
-            $s->audit,
+            $audit ?? $s->audit,
             $s->dropCipher,
             $s->clock
         );
-        $review = $service->review($this->section->id, $publication, 'Fictional credits for future registrations.');
-        $service->commit($this->section->id, $review['review_token']);
     }
 }

@@ -1,5 +1,7 @@
 <?php
+
 declare(strict_types=1);
+
 // Included only by the isolated console process: fictional database, no institutional configuration/network.
 require_once __DIR__ . "/SisFixture.php";
 // Invalid options and help must work without resolving retention storage or requiring its port binding.
@@ -19,7 +21,7 @@ $kernel->bootstrap();
 $now = $sis->clock->now()->getTimestamp();
 $expired = \Domain\Shared\ValueObject\EntityId::generate();
 $active = \Domain\Shared\ValueObject\EntityId::generate();
-$repository = new \Infrastructure\Security\SqlLoginSessionRepository($sis->sql);
+$repository = new \Infrastructure\Security\SqlLoginSessionRepository($sis->sql, $sis->dropCipher);
 foreach ([[$expired, $now - 90000], [$active, $now + 3600]] as [$id, $deadline]) {
     $repository->add(
         new \Domain\User\LoginSession(

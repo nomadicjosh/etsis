@@ -54,6 +54,7 @@ for (const [academicCheck, dates] of [["verified", true], ["history_gaps", true]
             totals: { attempted_milli: 3000, completed_milli: 3000, gpa_milli: 4000 },
         };
         const metadata = {
+            request_id: request,
             id: document,
             created_at: "2026-11-07T12:00:00Z",
             prepared_version: 1,
@@ -103,9 +104,10 @@ for (const [academicCheck, dates] of [["verified", true], ["history_gaps", true]
                     version: saved ? 1 : 0,
                 };
             else if (path.endsWith("/fulfillment/"))
-                result = { status, version: saved ? 1 : 0, document: saved ? metadata : null };
+                result = { request_id: request, status, version: saved ? 1 : 0, document: saved ? metadata : null };
             else if (path.endsWith("/review/"))
                 result = {
+                    request_id: request, student_id: student,
                     layout, layouts: [layout],
                     snapshot, release_policy: policy,
                     operation_id: document,
@@ -123,7 +125,7 @@ for (const [academicCheck, dates] of [["verified", true], ["history_gaps", true]
                 result = {
                     operation_id: operation,
                     review_token: "fictional-delivery-proof",
-                    delivery: data, release_policy: policy,
+                    delivery: { ...data, request_id: request, document_id: document }, release_policy: policy,
                 };
             else if (path.endsWith("/deliver/")) {
                 status = "fulfilled";

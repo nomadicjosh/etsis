@@ -67,10 +67,14 @@ $r = $decode(
         "term_tuition" => true,
         "section_fee" => true,
         "credit_fee" => false,
+        "term_fee" => true,
         "periods" => [["through_day" => 30, "basis_points" => 5000]],
         "reason" => "Fictional HTTP refund publication.",
     ]),
 );
+if (!in_array("term_fee", $r["definition"]["sources"], true)) {
+    throw new RuntimeException("Flat term fee choice was not retained by the HTTP review.");
+}
 $policy = $decode(
     $teachingPost("/sis/tuition/refunds/confirm/", [
         "review_token" => $r["review_token"],

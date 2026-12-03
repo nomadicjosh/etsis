@@ -66,8 +66,11 @@ $feeInput = ['currency' => 'USD', 'cash' => $bank->value, 'liability' => $liabil
 $feeReview = $decodeLedger($teachingPost('/sis/accounting/fees/review/', $feeInput));
 $decodeLedger($teachingPost('/sis/accounting/confirm/', ['review_token' => $feeReview['review_token']]));
 $costInput = ['currency' => 'USD', 'amount_minor' => 150, 'asset' => $bank->value,
-    'reference' => 'HTTP.COST', 'posted_on' => '2026-08-10', 'reason' => 'Actual fictional processing cost.'];
+    'reference' => 'HTTP.COST', 'posted_on' => '2026-08-10', 'reason' => '  Actual fictional processing cost.  '];
 $costReview = $decodeLedger($teachingPost('/sis/accounting/expense/review/', $costInput));
+if ($costReview['reason'] !== 'Actual fictional processing cost.') {
+    throw new RuntimeException('Processing expense review did not return its normalized retained reason.');
+}
 $cost = $decodeLedger($teachingPost('/sis/accounting/confirm/', ['review_token' => $costReview['review_token']]));
 $costRetry = $decodeLedger($teachingPost('/sis/accounting/confirm/', ['review_token' => $costReview['review_token']]));
 if ($costRetry !== $cost) {
@@ -88,6 +91,33 @@ $finance->post(
     $account->playhead(),
     "Fictional provider posting.",
 );
+$reportInput = ['currency' => 'USD', 'starts_on' => '2026-08-01', 'ends_on' => '2026-08-31'];
+$reportEvents = \EventStoreFixture::historyDigest($sis->sql);
+$reportResponse = $teachingPost('/sis/accounting/report/summary/', $reportInput);
+$report = $decodeLedger($reportResponse);
+if (
+    $report['debits']['minor'] !== '2650' || $report['credits']['minor'] !== '2650' ||
+    $report['total_items'] !== 4 || $reportResponse->hasHeader('phpdebugbar-id') ||
+    !str_contains($reportResponse->getHeaderLine('Cache-Control'), 'no-store')
+) {
+    throw new RuntimeException('General Ledger report lost its totals or private response boundary.');
+}
+$detailInput = ['report_token' => $report['report_token'], 'account_id' => $income->value];
+$reportDetail = $decodeLedger($teachingPost('/sis/accounting/report/detail/', $detailInput));
+if (
+    $reportDetail['account']['net']['minor'] !== '-2500' || $reportDetail['total_items'] !== 1 ||
+    \EventStoreFixture::historyDigest($sis->sql) !== $reportEvents
+) {
+    throw new RuntimeException('General Ledger report did not retain its original transaction source.');
+}
+foreach (['summary' => $reportInput, 'detail' => $detailInput] as $action => $input) {
+    $withoutCsrf = $app->router->match($post->withUri(new \Laminas\Diactoros\Uri(
+        'https://campus.example.invalid/sis/accounting/report/' . $action . '/'
+    ))->withParsedBody($input));
+    if ($withoutCsrf->getStatusCode() !== 403) {
+        throw new RuntimeException('General Ledger report lost its CSRF boundary.');
+    }
+}
 $base = "/sis/accounting/periods/" . $period . "/";
 $scan = $decodeLedger($teachingPost($base . "reconcile/", []));
 if (!$scan["done"] || $scan["ar_net_minor"] !== "2500") {
@@ -127,6 +157,11 @@ if (
 }
 $sis->access->staff = false;
 $sis->access->grants = ["sis:finance:ledger"];
+foreach (['summary' => $reportInput, 'detail' => $detailInput] as $action => $input) {
+    if ($teachingPost('/sis/accounting/report/' . $action . '/', $input)->getStatusCode() !== 403) {
+        throw new RuntimeException('General Ledger report omitted an independent current read duty.');
+    }
+}
 if (
     $teachingPost('/sis/accounting/fees/review/', $feeInput)->getStatusCode() !== 403
     || $teachingPost('/sis/accounting/confirm/', [

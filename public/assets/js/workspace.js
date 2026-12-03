@@ -14,6 +14,15 @@
     let currentRecordReturn = null;
     let drawerTaskNavigation = null;
     let personTabsObserver = null;
+    let drawerPrivacyScope = null;
+    const directoryRequests = window.createReceivedDirectoryPrivacy({
+        node, request, labels: config.directory_privacy_labels,
+        open: (title, student) => openDrawer(title, 'STUDENT PRIVACY', { studentId: student }),
+    });
+    const directoryPrivacy = window.createStudentDirectoryPrivacyNotice({
+        node, request, labels: config.directory_privacy_labels,
+        manage: can('sis:person:manage') && can('sis:student:read') ? student => directoryRequests.open(student) : null,
+    });
     const currencyCodes = new Set(Intl.supportedValuesOf('currency'));
     const currencyOptions = [...new Set(['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', ...currencyCodes])];
     const currencyDigits = currency => currencyCodes.has(currency)
@@ -331,6 +340,8 @@
         node, request, task, can, buildForm, formData, openDrawer, openRecord, notify });
     const studentLedger = window.createWorkspaceStudentLedger({ labels: config.accounting_labels,
         node, request, task, can, table, buildForm, formData, openDrawer, openRecord, actionMenu, notify });
+    const generalLedger = window.createGeneralLedgerReport({ labels: config.general_ledger_labels,
+        node, request, task, table, openDrawer, openRecord });
     const settlements = window.createProcessorSettlements({ node, request, task, openDrawer, openRecord, actionMenu, notify, can,
         labels: config.settlement_labels });
     const paymentGateways = window.createWorkspacePaymentGateways({ node, request, task, openDrawer, notify, actionMenu,
@@ -342,7 +353,7 @@
     const courseDropStudio = window.createWorkspaceCourseDrops({ refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money,
         ceuLabels: config.ceu_labels, node, request, task, openDrawer, notify, buildForm, formData });
     const academicCalendarStudio = window.createWorkspaceAcademicCalendar({ node, request, task, buildForm, formData, openDrawer, table, badge, notify, recordSummary, refreshTerms: async () => { drawer.hide(); if (datasets[current]) await loadDirectory(); } });
-    const degreeAuditStudio = window.createWorkspaceDegreeAudit({ graduationLabels: config.graduation_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, taskNavigation: surfaces.taskNavigation, node, request, task, can, closeDrawer: () => drawer.hide() });
+    const degreeAuditStudio = window.createWorkspaceDegreeAudit({ academicWorkLabels: config.academic_work_labels, graduationLabels: config.graduation_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, taskNavigation: surfaces.taskNavigation, node, request, task, can, closeDrawer: () => drawer.hide() });
     const courseRuleStudio = window.createWorkspaceCourseRules({ node, request, task, can, openDrawer, closeDrawer: () => drawer.hide(), table });
     const catalogStudio = window.createWorkspaceCatalog({ auditingLabels: config.course_auditing_labels, programEligibilityLabels: config.section_program_labels, can, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, prerequisiteOriginLabels: config.prerequisite_origin_labels, ceuLabels: config.ceu_labels, creditLabels: config.credit_policy_labels, reportingLabels: config.section_reporting_labels, prerequisites: () => prerequisiteStudio, templates: () => offeringTemplates, deliveryModes, node, request, task, buildForm, formData, openDrawer, table, money, moneyInput, openRecord, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const prerequisiteStudio = window.createWorkspacePrerequisites({ prerequisiteOriginLabels: config.prerequisite_origin_labels, node, request, task, openDrawer, catalog: () => catalogStudio });
@@ -354,7 +365,7 @@
         registerGroup: (section, students, back, label) => batchRegistration.start(section, students, back, label) });
     const graduateRegistration = window.createGraduateRegistration({ node, request, task, openDrawer, buildForm, can, historyChecks: () => historyChecks,
         labels: config.graduate_registration_labels });
-    const batchRegistration = window.createWorkspaceRegistration({ graduate: graduateRegistration, graduateLabels: config.graduate_registration_labels, allocationLabels: config.waitlist_allocation_labels, node, request, task, can, table, money, recordSummary, buildForm, openDrawer, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
+    const batchRegistration = window.createWorkspaceRegistration({ ceuLabels: config.ceu_labels, graduate: graduateRegistration, graduateLabels: config.graduate_registration_labels, allocationLabels: config.waitlist_allocation_labels, node, request, task, can, table, money, recordSummary, buildForm, openDrawer, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const moodleGrades = window.createMoodleGradeImports({ node, request, task, openDrawer, buildForm, formData,
         notify, labels: config.moodle_grade_labels,
         openGradeChange: (id, back) => teachingStudio.gradeChangeRecord(id, back) });
@@ -373,7 +384,7 @@
     const employmentStudio = window.createWorkspaceEmployment({ historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, node, request, task, can, recordSummary, actionMenu, showAudit: (dataset, id) => operations.audit(dataset, { id }), openDrawer, openPerson, buildForm, formData, notify, table, badge, historyPanel, positions: () => positionStudio, financeReviews: () => financeReviewStudio, flow: operations.flow, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const timeReviewPolicy = window.createTimeReviewPolicy({ node, request, task, openDrawer, table, recordSummary, backToWorkspace: () => drawer.hide() });
     const hrSetup = window.createWorkspaceHrSetup({ node, request, task, openDrawer, badge, notify, actionMenu });
-    const positionStudio = window.createWorkspacePositions({ historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, node, request, task, can, openDrawer, recordSummary, actionMenu, badge,
+    const positionStudio = window.createWorkspacePositions({ active: studentPrivacyActive, scheduleLabels: config.primary_schedule_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, node, request, task, can, openDrawer, recordSummary, actionMenu, badge,
         flow: operations.flow, amounts: hrSetup.amounts, openEmployee: id => employmentStudio.employee(id), notify });
     const restrictionStudio = window.createWorkspaceRestrictions({ node, request, task, can, recordSummary, actionMenu, buildForm, formData, notify, openDrawer, openRecord, table, badge, flow: operations.flow, showAudit: (studentId, holdId) => operations.audit('students', { id: studentId }, holdId), closeDrawer: () => drawer.hide() });
     const importJobs = window.createWorkspaceImportJobs({ node, request, task, openDrawer, can, notify, table, labels: config.import_labels });
@@ -382,7 +393,12 @@
     const transcriptWorklist = window.createTranscriptWorklist({ node, request, labels: config.transcript_worklist_labels,
         changed: () => current === 'transcripts' ? task(() => loadDirectory()) : Promise.resolve() });
     const transcriptDesigner = window.createTranscriptDesigner({ node, request, task, openDrawer, labels: config.transcript_design_labels });
-    const transcriptStudio = window.createWorkspaceTranscripts({ worklist: transcriptWorklist, ceuLabels: config.ceu_labels, standingLabels: config.transcript_standing_labels, node, request, requestHtml, requestFile, task, can, recordSummary, table, badge, buildForm, formData, openDrawer, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
+    const transcriptStudio = window.createWorkspaceTranscripts({ worklist: transcriptWorklist, ceuLabels: config.ceu_labels,
+        standingLabels: config.transcript_standing_labels, privacyLabels: config.directory_privacy_labels,
+        studentPrivacy: { bind: setStudentPrivacy, active: studentPrivacyActive, invalidate: invalidateStudentPrivacy,
+            unavailable: content => setStudentPrivacy(content, null) },
+        node, request, requestHtml, requestFile, task, can, recordSummary, table, badge, buildForm, formData, openDrawer,
+        refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const financeReviewStudio = window.createWorkspaceFinanceReviews({ node, request, task, table, badge, money, recordSummary, actionMenu,
         buildForm, formData, openDrawer, account: (id, back, label) => operations.openAccount(id, back, label) });
     const hiatusStudio = window.createWorkspaceHiatus({ refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money, node, request, task, table, badge, buildForm, formData, openDrawer, financeReviews: () => financeReviewStudio, flow: operations.flow, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
@@ -456,7 +472,14 @@
     datasets.sections.columns = datasets.teaching.columns = [['Section', 'code'], ['Course', 'course_code'], ['Term', 'term_code'], ['Seats', 'capacity']];
     datasets.journals.action = 'Post a journal';
     const operationsConsole = window.createOperationsConsole({ node, request, icon, task, openDrawer, labels: config.console_labels, root: $one('#operations-console') });
-    const pageNames = { operations: config.console_labels.title, holds: 'Holds & restrictions', overview: 'Overview', forms: 'Application forms', imports: 'Import data', rules: 'Rules & audiences', access: 'Roles & access', moodle: 'Moodle integration', apply: 'Application', ...Object.fromEntries(Object.entries(datasets).map(([key, value]) => [key, value.title])) };
+    const identityRecovery = window.createInstitutionalOwnershipCorrection({ node, request, openDrawer,
+        active: studentPrivacyActive, labels: config.institutional_ownership_labels });
+    const identityLinks = window.createInstitutionalIdentityBindings({ node, request, openDrawer,
+        recover: person => identityRecovery.open(person, () => identityLinks.open(person, () => openPerson(person))),
+        labels: config.institutional_binding_labels });
+    const ssoSettings = window.createInstitutionalSsoSettings({ node, request, can,
+        root: $one('#institutional-sso-settings'), labels: config.sso_labels });
+    const pageNames = { sso: config.sso_labels.title, operations: config.console_labels.title, holds: 'Holds & restrictions', overview: 'Overview', forms: 'Application forms', imports: 'Import data', rules: 'Rules & audiences', access: 'Roles & access', moodle: 'Moodle integration', apply: 'Application', ...Object.fromEntries(Object.entries(datasets).map(([key, value]) => [key, value.title])) };
     const catalogTabs = [['courses', 'Courses'], ['sections', 'Sections'], ['programs', 'Programs'], ['terms', 'Terms'], ['grades', 'Grade definitions']];
 
     function navigationParent(section) {
@@ -471,6 +494,7 @@
     async function navigate(section, push = true) {
         if (!teachingStudio.canLeave()) return;
         if (dirty && current === 'forms' && section !== 'forms') { pendingNavigation = () => navigate(section, push); leaveModal.show(); return; }
+        if (section !== 'sso') ssoSettings.leave();
         if (section !== 'moodle') moodleStudio.leave();
         if (section !== 'operations') operationsConsole.leave();
         if (current !== section) $one('#directory-search').value = '';
@@ -516,6 +540,7 @@
         else if (section === 'rules') loading = loadRuleStudio();
         else if (section === 'holds') loading = restrictionStudio.load();
         else if (section === 'access') loading = loadAccess();
+        else if (section === 'sso') loading = ssoSettings.load();
         else if (section === 'moodle') loading = moodleStudio.load();
         else if (section === 'operations' && config.console_available) loading = operationsConsole.load();
         else if (section === 'apply') loading = loadApplicantSelect();
@@ -735,6 +760,8 @@
         }
         if (['accounts', 'journals', 'ledger'].includes(section) && can('sis:finance:ledger') && can('sis:payments:configure')) tools.append(tool(config.payment_gateway_labels.title, () => paymentGateways.open(), config.payment_gateway_labels.title, 'credit-card'));
         if (['accounts', 'journals', 'ledger'].includes(section) && can('sis:finance:ledger')) tools.append(tool(config.accounting_labels.title, () => studentLedger.open(), config.accounting_labels.title, 'bank'));
+        if (['accounts', 'journals', 'ledger'].includes(section) && can('sis:finance:ledger') && can('sis:finance:read'))
+            tools.append(tool(config.general_ledger_labels.title, () => generalLedger.open(), config.general_ledger_labels.title, 'journal-text'));
         if (['accounts', 'billing', 'journals', 'ledger'].includes(section) && can('sis:finance:read') && can('sis:student:read'))
             tools.append(tool(config.tuition_labels.title, () => tuition.open(), config.tuition_labels.title, 'receipt'));
         if (section === 'accounts' && can('sis:finance:post')) tools.append(tool('Finance reviews', () => financeReviewStudio.queue(), 'Finance review queue', 'inboxes'));
@@ -845,6 +872,27 @@
         return result;
     }
 
+    function studentPrivacyActive(content) {
+        return drawerPrivacyScope?.content === content && content.isConnected
+            && $one('#record-drawer').matches('.show, .showing') && !$one('#record-drawer').matches('.hiding');
+    }
+
+    function setStudentPrivacy(content, student) {
+        if (!studentPrivacyActive(content)) return false;
+        if (!can('sis:student:read') || typeof student !== 'string' || !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(student)) {
+            directoryPrivacy.unavailable(drawerPrivacyScope.host);
+            return false;
+        }
+        directoryPrivacy.mount(drawerPrivacyScope.host, student);
+        return true;
+    }
+
+    function invalidateStudentPrivacy(content) {
+        if (!studentPrivacyActive(content)) return;
+        directoryPrivacy.unavailable(drawerPrivacyScope.host);
+        drawerPrivacyScope = null;
+    }
+
     function openDrawer(title, eyebrow = 'CONNECTED RECORD', options = {}) {
         if (!teachingStudio.canLeave()) throw new Error('Save or discard your worksheet changes before opening another task.');
         notifications.stopPreview();
@@ -863,7 +911,21 @@
         const parent = Object.hasOwn(options, 'record') ? currentRecordReturn?.parent : currentRecordReturn;
         drawerTaskNavigation = surfaces.taskNavigation(content, title, parent);
         disposeActionMenus($one('#drawer-body'));
-        $one('#drawer-body').replaceChildren(drawerTaskNavigation.element, content); drawer.show();
+        const privacyHost = node('div');
+        $one('#drawer-body').replaceChildren(privacyHost, drawerTaskNavigation.element, content); drawer.show();
+        directoryPrivacy.clear();
+        directoryRequests.clear();
+        drawerPrivacyScope = { content, host: privacyHost };
+        let privacyStudent = options.studentId || null;
+        let record = currentRecordReturn;
+        while (!privacyStudent && record) {
+            privacyStudent = /^student:([0-9A-HJKMNP-TV-Z]{26})$/.exec(record.key)?.[1] || null;
+            record = record.parent;
+        }
+        if (!options.skipPrivacy) {
+            if (options.pendingPrivacy) directoryPrivacy.waiting(privacyHost);
+            else if (privacyStudent) setStudentPrivacy(content, privacyStudent);
+        }
         if (alreadyOpen) {
             $one('#drawer-title').tabIndex = -1;
             $one('#drawer-title').focus({ preventScroll: true });
@@ -872,10 +934,13 @@
     }
     $one('#record-drawer').addEventListener('hide.bs.offcanvas', event => {
         if (!teachingStudio.canLeave()) event.preventDefault();
+        else { directoryPrivacy.clear(); directoryRequests.clear(); drawerPrivacyScope = null; }
     });
     $one('#record-drawer').addEventListener('hidden.bs.offcanvas', () => {
         if ($one('#record-drawer').matches('.show, .showing')) return;
         drawerTaskNavigation?.dispose(); drawerTaskNavigation = null; currentRecordReturn = null;
+        directoryPrivacy.clear();
+        drawerPrivacyScope = null;
         personTabsObserver?.disconnect(); personTabsObserver = null;
         cleanupFormConditions();
         if (!relationalStudio?.isOpen()) relationalStudio?.cleanup();
@@ -1412,6 +1477,10 @@
                 });
                 if (can('sis:person:manage')) extra.push({ label: 'Account setup', icon: 'envelope', run: () => accountSetup(person) });
                 if (can('sis:person:assign-id')) extra.push({ label: 'Change institutional ID', icon: 'person-vcard', run: () => editInstitutionalId(person) });
+                if (person.ownerUserId && can('admin:sso:link') && can('sis:person:manage')) extra.push({
+                    label: config.institutional_binding_labels.title, icon: 'person-lock',
+                    run: () => identityLinks.open(person.id.value, () => openPerson(person.id.value)),
+                });
                 if (can('sis:person:manage') && can('sis:audit:read') && can('sis:history:verify')) extra.push({ label: 'Check profile history', icon: 'shield-check', run: () => historyChecks.open('person', person.id.value, () => openPerson(person.id.value)) });
                 if (can('sis:person:manage') && can('sis:audit:read')) extra.push({ label: 'Profile history', icon: 'clock-history', run: () => peopleStudio.history(person) });
                 if (can('sis:hr:manage') && !data.employees?.length) extra.push({ label: 'Add employment', icon: 'person-workspace', run: () => createRecord('employees', { person_id: person.id.value }) });
@@ -1484,7 +1553,8 @@
         if (section === 'portal') return editCampusContent(row.id);
         if (section === 'transcripts') return reviewTranscript(row.id);
         const body = openDrawer(section === 'campaigns' ? 'Message details' : recordLabel(row), datasets[section]?.title.toUpperCase() || 'RECORD',
-            {record:{key:`${section === 'programs' ? 'program' : section}:${row.id}`,label:recordLabel(row),run:()=>openRecord(section,row,origin)}});
+            {studentId: row.student_id || null,
+                record:{key:`${section === 'programs' ? 'program' : section}:${row.id}`,label:recordLabel(row),run:()=>openRecord(section,row,origin)}});
         if (['campaigns', 'journals', 'accounts'].includes(section) && origin.back) body.append(node('button', { type: 'button',
             class: 'btn btn-link mb-3', onclick: () => task(origin.back) }, origin.backLabel));
         if (section === 'sections' && origin.back) body.append(node('button', { type: 'button',

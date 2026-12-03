@@ -18,6 +18,10 @@ return [
     'allocation_complete' => trans('Journal fully allocated'),
     'allocation_incomplete' => trans('Journal has unallocated amounts'),
     'allocation_count' => trans('Active allocations: {count}'),
+    'allocation_sides' => trans(
+        'Remaining debit and credit amounts come from the original recorded journal lines. '
+        . 'Each side is tracked independently when allocating costs or credits.',
+    ),
     'allocation_certification' => trans(
         'Statement certification requires the whole journal to be allocated. Removing an allocation releases '
         . 'only that item’s amounts and preserves the original journal.',

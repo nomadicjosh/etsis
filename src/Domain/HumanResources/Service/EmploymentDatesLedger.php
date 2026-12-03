@@ -13,6 +13,7 @@ use Domain\HumanResources\ValueObject\EmploymentTimelineId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -34,7 +35,8 @@ final readonly class EmploymentDatesLedger
         EntityId $employee,
         ?EntityId $operation = null,
         ?EntityId $actor = null,
-        ?string $intent = null
+        ?string $intent = null,
+        ?HistoryReadBudget $budget = null,
     ): array {
         $root = EmploymentTimeline::root(new EmploymentTimelineId($employee->value));
         $cursor = null;
@@ -42,11 +44,9 @@ final readonly class EmploymentDatesLedger
         $count = 0;
         $receipt = false;
         do {
-            $page = $this->history->page(
-                new StreamReference($root->aggregateId(), 'employment_lifecycle'),
-                $cursor,
-                100
-            );
+            $stream = new StreamReference($root->aggregateId(), 'employment_lifecycle');
+            $page = $budget === null ? $this->history->page($stream, $cursor, 100)
+            : $budget->page($this->history, $stream, $cursor);
             if ($page->throughVersion > 2000) {
                 throw new HistoryReadLimitException();
             }

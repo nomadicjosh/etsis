@@ -23,7 +23,52 @@ window.createWorkspaceTranscripts = function (ui) {
         formData,
         openDrawer,
         recordSummary,
+        studentPrivacy,
     } = ui;
+    const active = body => studentPrivacy.active(body);
+    function panel(title, label, options = {}) {
+        return openDrawer(title, label, { ...options, pendingPrivacy: true });
+    }
+    function invalidContext(body) {
+        if (active(body)) {
+            body.replaceChildren(node('p', { role: 'alert', class: 'alert alert-warning' }, ui.privacyLabels.unavailable));
+            studentPrivacy.invalidate(body);
+        }
+        throw new Error(ui.privacyLabels.unavailable);
+    }
+    async function guarded(body, run) {
+        try {
+            return await run();
+        } catch (error) {
+            if (!active(body)) return null;
+            if ([401, 403, 404].includes(error.status)) {
+                body.replaceChildren(node('p', { role: 'alert', class: 'alert alert-warning' },
+                    ui.privacyLabels.unavailable));
+                studentPrivacy.invalidate(body);
+                throw Object.assign(new Error(ui.privacyLabels.unavailable), { status: error.status });
+            }
+            throw error;
+        }
+    }
+    async function context(body, id, expectedStudent) {
+        try {
+            const source = await request(`/portal/api/transcripts/${id}/`);
+            if (!active(body)) return null;
+            if (source?.id !== id || typeof source.student_id !== 'string'
+                || !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(source.student_id)
+                || (expectedStudent !== null && source.student_id !== expectedStudent)) invalidContext(body);
+            // Request metadata is authoritative for current scope; historical document names are not.
+            if (can('sis:student:read')) studentPrivacy.bind(body, source.student_id);
+            else studentPrivacy.unavailable(body);
+            return source;
+        } catch (error) {
+            if (!active(body)) return null;
+            body.replaceChildren(node('p', { role: 'alert', class: 'alert alert-warning' },
+                ui.privacyLabels.unavailable));
+            studentPrivacy.invalidate(body);
+            throw Object.assign(new Error(ui.privacyLabels.unavailable), { status: error.status });
+        }
+    }
     const button = (label, callback, style = "btn-outline-primary", settled = () => {}) =>
         node(
             "button",
@@ -105,9 +150,9 @@ window.createWorkspaceTranscripts = function (ui) {
                 : node("p", {}, "No additional institutional checks applied."));
     }
     async function policy() {
-        const body = openDrawer("Transcript setup", "INSTITUTIONAL SETUP");
+        const body = openDrawer("Transcript setup", "INSTITUTIONAL SETUP", { skipPrivacy: true });
         const saved = await request("/sis/transcript-policy/");
-        if (!body.isConnected) return;
+        if (!active(body)) return;
         const standing = node("input", { id: "transcript-standing", type: "checkbox", class: "form-check-input",
             checked: saved.include_standing === true });
         const periods = node('select', { id: 'transcript-standing-periods', class: 'form-select',
@@ -139,7 +184,7 @@ window.createWorkspaceTranscripts = function (ui) {
             standing_definitions: selection.valid() ? selection.value() : null,
             standing_presentation: { periods: periods.value, show_dates: dates.checked } });
         function denied() {
-            if (body.isConnected) body.replaceChildren(node('p', { role: 'alert', class: 'form-text' },
+            if (active(body)) body.replaceChildren(node('p', { role: 'alert', class: 'form-text' },
                 text('setup_unavailable')));
         }
         const save = button("Save setup", async () => {
@@ -157,7 +202,7 @@ window.createWorkspaceTranscripts = function (ui) {
             saving = true; update();
             try {
                 const result = await request("/sis/transcript-policy/", "POST", { revision: saved.revision, ...captured });
-                if (!body.isConnected) return;
+                if (!active(body)) return;
                 saved.revision = result.revision;
                 if (JSON.stringify(draft()) === JSON.stringify(captured)) { await policy(); return; }
                 notice = text('newer_edits_unsaved');
@@ -171,7 +216,7 @@ window.createWorkspaceTranscripts = function (ui) {
             adding = true;
             try {
                 const operation = await request("/sis/transcript-policy/check-id/");
-                if (body.isConnected && rows.length < 12) {
+                if (active(body) && rows.length < 12) {
                     append({ id: operation.id, label: "", details: "", stage: "preparation" }, true);
                 }
             } finally { adding = false; update(); }
@@ -338,13 +383,13 @@ window.createWorkspaceTranscripts = function (ui) {
         );
     }
     async function record(id) {
-        const body = openDrawer("Transcript request", "REGISTRAR WORKSPACE", {
+        const body = panel("Transcript request", "REGISTRAR WORKSPACE", {
             record: { key: `transcript-request:${id}`, label: "Transcript request", run: () => record(id) },
         });
         const loading = node("p", { role: "status", class: "form-text" }, "Loading transcript request…");
         body.append(loading);
-        const original = await request(`/portal/api/transcripts/${id}/`);
-        if (!body.isConnected) return;
+        const original = await context(body, id, null);
+        if (original === null) return;
         const currentStatus = node("span", {}, badge(original.status));
         body.append(
             recordSummary([
@@ -375,15 +420,19 @@ window.createWorkspaceTranscripts = function (ui) {
             );
             return;
         }
-        const current = await request(`/sis/transcript-requests/${id}/fulfillment/`);
-        if (!body.isConnected) return;
+        const current = await guarded(body, () => request(`/sis/transcript-requests/${id}/fulfillment/`));
+        if (!active(body)) return;
+        if (current?.request_id !== id) invalidContext(body);
         loading.remove();
         currentStatus.replaceChildren(badge(current.status));
         if (ui.worklist) {
             const assignment = node('section', { class: 'record-section' });
             body.append(assignment);
             void ui.worklist.mount(assignment, id, message => {
-                if (body.isConnected) body.replaceChildren(node('p', { class: 'alert alert-warning', role: 'alert' }, message));
+                if (active(body)) {
+                    body.replaceChildren(node('p', { class: 'alert alert-warning', role: 'alert' }, message));
+                    studentPrivacy.invalidate(body);
+                }
             });
         }
         const progress = workflow(current.status);
@@ -418,12 +467,15 @@ window.createWorkspaceTranscripts = function (ui) {
         );
     }
     async function review(id, layoutCode = null) {
-        const body = openDrawer("Review transcript preparation", "ACADEMIC REVIEW → PREPARE PDF");
+        const body = panel("Review transcript preparation", "ACADEMIC REVIEW → PREPARE PDF");
         const loading = node("p", { role: "status", class: "form-text" }, "Loading preparation review…");
         body.append(loading);
-        const reviewed = await request(`/sis/transcript-requests/${id}/review/`, "POST",
-            layoutCode === null ? {} : { layout_code: layoutCode });
-        if (!body.isConnected) return;
+        const source = await context(body, id, null);
+        if (source === null) return;
+        const reviewed = await guarded(body, () => request(`/sis/transcript-requests/${id}/review/`, "POST",
+            layoutCode === null ? {} : { layout_code: layoutCode }));
+        if (!active(body)) return;
+        if (reviewed?.request_id !== id || reviewed.student_id !== source.student_id) invalidContext(body);
         loading.remove();
         const consent = node("input", {
             type: "checkbox",
@@ -436,15 +488,15 @@ window.createWorkspaceTranscripts = function (ui) {
             "Prepare transcript",
             async () => {
                 if (!consent.checked || !checklist.complete()) return;
-                const saved = await request(`/sis/transcript-requests/${id}/prepare/`, "POST", {
+                const saved = await guarded(body, () => request(`/sis/transcript-requests/${id}/prepare/`, "POST", {
                     operation_id: reviewed.operation_id,
                     revision: reviewed.revision,
                     release_reviewed: consent.checked,
                     release_confirmation: checklist.confirmation(),
                     review_token: reviewed.review_token,
                     layout_code: reviewed.layout.code,
-                });
-                if (!body.isConnected) return;
+                }));
+                if (!active(body)) return;
                 await document(id, saved.id);
                 await ui.refreshDirectory();
             },
@@ -465,7 +517,7 @@ window.createWorkspaceTranscripts = function (ui) {
             const choice = node("input", { type: "radio", class: "form-check-input m-0", name: "transcript-layout",
                 id: `transcript-layout-${layout.code}`, value: layout.code, checked: layout.code === reviewed.layout.code });
             choice.addEventListener("change", () => {
-                if (choice.checked && body.isConnected) task(() => review(id, layout.code), choice);
+                if (choice.checked && active(body)) task(() => review(id, layout.code), choice);
             });
             choices.append(node("div", { class: "col-sm-6" }, node("label", {
                 for: choice.id, class: `d-flex align-items-center gap-2 border rounded p-3 h-100 ${selected ? "border-primary bg-primary-subtle" : "bg-body"}`,
@@ -473,11 +525,11 @@ window.createWorkspaceTranscripts = function (ui) {
         }
         const preview = node("section", { class: "record-section", "aria-label": "Document layout preview", hidden: true });
         const previewButton = button("Preview layout", async () => {
-            const html = await requestHtml(`/sis/transcript-requests/${id}/preview/`, {
+            const html = await guarded(body, () => requestHtml(`/sis/transcript-requests/${id}/preview/`, {
                 operation_id: reviewed.operation_id, revision: reviewed.revision,
                 review_token: reviewed.review_token, layout_code: reviewed.layout.code,
-            });
-            if (!body.isConnected) return;
+            }));
+            if (!active(body)) return;
             preview.hidden = false;
             const heading = node("h3", { class: "h5", tabindex: "-1" }, "Preview only");
             preview.replaceChildren(heading,
@@ -539,15 +591,19 @@ window.createWorkspaceTranscripts = function (ui) {
         );
     }
     async function document(id, documentId) {
-        const body = openDrawer("Prepared transcript", "OFFICIAL TRANSCRIPT", {
+        const body = panel("Prepared transcript", "OFFICIAL TRANSCRIPT", {
             record: { key: `transcript-document:${id}:${documentId}`, label: "Prepared transcript", run: () => document(id, documentId) },
         });
         const loading = node("p", { role: "status", class: "form-text" }, "Loading prepared transcript…");
         body.append(loading);
-        const value = await request(`/sis/transcript-requests/${id}/documents/${documentId}/`);
-        if (!body.isConnected) return;
-        const current = await request(`/sis/transcript-requests/${id}/fulfillment/`);
-        if (!body.isConnected) return;
+        const source = await context(body, id, null);
+        if (source === null) return;
+        const value = await guarded(body, () => request(`/sis/transcript-requests/${id}/documents/${documentId}/`));
+        if (!active(body)) return;
+        if (value?.id !== documentId || value.request_id !== id) invalidContext(body);
+        const current = await guarded(body, () => request(`/sis/transcript-requests/${id}/fulfillment/`));
+        if (!active(body)) return;
+        if (current?.request_id !== id) invalidContext(body);
         loading.remove();
         body.append(
             node("div", { class: "transcript-document-identity" },
@@ -592,13 +648,13 @@ window.createWorkspaceTranscripts = function (ui) {
                 role: "group",
                 "aria-label": "Transcript document tasks",
             },
-            button("Download protected PDF", () =>
+            button("Download protected PDF", () => guarded(body, () =>
                 requestFile(
                     `/sis/transcript-requests/${id}/documents/${documentId}/pdf/`,
                     {},
                     `transcript-${documentId}.pdf`,
                     { type: "application/pdf", maximum: 4 * 1024 * 1024 },
-                ),
+                )),
             ),
             node(
                 "a",
@@ -619,7 +675,7 @@ window.createWorkspaceTranscripts = function (ui) {
             ["verified", "history_gaps"].includes(value.academic_check)
         )
             actions.append(
-                button("Record delivery", () => delivery(id, documentId, current.version), "btn-primary"),
+                button("Record delivery", () => delivery(id, documentId, current.version, source.student_id), "btn-primary"),
             );
         body.append(actions, academic(value.snapshot), releaseSummary("Preparation checks", value.preparation_release),
             releaseSummary("Delivery checks", value.delivery_release));
@@ -642,10 +698,12 @@ window.createWorkspaceTranscripts = function (ui) {
             );
         body.append(button("Back to transcript request", () => record(id), "btn-link"));
     }
-    async function delivery(id, documentId, version, draft = {}) {
-        const body = openDrawer("Record transcript delivery", "DETAILS → REVIEW → CONFIRM");
-        const policy = await request("/sis/transcript-policy/");
-        if (!body.isConnected) return;
+    async function delivery(id, documentId, version, student, draft = {}) {
+        const body = panel("Record transcript delivery", "DETAILS → REVIEW → CONFIRM");
+        const source = await context(body, id, student);
+        if (source === null) return;
+        const policy = await guarded(body, () => request("/sis/transcript-policy/"));
+        if (!active(body)) return;
         const checklist = releaseChecklist(policy, "delivery", () => { submit.disabled = !checklist.complete(); });
         const fields = [
             ["delivered_at", "Actual delivery time", "datetime-local"],
@@ -654,11 +712,11 @@ window.createWorkspaceTranscripts = function (ui) {
         const form = await buildForm(fields, draft, {
             layout: "transcript_delivery",
         });
-        if (!body.isConnected) return;
+        if (!active(body)) return;
         const submit = node("button", { type: "submit", class: "btn btn-primary" }, "Review delivery");
         form.elements.evidence.maxLength = 2000;
         submit.disabled = !checklist.complete();
-        const refresh = button("Refresh checks", () => delivery(id, documentId, version, {
+        const refresh = button("Refresh checks", () => delivery(id, documentId, version, student, {
             delivered_at: form.elements.delivered_at.value, evidence: form.elements.evidence.value,
         }));
         form.append(checklist.section,
@@ -672,13 +730,15 @@ window.createWorkspaceTranscripts = function (ui) {
                     delivered_at: form.elements.delivered_at.value,
                     evidence: form.elements.evidence.value,
                 };
-                const reviewed = await request(
+                const reviewed = await guarded(body, () => request(
                     `/sis/transcript-requests/${id}/documents/${documentId}/delivery-review/`,
                     "POST",
                     data,
-                );
-                if (!body.isConnected) return;
-                deliveryPlan(id, documentId, reviewed, entered);
+                ));
+                if (!active(body)) return;
+                if (reviewed?.delivery?.request_id !== id || reviewed.delivery.document_id !== documentId)
+                    invalidContext(body);
+                await deliveryPlan(id, documentId, student, reviewed, entered);
             }, submit).then(() => { submit.disabled = !checklist.complete(); },
                 () => { submit.disabled = !checklist.complete(); });
         });
@@ -692,8 +752,10 @@ window.createWorkspaceTranscripts = function (ui) {
             button("Back to document", () => document(id, documentId), "btn-link"),
         );
     }
-    function deliveryPlan(id, documentId, reviewed, draft) {
-        const body = openDrawer("Review transcript delivery", "DETAILS → REVIEW → CONFIRM");
+    async function deliveryPlan(id, documentId, student, reviewed, draft) {
+        const body = panel("Review transcript delivery", "DETAILS → REVIEW → CONFIRM");
+        const source = await context(body, id, student);
+        if (source === null) return;
         body.append(
             recordSummary([
                 ["Document", documentId],
@@ -717,7 +779,7 @@ window.createWorkspaceTranscripts = function (ui) {
                 button(
                     "Confirm delivery",
                     async () => {
-                        await request(
+                        await guarded(body, () => request(
                             `/sis/transcript-requests/${id}/documents/${documentId}/deliver/`,
                             "POST",
                             {
@@ -728,14 +790,14 @@ window.createWorkspaceTranscripts = function (ui) {
                                 operation_id: reviewed.operation_id,
                                 review_token: reviewed.review_token,
                             },
-                        );
-                        if (!body.isConnected) return;
+                        ));
+                        if (!active(body)) return;
                         await document(id, documentId);
                         await ui.refreshDirectory();
                     },
                     "btn-primary",
                 ),
-                button("Change details", () => delivery(id, documentId, reviewed.delivery.version, draft)),
+                button("Change details", () => delivery(id, documentId, reviewed.delivery.version, student, draft)),
                 button("Back to document", () => document(id, documentId), "btn-link"),
             ),
         );

@@ -1,6 +1,7 @@
 /* Connected people, account maintenance and admissions review. No private browser storage. */
 window.createWorkspacePeople = function (ui) {
     "use strict";
+    const matriculationLabels = JSON.parse(document.getElementById('matriculation-labels')?.textContent || '{}');
     const {
         node,
         request,
@@ -562,7 +563,8 @@ window.createWorkspacePeople = function (ui) {
                 correctProgram: app.status === 'submitted' && can('sis:admissions:correct')
                     ? () => { correctionReturn(); return programCorrection(row); } : null,
                 correctEntry: app.status === 'submitted' && can('sis:admissions:correct')
-                    ? () => { correctionReturn(); return entryTerm(row); } : null });
+                    ? () => { correctionReturn(); return entryTerm(row); } : null,
+                reviewAnswers: submission ? () => answerEditor?.focus() : null });
         if (typeof row.followUpBack === "function") body.prepend(
             button("Back to follow-up queue", () => mayLeave() && row.followUpBack()),
         );
@@ -588,7 +590,7 @@ window.createWorkspacePeople = function (ui) {
             body.append(section);
             answerEditor = window.createApplicationRevisions({ node, request, task, notify }).mount(section, row.id,
                 { staff: true, canAmend: can('sis:admissions:amend'), initiallyOpen: true,
-                    beforeChange: () => otherForms() && offerEditor.beforeLeave() && (withdrawalEditor?.beforeLeave() ?? true) });
+                    beforeChange: () => otherForms(true) && offerEditor.beforeLeave() && (withdrawalEditor?.beforeLeave() ?? true) });
         } else
             body.append(
                 node(
@@ -1087,84 +1089,119 @@ window.createWorkspacePeople = function (ui) {
                 "Review the student’s first program, entry term and cohort before creating their record. The person and institutional ID stay connected.",
             ),
         );
-        const fields = [["reason", "Reason for matriculation", "textarea"]];
+        const fields = [["reason", matriculationLabels.reason, "textarea"]];
         const form = await buildForm(fields, preset, { layout: "decision_reason" });
+        if (!body.isConnected) return;
         form.elements.reason.required = true;
         form.elements.reason.maxLength = 10000;
+        const controls = node('fieldset', {}, node('legend', { class: 'visually-hidden' }, matriculationLabels.reason));
+        controls.append(...form.childNodes); form.append(controls);
         const review = node(
             "button",
             { type: "submit", class: "btn btn-primary" },
             "Review matriculation",
         );
-        form.append(review);
+        controls.append(review);
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             task(async () => {
-                if (!form.reportValidity()) return;
+                if (controls.disabled || !form.reportValidity()) return;
                 const data = formData(form, fields);
-                const preview = await request(
-                    `/sis/applications/${row.id}/matriculate/review/`,
-                    "POST",
-                    data,
-                );
-                const confirmation = openDrawer(
-                    "Confirm matriculation",
-                    "REVIEWED DECISION",
-                );
-                const source = preview.source;
-                confirmation.append(
-                    button("Revise matriculation", () =>
-                        matriculate(row, data),
-                    ),
-                    node(
-                        "h3",
-                        {},
-                        `${preview.person.given_name} ${preview.person.family_name}`,
-                    ),
-                    node(
-                        "p",
-                        {},
-                        `Institutional ID: ${preview.person.institutional_id}`,
-                    ),
-                    node(
-                        "p",
-                        {},
-                        `${source.program_code} · ${source.program_title} · ${source.entry_term_code}`,
-                    ),
-                    node(
-                        "p",
-                        {},
-                        source.cohort
-                            ? `Cohort: ${source.cohort.year_code}. Curriculum revision ${source.cohort.revision}${source.cohort.catalog_id ? " is available." : " will be created on confirmation."}`
-                            : "This term has no linked academic year. No cohort will be assigned; review calendar setup separately.",
-                    ),
-                    node(
-                        "p",
-                        {},
-                        `The student becomes active on ${preview.effective_on}. This records the first program and primary selection together. Degree-audit requirements are assigned separately.`,
-                    ),
-                    button(
+                controls.disabled = true;
+                try {
+                    const preview = await request(
+                        `/sis/applications/${row.id}/matriculate/review/`,
+                        "POST",
+                        data,
+                    );
+                    if (!form.isConnected) return;
+                    const confirmation = openDrawer(
+                        "Confirm matriculation",
+                        "REVIEWED DECISION",
+                    );
+                    const source = preview.source;
+                    confirmation.append(
+                        button("Back to application", () => application(row)),
+                        button("Revise matriculation", () =>
+                            matriculate(row, data),
+                        ),
+                        node(
+                            "h3",
+                            {},
+                            `${preview.person.given_name} ${preview.person.family_name}`,
+                        ),
+                        node(
+                            "p",
+                            {},
+                            `Institutional ID: ${preview.person.institutional_id}`,
+                        ),
+                        node(
+                            "p",
+                            {},
+                            `${source.program_code} · ${source.program_title} · ${source.entry_term_code}`,
+                        ),
+                        node(
+                            "p",
+                            {},
+                            source.cohort
+                                ? `Cohort: ${source.cohort.year_code}. Curriculum revision ${source.cohort.revision}${source.cohort.catalog_id ? " is available." : " will be created on confirmation."}`
+                                : "This term has no linked academic year. No cohort will be assigned; review calendar setup separately.",
+                        ),
+                        node(
+                            "p",
+                            {},
+                            `The student becomes active on ${preview.effective_on}. This records the first program and primary selection together. Degree-audit requirements are assigned separately.`,
+                        ),
+                        node('section', { class: 'record-section' }, node('h4', { class: 'h6' }, matriculationLabels.reason_review),
+                            node('p', { class: 'private-text' }, preview.reason)),
+                    );
+                    const confirm = button(
                         "Confirm matriculation",
                         async () => {
-                            await request(
-                                `/sis/applications/${row.id}/matriculate/commit/`,
-                                "POST",
-                                { review_token: preview.review_token },
-                            );
-                            notify(
-                                "Student record created. Initial program and activity history recorded.",
-                            );
-                            if (heading.isConnected) await application(row);
+                            try {
+                                await request(
+                                    `/sis/applications/${row.id}/matriculate/commit/`,
+                                    "POST",
+                                    { review_token: preview.review_token },
+                                );
+                                if (!confirmation.isConnected) return;
+                                notify(
+                                    "Student record created. Initial program and activity history recorded.",
+                                );
+                                await application(row);
+                            } catch (error) {
+                                if (!confirmation.isConnected) return;
+                                if (matriculationDenied(confirmation, error)) return;
+                                if ([409, 422].includes(error.status)) {
+                                    confirm.remove();
+                                    const status = node('p', { class: 'alert alert-warning', role: 'alert', tabindex: '-1' },
+                                        matriculationLabels.changed);
+                                    confirmation.append(status, button(matriculationLabels.again, () => matriculate(row, data)));
+                                    status.focus(); return;
+                                }
+                                throw error;
+                            }
                         },
                         "btn-primary",
-                    ),
-                );
-                const heading = confirmation.querySelector("h3");
-                heading.tabIndex = -1;
-                heading.focus();
+                    );
+                    confirmation.append(confirm);
+                    const heading = confirmation.querySelector("h3");
+                    heading.tabIndex = -1;
+                    heading.focus();
+                } catch (error) {
+                    if (!form.isConnected) return;
+                    if (matriculationDenied(body, error)) return;
+                    throw error;
+                } finally { controls.disabled = false; }
             }, review);
         });
         body.append(form);
+    }
+    function matriculationDenied(body, error) {
+        if (![401, 403, 404].includes(error.status)) return false;
+        const status = node('p', { class: 'alert alert-warning', role: 'alert', tabindex: '-1' }, matriculationLabels.denied);
+        body.replaceChildren(status); status.focus();
+        return error.status !== 401;
     }
     async function matriculationHistory(row) {
         const pendingView = openDrawer("Matriculation history", "ADMISSIONS RECORD");

@@ -56,7 +56,7 @@ async function fixture(page, { url = '/admin/' } = {}) {
                 flags: [], days: [{ date: '2026-08-10', seconds: 3600 }], weeks: [{ week: '2026-08-10', seconds: 3600 }],
                 requires_exception: false, revision: (f.primary ? 'b' : 'a').repeat(64), approval_blocked: f.status === 'pending' && !f.primary,
                 primary_position: { required: true, status: f.status === 'rejected' ? 'not_assessed' : f.primary ? 'current' : 'unrecorded', ...(f.status !== 'rejected' ? { checked_on: '2026-11-23' } : {}) } } };
-        else if (path === `${base}/primary-position/`) result = { status: f.primary ? 'current' : 'unrecorded',
+        else if (path === `${base}/primary-position/`) result = { today: '2026-11-23', scheduled: null, status: f.primary ? 'current' : 'unrecorded',
             version: f.primary ? 1 : 0, selection: f.primary ? { code: 'LIB.5', title: 'Fictional appointment 5' } : null, operation_id: id(9) };
         else if (path === `${base}/primary-position/review/`) result = { before: null,
             after: { code: 'LIB.5', title: 'Fictional appointment 5' }, review_token: 'fictional-primary-proof' };

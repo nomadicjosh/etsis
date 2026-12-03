@@ -29,13 +29,15 @@ return [
          . "0 is the term start. After the last period, no credit is due.",
     ),
     "calculation" => trans(
-        "Tuition uses the actual invoiced amount, prorated by the withdrawn course’s original "
-         . "academic credits at each invoice. Selected course fees use their actual original "
-         . "amount. Existing credits and pending proposals cap the remaining charge.",
+        "Tuition and selected flat term fees use actual invoiced amounts, prorated by the withdrawn "
+         . "course’s original academic credits at each invoice. No academic credits means no prorated "
+         . "credit. Selected course fees use their actual original amounts. Existing credits and "
+         . "pending proposals cap the remaining charge. Cash refunds remain separate.",
     ),
     "term_tuition" => trans("Invoiced term tuition"),
     "section_fee" => trans("Invoiced section fees"),
     "credit_fee" => trans("Invoiced per-credit fees"),
+    "term_fee" => trans("Invoiced flat term fees (prorated by original credits)"),
     "assignment" => trans("Refund policy assignment"),
     "schedule_default" => trans("Set schedule refund default"),
     "account_override" => trans("Set account refund override"),

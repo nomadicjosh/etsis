@@ -38,10 +38,13 @@ final class PublicRegistrationThrottleTest extends TestCase
         }
     }
 
-    private function middleware(CacheItemPoolInterface $cache, int $limit = 2): PublicRegistrationThrottleMiddleware
-    {
+    private function middleware(
+        CacheItemPoolInterface $cache,
+        int $limit = 2,
+        array $limits = [],
+    ): PublicRegistrationThrottleMiddleware {
         $config = Collection::factory([]);
-        $config->setConfigKey('throttle', ['registration' => ['max_attempts' => $limit, 'ttl' => 600]]);
+        $config->setConfigKey('throttle', ['registration' => $limits + ['max_attempts' => $limit, 'ttl' => 600]]);
         $config->setConfigKey('app', ['crypto_key' => str_repeat('fictional-key-', 4)]);
         $config->setConfigKey('auth', ['login_route' => 'staff-access']);
 
@@ -56,6 +59,75 @@ final class PublicRegistrationThrottleTest extends TestCase
     {
         return new ServerRequest(['REMOTE_ADDR' => $address], [], '/create/', 'POST')
             ->withHeader('Accept', 'application/json');
+    }
+
+    public function testDistributedAttemptsForTheSameEmailShareANormalizedPrivateCounter(): void
+    {
+        $cache = new InMemoryCache();
+        $calls = 0;
+        $handler = new CallableRequestHandler(static function () use (&$calls): ResponseInterface {
+            $calls++;
+            return new JsonResponse(['ok' => true]);
+        });
+        $addresses = ['fictional@example.invalid', 'FICTIONAL@EXAMPLE.INVALID', ' fictional@example.invalid '];
+        foreach ($addresses as $i => $email) {
+            $response = $this->middleware($cache, limits: ['identity_max_attempts' => 2])
+                ->process($this->request('192.0.2.' . ($i + 1))->withParsedBody(['email' => $email]), $handler);
+            self::assertSame($i < 2 ? 200 : 429, $response->getStatusCode());
+            self::assertStringNotContainsString($email, (string) $response->getBody());
+        }
+        self::assertSame(2, $calls);
+        self::assertSame(200, $this->middleware($cache, limits: ['identity_max_attempts' => 2])->process(
+            $this->request('192.0.2.20')->withParsedBody(['email' => 'another@example.invalid']),
+            $handler
+        )->getStatusCode());
+    }
+
+    public function testGlobalBudgetBoundsAttemptsAcrossDifferentPeersAndAddresses(): void
+    {
+        $cache = new InMemoryCache();
+        $calls = 0;
+        $handler = new CallableRequestHandler(static function () use (&$calls): ResponseInterface {
+            $calls++;
+            return new JsonResponse(['ok' => true]);
+        });
+        for ($i = 1; $i <= 5; $i++) {
+            $response = $this->middleware($cache, limits: ['global_max_attempts' => 3])->process(
+                $this->request('192.0.2.' . $i)->withParsedBody(['email' => 'fictional.' . $i . '@example.invalid']),
+                $handler
+            );
+            self::assertSame($i <= 3 ? 200 : 429, $response->getStatusCode());
+        }
+        self::assertSame(3, $calls);
+    }
+
+    public function testPaddingAMaximumLengthEmailCannotBypassItsSharedAllowance(): void
+    {
+        $email = str_repeat('a', 64) . '@' . str_repeat('b', 60) . '.' . str_repeat('c', 61) . '.com';
+        self::assertSame(191, strlen($email));
+        $middleware = $this->middleware(new InMemoryCache(), limits: ['identity_max_attempts' => 1]);
+        $handler = new CallableRequestHandler(static fn () => new JsonResponse(['ok' => true]));
+        self::assertSame(200, $middleware->process(
+            $this->request()->withParsedBody(['email' => $email]),
+            $handler
+        )->getStatusCode());
+        self::assertSame(429, $middleware->process(
+            $this->request('192.0.2.11')->withParsedBody(['email' => ' ' . $email . ' ']),
+            $handler
+        )->getStatusCode());
+    }
+
+    public function testMalformedDistributedBudgetsFailClosedWithoutAccountCreation(): void
+    {
+        foreach (['identity_max_attempts', 'global_max_attempts'] as $key) {
+            foreach ([0, -1, 100001, 'not an integer'] as $value) {
+                $handler = new CallableRequestHandler(static function (): never {
+                    self::fail('Unavailable registration protection reached account creation.');
+                });
+                self::assertSame(503, $this->middleware(new InMemoryCache(), limits: [$key => $value])
+                    ->process($this->request(), $handler)->getStatusCode());
+            }
+        }
     }
 
     public function testLimitsPersistAcrossMiddlewareInstancesAndBlockedAttemptsNeverReachAccountCreation(): void

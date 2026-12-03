@@ -182,6 +182,7 @@ final readonly class SqlAccessRepository implements AccessRepository
         $up = $q('sis_access_user_permissions');
         $ur = $q('sis_access_user_roles');
         $rp = $q('sis_access_role_permissions');
+        $roles = $q('sis_access_roles');
         $closure = $q('sis_access_implications');
         $ancestor = $q('ancestor_id');
         $descendant = $q('descendant_id');
@@ -189,12 +190,17 @@ final readonly class SqlAccessRepository implements AccessRepository
         $role = $q('role_id');
         $user = $q('user_id');
         $id = $q('id');
+        $name = $q('name');
 
+        // Workspace entry requires a qualifying institutional role. Legacy portal-role and direct
+        // account grants cannot turn an applicant, parent or student into workspace personnel.
         return "(EXISTS (SELECT 1 FROM $up d JOIN $closure c ON c.$ancestor = d.$permission "
-        . "WHERE d.$user = $userReference AND c.$descendant = p.$id) "
+        . "WHERE d.$user = $userReference AND c.$descendant = p.$id AND p.$name <> 'admin:dashboard') "
         . "OR EXISTS (SELECT 1 FROM $ur a JOIN $rp r ON r.$role = a.$role "
+        . "JOIN $roles ar ON ar.$id = a.$role "
         . "JOIN $closure c ON c.$ancestor = r.$permission "
-        . "WHERE a.$user = $userReference AND c.$descendant = p.$id))";
+        . "WHERE a.$user = $userReference AND c.$descendant = p.$id "
+        . "AND (p.$name <> 'admin:dashboard' OR ar.$name NOT IN ('parent', 'student', 'user'))))";
     }
 
     public function lock(): void

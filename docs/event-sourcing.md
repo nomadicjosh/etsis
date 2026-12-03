@@ -1,5 +1,17 @@
 # Event sourcing direction
 
+[Reviewed provider identity links](institutional-sign-in.md#review-an-existing-persons-provider-identity)
+now retain actual attributed provisioning/removal in person-keyed `institutional_identity_bindings`
+streams. Attributed `institutional_identity_claim` ownership reservations and corrective decisions share the protected
+journal; no second event table or inferred account/role history is introduced. Explicit verified
+subject/object evidence, reason, trust identity, expected versions, exact original retries and
+atomic audit/ownership/link writes protect the decisions. Current person/User projections are
+checked against genuine history under shared locks and bounded replay. Operational encrypted
+connection settings remain CRUD. One-use browser attempts and private callback/session integration are connected;
+[Wrong-person reservation correction](institutional-sign-in.md#correct-a-wrong-person-reservation) now appends
+reasoned super-only decisions and atomic matching removals, retaining original facts and independently reviewed
+new links. Duplicate-person reconciliation and institutional/live acceptance remain separate work.
+
 [Annual Pell settings](pell-awards.md#institutional-setup) now retain genuine reasoned
 `pell_institution_settings` decisions in the same protected journal, independently for each supported year.
 The staff GUI replaces environment-variable configuration. Exact publication references remain frozen
@@ -156,7 +168,10 @@ now retain genuine signed claim/release amounts and original claim versions in t
 processor_journal_link stream. New existing_journal references pin the exact allocation; earlier
 exclusive facts and hashes remain unchanged. Every current active counterpart is verified against
 its protected settlement and routing header. Signed capacity is reproduced through every retained
-prefix, with no opposing-sign netting or inferred posting. Independent releases preserve other
+prefix. [Recorded opposing debit/credit lines](manual-processor-journals.md#opposing-recorded-debit-and-credit-lines)
+now supply separate capacity for each side; no gross amounts are inferred from a net-only posting.
+Even zero-net journals require every actual side to be allocated. Existing event fields and
+single-sided certification summaries stay unchanged. Independent releases preserve other
 claims and original money; source-bound head checks, expected versions, mandatory audit and final
 source fences remain atomic with settlement decisions. Whole-statement snapshots retain optional
 shared allocation version/hash and refuse incomplete journals; later releases/replacements require
@@ -344,3 +359,16 @@ The registered federal-exchange work queue is a restricted discovery view over t
 
 
 [Explicit COD schema provenance](federal-exchange.md#preserve-actual-cod-schema-versions) now retains the actual incoming 5.0d/5.0e protocol independently of a historical request. Direct responses require the submitted schema; qualified independent web observations may cross those versions. The typed protected domain-port response preserves the existing stored result shape, exact original receipts and unchanged original file/event bytes. Current staged metadata must agree with freshly validated/correlated XML before acceptance, with existing independent duties, mandatory audit and final source fences. No table, historical schema backfill, invented acceptance or money movement is added. Future-year funding, other incoming families and institutional/live qualification remain separate.
+
+
+[Explicit student directory-information choices](student-directory-privacy.md#record-your-online-choice) now retain genuine owner requests and rescissions in person-keyed `directory_privacy` streams in the sole protected journal. Default profile privacy and current FERPA-coded holds are separate sources, never inferred student elections. Current canonical owner/student binding, explicit confirmation, expected versions, actor/source-bound intent, original accepted receipts, required audits and final source checks protect atomic acceptance. Bounded replay reconstructs the current online choice without a new table or mutable election projection. An online rescission preserves separately recorded registrar restrictions and all earlier requests; inactive status does not expire the election. Staff-recorded external requests, legacy reconciliation, complete disclosure-context coverage and institution notice/retention/acceptance remain open.
+
+
+[Staff recording of received directory-information requests](student-directory-privacy.md#record-an-externally-received-request) now appends genuine receipt/rescission/void facts to the existing person-keyed `directory_privacy` stream. Earlier owner choices retain their original shape/bytes and remain independent from received decisions and generic holds. Protected inputs retain actual receipt date, evidence/policy references, verified staff attestation, reason and explicit void target; effective time is recording time, not fabricated earlier enforcement. Current person-management/student-read authority, existing super-owner safeguards, expected versions, expiring actor/source/input-bound reviews, original exact receipts, shared bounded replay and final atomic checks govern all staff phases. Reasoned voids restore the prior surviving external state while preserving every event. No table, parallel journal, automatic disclosure, file upload or assumed document/policy verification is added. Legacy reconciliation, complete disclosure-context coverage and institutional notice/custody/retention acceptance remain open.
+
+
+[Current recorded graduation reporting](graduation-and-credentials.md#report-recorded-graduation-facts) now reads a curated, reconstructible `sis_graduation_report_index`. Actual accepted graduation decisions maintain it atomically with the existing case header and sole protected journal; current credential facts remain distinct from eligibility, program closure and prior revoked awards. Ordinary reports use indexed coverage/source checkpoints and existing independent duties, never raw protected inputs or replay. A bounded trusted-operator inspection and explicit apply can reconstruct only this reporting projection from complete authenticated genuine history, with canonical/current-header checks and no business/event backfill or external effects. Earlier unknown awards remain unknown; broader historical reporting, business-projection recovery and institutional disclosure acceptance remain open.
+
+## Future primary-position scheduling (2026-12-03)
+
+[Primary-position plans](human-resources.md#schedule-a-future-primary-position-change) are present, attributed scheduling/replacement/cancellation decisions in the existing protected `employment_primary_position` stream. Their intended future calendar date is separate from recording time. Earlier immediate events and projection shape are preserved. The encrypted projection retains the base selection and stream head; bounded genuine history reconstructs one pending plan and its actual active designation version. Reads resolve the due plan without writing an effective-date event or reconstructing unknown past facts. Time approval captures the designation actually observed then; earlier approvals do not change. Source-bound expiring review, current independent HR duties, canonical parent locks, expected versions, idempotent minimal original receipts and atomic event/projection/audit/final source checks apply. No migration, parallel journal, payroll/access write or broad historical query is introduced.

@@ -64,6 +64,7 @@ final class TimeApprovalPolicyTest extends TestCase
         return $service->submit(
             $employee,
             new TimeSlot(new DateTimeImmutable($from), new DateTimeImmutable($to)),
+            EntityId::generate(),
         );
     }
     public function testDefaultPolicyAndOrdinaryDecisionKeepElapsedTimeAndContactUnitsSeparate(): void

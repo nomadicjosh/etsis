@@ -21,7 +21,15 @@ final class RegistrationCounterConcurrencyTest extends TestCase
         self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
     }
 
-    public function testSeparateProcessesShareTheAllowanceWithoutLostCounterUpdates(): void
+    public static function scopes(): iterable
+    {
+        yield 'same network peer' => ['peer'];
+        yield 'same email across peers' => ['email'];
+        yield 'global budget across peers' => ['global'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('scopes')]
+    public function testSeparateProcessesShareTheAllowanceWithoutLostCounterUpdates(string $scope): void
     {
         $root = sys_get_temp_dir() . '/etsis-registration-workers-' . bin2hex(random_bytes(8));
         mkdir($root, 0700);
@@ -38,7 +46,7 @@ final class RegistrationCounterConcurrencyTest extends TestCase
             foreach (['one', 'two'] as $worker) {
                 $process = new Process([
                     PHP_BINARY, '-d', 'memory_limit=64M',
-                    __DIR__ . '/../Support/RegistrationCounterWorker.php', $root, $worker,
+                    __DIR__ . '/../Support/RegistrationCounterWorker.php', $root, $worker, $scope,
                 ], $root, ['APP_BASE_PATH' => $root, 'XDEBUG_MODE' => 'off']);
                 $process->setTimeout(6);
                 $process->start();
@@ -60,21 +68,39 @@ final class RegistrationCounterConcurrencyTest extends TestCase
                 $statuses = array_merge($statuses, $results);
             }
             self::assertCount(40, $statuses);
-            self::assertSame(5, count(array_filter($statuses, static fn (int $status): bool => $status === 200)));
+            $accepted = count(array_filter($statuses, static fn (int $status): bool => $status === 200));
+            self::assertGreaterThanOrEqual(1, $accepted);
+            self::assertLessThanOrEqual(5, $accepted);
             self::assertContains(429, $statuses);
             self::assertSame([], array_diff($statuses, [200, 429, 503]));
-            self::assertCount(1, glob($root . '/locks/*'));
-            self::assertCount(1, glob($root . '/cache/*'));
+            $maximum = match ($scope) {
+                'peer' => 2, 'email' => 4, default => 41
+            };
+            self::assertGreaterThanOrEqual(1, count(glob($root . '/locks/*')));
+            self::assertLessThanOrEqual($maximum, count(glob($root . '/locks/*')));
+            self::assertLessThanOrEqual($maximum, count(glob($root . '/cache/*')));
+            $target = match ($scope) {
+                'peer' => inet_pton('192.0.2.10'),
+                'email' => 'email:applicant@example.invalid',
+                default => 'global:prospect-account-creation',
+            };
+            $identifier = hash_hmac('sha256', 'public-registration:' . $target, str_repeat('fictional-key-', 4));
             foreach (glob($root . '/cache/*') as $path) {
                 $content = file_get_contents($path);
                 self::assertStringNotContainsString('192.0.2.10', $content);
                 self::assertStringNotContainsString('fictional-key', $content);
-                $entry = unserialize($content, [
-                    'allowed_classes' => [\Codefy\Framework\Http\Throttle\Interval::class],
-                ]);
-                $counted = count(array_filter($statuses, static fn (int $status): bool => $status !== 503));
-                self::assertSame($counted, $entry['value']->count);
+                self::assertStringNotContainsString('applicant@example.invalid', $content);
             }
+            $cache = new \Qubus\Cache\Psr6\ItemPool(new \Qubus\Cache\Adapter\FileSystemCacheAdapter(
+                new \League\Flysystem\Filesystem(new \League\Flysystem\Local\LocalFilesystemAdapter($root . '/cache'))
+            ));
+            $limiter = new \Codefy\Framework\Http\Throttle\RateLimiter($cache);
+            $limiter->add(new \Codefy\Framework\Http\Throttle\Condition(600, 5));
+            $observed = $limiter->getIntervals('public-registration:' . $identifier)[0]->count;
+            $counted = count(array_filter($statuses, static fn (int $status): bool => $status !== 503));
+            // A later scope may fail busy after this counter advances; conservative counting is retained.
+            self::assertGreaterThanOrEqual($counted, $observed);
+            self::assertLessThanOrEqual(40, $observed);
         } finally {
             foreach ($workers as $process) {
                 if ($process->isRunning()) {

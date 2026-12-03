@@ -1,14 +1,25 @@
 <?php
+
 declare(strict_types=1);
-require_once dirname(__DIR__) . "/Support/SisFixture.php";
+
+namespace Tests\Integration;
+
+use SisFixture;
+use DateTimeImmutable;
 use Domain\User\Service\LoginSessionAuthority;
 use Domain\User\ValueObject\VerifiedLoginCookie;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Shared\Exception\AccessDeniedException;
 use Infrastructure\Security\{SqlLoginAccountStateReader, SqlLoginSessionRepository};
 use PHPUnit\Framework\TestCase;
+
 final class LoginSessionAuthorityTest extends TestCase
 {
+    public static function setUpBeforeClass(): void
+    {
+        require_once dirname(__DIR__) . "/Support/SisFixture.php";
+    }
+
     private SisFixture $f;
     private LoginSessionAuthority $service;
     private SqlLoginSessionRepository $sessions;
@@ -22,13 +33,14 @@ final class LoginSessionAuthorityTest extends TestCase
             ["token" => "fictional-token", "password" => "fictional-password-hash"],
             ["user_id" => $this->f->access->actor->value],
         );
-        $this->sessions = new SqlLoginSessionRepository($this->f->sql);
+        $this->sessions = new SqlLoginSessionRepository($this->f->sql, $this->f->dropCipher);
         $this->service = new LoginSessionAuthority(
             $this->sessions,
             new SqlLoginAccountStateReader($this->f->sql),
             $this->f->access,
             $this->f->transactions,
             $this->f->clock,
+            $this->createStub(\Domain\User\Service\InstitutionalSessionValidator::class),
         );
     }
     private function proof(string $browser = "one", int $ttl = 3600): VerifiedLoginCookie
@@ -171,8 +183,9 @@ final class LoginSessionAuthorityTest extends TestCase
                 ]);
                 $other = new SqlLoginSessionRepository(
                     new \Infrastructure\Persistence\SqlRecords($second->queryBuilder()),
+                    $f->dropCipher,
                 );
-                $local = new SqlLoginSessionRepository($f->sql);
+                $local = new SqlLoginSessionRepository($f->sql, $f->dropCipher);
                 $racing = new class ($local, $other, $competingRevocation) implements
                     \Domain\User\Repository\LoginSessionRepository
                 {
@@ -181,7 +194,8 @@ final class LoginSessionAuthorityTest extends TestCase
                         private SqlLoginSessionRepository $local,
                         private SqlLoginSessionRepository $other,
                         private bool $revoke,
-                    ) {}
+                    ) {
+                    }
                     public function forCookie(string $hash): ?\Domain\User\LoginSession
                     {
                         return $this->local->forCookie($hash);
@@ -220,6 +234,7 @@ final class LoginSessionAuthorityTest extends TestCase
                     $f->access,
                     $f->transactions,
                     $f->clock,
+                    $this->createStub(\Domain\User\Service\InstitutionalSessionValidator::class),
                 );
                 $proof = new VerifiedLoginCookie(
                     hash("sha256", "fictional-racing-cookie"),

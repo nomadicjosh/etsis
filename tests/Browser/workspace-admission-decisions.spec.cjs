@@ -37,6 +37,7 @@ for (const accept of [true, false]) {
             let result = {};
             if (path === "/sis/ui/metrics/")
                 result = { cards: [], intake: [], pipeline: [], queue: [] };
+            else if (path.endsWith('/notices/')) result = { items: [] };
             else if (path.startsWith("/sis/ui/data/"))
                 result = {
                     items: path.includes("/applications/")

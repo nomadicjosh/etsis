@@ -23,15 +23,20 @@ final class RegistrationPolicyResponse
     ): ResponseInterface {
         [$status, $message] = match ($reason) {
             'closed' => [403, trans(
-                'Public account creation is closed. Contact the institution if you need a campus account. '
+                'To apply, log in with your existing campus account or contact the institution for access. '
                 . 'You can still sign in to an existing account.'
             )],
             'domain' => [422, trans(
                 'Use an email address from one of the domains accepted by this institution. '
-                . 'Return to account creation to review the available domains.'
+                . 'Return to Apply to review the available domains.'
+            )],
+            'values' => [422, trans(
+                'Some account details could not be accepted. Return to Apply and check the name, '
+                . 'email and password requirements. If you already have an account, sign in '
+                . 'or contact the institution for private help.'
             )],
             default => [503, trans(
-                'Account creation is temporarily unavailable. Please try again later. '
+                'Starting an application is temporarily unavailable. Please try again later. '
                 . 'You can still sign in to an existing account.'
             )],
         };
@@ -53,7 +58,8 @@ final class RegistrationPolicyResponse
         }
         if (!PrivateErrorResponse::acceptsHtml($request)) {
             return new JsonResponse(['error' => $message, 'code' => match ($status) {
-                403 => 'public_registration_closed', 422 => 'registration_email_domain',
+                403 => 'public_registration_closed',
+                422 => $reason === 'values' ? 'registration_values' : 'registration_email_domain',
                 default => 'public_registration_unavailable',
             }], $status, $headers);
         }

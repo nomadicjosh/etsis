@@ -49,13 +49,18 @@ final class MaintenanceCommandPolicyTest extends TestCase
     {
         foreach (
             [['GET', '/staff-access/'], ['HEAD', '/staff-access/'], ['POST', '/auth/'],
-            ['GET', '/logout/'], ['POST', '/logout/']] as [$method, $path]
+            ['GET', '/logout/'], ['POST', '/logout/'], ['POST', '/auth/sso/google/start/'],
+            ['POST', '/auth/sso/microsoft/start/'], ['GET', '/auth/sso/google/callback/'],
+            ['GET', '/auth/sso/microsoft/callback/'], ['POST', '/auth/sso/cancel/']] as [$method, $path]
         ) {
             self::assertTrue(MaintenanceRoutes::authentication($method, $path, 'staff-access'));
         }
         foreach (
             [['POST', '/staff-access/'], ['GET', '/auth/'], ['POST', '/register/'],
-            ['GET', '/login/'], ['GET', '/admin/'], ['POST', '/portal/payments/webhook/']] as [$method, $path]
+            ['GET', '/login/'], ['GET', '/admin/'], ['POST', '/portal/payments/webhook/'],
+            ['GET', '/auth/sso/google/start/'], ['POST', '/auth/sso/google/callback/'],
+            ['GET', '/auth/sso/cancel/'], ['POST', '/auth/sso/unknown/start/'],
+            ['GET', '/auth/sso/google/callback/extra/']] as [$method, $path]
         ) {
             self::assertFalse(MaintenanceRoutes::authentication($method, $path, 'staff-access'));
         }

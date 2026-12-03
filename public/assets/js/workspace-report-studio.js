@@ -705,6 +705,7 @@ window.createWorkspaceReportStudio = function (ui) {
     }
     function initial(dataset) {
         const choices = {
+            graduation: ["institutional_id", "full_name", "status", "awarded_on", "credential_title", "honors", "program_code", "term_code"],
             load_determinations: ["institutional_id", "full_name", "term_code", "determined_on", "classification_title", "registered_credits"],
             advising_followups: ["institutional_id", "full_name", "program_code", "held_on", "due_on", "followup_status"],
             catalog_components: ["program_code", "component_code", "component_title", "component_kind", "component_active", "department_title", "school_title", "parent_major_code"],

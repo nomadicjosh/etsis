@@ -57,6 +57,16 @@ final readonly class ContactHours
             );
         }
     }
+    public static function same(?array $first, ?array $second): bool
+    {
+        if ($first === null || $second === null) {
+            return $first === $second;
+        }
+        ksort($first);
+        ksort($second);
+        return $first === $second;
+    }
+
     public static function calculate(int $minutes, int $unit, string $rounding): int
     {
         if (

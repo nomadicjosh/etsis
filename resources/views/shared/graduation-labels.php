@@ -5,6 +5,47 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'view_evaluation' => trans('View recorded evaluation'),
+    'recorded_evaluation' => trans('Recorded graduation evaluation'),
+    'loading_evaluation' => trans('Loading the recorded evaluation…'),
+    'close_evaluation' => trans('Close recorded evaluation'),
+    'retry_evaluation' => trans('Retry recorded evaluation'),
+    'evaluation_denied' => trans(
+        'This graduation record is no longer available to you. Reopen it from your authorized records.',
+    ),
+    'evaluation_failed' => trans('The recorded evaluation could not be loaded. You can retry or close this view.'),
+    'confirmed' => trans('Confirmed'),
+    'unconfirmed' => trans('Not confirmed'),
+    'evaluation_summary' => [
+        'title' => trans('Retained academic evaluation'),
+        'date' => trans('Evaluation date: {date}. {count} academic records checked.'),
+        'feasible' => trans('A complete course-group placement was found.'),
+        'incomplete' => trans('A complete course-group placement was not found.'),
+        'help' => trans(
+            'This is the original eligibility evidence, separate from the current credential and current degree '
+            . 'progress. Individual historical coursework and protected staff reasons are withheld.',
+        ),
+        'needs_review' => trans('Needs review'),
+        'version' => trans('Version'),
+        'minimum' => trans('Minimum'),
+        'min_credits_milli' => trans('Earned credits'),
+        'min_resident_milli' => trans('Institutional credits'),
+        'min_cumulative_gpa_milli' => trans('Cumulative GPA'),
+        'min_overall_gpa_milli' => trans('Overall GPA'),
+        'check' => trans('{name}: required {required}; observed {actual}. {status}.'),
+        'history_gaps' => trans('Earlier history was unknown for some work at this review.'),
+        'gpa' => trans('Cumulative GPA: {cumulative}. Overall GPA: {overall}.'),
+        'courses' => trans('{count} required courses'),
+        'credits' => trans('{count} required credits'),
+        'coverage' => trans('{courses} courses / {credits} credits in the recorded placement.'),
+        'no_coverage' => trans('Placement not established.'),
+        'statuses' => [
+            'satisfied' => trans('Satisfied'),
+            'below_minimum' => trans('Below minimum'),
+            'not_required' => trans('Not required'),
+            'unknown' => trans('Unknown'),
+        ],
+    ],
     "title" => trans("Graduation & credentials"),
     "queue" => trans("Group conferral queue"),
     "back" => trans("Back to record"),

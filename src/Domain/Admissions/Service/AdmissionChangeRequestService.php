@@ -19,6 +19,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -26,7 +27,7 @@ use Domain\Shared\ValueObject\EntityId;
 
 use function Codefy\Framework\Helpers\trans;
 
-/** Encrypted applicant working requests. Formal program/intake writers retain their own independent authority. */
+/** Encrypted applicant follow-ups. Formal target and answer writers retain their independent authority. */
 final readonly class AdmissionChangeRequestService
 {
     public function __construct(
@@ -84,11 +85,12 @@ final readonly class AdmissionChangeRequestService
         $source = $this->history->inspect($a, $budget);
         // Replays reconstruct value objects; compare their stable source identity, not PHP object identity.
         return [
-            $this->stamp($a),
-            $source["decision_position"],
-            $source["matriculation_position"],
-            $source["earlier_history_unknown"],
-            $source["submission_fact"]?->event->value,
+            "application" => $this->stamp($a),
+            "decision" => $source["decision_position"],
+            "matriculation" => $source["matriculation_position"],
+            "earlier_history_unknown" => $source["earlier_history_unknown"],
+            "submission" => $source["submission_fact"]?->event->value,
+            "form_submission" => $source["submission_fact"]?->channel === "form",
         ];
     }
 
@@ -111,6 +113,7 @@ final readonly class AdmissionChangeRequestService
         }
     }
 
+    /** @param callable(AdmissionApplication, EntityId, bool): array $work */
     private function run(EntityId $id, bool $mine, callable $work): array
     {
         $actor = $this->access->authenticatedUserId();
@@ -139,7 +142,7 @@ final readonly class AdmissionChangeRequestService
                 maximumMilliseconds: 5000,
             );
             $boundary = $this->boundary($a, $budget);
-            $result = $work($a, $actor);
+            $result = $work($a, $actor, $boundary["form_submission"]);
             $current = $this->authorize($id, $actor, $mine);
             if ($boundary !== $this->boundary($current, $budget)) {
                 throw new ConcurrentModificationException(
@@ -160,6 +163,7 @@ final readonly class AdmissionChangeRequestService
         return $this->run($application, $mine, function (
             AdmissionApplication $a,
             EntityId $actor,
+            bool $formSubmission,
         ) use (
             $mine,
             $finished,
@@ -216,6 +220,9 @@ final readonly class AdmissionChangeRequestService
                     count($rows) > 10 ? end($items)->facts()["id"] : null,
                 "application_revision" => $a->version,
                 "application_status" => $a->status->value,
+                "areas" => $formSubmission
+                    ? ["program", "entry_term", "answers"]
+                    : ["program", "entry_term"],
                 "new_id" => EntityId::generate()->value,
             ];
         });
@@ -231,6 +238,7 @@ final readonly class AdmissionChangeRequestService
         return $this->run($application, true, function (
             AdmissionApplication $a,
             EntityId $actor,
+            bool $formSubmission,
         ) use (
             $id,
             $area,
@@ -274,6 +282,17 @@ final readonly class AdmissionChangeRequestService
                 $message,
                 $this->now(),
             );
+            if ($area === "answers" && !$formSubmission) {
+                throw new ValidationException([
+                    [
+                        "field" => "area",
+                        "message" => trans(
+                            "This application has no recorded form submission. "
+                            . "Contact admissions about answer corrections.",
+                        ),
+                    ],
+                ]);
+            }
             if (
                 $this->requests->pending($a->id, $area) ||
                 $this->requests->count($a->id) >= 100

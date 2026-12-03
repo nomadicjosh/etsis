@@ -73,6 +73,26 @@ final readonly class SisGraduationController
         );
     }
 
+    public function evaluation(ServerRequest $request, string $student, string $assignment): ResponseInterface
+    {
+        return new JsonResponse($this->service->evaluation(
+            new EntityId($student),
+            new EntityId($assignment),
+            FormInput::from($request)->integer('version', 1, 2000),
+            'staff',
+        ), 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    public function ownerEvaluation(ServerRequest $request, string $student, string $assignment): ResponseInterface
+    {
+        return new JsonResponse($this->service->evaluation(
+            new EntityId($student),
+            new EntityId($assignment),
+            FormInput::from($request)->integer('version', 1, 2000),
+            'owner',
+        ), 200, ['Cache-Control' => 'private, no-store']);
+    }
+
     public function review(
         ServerRequest $request,
         string $student,

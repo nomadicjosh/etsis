@@ -18,13 +18,13 @@ $authLead = $logout
     : trans_html('Your applications, academic life, and next steps. All in one welcoming place.');
 $authFormHeading = match (true) {
     $logout => trans_html('Sign out securely'),
-    $register => trans_html('Create your campus account'),
-    default => trans_html('Sign in to your campus'),
+    $register => trans_html('Apply'),
+    default => trans_html('Login'),
 };
 $authSubmitLabel = match (true) {
     $logout => trans_html('Sign out'),
-    $register => trans_html('Create account'),
-    default => trans_html('Sign in'),
+    $register => trans_html('Continue application'),
+    default => trans_html('Login'),
 };
 $applicationSelection ??= [];
 $applicationLoginUrl = $loginUrl . ApplicationContinuation::query(['continue' => 'apply'] + $applicationSelection);
@@ -53,10 +53,54 @@ $applicationRegisterUrl = '/register/'
                 <?=trans_html('We couldn’t sign you in. Check your email address and password, then try again.');?>
             </p>
         <?php endif; ?>
+        <?php if (!$register && !$logout): ?>
+            <?php if (($institutionalNotice ?? null) === 'institutional'): ?>
+                <p class="alert alert-danger" role="alert" id="campus-institutional-error">
+                    <?= trans_html(
+                        'Institutional sign-in could not be completed. Start again, use your email address '
+                        . 'and password, or contact the institution for private help.'
+                    ) ?>
+                </p>
+            <?php elseif (($institutionalNotice ?? null) === 'institutional-cancelled'): ?>
+                <p class="alert alert-info" role="status">
+                    <?= trans_html('Institutional sign-in was cancelled. You can choose another login option.') ?>
+                </p>
+            <?php endif; ?>
+            <?php if (($institutionalProviders ?? []) !== []): ?>
+                <p class="campus-muted" id="campus-institutional-help">
+                    <?= trans_html('Use your existing institutional account, or login with email and password below.') ?>
+                </p>
+                <?php foreach ($institutionalProviders as $provider): ?>
+                    <form method="post" action="/auth/sso/<?= $this->esc($provider) ?>/start/" class="mb-3">
+                        <?= $csrfMarkup ?? csrf_field() ?>
+                        <?php if ($continue): ?>
+                            <input type="hidden" name="continue" value="apply" />
+                            <?php foreach ($applicationSelection as $field => $value): ?>
+                                <input type="hidden" name="<?= $this->esc($field) ?>" value="<?= $this->esc($value) ?>" />
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                        <button class="btn campus-button w-100" type="submit" aria-describedby="campus-institutional-help">
+                            <?= $provider === 'google' ? trans_html('Continue with Google')
+                                : trans_html('Continue with Microsoft') ?>
+                        </button>
+                    </form>
+                <?php endforeach; ?>
+            <?php endif; ?>
+            <?php if ($institutionalPending ?? false): ?>
+                <form method="post" action="/auth/sso/cancel/" class="mb-4">
+                    <?= $csrfMarkup ?? csrf_field() ?>
+                    <button class="btn campus-button w-100" type="submit">
+                        <?= trans_html('Cancel institutional sign-in') ?>
+                    </button>
+                </form>
+            <?php endif; ?>
+        <?php endif; ?>
         <?php if ($register): ?>
             <p class="campus-muted">
                 <?= trans_html(
-                    'Already have a campus account? Sign in to keep your person record and applications together.'
+                    'Apply to the institution using your own email address and password. '
+                    . 'Staff accounts must be created by an administrator. '
+                    . 'If you already have an account, sign in or contact the institution for private help.'
                 ); ?>
             </p>
             <?php if (($registrationEmailDomains ?? []) !== []): ?>
@@ -69,7 +113,7 @@ $applicationRegisterUrl = '/register/'
                     </ul>
                     <p class="form-text mb-0 mt-2">
                         <?= trans_html(
-                            'If you need another email address, contact the institution before creating an account.'
+                            'If you need another email address, contact the institution before applying.'
                         ) ?>
                     </p>
                 </div>
@@ -105,23 +149,6 @@ $applicationRegisterUrl = '/register/'
                     />
                 </div>
                 <?php if ($register): ?>
-                    <div class="mb-4">
-                        <label class="form-label" for="campus-username"><?=trans_html('Username');?></label>
-                        <input
-                            class="form-control"
-                            id="campus-username"
-                            name="username"
-                            autocomplete="username"
-                            minlength="<?= $this->esc($usernameLength) ?>"
-                            maxlength="20"
-                            pattern="[a-z_-]+"
-                            aria-describedby="campus-username-help"
-                            required
-                        />
-                        <p class="form-text" id="campus-username-help">
-                            <?= $this->esc($usernameLength) ?>–20 lowercase letters, underscores, or hyphens.
-                        </p>
-                    </div>
                     <div class="row">
                         <div class="col-sm-6 mb-4">
                             <label class="form-label" for="campus-first-name"><?=trans_html('Given name');?></label>
@@ -188,11 +215,11 @@ $applicationRegisterUrl = '/register/'
                     <a href="/portal/student/"><?=trans_html('Return to my campus');?></a>
                 <?php elseif ($register): ?>
                     <?=trans_html('Have an account?');?>
-                    <a href="<?= $this->esc($applicationLoginUrl); ?>"><?=trans_html('Sign in to apply');?></a>
+                    <a href="<?= $this->esc($applicationLoginUrl); ?>"><?=trans_html('Login');?></a>
                 <?php else: ?>
-                    <?=trans_html('New here?');?>
+                    <?=trans_html('Ready to apply?');?>
                     <a href="<?= $this->esc($applicationRegisterUrl); ?>">
-                        <?=trans_html('Create your campus account'); ?>
+                        <?=trans_html('Apply'); ?>
                     </a>
                 <?php endif; ?>
             </p>

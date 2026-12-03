@@ -114,6 +114,7 @@ async function mockServices(page, options = {}) {
         else if (path.endsWith('/status/') && path.includes('/transcripts/')) { me.transcript_requests[0].status = data.status; result = { status: 'changed' }; }
         else if (path === '/portal/api/payments/status/') result = { enabled: false };
         else if (path === `/portal/api/accounts/${account}/`) result = { id: account, currency: 'USD', balance_minor: 15000, entries: [{ type: 'charge', minor: 15000, currency: 'USD', reversed: false }] };
+        else if (path === '/portal/api/tuition/bills/') result = { items: [], next_after: null };
         else if (path === `/sis/forms/programs/${program}/active/`) result = { id: formId, name: 'Fictional computing application', submission_id: id(15), fields: [
             { key: 'transfer', label: 'Transfer applicant?', type: 'checkbox', required: false },
             { key: 'college', label: 'Previous college', type: 'text', required: true, show_when: { condition: 'AND', rules: [{ id: 'transfer', operator: 'equal', value: true }] } },
@@ -146,7 +147,7 @@ test('three academic themes, public news and course discovery are responsive and
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/portal/?guest=1');
     await page.getByRole('button', { name: 'Open navigation' }).click();
-    await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Login', exact: true })).toBeVisible();
     await accessible(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: 'test-results/campus-mobile.png', fullPage: true });
@@ -155,7 +156,7 @@ test('three academic themes, public news and course discovery are responsive and
 
 test('student applications, records, registration and accounts stay in one accessible portal', async ({ page }) => {
     const mutations = await mockServices(page);
-    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    const errors = []; page.on('pageerror', error => errors.push(error.stack));
     await page.goto('/portal/student/');
     await expect(page.locator('#campus-service-content')).toContainText('Alex');
     await accessible(page);
@@ -197,6 +198,7 @@ test('student applications, records, registration and accounts stay in one acces
     await page.getByRole('button', { name: 'Confirm registration', exact: true }).click();
     await expect(page.locator('#campus-notice')).toContainText('registered');
     expect(mutations.at(-1).data).toEqual({ student_id: student, section_id: section,
+        basis: 'standard', credits_milli: null,
         operation_id: id(16), revision: 'a'.repeat(64), review_token: 'fictional-registration-review' });
     await page.goto('/portal/student/transcripts/');
     await page.getByRole('button', { name: 'Request official transcript' }).click();
@@ -234,6 +236,30 @@ test('campus sign-in and account creation have accessible labels and keyboard fo
     await page.goto('/register/?guest=1');
     await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', 'new-password');
     await accessible(page);
+});
+
+for (const theme of ['campus-harbor', 'campus-quad', 'campus-horizon']) test(`${theme} offers email Login and prospect Apply with no public username or signup control`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    for (const [path, heading, autocomplete] of [['/login/', 'Login', 'current-password'], ['/register/', 'Apply', 'new-password']]) {
+        await page.goto(`${path}?guest=1&theme=${theme}`);
+        await page.evaluate(() => document.documentElement.style.fontSize = '200%');
+        await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+        await expect(page.getByLabel('Email address', { exact: true })).toHaveAttribute('type', 'email');
+        await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', autocomplete);
+        await expect(page.locator('input[name="username"]')).toHaveCount(0);
+        await expect(page.getByRole('main')).not.toContainText(/sign\s*up|create (?:your |a )?(?:campus )?account/i);
+        if (path === '/register/') {
+            await expect(page.getByLabel('Given name', { exact: true })).toBeVisible();
+            await expect(page.getByLabel('Family name', { exact: true })).toBeVisible();
+            await expect(page.getByRole('main')).toContainText('Staff accounts must be created by an administrator');
+        }
+        await accessible(page);
+        await page.getByLabel('Email address', { exact: true }).focus();
+        await page.keyboard.press('Tab');
+        await expect(path === '/register/' ? page.getByLabel('Given name', { exact: true })
+            : page.getByLabel('Password', { exact: true })).toBeFocused();
+    }
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
 
 test('published course descriptions remain keyboard accessible plain text on narrow screens', async ({ page }) => {

@@ -78,6 +78,7 @@ final class SectionAssistanceTest extends TestCase
             ),
             $f->sectionContactHours(),
             new \Infrastructure\Persistence\Repository\SqlSectionProgramPolicyRepository($f->sql),
+            new \Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository($f->sql),
         );
         $this->service = new SectionAssistanceService(
             $this->publications,

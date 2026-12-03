@@ -112,7 +112,7 @@ final readonly class SqlEmploymentProjectionVerifier implements EmploymentProjec
                         throw new CorruptHistoryException();
                     }
                     // Verify the selected agreement without treating a later amendment/end as journal damage.
-                    $this->primary->summary($root->designation(), $budget);
+                    $this->primary->summary($root, $budget);
                     $records = $position === 0 ? 0 : 1;
                     $status = $position === 0 ? "observed_empty" : "verified";
                 } elseif ($scope === "employment_position") {

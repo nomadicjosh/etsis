@@ -173,6 +173,8 @@ Fictional checks cover local/UTC midnight boundaries, retries after decisions/ma
 
 Open an application's **Application answers** panel in Admissions or through **View answers** in the applicant portal. It shows the current answers using the original submitted form. **Answer version** also offers the original submission and each retained resubmission. Replacing or disabling the institution's active form does not change the form used by this application.
 
+Applicants can ask for help through **Application correction requests → Submitted answers** on a verified form application. That [working follow-up](admissions-workbench.md#submitted-answer-follow-up) neither opens answer editing nor pauses decisions. Staff use **Review application answers**, then the independently authorized revision controls below if appropriate. The follow-up reply draft remains in place; actual resubmission and follow-up closure are separate actions. Direct applications and earlier unrecorded submissions do not offer this answer follow-up.
+
 ### Institutional policy and staff requests
 
 Open **Admissions → Policies → Application revisions**. Choose either:

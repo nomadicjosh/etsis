@@ -22,6 +22,8 @@ use Domain\Shared\ValueObject\EntityId;
 use DomainException;
 use Throwable;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Working attachments only. A clean scan neither verifies a credential nor makes an admission decision. */
 final readonly class AdmissionDocumentService
 {
@@ -254,6 +256,35 @@ final readonly class AdmissionDocumentService
         }
         return $row;
     }
+
+    /** Protected routing and metadata must still match the exact observation or completed change. */
+    private function unchangedRow(EntityId $application, EntityId $id, #[\SensitiveParameter] array $expected): array
+    {
+        $row = $this->ownedRow($application, $id);
+        $this->metadata($row);
+        if (
+            (int) $row['version'] !== (int) $expected['version']
+            || !hash_equals($expected['protected_metadata'], $row['protected_metadata'])
+        ) {
+            throw new ConcurrentModificationException(trans('The document changed before completion. Reload it.'));
+        }
+        return $row;
+    }
+
+    private function downloadMetadata(#[\SensitiveParameter] array $row, bool $staff): array
+    {
+        $meta = $this->metadata($row);
+        if (
+            $row['status'] !== 'ready'
+            || (!$staff && ($meta['applicant_expires_at'] ?? $row['expires_at']) <= $this->at())
+        ) {
+            throw new DomainException(trans('This document is not available for download.'));
+        }
+        if (!$staff && $meta['applicant_visible'] !== true) {
+            throw new AccessDeniedException(trans('This file is restricted to admissions staff.'));
+        }
+        return $meta;
+    }
     /** @return array{bytes:string,filename:string} */
     public function download(EntityId $application, EntityId $id, bool $staff): array
     {
@@ -264,18 +295,11 @@ final readonly class AdmissionDocumentService
             $this->documents->lock($id);
             $row = $this->ownedRow($application, $id);
             $this->authorize($application, $staff, $actor);
-            $meta = $this->metadata($row);
-            if (
-                $row['status'] !== 'ready'
-                || (!$staff && ($meta['applicant_expires_at'] ?? $row['expires_at']) <= $this->at())
-            ) {
-                throw new DomainException('This document is not available for download.');
-            }
-            if (!$staff && $meta['applicant_visible'] !== true) {
-                throw new AccessDeniedException('This file is restricted to admissions staff.');
-            }
+            $meta = $this->downloadMetadata($row, $staff);
             $bytes = new AdmissionDocumentContent($this->cipher, $this->storage)->read($row);
             $this->audit->record($actor, 'admissions.document_downloaded', $id);
+            $this->authorize($application, $staff, $actor);
+            $this->downloadMetadata($this->unchangedRow($application, $id, $row), $staff);
             $this->authorize($application, $staff, $actor);
             return ['bytes' => $bytes, 'filename' => 'admissions-document.' . $meta['extension']];
         });
@@ -387,7 +411,7 @@ final readonly class AdmissionDocumentService
             $this->retainAuthority($application, $actor);
         });
     }
-    /** @return array{review_token:string} */
+    /** @return array{review_token:string,reason:string} */
     public function reviewPurge(
         EntityId $application,
         EntityId $id,
@@ -407,9 +431,13 @@ final readonly class AdmissionDocumentService
         $token = $this->cipher->seal(json_encode([
             'kind' => 'admission-document-purge', 'application' => $application->value,
             'id' => $id->value, 'actor' => $actor->value, 'version' => $version, 'reason' => trim($reason),
+            'preservation_revision' => $this->holds->preservationReference(
+                new EntityId($row['person_id']),
+                $application,
+            ),
             'expires' => $this->clock->now()->getTimestamp() + 1200], JSON_THROW_ON_ERROR));
         $this->retainAuthority($application, $actor);
-        return ['review_token' => $token];
+        return ['review_token' => $token, 'reason' => trim($reason)];
     }
     /** @param array<string,mixed> $row */
     private function purgeEligible(array $row, int $version): void
@@ -467,6 +495,15 @@ final readonly class AdmissionDocumentService
                 return;
             }
             $source = $this->metadata($row);
+            if (
+                !is_string($p['preservation_revision'] ?? null)
+                || !hash_equals(
+                    $this->holds->preservationReference(new EntityId($row['person_id']), $application),
+                    $p['preservation_revision'],
+                )
+            ) {
+                throw new ConcurrentModificationException(trans('Document holds changed. Review removal again.'));
+            }
             $this->purgeEligible($row, $p['version']);
             if ($p['expires'] <= $this->clock->now()->getTimestamp()) {
                 throw new ConcurrentModificationException('Review this document disposal again.');
@@ -482,6 +519,23 @@ final readonly class AdmissionDocumentService
             );
             $this->documents->change($id, (int) $row['version'], $changes);
             $this->audit->record($actor, 'admissions.document_disposal_approved', $id);
+            $this->retainAuthority($application, $actor);
+            $this->unchangedRow($application, $id, array_replace($row, $changes, [
+                'version' => (int) $row['version'] + 1,
+            ]));
+            if (
+                $this->holds->blocks(new EntityId($row['person_id']), $application)
+                || !hash_equals(
+                    $this->holds->preservationReference(new EntityId($row['person_id']), $application),
+                    $p['preservation_revision'],
+                )
+                || $this->decisions->retainsDocument($this->admissions->application($application), $id)
+                || $p['expires'] <= $this->clock->now()->getTimestamp()
+            ) {
+                throw new ConcurrentModificationException(trans(
+                    'Document preservation changed or the removal review expired. Review it again.',
+                ));
+            }
             $this->retainAuthority($application, $actor);
         });
     }

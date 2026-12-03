@@ -163,7 +163,7 @@ final readonly class AdvisingAppointmentService
                     'advisor' => $data['host_user_id'] === $actor->value,
                     default => true,
                 };
-                $views[] = $item->view() + ['host_name' => $host->givenName . ' ' . $host->familyName,
+                $views[] = $item->view() + [ ['host_name' => $host->givenName . ' ' . $host->familyName,
                     'can_act' => $canAct, 'cancel_only' => $channel === 'owner' || $changed,
                     'can_reschedule' => $canAct && !$changed && $channel !== 'owner' && $context['current']
                         && $data['version'] < 10,

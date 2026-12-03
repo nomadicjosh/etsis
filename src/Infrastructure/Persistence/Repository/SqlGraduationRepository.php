@@ -10,11 +10,14 @@ use Domain\Graduation\ValueObject\GraduationSchema;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\SqlRecords;
+use Infrastructure\Projection\SqlGraduationReportProjection;
 
 final readonly class SqlGraduationRepository implements GraduationRepository
 {
-    public function __construct(private SqlRecords $sql)
-    {
+    public function __construct(
+        private SqlRecords $sql,
+        private SqlGraduationReportProjection $reporting,
+    ) {
     }
 
     public function find(EntityId $pursuit): ?array
@@ -28,6 +31,7 @@ final readonly class SqlGraduationRepository implements GraduationRepository
 
     public function save(GraduationCase $root, int $expected): void
     {
+        $previous = $this->find(new EntityId((string) $root->aggregateId()));
         $s = $root->state();
         $row = [
             "id" => (string) $root->aggregateId(),
@@ -48,6 +52,7 @@ final readonly class SqlGraduationRepository implements GraduationRepository
                 "The graduation decision changed. Review again.",
             );
         }
+        $this->reporting->advance($root, $expected, $previous);
     }
 
     public function queue(?EntityId $after = null): array

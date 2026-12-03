@@ -333,6 +333,7 @@ final class WaitlistBypassTest extends TestCase
             $f->windowPolicies(),
             $f->waitlistGuard($audit),
             $f->graduateGate(),
+            $f->enrollmentNotifications(),
         );
         try {
             $f->waitlistBypasses()->confirm($this->input($section, $r));

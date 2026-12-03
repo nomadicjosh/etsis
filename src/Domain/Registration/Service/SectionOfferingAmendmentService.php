@@ -16,6 +16,7 @@ use Domain\Registration\ValueObject\PublishedSectionDefinition;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -26,6 +27,8 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 /** Change the reference for future registrations only; never rewrite existing enrollments or charges. */
 final readonly class SectionOfferingAmendmentService
@@ -203,6 +206,24 @@ final readonly class SectionOfferingAmendmentService
             );
             $this->versions->amend($before, $after, $root->playhead());
             $this->audit->record($actor, "section.offering_version_amended", $section);
+            $current = SectionOfferingSelection::verify($section, $this->versions, $this->history);
+            if (
+                $current?->publication->value !== $publication->value ||
+                $this->versions->selectionPosition($section) !== $receipt['last_version'] ||
+                $this->registration->sectionCount($section) !== $r['enrolled'] ||
+                $this->enrollments->maximumSequence($section) !== $r['seat_sequence']
+            ) {
+                throw new ConcurrentModificationException(
+                    trans('The offering or registrations changed. Review the amendment again.'),
+                );
+            }
+            $this->publications->assertOfferingCompletion(
+                $section,
+                $after,
+                $actor,
+                $r['source_hash'],
+                $r['expires_at'],
+            );
             return $receipt;
         });
     }
@@ -262,8 +283,9 @@ final readonly class SectionOfferingAmendmentService
         $root = SectionOfferingBinding::root($stream->aggregateId);
         $cursor = null;
         $accepted = null;
+        $budget = new HistoryReadBudget(maximumEvents: 2000, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
         do {
-            $page = $this->history->page($stream, $cursor, 20);
+            $page = $budget->page($this->history, $stream, $cursor);
             foreach ($page->events as $stored) {
                 $root->acceptHistorical($stored->event);
                 if ($operation !== null && $stored->context->correlation?->value === $operation->value) {

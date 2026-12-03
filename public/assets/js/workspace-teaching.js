@@ -1818,7 +1818,7 @@ window.createWorkspaceTeaching = function (ui) {
                                       : item.grade_code
                                         ? `${item.grade_code}${item.coursework_summary ? ` · Coursework ${calculationUi().comparisonText(item.coursework_summary)} · ${calculationUi().policyText(item.coursework_summary.grade_policy, item.coursework_summary.grade_policy_context)}` : ""}`
                                         : "—",
-                                  item.action === "posting_term_corrected"
+                                  node('div', {}, item.action === "posting_term_corrected"
                                       ? `${item.previous_posting_term_code || "Earlier label unknown"} → ${item.posting_term_code}`
                                       : item.registered_credit_correction
                                         ? `${item.registered_credit_correction.previous_registered_milli / 1000} → ${item.registered_credit_correction.registered_milli / 1000} registered credits`
@@ -1831,6 +1831,8 @@ window.createWorkspaceTeaching = function (ui) {
                                           : item.action === "period_recorded"
                                             ? `${item.previous_academic_on || "Unknown"} → ${item.academic_on || "Unknown"}`
                                             : "—",
+                                  item.ceu_preservation ? node('p', { class: 'text-break mb-0' },
+                                      window.reinstatementCeuText(item.ceu_preservation, ui.ceuLabels)) : null),
                                   item.effective_at,
                                   item.recorded_at,
                               ]),

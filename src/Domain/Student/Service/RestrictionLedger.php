@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -50,6 +51,33 @@ final readonly class RestrictionLedger
     public function verify(EntityId $person): int
     {
         return $this->load($person)['root']->playhead();
+    }
+
+    /** Internal privacy notice; never returns office details, notes or raw history. */
+    public function directorySnapshot(EntityId $person, DateTimeImmutable $on, HistoryReadBudget $budget): array
+    {
+        $loaded = $this->load($person, budget: $budget);
+        $facts = [];
+        $active = false;
+        $recorded = false;
+        foreach ($loaded['current']['holds'] as $hold) {
+            $facts[$hold->id->value] = $hold->facts();
+            if (strtoupper(trim($hold->code)) === 'FERPA') {
+                $recorded = true;
+                $active = $active || $hold->state($on) === 'active';
+            }
+        }
+        ksort($facts);
+        $root = $loaded['root'];
+        $budget->checkTime();
+        return [
+            'status' => $recorded && $root->playhead() === 0 ? 'needs_review'
+                : ($active ? 'restricted' : ($recorded ? 'not_current' : 'none_recorded')),
+            'revision' => hash('sha256', json_encode(
+                [$root->playhead(), $root->lastOperation(), $facts],
+                JSON_THROW_ON_ERROR
+            )),
+        ];
     }
 
     /** Called only for an accepted real decision; no history is invented during reads.
@@ -180,14 +208,23 @@ final readonly class RestrictionLedger
         return ['items' => $items, 'next_cursor' => $page->nextCursor];
     }
 
-    /** @return array{root:PersonRestrictions,receipt:?\Domain\Shared\EventSourcing\StoredEvent} */
-    private function load(EntityId $person, ?EntityId $operation = null): array
-    {
+    /** @return array{
+     *     root:PersonRestrictions,
+     *     receipt:?\Domain\Shared\EventSourcing\StoredEvent,
+     *     current:array{holds:list<Restriction>,offices:array<string,?string>}
+     * } */
+    private function load(
+        EntityId $person,
+        ?EntityId $operation = null,
+        ?HistoryReadBudget $budget = null,
+    ): array {
         $root = PersonRestrictions::root(new PersonRestrictionsId($person->value));
         $cursor = null;
         $receipt = null;
         do {
-            $page = $this->history->page($this->stream($person), $cursor, 50);
+            $page = $budget === null
+            ? $this->history->page($this->stream($person), $cursor, 50)
+            : $budget->page($this->history, $this->stream($person), $cursor);
             if ($page->throughVersion > PersonRestrictions::MAX_EVENTS) {
                 throw new HistoryReadLimitException();
             }
@@ -220,7 +257,7 @@ final readonly class RestrictionLedger
                 }
             }
         }
-        return ['root' => $root, 'receipt' => $receipt];
+        return ['root' => $root, 'receipt' => $receipt, 'current' => $current];
     }
 
     /** @return array{holds:list<Restriction>,offices:array<string,?string>} */

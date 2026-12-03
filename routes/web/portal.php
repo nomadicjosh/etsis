@@ -137,6 +137,11 @@ return static function (Psr7Router $router): void {
         ->name('portal.academic-updates.read');
     $router->post('/portal/api/academic-updates/{id}/delete/', [$academicUpdates, 'delete'])
         ->name('portal.academic-updates.delete');
+    $directoryPrivacy = \Application\Http\Controller\DirectoryPrivacyController::class;
+    $router->get('/portal/api/directory-privacy/', [$directoryPrivacy, 'view'])
+        ->name('portal.directory-privacy');
+    $router->post('/portal/api/directory-privacy/', [$directoryPrivacy, 'choose'])
+        ->name('portal.directory-privacy.choose');
     $notificationPreferences = \Application\Http\Controller\NotificationPreferencesController::class;
     $router->get('/portal/api/notification-preferences/', [$notificationPreferences, 'view'])
         ->name('portal.notification-preferences');
@@ -419,6 +424,10 @@ return static function (Psr7Router $router): void {
     $router->post(
         '/portal/api/students/{student}/programs/{assignment}/graduation/history/',
         [$graduation, 'ownerHistory']
+    );
+    $router->post(
+        '/portal/api/students/{student}/programs/{assignment}/graduation/evaluation/',
+        [$graduation, 'ownerEvaluation']
     );
     $recordedProgress = \Application\Http\Controller\SisDegreeProgressRecordController::class;
     $router->post(

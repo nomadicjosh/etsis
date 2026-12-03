@@ -1,0 +1,12 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans_html;
+?>
+<section data-panel="sso" id="institutional-sso-settings" hidden aria-labelledby="institutional-sso-heading">
+    <h1 id="institutional-sso-heading" class="text-break"><?= trans_html('Institutional sign-in') ?></h1>
+    <p><?= trans_html('Prepare Google Workspace and Microsoft 365 sign-in for existing institutional accounts.') ?></p>
+    <div id="institutional-sso-status" class="mb-3" role="status" aria-live="polite" tabindex="-1"></div>
+    <div id="institutional-sso-content"></div>
+</section>

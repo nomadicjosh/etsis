@@ -41,17 +41,30 @@ test("academic work is fetched on demand, pages retained facts, and is accessibl
     expect(f.errors).toEqual([]);
 });
 
-test("a rejected academic-work page preserves the visible records and exposes an accessible error", async ({
+test("a denied academic-work page clears earlier records and offers an accessible retry", async ({
     page,
 }) => {
-    const f = await fixture(page, { rejectAcademicPage: true });
+    const settings = { rejectAcademicPage: true };
+    const f = await fixture(page, settings);
     await page.getByRole("button", { name: "Academic work", exact: true }).click();
     const studio = page.locator("dialog.degree-audit-studio");
     await studio.getByRole("button", { name: "Next page", exact: true }).click();
     await expect(studio.getByRole("alert")).toBeVisible();
-    await expect(studio).toContainText("MATH.101");
+    await expect(studio).not.toContainText("MATH.101");
     await expect(studio).not.toContainText("Voided award");
+    await expect(studio.getByRole("status")).toContainText("Academic records are unavailable");
+    await expect(studio).not.toContainText("Loading academic records");
+    await expect(studio.getByRole("alert")).toBeFocused();
+    await page.setViewportSize({ width: 640, height: 1000 });
+    await page.evaluate(() => { document.documentElement.style.zoom = "2"; });
     await accessible(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1))
+        .toBe(true);
+    settings.rejectAcademicPage = false;
+    await studio.getByRole("button", { name: "Try academic read again", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(studio).toContainText("Voided award");
+    await expect(studio.getByRole("alert")).toBeHidden();
     expect(f.errors).toEqual([]);
 });
 
@@ -117,15 +130,20 @@ test("a missing degree selection explains setup instead of inventing matches", a
     expect(f.errors).toEqual([]);
 });
 
-test("denied matching retains the academic-work screen and announces the error", async ({ page }) => {
-    const f = await fixture(page, { assigned: true, rejectAcademicMatches: true });
+test("denied matching clears earlier coursework and retries against current access", async ({ page }) => {
+    const settings = { assigned: true, rejectAcademicMatches: true };
+    const f = await fixture(page, settings);
     await page.getByRole("button", { name: "Academic work", exact: true }).click();
     await page.getByRole("button", { name: "Check requirement matches", exact: true }).click();
     const studio = page.locator("dialog.degree-audit-studio");
-    await expect(studio.getByRole("heading", { name: "Academic work", exact: true })).toBeVisible();
+    await expect(studio.getByRole("heading", { name: "Requirement matches", exact: true })).toBeVisible();
     await expect(studio.getByRole("alert")).toBeVisible();
+    await expect(studio).not.toContainText("MATH.101");
     await expect(studio).not.toContainText("Candidate for allocation");
     await accessible(page);
+    settings.rejectAcademicMatches = false;
+    await studio.getByRole("button", { name: "Try academic read again", exact: true }).click();
+    await expect(studio).toContainText("Candidate for allocation");
     expect(f.errors).toEqual([]);
 });
 
@@ -175,16 +193,45 @@ for (const state of ["verified", "history_gaps", "limited"]) {
     });
 }
 
-test("inconsistent academic inputs keep the academic work visible and announce a safe error", async ({
+test("inconsistent academic inputs clear earlier results and provide a verified recovery path", async ({
     page,
 }) => {
-    const f = await fixture(page, { rejectInputVerification: true });
+    const settings = { rejectInputVerification: true };
+    const f = await fixture(page, settings);
     await page.getByRole("button", { name: "Academic work", exact: true }).click();
     await page.getByRole("button", { name: "Verify academic inputs", exact: true }).click();
     const studio = page.locator("dialog.degree-audit-studio");
-    await expect(studio.getByRole("heading", { name: "Academic work", exact: true })).toBeVisible();
+    await expect(studio.getByRole("heading", { name: "Academic input verification", exact: true })).toBeVisible();
     await expect(studio.getByRole("alert")).toContainText("Ask a registrar to review this record");
-    await expect(studio).toContainText("MATH.101");
+    await expect(studio).not.toContainText("MATH.101");
     await accessible(page);
+    settings.rejectInputVerification = false;
+    await studio.getByRole("button", { name: "Try academic read again", exact: true }).click();
+    await expect(studio).toContainText("Available references checked");
+    await studio.getByRole("button", { name: "Back to academic work", exact: true }).click();
+    await expect(studio).toContainText("MATH.101");
+    expect(f.errors).toEqual([]);
+});
+
+test("a delayed academic-read failure cannot place an error over a later task", async ({ page }) => {
+    const f = await fixture(page, { assigned: true });
+    let release, started;
+    const pending = new Promise(resolve => { release = resolve; });
+    const requested = new Promise(resolve => { started = resolve; });
+    await page.route(`**${f.base}academic-work/matches/`, async route => {
+        started();
+        await pending;
+        await route.fulfill({ status: 403, json: { error: "Fictional delayed access failure." } });
+    });
+    await page.getByRole("button", { name: "Academic work", exact: true }).click();
+    await page.getByRole("button", { name: "Check requirement matches", exact: true }).click();
+    await requested;
+    const response = page.waitForResponse(result => result.url().endsWith("/academic-work/matches/"));
+    await page.getByRole("button", { name: "Close builder", exact: true }).click();
+    release();
+    await response;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    await expect(page.locator("dialog.degree-audit-studio")).toHaveCount(0);
+    await expect(page.getByRole("alert").filter({ hasText: "Fictional delayed access failure" })).toHaveCount(0);
     expect(f.errors).toEqual([]);
 });

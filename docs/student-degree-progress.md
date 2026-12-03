@@ -40,6 +40,17 @@ Expand **Affected coursework** to inspect only records explicitly marked with th
 
 The shared presenter filters the captured response only: no extra query, replay, allocation search, external service, browser storage or academic decision. Portal issue metadata is restricted to known scopes/codes (at most 24 entries); identities, reasons, actors and raw history remain excluded. Unknown metadata fails closed. Component reviews retain their own policies and independent results. The section does not supply partial totals, change academic facts, establish grading conversion, resolve missing history or determine graduation eligibility.
 
+An earlier transfer without grade evidence requires registrar review even if its recorded
+earned credits and quality points are zero. It is not included in **awaiting grade** counts.
+Independent staff component reviews keep otherwise known cumulative GPA while withholding
+unavailable totals and definitive placements. A combined review with unresolved component
+inputs stays unavailable, including in the owner portal, and cannot be recorded as a complete
+combined observation. Use the attributed transfer-award correction workflow to resolve genuine
+evidence; do not invent a grade or overwrite earlier academic facts. A later current calculation
+does not replace an earlier recorded review. Ordinary historical readers return its original
+accepted summary; controlled reproduction reports a difference if the current calculation no
+longer matches, without changing that observation or any credential decision.
+
 ## Next steps for this review
 
 Expand **Next steps for this review** for local guidance based on the same captured result. It points to earlier-history checks, changed matriculation context, unavailable minimum checks, known shortfalls, course-group placement, pending grades and unused completed work when those conditions are present. An unavailable or limited review offers a controlled-review path without interpreting partial academic facts.
@@ -319,4 +330,4 @@ The same gates apply to named courses, substitutions, saved-rule matches, select
 
 ## Graduation decisions
 
-Use [Graduation & credentials](graduation-and-credentials.md) from the student’s program record for eligibility review, individual or group conferral, corrections and revocation. A progress result or recorded progress review never confers a credential by itself. Students can read their own credentials from Degree progress in the portal.
+Use [Graduation & credentials](graduation-and-credentials.md) from the student’s program record for eligibility review, individual or group conferral, corrections and revocation. A progress result or recorded progress review never confers a credential by itself. Students can read their own credentials from Degree progress in the portal. In credential decision history, **View recorded evaluation** opens the selected original graduation eligibility summary, including retained component versions, minimums and course-group placement. Later corrections and current progress do not rewrite it. This separately audited graduation reader reuses the recorded-summary renderer; it does not fetch or recalculate current academic work.

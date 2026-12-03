@@ -102,17 +102,21 @@ final readonly class CampusRenderer
             "loginUrl" => $data["loginUrl"],
             "csrfMarkup" => $data["csrfMarkup"] ?? null,
             'siteNavigation' => $siteNavigation,
-            'referrerPolicy' => $template === 'email-verification' ? 'no-referrer' : 'same-origin',
+            'referrerPolicy' => in_array($template, ['auth', 'email-verification'], true)
+                ? 'no-referrer' : 'same-origin',
         ]);
         return new HtmlResponse($html, 200, [
             "Cache-Control" => "private, no-store, max-age=0",
             "X-Content-Type-Options" => "nosniff",
-            "Referrer-Policy" => $template === 'email-verification' ? 'no-referrer' : 'same-origin',
+            "Referrer-Policy" => in_array($template, ['auth', 'email-verification'], true)
+                ? 'no-referrer' : 'same-origin',
             "Content-Security-Policy" =>
                 "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " .
                 "img-src 'self' data: blob:; media-src 'self' blob:; "
                 . "font-src 'self'; connect-src 'self'; base-uri 'self'; " .
-                "form-action 'self'; frame-ancestors 'self'; " .
+                ($template === 'auth' && ($data['mode'] ?? null) === 'login'
+                    ? "form-action 'self' https://accounts.google.com https://login.microsoftonline.com; "
+                    : "form-action 'self'; ") . "frame-ancestors 'self'; " .
                 "frame-src 'self' https://www.youtube-nocookie.com/embed/ " .
                 "https://www.google.com/maps/embed https://www.google.com/maps/embed/v1/",
         ]);
@@ -125,30 +129,7 @@ final readonly class CampusRenderer
      */
     public function canUseWorkspace(): bool
     {
-        $permissions = [
-                "sis:person:manage",
-                "sis:student:read",
-                "sis:catalog:manage",
-                "sis:registration:manage",
-                "sis:gradebook:manage",
-                "sis:finance:read",
-                "sis:transcript:manage",
-                "sis:hr:manage",
-                "sis:portal:manage",
-                "vihzhuo:manage",
-                "admin:access:manage",
-                "sis:scheduling:manage",
-                "sis:forms:manage",
-                "sis:communications:manage",
-                "sis:import:manage",
-                "sis:reporting:manage",
-                "sis:reporting:run",
-                "sis:transfer:manage",
-                "sis:finance:post",
-                "sis:finance:ledger",
-                "sis:rules:manage",
-            ];
-        return array_any($permissions, fn($permission) => $this->gate->can($permission));
+        return $this->gate->can('admin:dashboard');
     }
 
     /**

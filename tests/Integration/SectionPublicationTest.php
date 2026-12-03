@@ -108,6 +108,7 @@ final class SectionPublicationTest extends TestCase
             ),
             $f->sectionContactHours(),
             new \Infrastructure\Persistence\Repository\SqlSectionProgramPolicyRepository($f->sql),
+            new \Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository($f->sql),
         );
     }
 
@@ -608,6 +609,7 @@ final class SectionPublicationTest extends TestCase
             ),
             $this->f->sectionContactHours(),
             new \Infrastructure\Persistence\Repository\SqlSectionProgramPolicyRepository($this->f->sql),
+            new \Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository($this->f->sql),
         );
         $this->expectException(AccessDeniedException::class);
         try {
@@ -772,6 +774,7 @@ final class SectionPublicationTest extends TestCase
             ),
             $f->sectionContactHours(),
             new \Infrastructure\Persistence\Repository\SqlSectionProgramPolicyRepository($f->sql),
+            new \Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository($f->sql),
         );
         $before = $f->sql->rows('sis_history_events');
         $setup = $service->setup($this->section->id);

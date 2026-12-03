@@ -281,6 +281,10 @@ final class DraftDegreeAuditTest extends TestCase
                 $this->reads++;
                 return new SqlAcademicInputRepository($this->sis->sql)->inventory($student);
             }
+            public function selected(EntityId $credit): ?array
+            {
+                return new SqlAcademicInputRepository($this->sis->sql)->selected($credit);
+            }
         };
         $companions = [['template_id' => $specializations->plans['DATA']['id'], 'source' => 'publication',
             'version_id' => $specializations->versions['DATA']]];
@@ -840,6 +844,10 @@ final class DraftDegreeAuditTest extends TestCase
             {
                 $this->reads++;
                 return new SqlAcademicInputRepository($this->s->sql)->inventory($student);
+            }
+            public function selected(EntityId $credit): ?array
+            {
+                return new SqlAcademicInputRepository($this->s->sql)->selected($credit);
             }
         };
         $service = $this->service($f, $repository);

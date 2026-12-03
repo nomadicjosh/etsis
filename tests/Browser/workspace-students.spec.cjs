@@ -77,11 +77,11 @@ test('registrars manage programs and student activity in one accessible record',
     await page.locator('#directory-search').press('Enter');
     await page.getByRole('button', { name: 'Alex Example', exact: true }).click();
     const programSection = page.locator('section[aria-label="Student programs"]');
-    await expect(programSection.locator('tbody tr')).toHaveCount(50);
+    await expect(programSection.getByRole('article')).toHaveCount(50);
     await page.getByRole('button', { name: 'Next program page' }).click();
-    await expect(programSection.locator('tbody tr')).toHaveCount(1);
+    await expect(programSection.getByRole('article')).toHaveCount(1);
     await page.getByRole('button', { name: 'Previous program page' }).click();
-    await expect(programSection.locator('tbody tr')).toHaveCount(50);
+    await expect(programSection.getByRole('article')).toHaveCount(50);
     await page.getByRole('button', { name: 'Assign an additional program' }).click();
     await page.locator('#drawer-body').getByLabel('Academic program').selectOption(added);
     await page.locator('#drawer-body').getByLabel('Program entry term').selectOption(term);
@@ -102,7 +102,7 @@ test('registrars manage programs and student activity in one accessible record',
         revision: 'student-0', reason: 'Fictional additional program.' });
     expect(calls.find(call => call.path.endsWith('/programs/assign/commit/'))?.data).toEqual({ review_token: 'fictional-assignment-token' });
     await expect(page.locator('#drawer-body b')).toHaveCount(0);
-    const arts = programSection.locator('tbody tr').filter({ hasText: 'BA.ART' });
+    const arts = programSection.getByRole('article').filter({ hasText: 'BA.ART' });
     await chooseAction(arts, 'Close assignment');
     await page.getByLabel('Reason for this program decision').fill('Fictional program closure.');
     await accessible();
@@ -113,12 +113,12 @@ test('registrars manage programs and student activity in one accessible record',
     await expect(page.getByLabel('Reason for this program decision')).toHaveValue('Fictional program closure.');
     await page.getByRole('button', { name: 'Review program status' }).click();
     await page.getByRole('button', { name: 'Confirm program closure' }).click();
-    await expect(arts).toContainText('closed');
+    await expect(arts).toContainText('Closed');
     await chooseAction(arts, 'Reopen assignment');
     await page.getByLabel('Reason for this program decision').fill('Fictional program reopening.');
     await page.getByRole('button', { name: 'Review program status' }).click();
     await page.getByRole('button', { name: 'Confirm program reopening' }).click();
-    await expect(arts).toContainText('active');
+    await expect(arts).toContainText('Active');
     await chooseAction(arts, 'Program status history');
     await expect(page.locator('#drawer-body')).toContainText('Program assigned');
     await expect(page.locator('#drawer-body')).toContainText('Fictional arts as assigned');

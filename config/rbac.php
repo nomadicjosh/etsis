@@ -5,6 +5,8 @@ declare(strict_types=1);
 // Initial migration seed only. Runtime authorization is database controlled.
 return [
     "permissions" => [
+        "admin:sso:link" => ["description" => "Review provider identity links for existing institutional accounts."],
+        "admin:sso:configure" => ["description" => "Configure institutional Google and Microsoft sign-in."],
         "sis:history:verify" => [
             "description" => "Run bounded selected-record history checks and read their support receipts.",
         ],
@@ -175,11 +177,11 @@ return [
         ],
         "parent" => [
             "description" => "Parent: dependent-record access requires a separate consent policy.",
-            "permissions" => ["admin:dashboard", "admin:profile"],
+            "permissions" => ["admin:profile"],
         ],
         "student" => [
             "description" => "Student: academic and financial access is limited to owned records.",
-            "permissions" => ["admin:dashboard", "admin:profile"],
+            "permissions" => ["admin:profile"],
         ],
         "staff" => [
             "description" => "Staff: institution-wide privileges require explicit office grants.",
@@ -187,7 +189,7 @@ return [
         ],
         "user" => [
             "description" => "Regular user",
-            "permissions" => ["admin:dashboard", "admin:profile"],
+            "permissions" => ["admin:profile"],
         ],
         "manager" => [
             "description" => "Editor",

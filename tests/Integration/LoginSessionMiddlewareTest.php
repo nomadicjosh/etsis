@@ -52,6 +52,22 @@ final class LoginSessionMiddlewareTest extends TestCase
         $mode->method('status')->willReturn(\Domain\Shared\Operations\MaintenanceState::up());
         return $mode;
     }
+
+    private function browserCookies(): \Application\Http\Security\InstitutionalBrowserCookies
+    {
+        return new \Application\Http\Security\InstitutionalBrowserCookies(
+            $this->config,
+            $this->f->dropCipher,
+            $this->f->clock,
+            $this->createStub(\Domain\User\Service\EmailVerificationPolicy::class)
+        );
+    }
+
+    private function attempts(): \Domain\User\Service\InstitutionalLoginAttempts
+    {
+        require_once dirname(__DIR__) . '/Support/InstitutionalAttemptFixture.php';
+        return (new \Tests\Support\InstitutionalAttemptFixture())->service();
+    }
     protected function setUp(): void
     {
         require_once dirname(__DIR__) . "/Support/SisFixture.php";
@@ -71,11 +87,12 @@ final class LoginSessionMiddlewareTest extends TestCase
         $this->config->setConfigKey("cookies", ["lifetime" => 3600, "remember" => 2592000]);
         $this->reader = new FrameworkLoginCookieReader($this->config, $this->f->clock);
         $this->authority = new LoginSessionAuthority(
-            new SqlLoginSessionRepository($this->f->sql),
+            new SqlLoginSessionRepository($this->f->sql, $this->f->dropCipher),
             new SqlLoginAccountStateReader($this->f->sql),
             $this->f->access,
             $this->f->transactions,
             $this->f->clock,
+            $this->createStub(\Domain\User\Service\InstitutionalSessionValidator::class),
         );
         $this->guard = new LoginSessionAuthorityMiddleware($this->reader, $this->authority);
     }
@@ -236,6 +253,8 @@ final class LoginSessionMiddlewareTest extends TestCase
             new UserSessionMiddleware($this->config, $factory),
             $this->openMaintenance(),
             $this->maintenanceAccess(),
+            $this->browserCookies(),
+            $this->attempts(),
         );
         $response = $middleware->process(
             $request,
@@ -260,6 +279,8 @@ final class LoginSessionMiddlewareTest extends TestCase
             new UserSessionMiddleware($this->config, $factory),
             $this->openMaintenance(),
             $this->maintenanceAccess(),
+            $this->browserCookies(),
+            $this->attempts(),
         );
         try {
             $middleware->process($request, new CallableRequestHandler(static fn() => new JsonResponse([])));

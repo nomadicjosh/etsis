@@ -151,7 +151,7 @@ final class PrimaryPositionTest extends TestCase
         );
         self::assertSame($before, $s->sql->rows("sis_history_events"));
         $this->expectException(ValidationException::class);
-        $s->timesheetService()->submit($employee, $work);
+        $s->timesheetService()->submit($employee, $work, EntityId::generate());
     }
     public function testLaterAppointmentEditsRequireExplicitReaffirmationAndCannotRelabelRetainedSelection(): void
     {

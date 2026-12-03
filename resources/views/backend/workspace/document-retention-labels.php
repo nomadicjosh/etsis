@@ -6,6 +6,13 @@ use function Codefy\Framework\Helpers\trans_html;
 
 // Escaped translations remain text in the browser; no HTML insertion is used.
 return [
+    'reviewed_removal_reason' => trans_html('Reviewed removal reason'),
+    'stale_removal' => trans_html(
+        'The document or preservation rules changed, or this review expired. Review file removal again.',
+    ),
+    'uncertain_removal' => trans_html(
+        'The removal outcome is not confirmed. Retry this same confirmation to recover its original result.',
+    ),
     'applicant_access_ends' => trans_html('Applicant access ends (UTC)'),
     'extension_help' => trans_html(
         'Manual extensions also extend applicant access to a shared file.',

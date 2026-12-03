@@ -102,6 +102,7 @@ final class OpeningPositionTest extends TestCase
         $balances = $s->sql->rows('sis_account_balances');
         $postings = $s->sql->rows('sis_account_entries');
         $start = $service->reviewStart('USD', $input, 'Begin independently reviewed fictional conversion.');
+        self::assertSame('Begin independently reviewed fictional conversion.', $start['reason']);
         $accepted = $service->confirm($start['review_token']);
         self::assertSame($accepted, $service->confirm($start['review_token']));
         self::assertSame('pending', $s->ledgerControl()->book('USD')['definition']['conversion']['status']);

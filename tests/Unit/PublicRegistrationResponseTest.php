@@ -13,7 +13,7 @@ final class PublicRegistrationResponseTest extends TestCase
     public static function outcomes(): array
     {
         $cases = [];
-        foreach (['closed' => 403, 'domain' => 422, 'unavailable' => 503] as $reason => $status) {
+        foreach (['closed' => 403, 'domain' => 422, 'values' => 422, 'unavailable' => 503] as $reason => $status) {
             foreach (['html', 'json'] as $format) {
                 $cases[$reason . ' ' . $format] = [$reason, $status, $format];
             }
@@ -52,14 +52,16 @@ final class PublicRegistrationResponseTest extends TestCase
             $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
             self::assertSame(['error', 'code'], array_keys($data));
             self::assertSame(match ($reason) {
-                'closed' => 'public_registration_closed', 'domain' => 'registration_email_domain',
+                'closed' => 'public_registration_closed',
+                'domain' => 'registration_email_domain',
+                'values' => 'registration_values',
                 default => 'public_registration_unavailable',
             }, $data['code']);
             return;
         }
         self::assertDoesNotMatchRegularExpression('/<(?:script|form|input)\b/i', $body);
         self::assertStringContainsString('/staff-access/?continue=apply&amp;program=', $body);
-        self::assertSame($reason !== 'closed', str_contains($body, 'Return to account creation'));
+        self::assertSame($reason !== 'closed', str_contains($body, 'Return to Apply'));
     }
 
     public function testPausedCounterRecoveryPreservesOnlyValidatedPublicApplicationHints(): void

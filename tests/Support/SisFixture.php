@@ -1354,10 +1354,23 @@ final class SisFixture
             $advisors,
         );
     }
+    public function graduationReporting(): \Infrastructure\Projection\SqlGraduationReportProjection
+    {
+        return new \Infrastructure\Projection\SqlGraduationReportProjection(
+            $this->sql,
+            new \Infrastructure\EventSourcing\ProtectedEventCodec(
+                EventStoreFixture::config($this->connection->queryBuilder()),
+            ),
+        );
+    }
+
     public function graduationReader(): \Domain\Graduation\Service\GraduationReader
     {
         return new \Domain\Graduation\Service\GraduationReader(
-            new \Infrastructure\Persistence\Repository\SqlGraduationRepository($this->sql),
+            new \Infrastructure\Persistence\Repository\SqlGraduationRepository(
+                $this->sql,
+                $this->graduationReporting(),
+            ),
             EventStoreFixture::history($this->connection->queryBuilder()),
             new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($this->sql),
             $this->admissions,
@@ -2202,7 +2215,9 @@ final class SisFixture
             projection: $this->journalProjection(),
         ), $this->clock);
     }
-    public function registrationService(): \Domain\Person\Service\PersonRegistrationService
+    public function registrationService(
+        ?\Domain\Audit\Repository\AuditTrail $audit = null,
+    ): \Domain\Person\Service\PersonRegistrationService
     {
         $columns = $this->connection->getSchema()->getColumns('users', clear: true);
         if (!is_array($columns)) {
@@ -2245,7 +2260,7 @@ final class SisFixture
             new \Infrastructure\Persistence\Repository\SqlAccountSetupRepository($this->sql),
             $this->access,
             $this->transactions,
-            $this->audit,
+            $audit ?? $this->audit,
             $this->clock,
             $this->dropCipher,
             'https://fictional.example.invalid'

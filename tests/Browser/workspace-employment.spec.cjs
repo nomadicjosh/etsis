@@ -9,7 +9,7 @@ async function setup(page, self = false, rejectFirstEdit = false) {
     const dates = { periods: [], version: 0, reject: false };
     const positions = { items: [], position_required: false, timezone: 'America/Los_Angeles', reject: false };
     let selectedPosition = null;
-    let active = true, title = 'Fictional librarian', status = 'pending', version = 0;
+    let active = true, title = 'Fictional librarian', status = 'pending', version = 0, timeId = entry;
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
         const path = new URL(route.request().url()).pathname;
@@ -19,10 +19,11 @@ async function setup(page, self = false, rejectFirstEdit = false) {
         const profile = { id: employee, person_id: person, given_name: 'Alex', family_name: 'Example',
             institutional_id: 'S-EXAMPLE', job_title: title, active, is_self: self,
             revision: 'fictional-employment-revision', earlier_history_unknown: true };
-        const time = { ...profile, id: entry, employee_id: employee, status, version, position: selectedPosition,
+        const time = { ...profile, id: timeId, employee_id: employee, status, version, position: selectedPosition,
             starts_at: '2026-08-11T09:00:00+00:00', ends_at: '2026-08-11T10:00:00+00:00', duration_seconds: 3600 };
         let result = {};
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
+        else if (path === '/sis/ui/operation-id/') result = { id: id(1000) };
         else if (path === '/sis/ui/data/employees/') result = { items: [profile], next_after: null };
         else if (path === '/sis/ui/data/timesheets/') result = { items: [time], next_after: null };
         else if (path.startsWith('/sis/ui/data/')) result = { items: [], next_after: null };
@@ -85,9 +86,10 @@ async function setup(page, self = false, rejectFirstEdit = false) {
                     rejected_seconds: 0 })), items: present ? [{ ...time, week_seconds: 3600 }] : [],
             };
         }
-        else if (path === `/sis/timesheets/${entry}/`) result = time;
+        else if (path === `/sis/timesheets/${timeId}/`) result = time;
         else if (path.endsWith('/decision/')) { status = data.approve ? 'approved' : 'rejected'; version++; }
         else if (path === '/sis/timesheets/') {
+            if (positions.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access changed.' } });
             if (positions.reject) {
                 positions.reject = false;
                 return route.fulfill({ status: 409, json: { error: 'Fictional work position changed. Refresh choices.' } });
@@ -95,7 +97,11 @@ async function setup(page, self = false, rejectFirstEdit = false) {
             const source = positions.items.find(item => item.id === data.position_id);
             selectedPosition = source ? { ...source, accepted_version: data.position_version,
                 current_version: data.position_version, voided: false } : null;
-            status = 'pending'; version = 0; result = { id: entry, status };
+            status = 'pending'; version = 0; timeId = data.operation_id; result = { id: timeId, status };
+            if (positions.uncertain) {
+                positions.uncertain = false;
+                return route.fulfill({ status: 503, json: { error: 'Fictional lost submission reply.' } });
+            }
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -177,6 +183,58 @@ test('time submission validates elapsed hours and self review offers no approval
     await expect(page.getByRole('button', { name: 'Reject time entry', exact: true })).toHaveCount(0);
     expect(calls.find(call => call.path === '/sis/timesheets/')?.data).toMatchObject({ employee_id: employee });
     await accessible(page);
+    expect(errors).toEqual([]);
+});
+
+test('an uncertain time submission freezes work and retries its exact original operation without reloading positions', async ({ page }) => {
+    const { calls, errors, positions } = await setup(page, true);
+    await page.setViewportSize({ width: 320, height: 900 });
+    positions.position_required = true;
+    positions.items = [{ id: id(400), code: 'LIB', title: 'Fictional library assignment', version: 1 }];
+    await page.getByRole('button', { name: 'Alex Example', exact: true }).click();
+    await page.getByRole('button', { name: 'Submit time for this employee', exact: true }).click();
+    await page.getByLabel(/^Started/).fill('2026-08-11T09:00');
+    await page.getByLabel(/^Finished/).fill('2026-08-11T10:00');
+    positions.uncertain = true;
+    await page.getByRole('button', { name: 'Submit time entry', exact: true }).click();
+    const retry = page.getByRole('button', { name: 'Retry original time submission', exact: true });
+    await expect(retry).toBeEnabled();
+    await expect(page.locator('#drawer-body')).toContainText('Retry the original submission before changing the work details');
+    await expect(page.getByLabel(/^Started/)).toBeDisabled();
+    await expect(page.getByLabel(/^Finished/)).toBeDisabled();
+    await expect(page.getByLabel('Position worked', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Refresh work positions', exact: true })).toBeDisabled();
+    const original = calls.filter(call => call.path === '/sis/timesheets/')[0];
+    const lookups = calls.filter(call => call.path.endsWith('/work-positions/')).length;
+    expect(original.data.operation_id).toBe(id(1000));
+    positions.items[0].version = 5;
+    await page.evaluate(() => document.documentElement.style.fontSize = '200%');
+    await accessible(page);
+    await retry.focus(); await page.keyboard.press('Enter');
+    await expect(page.locator('#drawer-body')).toContainText('Position worked: LIB');
+    const attempts = calls.filter(call => call.path === '/sis/timesheets/');
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toEqual(original);
+    expect(calls.filter(call => call.path.endsWith('/work-positions/'))).toHaveLength(lookups);
+    expect(errors).toEqual([]);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('access loss while retrying a time submission clears the private draft and focuses its status', async ({ page }) => {
+    const { errors, positions } = await setup(page, true);
+    await page.getByRole('button', { name: 'Alex Example', exact: true }).click();
+    await page.getByRole('button', { name: 'Submit time for this employee', exact: true }).click();
+    await page.getByLabel(/^Started/).fill('2026-08-11T09:00');
+    await page.getByLabel(/^Finished/).fill('2026-08-11T10:00');
+    positions.uncertain = true;
+    await page.getByRole('button', { name: 'Submit time entry', exact: true }).click();
+    positions.denied = true;
+    await page.getByRole('button', { name: 'Retry original time submission', exact: true }).click();
+    const status = page.locator('#drawer-body [role=alert]');
+    await expect(status).toHaveText('Time submission is unavailable with your current access.');
+    await expect(status).toBeFocused();
+    await expect(page.getByLabel(/^Started/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Retry original time submission', exact: true })).toHaveCount(0);
     expect(errors).toEqual([]);
 });
 

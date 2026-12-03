@@ -13,11 +13,14 @@ final class JournalAllocationFixture
     public SettlementFixture $f;
     public EntityId $journal;
 
-    public function __construct(int $total = 500)
-    {
+    public function __construct(
+        int $total = 500,
+        array $items = ['a' => 200, 'b' => 300, 'c' => 100],
+        ?array $journalAmounts = null,
+    ) {
         require_once __DIR__ . '/SettlementFixture.php';
         $this->f = $f = new SettlementFixture();
-        foreach (['a' => 200, 'b' => 300, 'c' => 100] as $suffix => $minor) {
+        foreach ($items as $suffix => $minor) {
             $f->provider->items[] = array_replace($f->source, [
                 'transaction_id' => 'txn_allocation_' . $suffix, 'source_id' => null, 'kind' => 'provider_fee',
                 'gross_minor' => -$minor, 'fee_minor' => 0, 'net_minor' => -$minor,
@@ -25,10 +28,18 @@ final class JournalAllocationFixture
             ]);
         }
         $this->journal = EntityId::generate();
-        $f->g->ledger->post($this->journal, 'FICTIONAL.COMBINED', new \DateTimeImmutable('2026-08-10'), [
-            new LedgerLine($f->expense, new Money($total, 'USD')),
-            new LedgerLine($f->g->bank, new Money(-$total, 'USD')),
-        ], 'Fictional combined processor costs.');
+        $lines = [];
+        foreach ($journalAmounts ?? [$total] as $amount) {
+            $lines[] = new LedgerLine($f->expense, new Money($amount, 'USD'));
+            $lines[] = new LedgerLine($f->g->bank, new Money(-$amount, 'USD'));
+        }
+        $f->g->ledger->post(
+            $this->journal,
+            'FICTIONAL.COMBINED',
+            new \DateTimeImmutable('2026-08-10'),
+            $lines,
+            'Fictional combined processor costs.'
+        );
     }
 
     public function review(string $suffix = 'a', bool $allocate = true): array

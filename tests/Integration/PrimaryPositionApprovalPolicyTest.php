@@ -69,6 +69,7 @@ final class PrimaryPositionApprovalPolicyTest extends TestCase
                     new DateTimeImmutable("2026-08-10T09:00:00Z"),
                     new DateTimeImmutable("2026-08-10T10:00:00Z"),
                 ),
+                EntityId::generate(),
                 $positions[1],
                 1,
             );
@@ -186,7 +187,7 @@ final class PrimaryPositionApprovalPolicyTest extends TestCase
             new DateTimeImmutable('2026-08-10T11:00:00Z'),
         );
         self::assertTrue($service->workPositions($employee, $work)['time_review']['approval_blocked']);
-        $pending = $service->submit($employee, $work, $worked, 1);
+        $pending = $service->submit($employee, $work, EntityId::generate(), $worked, 1);
         self::assertSame('pending', $pending->status);
         $data = $service->entryDetails($entry->id);
         self::assertSame("pending", $data["status"]);

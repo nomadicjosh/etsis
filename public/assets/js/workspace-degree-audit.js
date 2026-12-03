@@ -4522,10 +4522,23 @@ window.createWorkspaceDegreeAudit = function (ui) {
             pages.append(button("Next contributions", () => renderCalculations(base, back, data, offset + 20)));
         body.append(pages);
     }
+    function academicReadRecovery(body, retry, back, backLabel) {
+        body.replaceChildren(
+            node("p", { role: "status", class: "form-text" }, ui.academicWorkLabels.unavailable),
+            actions(button(ui.academicWorkLabels.retry, retry), button(backLabel, back)),
+        );
+    }
     async function verifyAcademicInputs(base, back) {
         const pendingView = screen("Academic input verification", "STUDENT ACADEMIC RECORDS");
-        pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
-        const data = await post(`${base}academic-work/verify/`, {});
+        pendingView.append(node("p", { role: "status", class: "form-text" }, ui.academicWorkLabels.loading));
+        let data;
+        try {
+            data = await post(`${base}academic-work/verify/`, {});
+        } catch (error) {
+            if (!pendingView.isConnected) return;
+            academicReadRecovery(pendingView, () => verifyAcademicInputs(base, back), back, ui.academicWorkLabels.back_work);
+            throw error;
+        }
         if (!pendingView.isConnected) return;
         const body = screen("Academic input verification", "STUDENT ACADEMIC RECORDS");
         const limited = data.status === "limited";
@@ -4573,8 +4586,16 @@ window.createWorkspaceDegreeAudit = function (ui) {
     }
     async function academicWork(base, back, after = null, stack = [], matching = false) {
         const pendingView = screen(matching ? "Requirement matches" : "Academic work", "STUDENT ACADEMIC RECORDS");
-        pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
-        const data = await post(`${base}academic-work/${matching ? "matches/" : ""}`, after ? { after } : {});
+        pendingView.append(node("p", { role: "status", class: "form-text" }, ui.academicWorkLabels.loading));
+        let data;
+        try {
+            data = await post(`${base}academic-work/${matching ? "matches/" : ""}`, after ? { after } : {});
+        } catch (error) {
+            if (!pendingView.isConnected) return;
+            academicReadRecovery(pendingView, () => academicWork(base, back, after, stack, matching), back,
+                ui.academicWorkLabels.back_requirements);
+            throw error;
+        }
         if (!pendingView.isConnected) return;
         const body = screen(matching ? "Requirement matches" : "Academic work", "STUDENT ACADEMIC RECORDS");
         body.append(

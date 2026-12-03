@@ -4,7 +4,10 @@ window.createSectionWaitlist = function (ui) {
     const { node, request, table } = ui;
     const portal = !!ui.portal;
     const configNode = document.getElementById("workspace-config") || document.getElementById("campus-config");
-    const creditLabels = configNode ? JSON.parse(configNode.textContent).credit_policy_labels || {} : {};
+    const config = configNode ? JSON.parse(configNode.textContent) : {};
+    const creditLabels = config.credit_policy_labels || {};
+    const t = config.waitlist_labels;
+    const attempts = new WeakMap();
     const creditLabel = (key, fallback) => creditLabels[key] || fallback;
     const render = (body, ...content) => body.replaceChildren(...content.filter(item => item != null));
     const bypassText = (key, fallback) => ui.bypassLabels?.[key] || fallback;
@@ -29,16 +32,19 @@ window.createSectionWaitlist = function (ui) {
               );
     const notice = (text) =>
         node("p", { role: "status", class: portal ? "campus-notice" : "alert alert-info" }, text);
+    function denied(body, error) {
+        if (![401, 403, 404].includes(error.status) || !body.isConnected) return false;
+        const message = notice(t.denied);
+        message.setAttribute('tabindex', '-1');
+        render(body, message);
+        message.focus();
+        return true;
+    }
     async function send(body, ...args) {
         try {
             return await request(...args);
         } catch (error) {
-            if (error.status === 403 && body.isConnected)
-                render(body,
-                    notice(
-                        "Access to this waitlist changed. Reopen the task after checking your access.",
-                    ),
-                );
+            denied(body, error);
             throw error;
         }
     }
@@ -196,7 +202,7 @@ window.createSectionWaitlist = function (ui) {
             }, submit);
         });
     }
-    async function place(student, section, back, owner = false) {
+    async function place(student, section, back, owner = false, draftCredits = null) {
         const body = open("Waitlist options");
         body.append(notice("Checking your waitlist request…"));
         const base = owner
@@ -215,7 +221,7 @@ window.createSectionWaitlist = function (ui) {
                     : `${result.policy.enabled ? "Waitlisting is allowed for this section." : "New waitlist requests are disabled for this section."} ${result.waiting_count} requests are waiting.`,
             ),
         );
-        const credit = !result.entry_id ? window.createRegistrationCreditInput(ui, result, null, () => {}) : null;
+        const credit = !result.entry_id ? window.createRegistrationCreditInput(ui, result, draftCredits, () => {}) : null;
         if (credit) body.append(credit.card);
         if (result.entry_id && result.credits_milli != null) body.append(node('p', {},
             `${result.credits_milli / 1000} ${creditLabel('student_choice', 'Academic credits for this registration')}`));
@@ -242,18 +248,11 @@ window.createSectionWaitlist = function (ui) {
             body.append(
                 action(
                     "Join section waitlist",
-                    () =>
-                        change(
-                            body,
-                            base,
-                            student,
-                            "requested",
-                            () => place(student, section, back, owner),
-                            owner,
-                            null,
-                            null,
-                            credit?.read() ?? null,
-                        ),
+                    () => {
+                        const chosen = credit?.read() ?? null;
+                        return change(body, base, student, "requested",
+                            () => place(student, section, back, owner, chosen), owner, null, null, chosen);
+                    },
                     true,
                 ),
             );
@@ -299,64 +298,73 @@ window.createSectionWaitlist = function (ui) {
         reason = null,
         entry = null,
         creditsMilli = null,
+        reopen = null,
     ) {
-        const review = await send(body, `${base}review/`, "POST", {
-            student_id: student,
-            action: actionName,
-            entry_id: entry,
-            credits_milli: creditsMilli,
-            ...(reason ? { reason } : {}),
-        });
-        if (!body.isConnected) return;
+        body.querySelector(':scope > [data-waitlist-review-recovery]')?.remove();
+        const pending = notice(t.loading_review);
+        const progress = node('div', { 'data-waitlist-review-recovery': '' }, pending);
+        const attempt = (attempts.get(body) || 0) + 1;
+        attempts.set(body, attempt);
+        body.append(progress);
+        const valid = anchor => body.isConnected && body.contains(anchor) && attempts.get(body) === attempt;
+        let review;
+        try {
+            review = await request(`${base}review/`, "POST", {
+                student_id: student, action: actionName, entry_id: entry, credits_milli: creditsMilli,
+                ...(reason ? { reason } : {}),
+            });
+        } catch (failure) {
+            if (!valid(pending) || denied(body, failure)) return;
+            pending.textContent = t.review_failed;
+            pending.setAttribute('tabindex', '-1');
+            progress.append(action(t.refresh, () => reopen ? reopen(reason) : back()));
+            pending.focus();
+            return;
+        }
+        if (!valid(pending)) return;
+        const reviewedReason = review.reason ?? reason;
+        const reviewedCredits = review.credits_milli ?? creditsMilli;
         const error = node("div", {
-            role: "alert",
-            class: portal ? "campus-notice" : "text-danger",
+            role: "alert", tabindex: -1, class: portal ? "campus-notice" : "text-danger",
         });
+        let busy = false;
+        const accept = action("Confirm waitlist change", async () => {
+            if (busy || !valid(error)) return;
+            busy = accept.disabled = true;
+            try {
+                await request(`${base}confirm/`, "POST", {
+                    ...review, student_id: student, credits_milli: reviewedCredits,
+                });
+                if (!valid(error)) return;
+                const completed = notice("Waitlist change recorded.");
+                completed.setAttribute('tabindex', '-1');
+                render(body, completed, action("View current waitlist", back));
+                completed.focus();
+            } catch (failure) {
+                if (!valid(error) || denied(body, failure)) return;
+                if ([409, 422].includes(failure.status)) {
+                    accept.remove();
+                    error.replaceChildren(node('p', {}, t.stale),
+                        action(t.refresh, () => reopen ? reopen(reviewedReason) : back()));
+                } else {
+                    error.replaceChildren(node('p', {}, t.uncertain));
+                }
+                error.focus();
+            } finally {
+                busy = accept.disabled = false;
+            }
+        }, true);
         render(body,
-            node(
-                "h3",
-                {},
-                actionName === "requested"
-                    ? "Review waitlist request"
-                    : actionName === "removed"
-                      ? "Review waitlist removal"
-                      : "Review waitlist withdrawal",
-            ),
+            node("h3", {}, actionName === "requested" ? "Review waitlist request"
+                : actionName === "removed" ? "Review waitlist removal" : "Review waitlist withdrawal"),
             explanation(),
-            node(
-                "p",
-                {},
-                actionName === "requested"
-                    ? "Your place will be assigned when confirmation is accepted. A browser click or this preview does not reserve a place."
-                    : "This closes the selected waiting request and preserves its history.",
-            ),
-            reason ? node("p", {}, reason) : null,
-            creditsMilli === null ? null : node("p", {},
-                `${creditLabel("student_choice", "Academic credits for this registration")}: ${creditsMilli / 1000}`),
-            error,
-            action(
-                "Confirm waitlist change",
-                async () => {
-                    try {
-                        await send(body, `${base}confirm/`, "POST", {
-                            ...review,
-                            student_id: student,
-                            credits_milli: creditsMilli,
-                        });
-                        if (!body.isConnected) return;
-                        render(body,
-                            notice("Waitlist change recorded."),
-                            action("View current waitlist", back),
-                        );
-                    } catch (e) {
-                        if (!body.isConnected) return;
-                        error.textContent = e.message;
-                        error.append(action("Refresh and review again", back));
-                    }
-                },
-                true,
-            ),
-            action("Back to waitlist", back),
+            node("p", {}, actionName === "requested"
+                ? "Your place will be assigned when confirmation is accepted. A browser click or this preview does not reserve a place."
+                : "This closes the selected waiting request and preserves its history."),
+            reviewedReason ? node("p", {}, reviewedReason) : null,
+            reviewedCredits === null ? null : node("p", {},
+                `${creditLabel("student_choice", "Academic credits for this registration")}: ${reviewedCredits / 1000}`),
+            error, accept, action("Back to waitlist", back),
         );
     }
     async function staff(section, back, after = 0, previous = []) {
@@ -633,13 +641,14 @@ window.createSectionWaitlist = function (ui) {
         edit();
     }
 
-    function remove(body, section, item, back) {
+    function remove(body, section, item, back, draft = '') {
         const reason = node("textarea", {
             id: "waitlist-removal-reason",
             class: "form-control",
             required: true,
             maxlength: 1000,
         });
+        reason.value = draft;
         const form = node(
             "form",
             { class: "record-form", "aria-label": "Remove waitlist request" },
@@ -661,20 +670,29 @@ window.createSectionWaitlist = function (ui) {
             form,
             action("Back to queue", back),
         );
+        reason.focus();
+        let busy = false;
         form.addEventListener("submit", (event) => {
             event.preventDefault();
+            if (busy || !form.reportValidity()) return;
+            busy = reason.readOnly = true;
             ui.task(
-                () =>
-                    change(
-                        body,
-                        `/sis/sections/${section.id}/waitlist/`,
-                        item.student_id,
-                        "removed",
-                        back,
-                        false,
-                        reason.value,
-                        item.entry_id,
-                    ),
+                async () => {
+                    try {
+                        await change(
+                            body,
+                            `/sis/sections/${section.id}/waitlist/`,
+                            item.student_id,
+                            "removed",
+                            back,
+                            false,
+                            reason.value,
+                            item.entry_id,
+                            null,
+                            retained => remove(body, section, item, back, retained),
+                        );
+                    } finally { busy = reason.readOnly = false; }
+                },
                 submit,
             );
         });

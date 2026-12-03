@@ -21,6 +21,9 @@ $objectmap['phpmig.adapter'] = function ($c) {
     return new DatabaseMigrationAdapter(connection: $c['connection'], tableName: 'migration');
 };
 
+$objectmap[\Domain\Communications\Service\MessageCipher::class] = fn () =>
+    Codefy::$PHP->make(\Domain\Communications\Service\MessageCipher::class);
+
 $objectmap['sis.history_codec'] = fn () => Codefy::$PHP->make(\Infrastructure\EventSourcing\ProtectedEventCodec::class);
 
 $objectmap['phpmig.migrations_path'] = database_path(path: 'migrations');

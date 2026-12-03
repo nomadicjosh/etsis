@@ -56,6 +56,28 @@ final class AccountSignInTest extends TestCase
         $config->method('string')->willReturn('token');
         return new PdoAuthUserRespository($f->sis->connection, $config);
     }
+    public function testPortalPasswordLoginAcceptsEmailAndRejectsTheInternalUsername(): void
+    {
+        $f = new PersonManagementFixture();
+        $person = $f->person();
+        $user = $f->sis->sql->one('users', ['user_id' => $person->ownerUserId->value]);
+        $auth = $this->auth($f);
+        self::assertNotNull($auth->authenticate($user['email'], PersonManagementFixture::PASSWORD));
+        $enteredEmail = ' ' . strtoupper($user['email']) . ' ';
+        self::assertNotNull($auth->authenticate($enteredEmail, PersonManagementFixture::PASSWORD));
+        self::assertNull($auth->authenticate($user['username'], PersonManagementFixture::PASSWORD));
+    }
+
+    public function testAmbiguousCaseVariantEmailRowsCannotSelectAnAccountForPasswordLogin(): void
+    {
+        $f = new PersonManagementFixture();
+        $first = $f->person();
+        $second = $f->person();
+        $email = $f->sis->sql->one('users', ['user_id' => $first->ownerUserId->value])['email'];
+        $f->sis->sql->update('users', ['email' => strtoupper($email)], ['user_id' => $second->ownerUserId->value]);
+        self::assertNull($this->auth($f)->authenticate($email, PersonManagementFixture::PASSWORD));
+    }
+
     public function testDisableAndEnableRetainIdentityAndHistoryAndNeverReviveEarlierSessions(): void
     {
         $f = new PersonManagementFixture();
@@ -69,11 +91,12 @@ final class AccountSignInTest extends TestCase
         self::assertNotNull($auth->authenticate($before['email'], PersonManagementFixture::PASSWORD));
         self::assertNotFalse($auth->find($before['token']));
         $authority = new LoginSessionAuthority(
-            new SqlLoginSessionRepository($s->sql),
+            new SqlLoginSessionRepository($s->sql, $s->dropCipher),
             new SqlLoginAccountStateReader($s->sql),
             $s->access,
             $s->transactions,
-            $s->clock
+            $s->clock,
+            $this->createStub(\Domain\User\Service\InstitutionalSessionValidator::class),
         );
         $admin = $s->access->actor;
         $s->access->actor = $p->ownerUserId;

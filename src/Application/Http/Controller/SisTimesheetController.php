@@ -33,7 +33,7 @@ final readonly class SisTimesheetController
         $entry = $this->service->submit($f->id('employee_id'), new TimeSlot(
             $f->instant('starts_at'),
             $f->instant('ends_at')
-        ), $f->optionalId('position_id'), $f->optionalInteger('position_version'));
+        ), $f->id('operation_id'), $f->optionalId('position_id'), $f->optionalInteger('position_version'));
 
         return new JsonResponse(['id' => $entry->id->value, 'status' => $entry->status], 201);
     }
@@ -52,9 +52,14 @@ final readonly class SisTimesheetController
         $f = FormInput::from($request);
         $body = $request->getParsedBody();
         $reason = is_array($body) && isset($body['exception_reason']) && $body['exception_reason'] !== ''
-            ? $f->bodyText('exception_reason') : null;
-        $this->service->decide(new EntityId($id), $f->requiredBoolean('approve'), $f->integer('version'),
-            $f->optionalText('review_revision', 64), $reason);
+        ? $f->bodyText('exception_reason') : null;
+        $this->service->decide(
+            new EntityId($id),
+            $f->requiredBoolean('approve'),
+            $f->integer('version'),
+            $f->optionalText('review_revision', 64),
+            $reason
+        );
 
         return new JsonResponse(['status' => 'decided']);
     }

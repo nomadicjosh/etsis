@@ -31,7 +31,7 @@ async function accessible(page) {
 async function fixture(page, options = {}) {
     if (options.historical) options.accounts = true;
     const calls = [], errors = []; let definition = null, version = 0, name = '', operation = 1;
-    const fields = options.curriculum ? {
+    const fields = options.dataset ? structuredClone(options.dataset.fields) : options.curriculum ? {
         student_id: { label: 'Student reference', type: 'string', relation: 'student' },
         pursuit_id: { label: 'Program pursuit reference', type: 'string', relation: 'component' },
         institutional_id: { label: 'Institutional ID', type: 'string', relation: 'identity' },
@@ -162,7 +162,7 @@ async function fixture(page, options = {}) {
     if (options.numericOperands) fields.numeric_course_credits = { label: 'Fictional course credits', type: 'double', relation: 'course' };
     for (const field of Object.values(fields)) field.constant_calculation =
         ['integer', 'double'].includes(field.type) && !['account', 'balance', 'entry'].includes(field.relation);
-    const dataset = options.curriculum ? {
+    const dataset = options.dataset ? { ...structuredClone(options.dataset), fields } : options.curriculum ? {
         id: options.curriculum === 'catalog' ? 'catalog_components' : 'selected_components',
         label: options.curriculum === 'catalog' ? 'Current curriculum components' : 'Selected student curriculum',
         description: 'One row per component; count distinct students within each group.', fields,
@@ -354,19 +354,24 @@ async function fixture(page, options = {}) {
         else if (path === '/sis/report-studio/save/') { definition = data.definition; name = data.name; version = data.version + 1; result = { id: data.report_id }; }
         else if (path.endsWith('/preview/') || path.endsWith('/run/')) {
             const query = data.definition || definition;
+            if (options.previewGate) await options.previewGate;
+            if (options.previewFailure) return route.fulfill({ status: options.previewFailure,
+                json: { error: options.previewFailure === 403 ? 'Access denied.' : 'Graduation reporting needs reconciliation before this report can run. No partial result was returned.' },
+                headers: { 'Cache-Control': 'private, no-store' } });
             const values = { tuition: 25, fees: 3, manual_charges: 2, unclassified_charges: 0, cutoff_utc: query.financial_as_of?.replace('T', ' ').replace('Z', ''), pursuit_id: id(92), component_row_id: id(93), component_code: 'ART', component_title: 'Retained <b>concentration</b>', component_kind: 'concentration', component_active: true, department_title: 'English <b>department</b>', school_title: 'Arts <college>', parent_major_code: 'ENG', academic_year_code: '2026-2027', pursuit_status: 'active', cohort_matches: true, checkin_id: id(95), due_on: '2026-11-25', followup_status: 'responded', attendance_id: id(94), held_on: '2026-11-21', attendance_status: 'absent', section_code: 'MATH.101.A', determined_on: '2026-11-21', classification_title: 'Full time', registered_credits: 6.25, determination_id: id(90), student_id: id(91), application_id: id(80), case_office:'Admissions <b>fictional</b>', case_work_status:'waiting', case_due_on:'2026-09-01', posting_payment_method: 'scholarship', posting_amount: 12.5, posting_type: 'payment', posting_reversed: false, posting_recorded_at: '2026-11-19 18:00:00', elapsed_minutes: 50.5, booking_title: 'Fictional seminar', starts_at: '2026-11-19 18:00:00', ends_at: '2026-11-19 19:00:00', room_code: 'SCI.101', room_name: 'Science laboratory', building_name: 'Science building', room_capacity: 30, booking_status: 'approved', account_id: id(15), term_code: '26/FA', currency: 'USD', balance: 12.34, charges: 30, payments: 20.66, refunds: 3, institutional_id: 'S-FICTIONAL', full_name: 'Alex Example', program_code: 'BS.CS',
                 entry_term: '26/FA', latest_term_code: options.never ? null : '27/SP',
                 latest_term_starts_on: options.never ? null : '2027-01-04', status: 'accepted', term_starts_on: '2027-01-04',
                 submitted_on: options.unknownSubmission ? null : '2026-08-10', submission_channel: 'form',
                 academic_credit_id: id(96), recorded_transfer_completed_on: '2026-06-12',
                 original_recorded_transfer_completed_on: '2026-05-01' };
-            const rows = options.curriculum || options.followups || options.attendance || options.load || options.postings || options.scheduling || options.students || options.applications || options.accounts ? [Object.fromEntries(query.columns.map((column, i) => [`c${i}`, column.date_bucket && values[column.field] != null
+            Object.assign(values, options.previewValues || {});
+            const rows = options.dataset || options.curriculum || options.followups || options.attendance || options.load || options.postings || options.scheduling || options.students || options.applications || options.accounts ? [Object.fromEntries(query.columns.map((column, i) => [`c${i}`, column.date_bucket && values[column.field] != null
                     ? String(values[column.field]).slice(0, { day: 10, month: 7, year: 4 }[column.date_bucket])
                     : (options.attendance || options.followups) && column.aggregate.startsWith('count') ? 1 : values[column.field] ?? null]))]
                 : data.offset ? [{ c0: 'CHEM.101.A', c1: '26/FA', c2: 5 }] : [{ c0: 'MATH.101.A', c1: '26/FA', c2: 8 }, { c0: 'ENG.101.A', c1: '26/FA', c2: 0 }];
             result = { conditional_columns: query.columns.filter(column => column.conditions).map(column => column.label), row_selection: selectionSummary(query), financial_as_of: query.financial_as_of || null, columns: query.columns.map(column => column.label), items: rows, offset: data.offset,
-                next_offset: options.curriculum || options.followups || options.attendance || options.load || options.postings || options.scheduling || options.students || options.applications || options.accounts || data.offset ? null : 50, limit: 50,
-                grouped: options.curriculum || options.followups || options.attendance || options.load || options.casework || options.postings || options.scheduling || options.accounts ? query.columns.some(column => column.aggregate !== 'none') : !options.students && !options.applications };
+                next_offset: options.dataset || options.curriculum || options.followups || options.attendance || options.load || options.postings || options.scheduling || options.students || options.applications || options.accounts || data.offset ? null : 50, limit: 50,
+                grouped: options.dataset || options.curriculum || options.followups || options.attendance || options.load || options.casework || options.postings || options.scheduling || options.accounts ? query.columns.some(column => column.aggregate !== 'none') : !options.students && !options.applications };
         } else if (path.endsWith('/export/')) { await route.fulfill({ body: 'Section,Term,Students\nMATH.101.A,26/FA,8\n', contentType: 'text/csv' }); return; }
         else if (/\/sis\/report-studio\/[^/]+\/$/.test(path)) result = { conditional_columns: definition.columns.filter(column => column.conditions).map(column => column.label), row_selection: selectionSummary(definition), id: path.split('/').at(-2), name, version, definition, student_actions: (options.attendance || options.followups) && !definition.columns.some(c => c.aggregate !== 'none') ? ['messaging'] : [], can_manage: !options.recipient };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
@@ -2239,5 +2244,95 @@ test('explicit missing-value controls remain unavailable on monetary columns', a
     await expect(page.getByRole('button', { name: 'Use fallback', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Blank matching value', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Calculation group', exact: true })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});
+
+
+const graduationDataset = {
+    id: 'graduation', label: 'Recorded graduation decisions',
+    description: 'One current recorded decision per program pursuit. Eligibility is not conferral. Credential fields describe only a current conferred credential; a closed pursuit alone proves no award. Student names and pursuit status are current labels.',
+    fields: {
+        pursuit_id: { label: 'Graduation pursuit reference', type: 'string', relation: 'graduation' },
+        status: { label: 'Recorded graduation status', type: 'string', relation: 'graduation', choices: {
+            reviewed_eligible: 'Reviewed eligible', reviewed_ineligible: 'Reviewed ineligible', conferred: 'Conferred', revoked: 'Revoked',
+        } },
+        credential_id: { label: 'Current credential reference', type: 'string', relation: 'graduation' },
+        awarded_on: { label: 'Current credential award date', type: 'date', relation: 'graduation' },
+        credential_title: { label: 'Current credential title', type: 'string', relation: 'graduation' },
+        honors: { label: 'Current credential honors', type: 'string', relation: 'graduation' },
+        program_code: { label: 'Retained credential program code', type: 'string', relation: 'graduation' },
+        term_code: { label: 'Retained credential term code', type: 'string', relation: 'graduation' },
+        student_id: { label: 'Student reference', type: 'string', relation: 'student' },
+        institutional_id: { label: 'Current institutional ID', type: 'string', relation: 'identity' },
+        full_name: { label: 'Current student full name', type: 'string', relation: 'person' },
+    },
+    relationships: {
+        student: { label: 'Student records', parent: 'graduation', many: false },
+        person: { label: 'Current student names', parent: 'student', many: false },
+        identity: { label: 'Institutional IDs', parent: 'person', many: false },
+    },
+};
+
+async function graduationReport(page, options = {}) {
+    const config = { dataset: graduationDataset, collapsedTemplates: true,
+        previewValues: { status: 'conferred', credential_id: id(97), awarded_on: '2026-11-21',
+            credential_title: 'Retained <script>credential</script>', honors: 'With distinction' }, ...options };
+    const f = await fixture(page, config);
+    await page.getByRole('button', { name: 'Start report: Recorded graduation decisions', exact: true }).click();
+    await page.getByLabel('Report name', { exact: true }).fill('Fictional credential review');
+    return { ...f, config };
+}
+
+test('recorded graduation source retains credential wording and selected fields through preview save and editing', async ({ page }) => {
+    const f = await graduationReport(page);
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    const query = f.calls.find(call => call.path.endsWith('/preview/')).data.definition;
+    expect(query.dataset).toBe('graduation');
+    expect(query.columns.map(column => column.field)).toEqual([
+        'institutional_id', 'full_name', 'status', 'awarded_on', 'credential_title', 'honors', 'program_code', 'term_code',
+    ]);
+    const results = page.getByRole('region', { name: 'Relational report results', exact: true });
+    await expect(results).toContainText('Retained <script>credential</script>');
+    await expect(results).toContainText('2026-11-21');
+    await expect(results.locator('script')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(page.getByLabel('Report name', { exact: true })).toHaveValue('Fictional credential review');
+    await expect(page.getByLabel('Column 5 label', { exact: true })).toHaveValue('Current credential title');
+    await page.setViewportSize({ width: 320, height: 900 });
+    await accessible(page);
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await accessible(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(f.calls.every(call => call.csrf === 'fictional-test-token')).toBe(true);
+    expect(f.errors).toEqual([]);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    await page.screenshot({ path: '/tmp/etsis-graduation-report-phone.png' });
+});
+
+for (const previewFailure of [422, 403]) test(`graduation report ${previewFailure} withholds results and preserves explicit recovery`, async ({ page }) => {
+    const f = await graduationReport(page, { previewFailure });
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(page.locator('.report-local-error')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Relational report results', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Report name', { exact: true })).toHaveValue('Fictional credential review');
+    expect(f.calls.some(call => call.path.endsWith('/save/'))).toBe(false);
+    f.config.previewFailure = null;
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Relational report results', exact: true })).toContainText('Retained <script>credential</script>');
+    expect(f.errors).toEqual([]);
+});
+
+test('closing a graduation report before preview returns discards its private response', async ({ page }) => {
+    let release;
+    const previewGate = new Promise(resolve => { release = resolve; });
+    const f = await graduationReport(page, { previewGate });
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect.poll(() => f.calls.some(call => call.path.endsWith('/preview/'))).toBe(true);
+    await page.getByRole('button', { name: 'Back to reports', exact: true }).click();
+    release();
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('dialog.report-studio')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Relational report results', exact: true })).toHaveCount(0);
     expect(f.errors).toEqual([]);
 });

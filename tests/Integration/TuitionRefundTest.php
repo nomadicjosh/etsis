@@ -15,7 +15,7 @@ final class TuitionRefundTest extends TestCase
     {
         require_once dirname(__DIR__) . "/Support/PaymentGatewayFixture.php";
     }
-    private function configured(): array
+    private function configured(array $options = []): array
     {
         $g = new PaymentGatewayFixture();
         $s = $g->sis;
@@ -50,13 +50,40 @@ final class TuitionRefundTest extends TestCase
                 "Assign fictional tuition.",
             );
         $s->tuition()->confirm($r["review_token"]);
+        if (($options["term_fee"] ?? 0) > 0) {
+            $db = $s->connection->queryBuilder();
+            $rules = new \Domain\Finance\Service\TermBillingService(
+                new \Infrastructure\Persistence\Repository\EventSourcedBillingRuleRepository(
+                    $s->sql,
+                    \EventStoreFixture::framework($db),
+                    $s->transactions,
+                    \EventStoreFixture::financialWriter($db),
+                ),
+                $s->access,
+                $s->transactions,
+                $s->audit,
+                $s->financialCommands(),
+            );
+            $rules->define(
+                EntityId::generate(),
+                $s->term,
+                null,
+                "Fictional flat term fee",
+                "fee",
+                new \Domain\Finance\ValueObject\Money($options["term_fee"], "USD"),
+                "Approve fictional flat term fee.",
+            );
+        }
         $r = $s->refunds()->reviewPolicy(
             null,
             0,
             [
                 "name" => "Fictional refund policy",
-                "periods" => [["through_day" => 20, "basis_points" => 5000]],
-                "sources" => ["term_tuition", "section_fee", "credit_fee"],
+                "periods" => [["through_day" => 20, "basis_points" => $options["basis_points"] ?? 5000]],
+                "sources" => array_merge(
+                    ["term_tuition", "section_fee", "credit_fee"],
+                    ($options["include_term_fee"] ?? false) ? ["term_fee"] : [],
+                ),
             ],
             "Approve fictional refund periods.",
         );
@@ -86,7 +113,8 @@ final class TuitionRefundTest extends TestCase
             array_map(
                 static fn(array $l): array => [
                     "key" => $l["key"],
-                    "minor" => $l["minor"],
+                    "minor" => $l["source"] === "term_fee"
+                        ? ($options["invoiced_term_fee"] ?? $l["minor"]) : $l["minor"],
                 ],
                 $detail["lines"],
             ),
@@ -115,6 +143,150 @@ final class TuitionRefundTest extends TestCase
             $schedule,
             $invoice,
         ];
+    }
+
+    public function testFlatTermFeeUsesDiscountedOriginalInvoiceCreditsAndOnlyApprovalPostsTheCredit(): void
+    {
+        [$g, $student, $a, , $bill, , , , $issued] = $this->configured([
+            "term_fee" => 2000,
+            "invoiced_term_fee" => 1001,
+            "include_term_fee" => true,
+        ]);
+        $s = $g->sis;
+        $invoiceId = new EntityId($issued["id"]);
+        $invoice = $s->tuition()->invoice($invoiceId);
+        $s->service->register($student->id, $s->section(fee: 0)->id, true);
+        $before = $s->sql->rows("sis_account_balances");
+        $providerCalls = $g->client->calls;
+        $id = new EntityId($this->withdraw($s, $student->id, $a->id)["tuition_refund"]["id"]);
+        $case = $s->refunds()->case($id);
+        $fee = array_find($case["lines"], static fn(array $l): bool => $l["name"] === "Fictional flat term fee");
+        self::assertNotNull($fee);
+        $retained = $s->tuitionLedger()->bill($bill)->state()["refunds"][$id->value];
+        self::assertSame(1001, array_find(
+            $retained["lines"],
+            static fn(array $l): bool => $l["source_id"] === $fee["source_id"],
+        )["original_minor"]);
+        self::assertSame(501, $fee["eligible_minor"]);
+        self::assertSame(251, $fee["minor"]);
+        self::assertSame($before, $s->sql->rows("sis_account_balances"));
+        $r = $this->reviewCredit($s, $id);
+        $accepted = $s->refunds()->confirm($r["review_token"]);
+        self::assertSame(47250, (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"]);
+        self::assertSame($invoice, $s->tuition()->invoice($invoiceId));
+        self::assertSame($accepted, $s->refunds()->confirm($r["review_token"]));
+        self::assertSame("approved", $s->refunds()->case($id)["status"]);
+        $period = new EntityId($s->studentLedger()->overview("USD")["periods"][0]["id"]);
+        self::assertTrue($s->studentLedger()->reconcile($period)["done"]);
+        self::assertSame($providerCalls, $g->client->calls);
+    }
+
+    public function testEarlierPolicyDoesNotRefundFlatTermFeesUnlessExplicitlyRepublished(): void
+    {
+        [$g, $student, $a] = $this->configured(["term_fee" => 2000]);
+        $s = $g->sis;
+        $id = new EntityId($this->withdraw($s, $student->id, $a->id)["tuition_refund"]["id"]);
+        self::assertSame(15500, array_sum(array_column($s->refunds()->case($id)["lines"], "minor")));
+        self::assertNull(array_find(
+            $s->refunds()->case($id)["lines"],
+            static fn(array $l): bool => $l["name"] === "Fictional flat term fee",
+        ));
+    }
+
+    public function testAcceptedTermFeeProposalRetainsItsPublicationAfterThePolicyExcludesTermFees(): void
+    {
+        [$g, $student, $a, , $bill, , $policy] = $this->configured([
+            "term_fee" => 2000, "include_term_fee" => true,
+        ]);
+        $s = $g->sis;
+        $id = new EntityId($this->withdraw($s, $student->id, $a->id)["tuition_refund"]["id"]);
+        $original = $s->tuitionLedger()->bill($bill)->state()["refunds"][$id->value];
+        $r = $s->refunds()->reviewPolicy($policy, 1, [
+            "name" => "Fictional later tuition-only policy",
+            "periods" => [["through_day" => 20, "basis_points" => 0]],
+            "sources" => ["term_tuition"],
+        ], "Exclude flat term fees from future withdrawals.");
+        $s->refunds()->confirm($r["review_token"]);
+        self::assertSame($original, $s->tuitionLedger()->bill($bill)->state()["refunds"][$id->value]);
+        $r = $this->reviewCredit($s, $id);
+        $s->refunds()->confirm($r["review_token"]);
+        self::assertSame(16000, $s->refunds()->case($id)["decision_minor"]);
+    }
+
+    public function testEarlierManualTermFeeCreditOffsetsOnceWithoutConsumingAnotherCourseShare(): void
+    {
+        [$g, $student, $a, $b, $bill, , , , $issued] = $this->configured([
+            "term_fee" => 2000, "include_term_fee" => true,
+        ]);
+        $s = $g->sis;
+        $account = $s->accounts->get(new \Domain\Finance\ValueObject\AccountId(
+            $s->tuition()->invoice(new EntityId($issued["id"]))["account_id"],
+        ));
+        $invoice = $s->tuitionLedger()->bill($bill)->state()["invoices"][$issued["id"]];
+        $line = array_find($invoice["lines"], static fn(array $l): bool => $l["source"] === "term_fee");
+        $source = \Domain\Tuition\ValueObject\InvoiceCharge::operation($issued["id"], $line);
+        $account->creditCharge(
+            $source,
+            EntityId::generate(),
+            new \Domain\Finance\ValueObject\Money(200, "USD"),
+            $s->access->actor,
+            \Domain\Finance\ValueObject\LedgerSchema::hash(["Fictional earlier term fee credit", $source->value]),
+        );
+        $s->saveAccount($account);
+        foreach ([$a, $b] as $i => $section) {
+            $id = new EntityId($this->withdraw($s, $student->id, $section->id)["tuition_refund"]["id"]);
+            $fee = array_find(
+                $s->tuitionLedger()->bill($bill)->state()["refunds"][$id->value]["lines"],
+                static fn(array $l): bool => $l["source_id"] === $source->value,
+            );
+            self::assertSame($i === 0 ? 200 : 0, $fee["offset_minor"]);
+            self::assertSame($i === 0 ? 300 : 500, $fee["minor"]);
+            $r = $this->reviewCredit($s, $id);
+            $s->refunds()->confirm($r["review_token"]);
+        }
+        self::assertSame(32000, (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"]);
+    }
+
+    public function testEarlyDropProposesSelectedFlatTermFeeButDoesNotRepeatReversedCourseFees(): void
+    {
+        [$g, $student, $a] = $this->configured(["term_fee" => 2000, "include_term_fee" => true]);
+        $s = $g->sis;
+        $s->clock->time = new \DateTimeImmutable("2026-08-10T12:00:00-07:00");
+        $id = new EntityId($this->withdraw($s, $student->id, $a->id)["tuition_refund"]["id"]);
+        $case = $s->refunds()->case($id);
+        self::assertSame([15000, 500], array_column($case["lines"], "minor"));
+        self::assertSame(63000, (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"]);
+        $r = $this->reviewCredit($s, $id);
+        $s->refunds()->confirm($r["review_token"]);
+        self::assertSame(47500, (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"]);
+    }
+
+    public function testFullPercentageRoundedTermFeeSharesCannotOvercreditTheOriginalCharge(): void
+    {
+        [$g, $student, $a, $b, $bill] = $this->configured([
+            "term_fee" => 1001, "include_term_fee" => true, "basis_points" => 10000,
+        ]);
+        $s = $g->sis;
+        $ids = [];
+        foreach ([$a, $b] as $section) {
+            $ids[] = new EntityId($this->withdraw($s, $student->id, $section->id)["tuition_refund"]["id"]);
+        }
+        $fees = array_map(static fn(EntityId $id): array => array_find(
+            $s->refunds()->case($id)["lines"],
+            static fn(array $l): bool => $l["name"] === "Fictional flat term fee",
+        ), $ids);
+        self::assertSame([501, 501], array_column($fees, "eligible_minor"));
+        self::assertSame([501, 500], array_column($fees, "minor"));
+        $retained = $s->tuitionLedger()->bill($bill)->state()["refunds"];
+        self::assertSame([0, 501], array_map(static fn(EntityId $id): int => array_find(
+            $retained[$id->value]["lines"],
+            static fn(array $l): bool => $l["name"] === "Fictional flat term fee",
+        )["reserved_minor"], $ids));
+        foreach (array_reverse($ids) as $id) {
+            $r = $this->reviewCredit($s, $id);
+            $s->refunds()->confirm($r["review_token"]);
+        }
+        self::assertSame(0, (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"]);
     }
     public function testWithdrawalCreatesPendingCreditAndOnlyFinanceAcceptancePostsOriginalChargeCredits(): void
     {
@@ -268,7 +440,7 @@ final class TuitionRefundTest extends TestCase
     }
     public function testMissingPeriodAndFailedAuditCannotPartiallyAcceptCredit(): void
     {
-        [$g, $student, $a] = $this->configured();
+        [$g, $student, $a] = $this->configured(["term_fee" => 2000, "include_term_fee" => true]);
         $s = $g->sis;
         $id = new EntityId(
             $this->withdraw($s, $student->id, $a->id)["tuition_refund"]["id"],
@@ -387,7 +559,7 @@ final class TuitionRefundTest extends TestCase
     }
     public function testOwnerReadsStayPrivateEvenForAnotherStaffOwnerAndNewReviewsExpire(): void
     {
-        [$g, $student, $a] = $this->configured();
+        [$g, $student, $a] = $this->configured(["term_fee" => 2000, "include_term_fee" => true]);
         $s = $g->sis;
         $id = new EntityId(
             $this->withdraw($s, $student->id, $a->id)["tuition_refund"]["id"],
@@ -452,7 +624,7 @@ final class TuitionRefundTest extends TestCase
     }
     public function testInvoicePolicySupersedesOldCourseCreditAndAnAuditFailureRollsBackWithdrawalAndProposal(): void
     {
-        [$g, $student, $a] = $this->configured();
+        [$g, $student, $a] = $this->configured(["term_fee" => 2000, "include_term_fee" => true]);
         $s = $g->sis;
         $s->publishDropPolicy(
             $s->term,
@@ -505,7 +677,9 @@ final class TuitionRefundTest extends TestCase
 
     public function testAccountChangesInvalidateNewCreditReviewsAndOriginalAcceptedRetrySurvivesExpiry(): void
     {
-        [$g, $student, $a, , , , , , $invoice] = $this->configured();
+        [$g, $student, $a, , , , , , $invoice] = $this->configured([
+            "term_fee" => 2000, "include_term_fee" => true,
+        ]);
         $s = $g->sis;
         $id = new EntityId(
             $this->withdraw($s, $student->id, $a->id)["tuition_refund"]["id"],

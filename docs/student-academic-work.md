@@ -4,6 +4,13 @@ Open **Students → the student → Student programs → Degree requirements →
 
 The screen loads only when opened, with up to 20 records per page. **Next page**, **Previous page** and **Refresh academic work** keep the review bounded. Each request rechecks the signed-in owner or `sis:student:read` authority and verifies that the program assignment belongs to this student. Catalog, transfer or degree-authoring permissions alone do not grant access. Closing a pursuit does not erase access to its student's retained academic work.
 
+If a page, match check or input verification fails, earlier private results are cleared and
+the error is announced. **Try academic read again** repeats that same read under current
+authorization; **Back to degree requirements** or **Back to academic work** returns through
+a fresh read. The loading message is removed on failure. Closing the task or opening another
+screen prevents a delayed failure from replacing the current screen. Retrying changes no
+academic facts or requirement assignments.
+
 ## Reading the records
 
 Each card shows retained course code/title, attempted and awarded credits, source type, current status and the retained grade definition when known. A grade's points and its credit-weighted quality points are different: a three-credit course with a grade worth 4 points has 12 quality points. The review displays both without imposing a maximum grade scale or calculating overall GPA.

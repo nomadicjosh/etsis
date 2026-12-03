@@ -363,6 +363,48 @@ final class AcademicPolicyEvaluatorTest extends TestCase
         self::assertNull($included->gpa);
     }
 
+    #[DataProvider('policies')]
+    public function testAnUngradedTransferWithNoEarnedQuantityIsUnknownRatherThanPending(
+        Credit $credit,
+        Gpa $gpa,
+        Transfer $transfer,
+    ): void {
+        $unknown = new PolicyAttempt(
+            self::id(11),
+            self::id(2),
+            'transfer',
+            'A',
+            3000,
+            0,
+            0,
+            false,
+        );
+        $policy = $this->policy($credit, $gpa, $transfer);
+        $result = $this->evaluate([$this->attempt(10), $unknown], $policy);
+        self::assertNull($result->earnedMilli);
+        self::assertNull($result->residentMinimumMilli);
+        self::assertSame([], $result->creditPools);
+        self::assertSame('grade_unknown', $result->dispositions[1]['credit']);
+        self::assertSame(
+            $transfer === Transfer::Exclude ? 'transfer_excluded' : 'grade_unknown',
+            $result->dispositions[1]['gpa']
+        );
+        if ($transfer === Transfer::Exclude) {
+            self::assertSame(4000, $result->gpa?->milli());
+        } else {
+            self::assertNull($result->gpa);
+            self::assertSame([], $result->gpaGroups);
+        }
+        $institutional = new AcademicPolicyEvaluator()->evaluate(
+            [$unknown, $this->attempt(10)],
+            $policy,
+            \Domain\DegreeAudit\ValueObject\AcademicGpaScope::Institutional,
+        );
+        self::assertSame(4000, $institutional->gpa?->milli());
+        self::assertNull($institutional->earnedMilli);
+        self::assertSame('grade_unknown', $institutional->dispositions[1]['credit']);
+    }
+
     public function testUnknownAndDifferentGradePublicationsAreNeverConverted(): void
     {
         foreach ([null, 999] as $scale) {

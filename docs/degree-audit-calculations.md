@@ -13,6 +13,16 @@ For each stable actual course identity:
 - Passing zero-credit completions retain their supporting work references without adding credits. An ungraded registration, failed award, removed early drop, void or late drop creates no earned credit.
 - Waivers and course-sharing settings do not change overall awards or GPA. They belong to requirement placement and do not create another earned record.
 
+Only institutional coursework with no recorded grade, retained grade definition, earned credit
+or quality points can be treated as awaiting a grade. An accepted or observed transfer is not
+a pending institutional registration. A transfer with no grade evidence stays `grade_unknown`,
+including when its recorded earned quantity and quality points are both zero. It therefore
+prevents a complete earned-credit/resident-credit total rather than disappearing from that total.
+The same distinction applies to paged named-course candidates and allocation. Independently
+known institutional cumulative GPA remains available; overall GPA follows its retained transfer
+inclusion policy. Voided awards, removed attempts and default withdrawal markers retain their
+separate treatment.
+
 Tied highest awards can have different institutional origins. The result therefore retains the alternative evidence and returns minimum/maximum institutional-origin credit bounds. For example, one institutional three-credit award tied with a three-credit transfer award produces three earned credits and an institutional-origin range of zero through three. It does not silently choose the institutional record to meet a residency minimum. These bounds are not a complete institutional residency policy; richer exclusions and final residency evaluation remain future integration work.
 
 ## GPA treatment

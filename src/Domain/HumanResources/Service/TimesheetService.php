@@ -14,6 +14,7 @@ use Domain\HumanResources\Repository\TimeRepository;
 use Domain\HumanResources\TimeEntry;
 use Domain\HumanResources\ValueObject\EmploymentFacts;
 use Domain\HumanResources\ValueObject\TimeReviewWeek;
+use Domain\HumanResources\ValueObject\TimeSubmission;
 use Domain\Person\Person;
 use Domain\Person\Repository\PersonProfileRepository;
 use Domain\Person\Service\ProfileLedger;
@@ -110,7 +111,7 @@ final readonly class TimesheetService
     {
         $actor = $this->access->authenticatedUserId();
         $profile = $this->employeeProfile($id);
-        $primary = $this->primaryPositions->summary($this->primaryPositions->inspect($id)['root']->designation());
+        $primary = $this->primaryPositions->summary($this->primaryPositions->inspect($id)['root']);
         $this->recheckEmployee($profile->employee, $actor);
         return $this->profileDetails($profile) + ['primary_position' => $primary];
     }
@@ -379,7 +380,7 @@ final readonly class TimesheetService
         );
         $this->recheckEmployee($profile->employee, $actor);
         $primary = $this->primaryPositions->summary(
-            $this->primaryPositions->inspect($employee)['root']->designation()
+            $this->primaryPositions->inspect($employee)['root']
         );
         $this->recheckEmployee($profile->employee, $actor);
         return $result + ["timezone" => $zone->getName(), "time_review" => $evidence->summary,
@@ -389,12 +390,19 @@ final readonly class TimesheetService
     public function submit(
         EntityId $employee,
         TimeSlot $work,
+        EntityId $operation,
         ?EntityId $positionId = null,
         ?int $positionVersion = null,
     ): TimeEntry {
-        $this->access->authenticatedUserId();
-        $person = $this->admissions->person($this->repository->employeePerson($employee));
-        $actor = $this->access->requireOwnerOrPermission($person->ownerUserId, "sis:hr:manage");
+        $actor = $this->access->authenticatedUserId();
+        $initial = $this->repository->employee($employee);
+        $person = $this->authorizeRead($initial, $actor);
+        if ($work->startsAt->format('u') !== '000000' || $work->endsAt->format('u') !== '000000') {
+            throw new ValidationException([
+                ['field' => 'starts_at', 'message' => 'Enter work times to whole seconds.'],
+            ]);
+        }
+        $intent = TimeSubmission::intent($employee, $work, $positionId, $positionVersion);
         return $this->transactions->run(function () use (
             $employee,
             $work,
@@ -402,17 +410,42 @@ final readonly class TimesheetService
             $positionId,
             $positionVersion,
             $person,
+            $operation,
+            $intent,
+            $initial,
         ): TimeEntry {
             $this->roles->lock();
             $this->peopleRows->lock($person->id);
             $this->repository->lockEmployee($employee);
-            $person = $this->admissions->person($this->repository->employeePerson($employee));
-            $this->access->requireOwnerOrPermission($person->ownerUserId, "sis:hr:manage");
-            $this->employeeProfile($employee);
+            $profile = $this->employeeProfile($employee);
+            if ($profile->employee->personId->value !== $initial->personId->value) {
+                throw new AccessDeniedException();
+            }
+            $this->recheckEmployee($profile->employee, $actor);
+            $receipt = $this->repository->submission($operation);
+            if ($receipt !== null) {
+                if (
+                    $receipt->actor->value !== $actor->value || !hash_equals($receipt->intent, $intent)
+                    || $receipt->entry->employeeId->value !== $employee->value
+                ) {
+                    throw new ConcurrentModificationException('This operation already submitted different work.');
+                }
+                $current = $this->repository->get($operation);
+                $decision = $this->timeDecisions->inspect($current);
+                if (
+                    ($current->status === 'pending' && ($current->version !== 0 || $current->approvedBy !== null))
+                    || ($current->status !== 'pending' && ($current->version !== 1 || $decision === null))
+                ) {
+                    throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+                }
+                $this->recheckEmployee($profile->employee, $actor);
+                return $receipt->entry;
+            }
+            $this->repository->employeePerson($employee);
             new TimeEntry(EntityId::generate(), $employee, $work);
             $position = $this->positions->select($employee, $work, $positionId, $positionVersion);
             $entry = new TimeEntry(
-                EntityId::generate(),
+                $operation,
                 $employee,
                 $work,
                 positionId: $position?->id,
@@ -425,9 +458,32 @@ final readonly class TimesheetService
                 $entry->work->endsAt->modify("-1 microsecond")->setTimezone($zone)->format("Y-m-d"),
                 "starts_at",
             );
-            $this->repository->add($entry);
+            $this->repository->add($entry, new TimeSubmission($actor, $intent, $entry));
             $this->audit->record($actor, "timesheet.submitted", $entry->id);
-            $this->authorizeRead($this->repository->employee($employee), $actor);
+            $this->recheckEmployee($profile->employee, $actor);
+            $fresh = $this->positions->select($employee, $work, $positionId, $positionVersion);
+            if ($fresh?->id->value !== $entry->positionId?->value || $fresh?->version !== $entry->positionVersion) {
+                throw new ConcurrentModificationException('The worked position changed. Refresh work positions.');
+            }
+            $this->employmentDates->requireCoverage(
+                $employee,
+                $entry->work->startsAt->setTimezone($zone)->format('Y-m-d'),
+                $entry->work->endsAt->modify('-1 microsecond')->setTimezone($zone)->format('Y-m-d'),
+                'starts_at',
+            );
+            $receipt = $this->repository->submission($operation)
+                ?? throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+            $current = $this->repository->get($operation);
+            if (
+                $receipt->actor->value !== $actor->value || !hash_equals($receipt->intent, $intent)
+                || $current->status !== 'pending' || $current->version !== 0 || $current->approvedBy !== null
+                || $this->clock->now()->getTimezone()->getName() !== $zone->getName()
+            ) {
+                throw new ConcurrentModificationException('The submitted time changed before completion.');
+            }
+            $receipt->verify($entry);
+            $this->timeDecisions->inspect($current);
+            $this->recheckEmployee($profile->employee, $actor);
             return $entry;
         });
     }

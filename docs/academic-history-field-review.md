@@ -1,5 +1,16 @@
 # Legacy academic data and historical field review
 
+[Reviewed institutional identity links](institutional-sign-in.md#review-an-existing-persons-provider-identity)
+now attach provider subjects to the existing canonical person/account, without interpreting staff,
+student, faculty or employment changes as a new identity. Genuine link/removal and attributed
+ownership decisions use the existing protected journal; no historical provider login, person,
+role or academic fact is inferred. Current enabled-account, genuine person/User history, exact
+subject/email/trust and audience checks protect the internal acceptance boundary. Live callback
+and session wiring are delivered. [Super-only reservation correction](institutional-sign-in.md#correct-a-wrong-person-reservation)
+retains original claims and records a separate verified decision plus matching removal atomically,
+without merging people, granting access or changing academic facts. Duplicate-person reconciliation and
+institutional qualification remain unfinished.
+
 [Annual Pell settings](pell-awards.md#institutional-setup) now retain genuine reasoned
 `pell_institution_settings` decisions in the same protected journal, independently for each supported year.
 The staff GUI replaces environment-variable configuration. Exact publication references remain frozen
@@ -86,7 +97,7 @@ Reviewed 2026-11-08 against the legacy documentation, migration definitions and 
 
 [Advising appointment scheduling](academic-advising.md#schedule-an-advising-appointment) now retains real scheduled instants, timezone, changes and operational attendance separately from completed check-ins. Existing current-pursuit/dated advisor facts authorize new times; private owner cancellation and staff resolution do not establish any academic fact. Held/no-show corrections retain the original operational outcome and reasoned later changes; owner calendars are separate from published classes and eligibility. Dated office-hour offers and owner self-booking now preserve original slot/source receipts in encrypted working records, independently of later closure or appointment changes. No earlier attendance, authoritative decision or notification is inferred during migration.
 
-[Applicant program/entry-term correction requests](admissions-workbench.md#applicant-program-and-entry-term-correction-requests) now provide encrypted operational follow-up without altering the application target or completing a formal checklist. Requests, replies and cancellation are working CRUD; independently authorized program/intake corrections still append genuine reasoned decisions through their existing protected writer. Account relinking isolates original private messages, original retries remain exact, and actual application/submission/academic history is unchanged by follow-up closure. The additive ULID request table introduces no second journal, report or inferred historical fact.
+[Applicant application correction requests](admissions-workbench.md#applicant-program-and-entry-term-correction-requests) provide encrypted operational follow-up for program, entry-term and verified submitted-answer concerns. Requests, replies and cancellation are working CRUD: they neither alter application facts nor complete a formal checklist. Independently authorized target corrections and actual answer resubmissions retain their existing protected writers. Answer follow-up does not reopen editing or pause decisions; the separate staff amendment request retains that policy boundary. Account relinking isolates original private messages, original retries remain exact, and actual application/submission/academic history is unchanged by follow-up closure. The existing ULID request table introduces no second journal, report or inferred historical fact.
 
 Course-group [sending-institution eligibility](degree-audit-builder.md#sending-institution-restrictions) now uses only the institution identity retained in the protected transfer-award decision or an explicitly accepted observation. Current equivalency joins never repair missing earlier source evidence. Working drafts validate reference labels; immutable publications retain their original source restrictions, selected student requirements remain explicit, and recorded progress reviews preserve their frozen basis. Known exclusions affect group placement only; unknown source evidence stops allocation without changing awarded credit/GPA. No schema, journal, report or fabricated historical fact was added.
 
@@ -338,7 +349,10 @@ now retain genuine signed claim/release amounts and original claim versions in t
 processor_journal_link stream. New existing_journal references pin the exact allocation; earlier
 exclusive facts and hashes remain unchanged. Every current active counterpart is verified against
 its protected settlement and routing header. Signed capacity is reproduced through every retained
-prefix, with no opposing-sign netting or inferred posting. Independent releases preserve other
+prefix. [Recorded opposing debit/credit lines](manual-processor-journals.md#opposing-recorded-debit-and-credit-lines)
+now supply separate capacity for each side; no gross amounts are inferred from a net-only posting.
+Even zero-net journals require every actual side to be allocated. Existing event fields and
+single-sided certification summaries stay unchanged. Independent releases preserve other
 claims and original money; source-bound head checks, expected versions, mandatory audit and final
 source fences remain atomic with settlement decisions. Whole-statement snapshots retain optional
 shared allocation version/hash and refuse incomplete journals; later releases/replacements require
@@ -606,3 +620,18 @@ The registered federal-exchange work queue is a restricted discovery view over t
 
 
 [Explicit COD schema provenance](federal-exchange.md#preserve-actual-cod-schema-versions) now retains the actual incoming 5.0d/5.0e protocol independently of a historical request. Direct responses require the submitted schema; qualified independent web observations may cross those versions. The typed protected domain-port response preserves the existing stored result shape, exact original receipts and unchanged original file/event bytes. Current staged metadata must agree with freshly validated/correlated XML before acceptance, with existing independent duties, mandatory audit and final source fences. No table, historical schema backfill, invented acceptance or money movement is added. Future-year funding, other incoming families and institutional/live qualification remain separate.
+
+## Independent CEU preservation during withdrawal reinstatement
+
+A tracked late withdrawal can now retain a continuous sequence of genuinely independent CEU decisions without discarding them when reinstating its unchanged ungraded academic attempt. The existing academic reinstatement event binds the real withdrawal/latest-CEU references, count and current award; replay verifies the actual prior sequence and rejects missing, forged or transplanted evidence. Zero and revocation keep distinct meanings. A later CEU decision cannot make an intervening grade/source correction eligible. Registrar review/history shows only the minimized count, quantity, completion date and offering reference. Actual CEU and reinstatement receipts, earlier documents, academic-credit quantities and financial postings remain separate. Expected versions, source-bound expiry and final audit/authority/source checks protect the atomic write. No schema, new event type, second journal or historical backfill is introduced. See [the connected workflow](registration-history.md#preserve-independently-completed-ceus-during-reinstatement).
+
+## Section publication and offering completion guards
+
+Publication, initial selection and prospective amendments now recheck current actor/authority, expiry, complete source, retained projection and committed head after required audit. Initial selection checks the seat-decision sequence so a registration followed by an early drop cannot disappear from completion checks; amendments retain their reviewed population/sequence boundary. Failed completion rolls back event, receipt, projection, audit and nested decisions without recreating removed attempts. Accepted original retries preserve their earlier result. Current fingerprints and contact comparisons ignore map-key order while preserving typed values, list order and absent/unknown distinctions. The configured database had no accepted selection hashes or enrollment references requiring conversion; all 21 event rows and its one publication row retained matching bounded preservation digests. No source fact, journal, schema or historical event was rewritten. Per-replay limits do not certify global archive completeness or larger-history recovery. See [the staff and storage boundaries](section-publication.md#verify-the-final-completion-context).
+
+
+[Current recorded graduation reporting](graduation-and-credentials.md#report-recorded-graduation-facts) now reads a curated, reconstructible `sis_graduation_report_index`. Actual accepted graduation decisions maintain it atomically with the existing case header and sole protected journal; current credential facts remain distinct from eligibility, program closure and prior revoked awards. Ordinary reports use indexed coverage/source checkpoints and existing independent duties, never raw protected inputs or replay. A bounded trusted-operator inspection and explicit apply can reconstruct only this reporting projection from complete authenticated genuine history, with canonical/current-header checks and no business/event backfill or external effects. Earlier unknown awards remain unknown; broader historical reporting, business-projection recovery and institutional disclosure acceptance remain open.
+
+## Future primary-position scheduling (2026-12-03)
+
+[Primary-position plans](human-resources.md#schedule-a-future-primary-position-change) are present, attributed scheduling/replacement/cancellation decisions in the existing protected `employment_primary_position` stream. Their intended future calendar date is separate from recording time. Earlier immediate events and projection shape are preserved. The encrypted projection retains the base selection and stream head; bounded genuine history reconstructs one pending plan and its actual active designation version. Reads resolve the due plan without writing an effective-date event or reconstructing unknown past facts. Time approval captures the designation actually observed then; earlier approvals do not change. Source-bound expiring review, current independent HR duties, canonical parent locks, expected versions, idempotent minimal original receipts and atomic event/projection/audit/final source checks apply. No migration, parallel journal, payroll/access write or broad historical query is introduced.

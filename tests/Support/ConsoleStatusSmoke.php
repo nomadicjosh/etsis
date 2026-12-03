@@ -81,6 +81,7 @@ try {
                 'check-internal-transfers',
                 'check-moodle-grades',
                 'check-student-ledger',
+                'check-student-directory-privacy',
                 'check-ledger-opening',
                 'check-tuition',
                 'check-tuition-refunds',
@@ -995,6 +996,11 @@ try {
             $kernel->bootstrap();
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/OpeningPositionBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-student-directory-privacy') {
+            $kernel->bootstrap();
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/StudentDirectoryPrivacyBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-student-ledger') {
             $kernel->bootstrap();

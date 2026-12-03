@@ -594,6 +594,15 @@ return static function (Psr7Router $router): void {
     $router
         ->map(["GET"], "/sis/students/{id}/record/", [SisStudentRecordController::class, "show"])
         ->name("sis.student.record");
+    $router->map(['GET'], '/sis/students/{id}/directory-privacy/', [
+        \Application\Http\Controller\SisStudentPrivacyController::class, 'show',
+    ])->name('sis.student.directory_privacy');
+    $receivedPrivacy = \Application\Http\Controller\ReceivedDirectoryPrivacyController::class;
+    $router->get('/sis/students/{id}/directory-privacy/received/', [$receivedPrivacy, 'context']);
+    foreach (['review', 'confirm'] as $action) {
+        $router->post('/sis/students/{id}/directory-privacy/received/' . $action . '/', [$receivedPrivacy, $action]);
+    }
+
     $router
         ->map(["POST"], "/sis/students/{id}/activity/review/", [
             \Application\Http\Controller\SisStudentActivityController::class,
@@ -1371,6 +1380,10 @@ return static function (Psr7Router $router): void {
         ->name('sis.employment.primary.confirm');
     $router->post('/sis/employees/{employee}/primary-position/history/', [$primary, 'history'])
         ->name('sis.employment.primary.history');
+    $router->post('/sis/employees/{employee}/primary-position/schedule/review/', [$primary, 'reviewSchedule'])
+        ->name('sis.employment.primary.schedule.review');
+    $router->post('/sis/employees/{employee}/primary-position/schedule/confirm/', [$primary, 'confirmSchedule'])
+        ->name('sis.employment.primary.schedule.confirm');
     $router->map(['POST'], '/sis/employees/{id}/work-positions/', [SisTimesheetController::class, 'workPositions'])
         ->name('sis.timesheet.work-positions');
     $router->map(['GET'], '/sis/employees/{employee}/employment-dates/', [$dates, 'get'])
@@ -1759,6 +1772,9 @@ return static function (Psr7Router $router): void {
     $router
         ->map(['POST'], '/sis/accounting/periods/{id}/reconcile/', [$accounting, 'reconcile'])
         ->name('sis.accounting.reconcile');
+    $ledgerReport = \Application\Http\Controller\SisGeneralLedgerReportController::class;
+    $router->post('/sis/accounting/report/summary/', [$ledgerReport, 'summary'])->name('sis.ledger.report.summary');
+    $router->post('/sis/accounting/report/detail/', [$ledgerReport, 'detail'])->name('sis.ledger.report.detail');
     $router->map(["POST"], "/sis/journals/", [SisLedgerController::class, "post"])->name("sis.ledger.post");
     $router
         ->map(["POST"], "/sis/journals/{id}/reverse/", [SisLedgerController::class, "reverse"])
@@ -1913,7 +1929,7 @@ return static function (Psr7Router $router): void {
     }
     $graduation = \Application\Http\Controller\SisGraduationController::class;
     $router->get('/sis/students/{student}/programs/{assignment}/graduation/', [$graduation, 'current']);
-    foreach (['history', 'review', 'confirm'] as $action) {
+    foreach (['history', 'evaluation', 'review', 'confirm'] as $action) {
         $router->post(
             '/sis/students/{student}/programs/{assignment}/graduation/' . $action . '/',
             [$graduation, $action]

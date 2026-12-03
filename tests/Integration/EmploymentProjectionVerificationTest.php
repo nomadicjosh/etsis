@@ -173,6 +173,7 @@ final class EmploymentProjectionVerificationTest extends TestCase
                     new \DateTimeImmutable("2026-08-11T09:00:00Z"),
                     new \DateTimeImmutable("2026-08-11T10:00:00Z"),
                 ),
+                EntityId::generate(),
             );
         self::assertSame(
             "observed_empty",

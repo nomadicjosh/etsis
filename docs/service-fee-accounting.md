@@ -56,6 +56,8 @@ Use actual statement amounts rather than estimated card percentages. Stripe expo
 
 The result opens its journal with return navigation to Accounting controls. Use the existing reviewed journal reversal when an expense entry needs to be reversed, preserving the original. A fee refund does not automatically reverse a processor expense; use the provider's actual statement and approved institutional process for any fee credit.
 
+If a confirmation reply is uncertain, keep the locked reviewed entries and choose **Retry the same accounting confirmation**. This retries the original operation, including a posting whose reply was lost. A stale or invalid review instead keeps the draft editable and requires **Review accounting change** again. Do not record the same actual expense under another reference to resolve a missing reply. Leaving the screen loses the in-memory confirmation. See [accounting confirmation recovery](student-ledger-accounting.md#recover-an-uncertain-accounting-confirmation).
+
 ## Periods, history and recovery
 
 The existing shared finance lock, expected versions, source checks, required audits and transactions govern these effects. A missing/closed accounting period blocks a new receipt/refund/recognition/expense posting atomically. A failed recognition does not partially accept an application or official request. Resolve the period boundary and retry the same action; preserve the application draft.

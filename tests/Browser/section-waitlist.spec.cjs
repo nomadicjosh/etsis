@@ -29,7 +29,7 @@ async function staffFixture(page, options = {}) {
     const calls = [],
         errors = [], waitlistPages = [], receipts = [];
     let policy = defaults(),
-        version = 0;
+        version = 0, reviews = 0;
     page.on("pageerror", (e) => errors.push(e.message));
     await page.route("**/sis/**", async (route) => {
         const path = new URL(route.request().url()).pathname;
@@ -95,16 +95,17 @@ async function staffFixture(page, options = {}) {
                 ],
                 next_after: 2,
             };
-        } else if (path.endsWith("/waitlist/review/"))
-            result = {
-                operation_id: operation,
-                action: data.action,
-                entry_id: data.entry_id,
-                revision: "a".repeat(64),
-                review_token: "fictional-removal-proof",
-                reason: data.reason,
-            };
-        else if (path.endsWith("/waitlist/confirm/")) result = { status: "recorded" };
+        } else if (path.endsWith("/waitlist/review/")) {
+            ++reviews;
+            if (options.reviewGate) await options.reviewGate;
+            if (options.reviewStatus) return route.fulfill({ status: options.reviewStatus, json: { error: 'Fictional review failure.' } });
+            result = { operation_id: id(700 + reviews), action: data.action, entry_id: data.entry_id,
+                revision: "a".repeat(64), review_token: `fictional-removal-proof-${reviews}`, reason: data.reason?.trim() };
+        } else if (path.endsWith("/waitlist/confirm/")) {
+            if (options.confirmGate) await options.confirmGate;
+            if (options.confirmStatus) return route.fulfill({ status: options.confirmStatus, json: { error: 'Fictional confirmation failure.' } });
+            result = { status: "recorded" };
+        }
         await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
     });
     await page.goto(options.path || "/admin/");
@@ -161,12 +162,12 @@ test("staff queue removal reviews the selected accepted request and keeps curren
     expect(calls.at(-1).data.reason).toBe("Fictional registrar review.");
     expect(errors).toEqual([]);
 });
-async function ownerFixture(page, variable = false) {
+async function ownerFixture(page, variable = false, options = {}) {
     const calls = [],
         errors = [];
     let active = false,
         seats = 0,
-        completed = false;
+        completed = false, reviews = 0;
     page.on("pageerror", (e) => errors.push(e.message));
     const course = {
         id: section,
@@ -235,15 +236,15 @@ async function ownerFixture(page, variable = false) {
                     : [],
                 next_after: null,
             };
-        else if (path.includes("/waitlists/") && path.endsWith("/review/"))
-            result = {
-                operation_id: operation,
-                entry_id: data.entry_id || entry,
-                action: data.action,
-                revision: "a".repeat(64),
-                review_token: "fictional-owner-proof",
-            };
-        else if (path.includes("/waitlists/") && path.endsWith("/confirm/")) {
+        else if (path.includes("/waitlists/") && path.endsWith("/review/")) {
+            ++reviews;
+            if (options.reviewGate) await options.reviewGate;
+            if (options.reviewStatus) return route.fulfill({ status: options.reviewStatus, json: { error: 'Fictional owner review failure.' } });
+            result = { operation_id: id(700 + reviews), entry_id: data.entry_id || entry, action: data.action,
+                revision: "a".repeat(64), review_token: `fictional-owner-proof-${reviews}`, credits_milli: data.credits_milli };
+        } else if (path.includes("/waitlists/") && path.endsWith("/confirm/")) {
+            if (options.confirmGate) await options.confirmGate;
+            if (options.confirmStatus) return route.fulfill({ status: options.confirmStatus, json: { error: 'Fictional owner confirmation failure.' } });
             active = data.action === "requested";
             result = { status: "recorded" };
         } else if (path.includes("/waitlists/"))
@@ -552,5 +553,149 @@ test('student reviews an exact waitlist credit request before confirming', async
     await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
     const calls = f.calls.filter(call => call.path.endsWith('/review/') || call.path.endsWith('/confirm/'));
     expect(calls.map(call => call.data.credits_milli)).toEqual([2500, 2500]);
+    expect(f.errors).toEqual([]);
+});
+
+async function removalReview(page) {
+    await page.getByRole('button', { name: 'Section waitlist', exact: true }).click();
+    await page.getByRole('button', { name: 'Review removal', exact: true }).click();
+    await page.getByLabel('Reason for removing this request', { exact: true }).fill('  Fictional retained removal evidence.  ');
+    await page.getByRole('button', { name: 'Review waitlist removal', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm waitlist change', exact: true })).toBeVisible();
+}
+
+for (const status of [409, 422]) test(`stale removal ${status} requires a new review and retains the selected request and normalized reason`, async ({ page }) => {
+    const options = { confirmStatus: status };
+    const f = await staffFixture(page, options);
+    await removalReview(page);
+    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    const error = page.getByRole('alert').filter({ hasText: 'The waitlist review changed or expired.' });
+    await expect(error).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Confirm waitlist change', exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await accessible(page);
+    await page.getByRole('button', { name: 'Review waitlist change again', exact: true }).click();
+    await expect(page.getByLabel('Reason for removing this request', { exact: true })).toHaveValue('Fictional retained removal evidence.');
+    await expect(page.getByLabel('Reason for removing this request', { exact: true })).toBeFocused();
+    options.confirmStatus = null;
+    await page.getByRole('button', { name: 'Review waitlist removal', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Waitlist change recorded.');
+    const confirms = f.calls.filter(c => c.path.endsWith('/waitlist/confirm/'));
+    expect(confirms).toHaveLength(2);
+    expect(confirms[0].data.operation_id).not.toBe(confirms[1].data.operation_id);
+    expect(confirms.map(c => c.data.entry_id)).toEqual([entry, entry]);
+    expect(confirms.map(c => c.data.reason)).toEqual(Array(2).fill('Fictional retained removal evidence.'));
+    expect(f.errors).toEqual([]);
+});
+
+test('an uncertain removal reply retries the exact same accepted operation and proof', async ({ page }) => {
+    const options = { confirmStatus: 503 };
+    const f = await staffFixture(page, options);
+    await removalReview(page);
+    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'The outcome is not confirmed.' })).toBeFocused();
+    options.confirmStatus = null;
+    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Waitlist change recorded.');
+    const confirms = f.calls.filter(c => c.path.endsWith('/waitlist/confirm/'));
+    expect(confirms.map(c => c.data)).toEqual([confirms[0].data, confirms[0].data]);
+    expect(f.calls.filter(c => c.path.endsWith('/waitlist/review/'))).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+});
+
+for (const status of [401, 403, 404]) test(`denied removal ${status} clears private context through the current access boundary`, async ({ page }) => {
+    const f = await staffFixture(page, { confirmStatus: status });
+    await removalReview(page);
+    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    if (status === 401) {
+        await expect(page).toHaveURL(/\/login\/$/);
+        await expect(page.locator('body')).not.toContainText('Fictional retained removal evidence.');
+    } else {
+        await expect(page.getByRole('status').filter({ hasText: 'Access to this waitlist changed.' })).toBeFocused();
+        await expect(page.locator('#drawer-body')).not.toContainText('Fictional retained removal evidence.');
+    }
+    await expect(page.getByRole('button', { name: 'Confirm waitlist change', exact: true })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('a failed removal review retains editable evidence and a new review never submits a changed hidden reason', async ({ page }) => {
+    const options = { reviewStatus: 503 };
+    const f = await staffFixture(page, options);
+    await page.getByRole('button', { name: 'Section waitlist', exact: true }).click();
+    await page.getByRole('button', { name: 'Review removal', exact: true }).click();
+    const reason = page.getByLabel('Reason for removing this request', { exact: true });
+    await reason.fill('Fictional retained draft.');
+    await page.getByRole('button', { name: 'Review waitlist removal', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'The waitlist review could not be loaded.' })).toBeFocused();
+    await expect(reason).toBeEditable();
+    await expect(reason).toHaveValue('Fictional retained draft.');
+    await page.getByRole('button', { name: 'Review waitlist change again', exact: true }).click();
+    let release;
+    options.reviewStatus = null;
+    options.reviewGate = new Promise(resolve => { release = resolve; });
+    await page.getByRole('button', { name: 'Review waitlist removal', exact: true }).click();
+    await expect(reason).not.toBeEditable();
+    const settled = page.waitForResponse(response => response.url().endsWith('/waitlist/review/'));
+    release();
+    await settled;
+    await expect(page.getByRole('button', { name: 'Confirm waitlist change', exact: true })).toBeVisible();
+    await expect(page.locator('#drawer-body')).toContainText('Fictional retained draft.');
+    expect(f.errors).toEqual([]);
+});
+
+test('late removal confirmation failure cannot erase the queue after navigation', async ({ page }) => {
+    const options = { confirmStatus: 403 };
+    let release;
+    options.confirmGate = new Promise(resolve => { release = resolve; });
+    const f = await staffFixture(page, options);
+    await removalReview(page);
+    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    await expect.poll(() => f.calls.filter(c => c.path.endsWith('/waitlist/confirm/')).length).toBe(1);
+    await page.getByRole('button', { name: 'Back to waitlist', exact: true }).click();
+    const settled = page.waitForResponse(response => response.url().endsWith('/waitlist/confirm/'));
+    release();
+    await settled;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.getByRole('region', { name: 'Accepted waitlist order', exact: true })).toBeVisible();
+    await expect(page.getByText('Access to this waitlist changed.', { exact: false })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('owner stale joining preserves the exact selected credits for a fresh review', async ({ page }) => {
+    const options = { confirmStatus: 409 };
+    const f = await ownerFixture(page, true, options);
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Waitlist options', exact: true }).click();
+    await page.getByRole('button', { name: 'View waitlist options', exact: true }).click();
+    await page.locator('[data-credit-choice] input').fill('2.5');
+    await page.getByRole('button', { name: 'Join section waitlist', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm waitlist change', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review waitlist change again', exact: true }).click();
+    await expect(page.locator('[data-credit-choice] input')).toHaveValue('2.5');
+    options.confirmStatus = null;
+    await page.getByRole('button', { name: 'Join section waitlist', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    await expect(page.locator('#campus-dialog-body')).toContainText('Waitlist change recorded.');
+    const confirms = f.calls.filter(c => c.path.endsWith('/confirm/'));
+    expect(confirms.map(c => c.data.credits_milli)).toEqual([2500, 2500]);
+    expect(confirms[0].data.operation_id).not.toBe(confirms[1].data.operation_id);
+    expect(confirms.every(c => c.csrf === 'fictional-test-token')).toBe(true);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter(k => /waitlist/i.test(k)))).toEqual([]);
+    expect(f.errors).toEqual([]);
+});
+
+test('owner denied join review clears the selected private credits without a confirmation', async ({ page }) => {
+    const f = await ownerFixture(page, true, { reviewStatus: 404 });
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Waitlist options', exact: true }).click();
+    await page.getByRole('button', { name: 'View waitlist options', exact: true }).click();
+    await page.locator('[data-credit-choice] input').fill('2.5');
+    await page.getByRole('button', { name: 'Join section waitlist', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Access to this waitlist changed.' })).toBeFocused();
+    await expect(page.locator('[data-credit-choice] input')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Confirm waitlist change', exact: true })).toHaveCount(0);
     expect(f.errors).toEqual([]);
 });

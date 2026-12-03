@@ -5,7 +5,7 @@ const AxeBuilder = require('@axe-core/playwright').default;
 
 for (const [mode, status, heading] of [
     ['limited', 429, 'Please wait before trying again'],
-    ['busy', 503, 'Account creation is temporarily unavailable'],
+    ['busy', 503, 'Starting an application is temporarily unavailable'],
 ]) {
     test(`registration ${mode} response has accessible private recovery and phone reflow`, async ({ page }) => {
         const result = spawnSync(process.env.ETSIS_TEST_PHP, [
@@ -26,8 +26,8 @@ for (const [mode, status, heading] of [
         expect(Number(response.headers()['retry-after'])).toBeGreaterThan(0);
         expect(response.headers()['content-security-policy']).toContain("script-src 'none'");
         await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
-        const signIn = page.getByRole('link', { name: 'Sign in to your account', exact: true });
-        const back = page.getByRole('link', { name: 'Return to account creation', exact: true });
+        const signIn = page.getByRole('link', { name: 'Login', exact: true });
+        const back = page.getByRole('link', { name: 'Return to Apply', exact: true });
         await expect(signIn).toHaveAttribute('href', '/staff-access/');
         await expect(back).toHaveAttribute('href', '/register/');
         await page.keyboard.press('Tab');

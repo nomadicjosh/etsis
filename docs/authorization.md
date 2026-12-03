@@ -15,10 +15,11 @@ The legacy `20160916002812_initial_schema.php` seeds role IDs 8–12: Super Admi
 | `super` | Every Gate permission check, including future permissions. Only an actual holder of this protected role can assign or revoke it. |
 | `admin` | Explicit administration, website and SIS permission groups. No automatic access to future standalone permissions or access management. |
 | `faculty` | Dashboard, own profile and explicitly shared/owned report execution. Class access still requires the section's assigned faculty identity. |
-| `student` | Dashboard and own profile. Existing academic and account services authorize owned records. |
-| `parent` | Dashboard and own profile. No dependent records are exposed without a future relationship/consent policy. |
+| `student` | Portal only; own profile and owner-authorized academic/account services. |
+| `parent` | Portal only; own profile. Dependent records require a separate relationship/consent policy. |
 | `staff` | Dashboard and own profile. Office privileges are assigned explicitly through custom roles or direct grants. |
-| `user`, `manager` | Existing dashboard and own-profile baseline for compatibility. New accounts receive `user`. |
+| `user` | Portal only; own profile. New accounts receive this baseline. |
+| `manager` | Workspace and own profile; editor duties require their explicit permissions. |
 
 Legacy inquiry, raw SQL, FTP, impersonation, and broad staff screen permissions are not converted into unrestricted campus-wide management rights. This is intentional: modern owner and assigned-faculty policies remain in force. An institution can create a registrar, HR, bursar or other custom role and explicitly grant appropriate existing backend permissions.
 
@@ -27,6 +28,20 @@ All seed definitions have `is_system = 1`. Neither super administrators nor ordi
 `admin:access:manage` authorizes administration reads and writes. It is a separate permission, outside the `admin` permission group. Super users have it automatically; a super user may delegate it to other users or custom roles. Such delegated managers cannot promote themselves to `super`, remove another user's super role, or edit a super account through the existing profile editor. A super account's role must be revoked before account deletion, and the final super role assignment cannot be revoked.
 
 Normal role grants and direct user grants are additive. There are no implicit permission-name wildcards, explicit-deny rules, executable database rule classes, or role nesting. The protected `super` role is the sole unrestricted authority. Permissions such as `sis:student:read` are ordinary text values, bound as parameters. Colons do not require special database column syntax. Names accept 1–80 lowercase ASCII letters/digits, colons, underscores and hyphens, starting with a letter.
+
+## Workspace and portal audiences
+
+Accounts with only `parent`, `student` or `user` roles use the portal. Login landing and the **Staff workspace** link use the same current `admin:dashboard` decision. These roles keep `admin:profile` for owner account commands; that permission does not grant access to the backend profile page.
+
+Workspace entry requires an enabled account with the protected system `super` assignment or a non-portal role that actually grants `admin:dashboard`, directly or through its permission group. `staff`, `faculty`, `manager` and `admin` supply their seeded entry grants. An institution can explicitly grant this permission to a custom staff role. A direct account grant alone, a stale dashboard grant on a portal role, or an unrelated custom role combined with either cannot establish workspace entry. Other permissions remain additive, and individual staff tasks still check their own duties and record scope.
+
+A person can be both a student/parent and staff/faculty. Keep the same canonical person/account and assign the separate authorized role; the portal role does not cancel legitimate staff access. Removing the qualifying role takes effect on the next server check without ending legitimate portal access. Employment, student and instructor records alone do not grant workspace authority.
+
+`WorkspaceAccessMiddleware` runs after current session validation and request binding. It guards all `/admin/` pages and mutations, including `/admin/profile/`, plus `/sis/ui/` workspace endpoints. A signed-in portal-only reader is redirected to `/portal/student/`; workspace mutations and API requests are denied. Owner portal APIs and their shared self-service endpoints retain their existing ownership/CSRF checks. Private responses remain no-store and debug collectors stay suppressed.
+
+Migration `20261202000003_RemovePortalWorkspaceGrants.php` removes only the three direct dashboard relationships on the canonical portal roles under the existing access-state lock. It preserves all other assignments, profile authority, people and historical events. It is idempotent and refuses rollback that would restore these grants. Runtime SQL also enforces the audience before migration cleanup, including inherited and direct-account grant attempts.
+
+[Institutional SSO](institutional-sign-in.md) has its own staff audience and optional student eligibility. An SSO identity or a successful password login does not confer workspace access.
 
 ## Registrar duties and academic access
 
@@ -147,3 +162,15 @@ does not bypass this recipient scope. Existing content-management and publishing
 separate from ordinary reading and from role administration. The authoring lookup exposes
 bounded role labels without members or grants; private reader responses omit the selected-role
 definition. Role deletion or a new same-named role never broadens an earlier selection.
+
+## Institutional sign-in configuration
+
+[Institutional sign-in setup](institutional-sign-in.md#prepare-an-institutional-connection) requires current workspace entry and the independent protected `admin:sso:configure` duty. It is outside `admin` and access-management groups, with no automatic role/account grants. Super retains its existing universal authority; an access administrator may deliberately delegate this duty to an authorized staff account or role. Owning a profile, opting students into future provider login, or holding only a portal role cannot open this workspace setup. Settings reads and reviewed changes recheck enabled-account authority after required auditing and before returning.
+
+[Reviewed institutional identity links](institutional-sign-in.md#review-an-existing-persons-provider-identity) separately require `admin:sso:link`, current workspace entry, person management and the applicable own/other account-edit permission. A delegated operator cannot manage a protected super account. Configuration authority alone cannot link identities. Existing enabled staff accounts, or explicitly eligible owned student accounts, must be independently verified; neither email nor provider claims create a person or grant roles. Current selected-person reads and every review/confirm/retry recheck authority and protected sources. Removal retains the original subject ownership and decision history. Provider verification, revocable sessions and private browser initiation/callback/cancellation are delivered. These grant no workspace role. [Wrong-person reservation correction](institutional-sign-in.md#correct-a-wrong-person-reservation) additionally requires the current protected super role, both existing people and an exact evidence/reason/impact review. It atomically removes only a matching old link and corrects the reservation without granting the target a link or roles. Delegated linking authority cannot recover ownership. Duplicate-person reconciliation and institutional/provider/deployment qualification remain open.
+
+[Institutional session validation](institutional-sign-in.md#revocable-institutional-sis-sessions) requires a matching protected server record and current accepted identity/account/binding context on both cookie and integration-reference checks. Disabling a provider/account/student policy, unlinking or changing accepted source references closes provider sessions. These checks grant no role or workspace permission. Method downgrade or missing/corrupt metadata cannot fall back to ordinary password authority. Maintenance admission retains the current-super exception; normal password Login and owner logout CSRF remain independently protected.
+
+## Future primary-position scheduling
+
+Scheduling, replacing and cancelling a pending primary-position change require `sis:hr:manage` and `sis:hr:primary` together, the current signed-in actor and the existing canonical employee/Person protection. History still requires HR management and audit reading together. Owner reads expose only minimized current/pending designation context; owners receive no HR reasons, pay, review proofs or scheduling controls from ownership alone. New schedule review/confirmation routes inherit framework CSRF and private/no-store/debug suppression. Current duties, actor, employee/source versions and calendar date are rechecked within the locked audited transaction; accepted original retries require the same actor/instruction/proof and current authority. No role grant is inferred from a primary-position plan.

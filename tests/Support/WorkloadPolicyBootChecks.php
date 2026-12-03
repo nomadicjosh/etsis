@@ -71,12 +71,46 @@ if (
 $student = $sis->student($sis->user());
 $times = $sis->timesheetService();
 $employee = $times->addEmployee($student->personId, "Fictional instructor");
+$submission = [
+    'employee_id' => $employee->value,
+    'operation_id' => \Domain\Shared\ValueObject\EntityId::generate()->value,
+    'starts_at' => '2026-08-24T09:00:00Z',
+    'ends_at' => '2026-08-24T10:00:00Z',
+    'position_id' => null,
+    'position_version' => null,
+];
+$submitted = $teachingPost('/sis/timesheets/', $submission);
+if (
+    $submitted->getStatusCode() !== 201 || !str_contains($submitted->getHeaderLine('Cache-Control'), 'no-store')
+    || $submitted->hasHeader('phpdebugbar-id')
+) {
+    throw new RuntimeException('A genuine time submission lost its private HTTP boundary.');
+}
+$submittedBody = json_decode((string) $submitted->getBody(), true, flags: JSON_THROW_ON_ERROR);
+$submissionTables = ['sis_timesheets', 'sis_timesheet_positions', 'sis_audit', 'sis_history_events'];
+$originalSubmission = array_map($sis->sql->rows(...), $submissionTables);
+$retry = $teachingPost('/sis/timesheets/', $submission);
+$changed = $submission;
+$changed['ends_at'] = '2026-08-24T11:00:00Z';
+$missingOperation = $submission;
+unset($missingOperation['operation_id']);
+if (
+    $retry->getStatusCode() !== 201
+    || json_decode((string) $retry->getBody(), true, flags: JSON_THROW_ON_ERROR) !== $submittedBody
+    || $submittedBody['id'] !== $submission['operation_id']
+    || $teachingPost('/sis/timesheets/', $changed)->getStatusCode() !== 409
+    || $teachingPost('/sis/timesheets/', $missingOperation)->getStatusCode() !== 422
+    || array_map($sis->sql->rows(...), $submissionTables) !== $originalSubmission
+) {
+    throw new RuntimeException('Original time submission retries or required operation boundaries failed.');
+}
 $entry = $times->submit(
     $employee,
     new \Domain\Scheduling\TimeSlot(
         new \DateTimeImmutable("2026-08-10T09:00:00Z"),
         new \DateTimeImmutable("2026-08-10T11:00:00Z"),
     ),
+    \Domain\Shared\ValueObject\EntityId::generate(),
 );
 $sis->access->actor = $sis->user();
 $path = "/sis/timesheets/" . $entry->id->value;
@@ -149,6 +183,7 @@ $pending = $times->submit(
         new \DateTimeImmutable("2026-08-10T12:00:00Z"),
         new \DateTimeImmutable("2026-08-10T13:00:00Z"),
     ),
+    \Domain\Shared\ValueObject\EntityId::generate(),
 );
 $pendingPath = "/sis/timesheets/" . $pending->id->value;
 $blocked = $read($pendingPath . "/");

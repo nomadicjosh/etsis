@@ -271,6 +271,7 @@ final class GraduationFixture
             $s->graduationReader(),
             new \Infrastructure\Persistence\Repository\SqlGraduationRepository(
                 $s->sql,
+                $s->graduationReporting(),
             ),
             $f->r->history,
             DegreeProgressFixture::service(

@@ -315,6 +315,47 @@ final class DegreeProgressTest extends TestCase
         self::assertSame("transfer_excluded", $credit["cumulative_gpa"]);
         self::assertSame("included", $credit["overall_gpa"]);
     }
+
+    public function testEarlierUngradedTransferCannotDisappearAsPendingWorkFromMinimumsOrPlacement(): void
+    {
+        $f = $this->institution();
+        $this->work($f);
+        $s = $f->f->sis;
+        $course = new EntityId($f->f->groupDefinition['courses'][0]['course_id']);
+        $transfer = new TransferAwardFixture(
+            $s,
+            $f->f->catalog->fixture->cipher,
+            $f->student,
+            legacy: true,
+            course: $course,
+        );
+        // Explicit earlier facts without a recorded grade; never alter a protected award event.
+        $s->sql->update('sis_academic_credits', [
+            'grade_id' => null, 'completed_milli' => 0, 'grade_points_milli' => 0,
+        ], ['id' => $transfer->credit->value]);
+        $scope = $s->workPursuits()->review(
+            $f->student,
+            $transfer->credit,
+            $f->assignment,
+            'attribute',
+            'Attribute the explicitly ungraded earlier transfer to this pursuit.',
+        );
+        $s->workPursuits()->commit($f->student, $transfer->credit, $scope['review_token']);
+        $before = \EventStoreFixture::historyDigest($s->sql);
+        $result = $this->service($f)->preview($f->student, $f->assignment);
+        self::assertSame('review', $result['status']);
+        self::assertNull($result['minimums'][0]['actual_minimum_milli']);
+        self::assertSame('unknown', $result['minimums'][0]['status']);
+        self::assertSame(4000, $result['gpa']['cumulative']['milli']);
+        self::assertNull($result['gpa']['overall']['milli']);
+        self::assertSame('needs_review', $result['allocation']['outcome']);
+        self::assertContains('grade_unknown', $result['allocation']['issues']);
+        $records = array_column($result['records'], null, 'id');
+        self::assertSame('grade_unknown', $records[$transfer->credit->value]['credit']);
+        self::assertSame('grade_unknown', $records[$transfer->credit->value]['academic_state']);
+        self::assertSame(0, $result['work_summary']['awaiting_grade_count']);
+        self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
+    }
     public function testUnusedCompletedCourseStillContributesToTheIndependentEarnedTotal(): void
     {
         $f = $this->institution();
@@ -673,5 +714,4 @@ final class DegreeProgressTest extends TestCase
         self::assertSame($expected, $staff["allocation"]["groups"][0]["work_evaluation_context"]);
         self::assertSame($expected, $owner["allocation"]["groups"][0]["work_evaluation_context"]);
     }
-
 }

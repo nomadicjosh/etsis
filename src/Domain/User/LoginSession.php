@@ -6,6 +6,7 @@ namespace Domain\User;
 
 use Domain\Shared\ValueObject\EntityId;
 use Domain\User\ValueObject\VerifiedLoginCookie;
+use Domain\User\ValueObject\InstitutionalSessionContext;
 
 final readonly class LoginSession implements \JsonSerializable
 {
@@ -17,6 +18,8 @@ final readonly class LoginSession implements \JsonSerializable
         public int $expiresAt,
         public int $observedAt,
         public ?int $revokedAt = null,
+        public string $method = 'password',
+        public ?InstitutionalSessionContext $institutional = null,
     ) {
         foreach ([$cookieHash, $accountRevision] as $hash) {
             if (preg_match('/^[a-f0-9]{64}$/D', $hash) !== 1) {
@@ -26,10 +29,21 @@ final readonly class LoginSession implements \JsonSerializable
         if ($expiresAt <= 0 || $observedAt <= 0 || ($revokedAt !== null && $revokedAt <= 0)) {
             throw new \InvalidArgumentException("Invalid sign-in timestamps.");
         }
+        if (
+            !in_array($method, ['password', 'google', 'microsoft'], true)
+            || ($method === 'password' ? $institutional !== null
+                : ($institutional === null || $institutional->provider !== $method
+                    || $institutional->user->value !== $user->value))
+        ) {
+            throw new \InvalidArgumentException('Invalid sign-in method or institutional owner.');
+        }
     }
     public function matches(VerifiedLoginCookie $cookie): bool
     {
-        return hash_equals($this->cookieHash, $cookie->cookieHash) && $this->expiresAt === $cookie->expiresAt;
+        return hash_equals($this->cookieHash, $cookie->cookieHash) && $this->expiresAt === $cookie->expiresAt
+        && $this->method === $cookie->method
+        && ($cookie->sessionId === null ? $this->method === 'password'
+            : $cookie->sessionId->value === $this->id->value);
     }
     public function activeAt(int $now): bool
     {

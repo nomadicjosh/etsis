@@ -18,6 +18,13 @@ return function (\Qubus\Routing\Psr7Router $router) use ($loginRoute) {
             ->name('auth')
             ->middleware(['rate.limiter', 'user.authenticate', 'user.session']);
 
+        $group1->map(['POST'], '/auth/sso/{provider}/start/', 'InstitutionalSsoController@start')
+            ->name('auth.sso.start')->middleware(['institutional.throttle']);
+        $group1->map(['GET'], '/auth/sso/{provider}/callback/', 'InstitutionalSsoController@callback')
+            ->name('auth.sso.callback')->middleware(['institutional.throttle']);
+        $group1->map(['POST'], '/auth/sso/cancel/', 'InstitutionalSsoController@cancel')
+            ->name('auth.sso.cancel')->middleware(['institutional.throttle']);
+
         $group1->map(verbs: ['GET'], uri: '/logout/', callback: 'AuthController@confirmLogout')
             ->name('auth.logout.confirm');
 

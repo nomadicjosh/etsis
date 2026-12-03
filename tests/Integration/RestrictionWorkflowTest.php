@@ -352,6 +352,7 @@ final class RestrictionWorkflowTest extends TestCase
             $f->windowPolicies(),
             $f->waitlistGuard(),
             $f->graduateGate(),
+            $f->enrollmentNotifications(),
         );
         try {
             $service->register($student->id, $section->id, true);

@@ -19,6 +19,7 @@ use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -27,6 +28,8 @@ use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentRecordRepository;
 use Domain\Student\Service\StudentProgramStatusLedger;
 use Domain\Student\Service\StudentSpecializationService;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class GraduationService
 {
@@ -128,6 +131,7 @@ final readonly class GraduationService
                 throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
             }
             $items = [];
+            $canViewEvaluation = $channel === 'owner' || $this->can(self::REVIEW) || $this->can(self::CONFER);
             foreach ($page->events as $stored) {
                 $p = $stored->event->payload();
                 $items[] = [
@@ -135,12 +139,82 @@ final readonly class GraduationService
                     "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
                     "credential" => $p["details"]["credential"] ?? null,
                     "eligible" => $p["details"]["eligible"] ?? null,
+                    'evaluation_version' => $p['action'] === 'eligibility' && $canViewEvaluation
+                        ? $stored->event->playhead() : null,
                 ];
             }
             $this->audit->record($actor, "graduation.history_read", $pursuit);
             $this->authorize($student, $pursuit, $channel, $actor);
             return ["items" => $items, "next_cursor" => $page->nextCursor];
         });
+    }
+
+    /** Curated original result only; no current-coursework calculation or raw frozen inputs. */
+    public function evaluation(EntityId $student, EntityId $pursuit, int $version, string $channel): array
+    {
+        $actor = $this->authorizeEvaluation($student, $pursuit, $channel, null);
+        if ($version < 1 || $version > 2000) {
+            throw new ValidationException([
+                ['field' => 'version', 'message' => trans('Choose a recorded eligibility version.')],
+            ]);
+        }
+        return $this->transactions->run(function () use ($student, $pursuit, $version, $channel, $actor): array {
+            $this->students->lock($student);
+            $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+            $personId = $this->admissions->student($student)->personId;
+            $this->people->lock($personId);
+            $person = $this->admissions->person($personId);
+            $this->profiles->coreReference($person, $budget);
+            $this->authorizeEvaluation($student, $pursuit, $channel, $actor);
+            $root = $this->reader->load($student, $pursuit, $budget, $version);
+            $retained = $root->evaluation()
+                ?? throw new RecordNotFoundException(trans('Recorded eligibility not found.'));
+            $details = $retained['details'];
+            $result = ['version' => $retained['version'], 'recorded_at' => $retained['recorded_at'],
+                'eligible' => $details['eligible'], 'proposal' => $details['proposal'],
+                'summary' => new DegreeProgressSnapshot($details['snapshot'])->summary()];
+            if ($channel === 'staff') {
+                $result['institutional_review'] = ['attested' => $details['attested'],
+                    'history_acknowledged' => $details['history_acknowledged']];
+            }
+            $this->audit->record($actor, 'graduation.evaluation_read', $pursuit);
+            $this->authorizeEvaluation($student, $pursuit, $channel, $actor);
+            $this->profiles->coreReference($this->admissions->person($personId), $budget);
+            $current = $this->reader->load($student, $pursuit, $budget);
+            if (
+                $current->playhead() !== $root->playhead()
+                || !hash_equals(GraduationSchema::hash($root->state()), GraduationSchema::hash($current->state()))
+            ) {
+                throw new ConcurrentModificationException(
+                    trans('Graduation history changed. Open the recorded evaluation again.'),
+                );
+            }
+            $this->authorizeEvaluation($student, $pursuit, $channel, $actor);
+            return $result;
+        });
+    }
+
+    private function authorizeEvaluation(
+        EntityId $student,
+        EntityId $pursuit,
+        string $channel,
+        ?EntityId $expected,
+    ): EntityId {
+        if (!in_array($channel, ['staff', 'owner'], true)) {
+            throw new AccessDeniedException();
+        }
+        $actor = $this->authorize($student, $pursuit, $channel, $expected);
+        if ($channel === 'staff') {
+            try {
+                $permitted = $this->access->requirePermission(self::REVIEW);
+            } catch (AccessDeniedException) {
+                $permitted = $this->access->requirePermission(self::CONFER);
+            }
+            if ($permitted->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+        }
+        return $actor;
     }
 
     public function review(

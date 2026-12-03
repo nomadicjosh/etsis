@@ -742,7 +742,9 @@ $sis->timesheetService()->editEmployee(new \Domain\Shared\ValueObject\EntityId($
     $enabledEmployee['job_title'], true, $enabledEmployee['revision'], 'Fictional time-submission enablement');
 $sis->access->grants = [];
 $workSubmit = $workPositions->withUri(new \Laminas\Diactoros\Uri('/sis/timesheets/'))
-    ->withParsedBody(['employee_id' => $employeeId, 'starts_at' => '2026-09-01T09:00:00+00:00',
+    ->withParsedBody(['employee_id' => $employeeId,
+        'operation_id' => \Domain\Shared\ValueObject\EntityId::generate()->value,
+        'starts_at' => '2026-09-01T09:00:00+00:00',
         'ends_at' => '2026-09-01T10:00:00+00:00', 'position_id' => $validPositionId, 'position_version' => 1]);
 $workSaved = $app->router->match($workSubmit);
 if ($workSaved->getStatusCode() !== 201) {

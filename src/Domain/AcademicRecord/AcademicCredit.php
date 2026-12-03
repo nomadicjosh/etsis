@@ -55,6 +55,8 @@ final class AcademicCredit extends EventSourcedAggregate
     private ?string $pendingGradeChange = null;
     private ?array $withdrawalBase = null;
     private ?string $withdrawalDecision = null;
+    private ?string $withdrawalCeuDecision = null;
+    private int $withdrawalCeuCount = 0;
     private array $reinstatements = [];
     public function acceptHistorical(DomainEvent $event): void
     {
@@ -568,6 +570,8 @@ final class AcademicCredit extends EventSourcedAggregate
         }
         $this->withdrawalBase = $o['delete_records'] ? null : $this->credit;
         $this->withdrawalDecision = $o['delete_records'] ? null : $p['decision_id'];
+        $this->withdrawalCeuDecision = null;
+        $this->withdrawalCeuCount = 0;
         $this->credit["status"] = $o["delete_records"] ? "D" : "W";
         $this->credit["grade_id"] = $o["grade_id"];
         $this->credit["completed_milli"] = 0;
@@ -596,12 +600,20 @@ final class AcademicCredit extends EventSourcedAggregate
         if ($restoration !== $this->reinstatementRegisteredCredits()) {
             throw new CorruptHistoryException();
         }
+        $ceus = isset($p['ceu_preservation'])
+        ? new \Domain\AcademicRecord\ValueObject\ReinstatementCeuPreservation($p['ceu_preservation'])->facts
+        : null;
+        if ($ceus !== $this->reinstatementCeus()) {
+            throw new CorruptHistoryException();
+        }
         $version = $this->credit["version"] + 1;
         $this->credit = array_replace($this->withdrawalBase, ["version" => $version]);
         $this->grade = null;
         $this->decision = $p["decision_id"];
         $this->withdrawalBase = null;
         $this->withdrawalDecision = null;
+        $this->withdrawalCeuDecision = null;
+        $this->withdrawalCeuCount = 0;
         $this->reinstatements[$p["operation_id"]] = [
             "credit_id" => $this->credit["id"],
             "enrollment_id" => $this->credit["source_id"],
@@ -615,7 +627,7 @@ final class AcademicCredit extends EventSourcedAggregate
         $this->credit !== null &&
         $this->credit["status"] === "W" &&
         $this->withdrawalBase !== null &&
-        $this->decision === $this->withdrawalDecision &&
+        $this->decision === ($this->withdrawalCeuDecision ?? $this->withdrawalDecision) &&
         $this->pendingGradeChange === null;
     }
     /** Earlier corrections remain effective; reinstatement cannot select a replacement quantity. */
@@ -628,6 +640,19 @@ final class AcademicCredit extends EventSourcedAggregate
             "original_milli" => $this->originalRegisteredCredits["attempted_milli"],
             "registered_milli" => $this->registeredCredits["attempted_milli"],
             "correction_count" => count($this->registeredCreditCorrections),
+        ])->facts;
+    }
+
+    public function reinstatementCeus(): ?array
+    {
+        if (!$this->canReinstate() || $this->withdrawalCeuCount === 0) {
+            return null;
+        }
+        return new \Domain\AcademicRecord\ValueObject\ReinstatementCeuPreservation([
+            'withdrawal_decision_id' => $this->withdrawalDecision,
+            'ceu_decision_id' => $this->withdrawalCeuDecision,
+            'decision_count' => $this->withdrawalCeuCount,
+            'award' => $this->earnedCeus,
         ])->facts;
     }
 
@@ -661,9 +686,16 @@ final class AcademicCredit extends EventSourcedAggregate
         ) {
             throw new CorruptHistoryException();
         }
+        // Only a contiguous chain of genuine independent CEU decisions may preserve reinstatement eligibility.
+        // A later CEU decision cannot make an unrelated academic correction eligible again.
+        $preserveReinstatement = $withdrawn && $independent && $this->canReinstate();
         $this->earnedCeus = $award;
         ++$this->credit['version'];
         $this->decision = $p['decision_id'];
+        if ($preserveReinstatement) {
+            $this->withdrawalCeuDecision = $p['decision_id'];
+            ++$this->withdrawalCeuCount;
+        }
         $this->ceuDecisions[$p['decision_id']] = ['intent' => $p['intent'], 'receipt' => [
             'operation_id' => $p['decision_id'], 'first_version' => $event->playhead(),
             'last_version' => $event->playhead(), 'event_ids' => [(string) $event->eventId()],

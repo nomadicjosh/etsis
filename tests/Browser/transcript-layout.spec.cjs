@@ -27,7 +27,7 @@ test('staff choose a layout, preview it privately and prepare only the newly ack
         issuer: { name: 'Fictional University', address: 'Fictional campus' },
         program: { code: 'BA', title: 'Fictional Arts' }, credits: [],
         totals: { attempted_milli: 0, completed_milli: 0, gpa_milli: null } };
-    const metadata = { id: documentId, created_at: '2026-11-19T12:00:00Z', prepared_version: 1, pdf_hash: 'a'.repeat(64) };
+    const metadata = { request_id: requestId, id: documentId, created_at: '2026-11-19T12:00:00Z', prepared_version: 1, pdf_hash: 'a'.repeat(64) };
     page.on('pageerror', e => state.errors.push(e.message));
     await page.route('**/sis/**', async route => {
         const path = new URL(route.request().url()).pathname, raw = route.request().postData();
@@ -40,11 +40,11 @@ test('staff choose a layout, preview it privately and prepare only the newly ack
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if ((path.startsWith('/sis/ui/data/') || path === '/sis/transcript-worklist/')) result = { items: [{ id: requestId, student_id: id(3),
             delivery: 'pickup', status: state.saved ? 'ready' : 'pending', version: state.saved ? 1 : 0 }], next_after: null };
-        else if (path.endsWith('/fulfillment/')) result = { status: state.saved ? 'ready' : 'pending',
+        else if (path.endsWith('/fulfillment/')) result = { request_id: requestId, status: state.saved ? 'ready' : 'pending',
             version: state.saved ? 1 : 0, document: state.saved ? metadata : null };
         else if (path.endsWith('/review/')) {
             state.layout = layouts.find(item => item.code === data.layout_code) || layouts[0];
-            result = { snapshot, release_policy: { revision: 0, checks: [] }, layout: state.layout, layouts, revision: 'f'.repeat(64), operation_id: id(++state.operation),
+            result = { request_id: requestId, student_id: id(3), snapshot, release_policy: { revision: 0, checks: [] }, layout: state.layout, layouts, revision: 'f'.repeat(64), operation_id: id(++state.operation),
                 delivery: 'pickup', review_token: `fictional-${state.layout.code}` };
         } else if (path.endsWith('/preview/')) {
             const html = await page.request.get(`/fixture/transcript-document/?layout=${state.layout.code}&preview=1`);
@@ -57,7 +57,7 @@ test('staff choose a layout, preview it privately and prepare only the newly ack
             academic_check: 'verified', academic_changed: false, is_latest: true, delivery: null };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
-    await page.route('**/portal/api/transcripts/**', route => route.fulfill({ json: { status: 'pending', delivery: 'pickup' } }));
+    await page.route('**/portal/api/transcripts/**', route => route.fulfill({ json: { id: requestId, student_id: id(3), status: 'pending', delivery: 'pickup' } }));
     await page.goto('/admin/');
     await page.locator('.workspace-nav-link[data-workspace="transcripts"]').click();
     await page.locator('#directory-results tbody button').first().click();

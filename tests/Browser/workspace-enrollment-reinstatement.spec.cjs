@@ -1,7 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const AxeBuilder = require("@axe-core/playwright").default;
 const id = (n) => String(n).padStart(26, "0");
-async function fixture(page, mode = "retry", quantity = null) {
+async function fixture(page, mode = "retry", quantity = null, ceus = null) {
     const calls = [],
         errors = [];
     let restored = false,
@@ -89,6 +89,7 @@ async function fixture(page, mode = "retry", quantity = null) {
                 attempted_milli: 3000,
                 financial_effect: "preserve_existing_postings",
                 ...(quantity ? {registered_credit_restoration: quantity} : {}),
+                ...(ceus ? {ceu_preservation: ceus} : {}),
                 section: {
                     code: "HIST.101.A",
                     section_version_id: null,
@@ -171,6 +172,35 @@ async function review(page) {
         page.getByRole("button", { name: "Confirm reinstatement", exact: true }),
     ).toBeVisible();
 }
+
+for (const milli of [1250, 0, null]) {
+    test(`reinstatement explicitly preserves independent CEUs ${milli} without posting another award`, async ({ page }) => {
+        const preservation = { decision_count: 2, award: { earned_milli: milli, offered_milli: 1250,
+            section_version_id: id(30), completed_on: '2026-08-01' } };
+        const f = await fixture(page, 'ceus', { original_milli: 3000, registered_milli: 4500, correction_count: 1 }, preservation);
+        await review(page);
+        const body = page.locator('#drawer-body');
+        await expect(body).toContainText('Independent CEU decisions during this withdrawal: 2.');
+        await expect(body).toContainText('verified CEU completion on 2026-08-01');
+        await expect(body).toContainText(milli === null ? 'No earned CEUs' : `${milli / 1000} CEUs`);
+        await expect(body).toContainText('does not re-award CEUs');
+        await expect(body).toContainText('Keep 4.5 registered credits');
+        await page.getByRole('button', { name: 'Revise reason', exact: true }).click();
+        await expect(page.getByLabel('Reason for reinstating this withdrawal')).not.toBeEmpty();
+        await page.getByRole('button', { name: 'Review reinstatement', exact: true }).click();
+        await page.setViewportSize({ width: 640, height: 1000 });
+        await page.evaluate(() => { document.documentElement.style.zoom = '200%'; });
+        expect((await new AxeBuilder({ page }).include('#record-drawer')
+            .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+        await page.getByRole('button', { name: 'Confirm reinstatement', exact: true }).focus();
+        await page.keyboard.press('Enter');
+        await expect(body).toContainText('Enrollment reinstated.');
+        const commit = f.calls.find(call => call.path.endsWith('/reinstatement/confirm/'));
+        expect(Object.keys(commit.data).sort()).toEqual(['operation_id', 'reason', 'review_token', 'revision']);
+        expect(f.calls.filter(call => call.path.includes('/earned-ceus/'))).toEqual([]);
+        expect(f.errors).toEqual([]);
+    });
+}
 test("registrar reviews preserved sources and money, retries the same proof and reads both historical decisions", async ({
     page,
 }) => {
@@ -194,7 +224,8 @@ test("registrar reviews preserved sources and money, retries the same proof and 
     await page.getByRole("button", { name: "Confirm reinstatement", exact: true }).click();
     await expect(page.locator("#drawer-body")).toContainText("Fictional interrupted response");
     await page.getByRole("button", { name: "Confirm reinstatement", exact: true }).click();
-    await expect(page.getByRole("status")).toContainText("Enrollment reinstated");
+    await expect(page.locator('#drawer-body').getByRole('status').filter({ hasText: 'Enrollment reinstated' }))
+        .toBeVisible();
     const confirms = f.calls.filter((c) => c.path.endsWith("/reinstatement/confirm/"));
     expect(confirms).toHaveLength(2);
     expect(confirms[0]).toEqual(confirms[1]);
@@ -229,7 +260,8 @@ test("blocked review can be revised or refreshed with its reason retained", asyn
     ).toBeEnabled();
     expect(f.calls.filter((c) => c.path.endsWith("/reinstatement/review/"))).toHaveLength(3);
     await page.getByRole("button", { name: "Confirm reinstatement", exact: true }).click();
-    await expect(page.getByRole("status")).toContainText("Enrollment reinstated");
+    await expect(page.locator('#drawer-body').getByRole('status').filter({ hasText: 'Enrollment reinstated' }))
+        .toBeVisible();
     expect(f.errors).toEqual([]);
 });
 test("authority loss clears the reason and proof from the current task", async ({ page }) => {

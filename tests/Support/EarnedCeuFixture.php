@@ -113,12 +113,14 @@ final class EarnedCeuFixture
     public function service(?AuditTrail $audit = null): EarnedCeuService
     {
         $s = $this->sis;
+        $codec = new ProtectedEventCodec(\EventStoreFixture::config($s->connection->queryBuilder()));
         $history = new SqlHistoricalEventStore(
             $s->sql,
             $s->transactions,
             $s->clock,
-            new ProtectedEventCodec(\EventStoreFixture::config($s->connection->queryBuilder())),
-            new HistoricalSchemaRegistry()
+            $codec,
+            new HistoricalSchemaRegistry(),
+            projection: new \Infrastructure\Projection\SqlAcademicDateProjection($s->sql, $codec),
         );
         return new EarnedCeuService(
             $s->academicCredits(),

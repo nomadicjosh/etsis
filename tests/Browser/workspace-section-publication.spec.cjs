@@ -2,7 +2,7 @@ const { test, expect } = require("@playwright/test");
 const AxeBuilder = require("@axe-core/playwright").default;
 const id = (n) => String(n).padStart(26, "0");
 
-async function fixture(page, { bound = true, paged = false, unavailable = false, amendment = false, aiEnabled = true, aiFailure = false, moodle = false, campusRule = undefined } = {}) {
+async function fixture(page, { bound = true, paged = false, unavailable = false, amendment = false, aiEnabled = true, aiFailure = false, moodle = false, campusRule = undefined, staleCommit = '' } = {}) {
   const section = id(1),
     course = id(2),
     term = id(3),
@@ -44,6 +44,9 @@ async function fixture(page, { bound = true, paged = false, unavailable = false,
   if (campusRule !== undefined) definition.require_program_campus = campusRule;
   const calls = [],
     errors = [];
+  const reviewCounts = {};
+  let completionAttempts = 0;
+  const proof = kind => `fictional-${kind}-proof${staleCommit ? '-' + (reviewCounts[kind] = (reviewCounts[kind] || 0) + 1) : ''}`;
   let latest = null;
   let selected = null;
   if (amendment) {
@@ -65,6 +68,11 @@ async function fixture(page, { bound = true, paged = false, unavailable = false,
         csrf: route.request().headers()["x-csrf-token"],
       });
     let result = { items: [], next_after: null };
+    const completionPath = { publish: 'commit', select: 'select', amend: 'amend' }[staleCommit];
+    if (completionPath && path.endsWith(`/publication/${completionPath}/`) && ++completionAttempts === 1) {
+      return route.fulfill({ status: 409, json: { error: 'Fictional source changed before completion. Review it again.' },
+        headers: { 'Cache-Control': 'private, no-store' } });
+    }
     if (path === "/sis/ui/metrics/")
       result = { cards: [], intake: [], pipeline: [], queue: [] };
     else if (path.startsWith("/sis/ui/data/"))
@@ -121,7 +129,7 @@ async function fixture(page, { bound = true, paged = false, unavailable = false,
       };
     else if (path.endsWith("/publication/amendment-review/")) result = {
       previous: selected, selected: latest, enrolled: 3, seat_sequence: 7,
-      faculty_label: 'Not assigned', reason: data.reason, review_token: 'fictional-amendment-proof',
+      faculty_label: 'Not assigned', reason: data.reason, review_token: proof('amendment'),
     };
     else if (path.endsWith("/publication/amend/")) {
       selected = latest;
@@ -133,7 +141,7 @@ async function fixture(page, { bound = true, paged = false, unavailable = false,
     };
     else if (path.endsWith("/publication/selection-review/")) result = {
       selected: { version: 1, version_id: publication, definition },
-      faculty_label: 'Not assigned', reason: data.reason, review_token: 'fictional-offering-selection-proof',
+      faculty_label: 'Not assigned', reason: data.reason, review_token: proof('offering-selection'),
     };
     else if (path.endsWith("/publication/select/")) {
       selected = { version: 1, version_id: publication, definition };
@@ -150,7 +158,7 @@ async function fixture(page, { bound = true, paged = false, unavailable = false,
         reason: data.reason,
         create_in_moodle: data.create_in_moodle === true,
         faculty_label: "Not assigned",
-        review_token: "fictional-section-publication-proof",
+        review_token: proof('section-publication'),
       };
     else if (path.endsWith("/publication/commit/")) {
       const reviewed = calls
@@ -391,6 +399,46 @@ test('future offering amendments show prior and proposed terms without rebinding
     await accessible(page);
     expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
     expect(f.errors).toEqual([]);
+});
+
+for (const action of ['publish', 'select', 'amend']) test(`${action} completion conflict preserves the reason and requires a fresh reviewed proof`, async ({ page }) => {
+  const f = await fixture(page, { amendment: action === 'amend', staleCommit: action });
+  if (action === 'select') {
+    await page.getByLabel('Reason for section publication').fill('Fictional initial publication.');
+    await page.getByRole('button', { name: 'Review section publication', exact: true }).click();
+    await page.getByRole('button', { name: 'Publish reviewed section details', exact: true }).click();
+    await page.getByRole('button', { name: 'View section publications', exact: true }).click();
+  }
+  const reasonLabel = action === 'publish' ? 'Reason for section publication'
+    : action === 'select' ? 'Reason for offering selection' : 'Reason for future offering amendment';
+  const reviewLabel = action === 'publish' ? 'Review section publication'
+    : action === 'select' ? 'Review offering selection' : 'Review future offering amendment';
+  const reviseLabel = action === 'publish' ? 'Revise section publication'
+    : action === 'select' ? 'Revise offering selection' : 'Revise future offering amendment';
+  const confirmLabel = action === 'publish' ? 'Publish reviewed section details'
+    : action === 'select' ? 'Confirm offering selection' : 'Confirm future offering amendment';
+  if (action !== 'publish') {
+    await page.getByText(action === 'amend' ? 'Version 2 · MATH.101.A · 2026-09-01'
+      : 'Version 1 · MATH.101.A · 2026-08-01', { exact: true }).click();
+    await page.getByRole('button', { name: action === 'amend' ? 'Use this version for future registrations'
+      : 'Use this version for new registrations', exact: true }).click();
+  }
+  await page.getByLabel(reasonLabel).fill('Fictional reason retained after conflict.');
+  await page.getByRole('button', { name: reviewLabel, exact: true }).click();
+  await page.getByRole('button', { name: confirmLabel, exact: true }).click();
+  await expect(page.locator('#drawer-error')).toContainText('Fictional source changed before completion');
+  await expect(page.locator('#drawer-error')).toBeFocused();
+  await expect(page.locator('#drawer-body')).toContainText('Fictional reason retained after conflict.');
+  await page.getByRole('button', { name: reviseLabel, exact: true }).click();
+  await expect(page.getByLabel(reasonLabel)).toHaveValue('Fictional reason retained after conflict.');
+  await page.getByRole('button', { name: reviewLabel, exact: true }).click();
+  await page.getByRole('button', { name: confirmLabel, exact: true }).focus();
+  await page.keyboard.press('Enter');
+  const endpoint = { publish: 'commit', select: 'select', amend: 'amend' }[action];
+  await expect.poll(() => f.calls.filter(call => call.path.endsWith(`/publication/${endpoint}/`)).length).toBe(2);
+  const attempts = f.calls.filter(call => call.path.endsWith(`/publication/${endpoint}/`));
+  expect(attempts[0].data.review_token).not.toBe(attempts[1].data.review_token);
+  expect(f.errors).toEqual([]);
 });
 
 

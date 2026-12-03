@@ -14,6 +14,7 @@ use DomainException;
 use Domain\HumanResources\Employee;
 use Domain\HumanResources\Repository\TimeRepository;
 use Domain\HumanResources\TimeEntry;
+use Domain\HumanResources\ValueObject\TimeSubmission;
 use Domain\Scheduling\TimeSlot;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -124,8 +125,35 @@ final readonly class SqlTimeRepository implements TimeRepository
         return array_map($this->restore(...), $rows);
     }
 
-    public function add(TimeEntry $entry): void
+    public function submission(EntityId $operation): ?TimeSubmission
     {
+        $row = $this->sql->rows('sis_timesheets', ['id' => $operation->value], 1)[0] ?? null;
+        if ($row === null) {
+            return null;
+        }
+        if ($row['encrypted_submission'] === null) {
+            throw new ConcurrentModificationException('This earlier time entry has no original submission receipt.');
+        }
+        try {
+            if (!is_string($row['encrypted_submission']) || strlen($row['encrypted_submission']) > 8192) {
+                throw new CorruptHistoryException();
+            }
+            $submission = TimeSubmission::restore(json_decode(
+                $this->cipher->open($row['encrypted_submission']),
+                true,
+                16,
+                JSON_THROW_ON_ERROR,
+            ));
+            $submission->verify($this->get($operation));
+            return $submission;
+        } catch (Throwable) {
+            throw new CorruptHistoryException();
+        }
+    }
+
+    public function add(TimeEntry $entry, TimeSubmission $submission): void
+    {
+        $submission->verify($entry);
         $q = $this->sql->quote(...);
         $utc = new DateTimeZone('UTC');
         if (
@@ -140,7 +168,8 @@ final readonly class SqlTimeRepository implements TimeRepository
         $this->sql->insert('sis_timesheets', ['id' => $entry->id->value, 'employee_id' => $entry->employeeId->value,
             'starts_at' => $entry->work->startsAt->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
             'ends_at' => $entry->work->endsAt->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
-            'status' => $entry->status, 'approved_by' => null, 'version' => 0]);
+            'status' => $entry->status, 'approved_by' => null, 'version' => 0,
+            'encrypted_submission' => $this->cipher->seal(json_encode($submission->data(), JSON_THROW_ON_ERROR))]);
         if ($entry->positionId !== null) {
             $this->sql->insert('sis_timesheet_positions', ['entry_id' => $entry->id->value,
                 'position_id' => $entry->positionId->value, 'position_version' => $entry->positionVersion,

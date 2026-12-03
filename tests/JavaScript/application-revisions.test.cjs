@@ -9,7 +9,7 @@ const packet = () => ({ form: { name: 'Fictional original form', fields: [{ key:
 function fixture(callback = async () => packet(), options = {}) {
     const root = new Element('root'), calls = [], errors = [], tasks = [];
     let filled = null, answers = { statement: 'Revised fictional answer.' };
-    const window = { confirm: () => false,
+    const window = { confirm: () => false, admissionChangeLabels: { answers_denied: 'Fictional access lost.' },
         createApplicationAnswerReview: data => node('div', { class: 'answers' }, JSON.stringify(data.answers)),
         createApplicationForm: () => ({ form: node('form'), fill: data => { filled = data; },
             answers: () => answers, reportValidity: () => true, showErrors() {} }) };
@@ -65,6 +65,33 @@ test('pending work in another panel prevents starting an answer editor', async (
     const f = fixture(async () => ({ ...packet(), can_revise: true }), { initiallyOpen: true, beforeChange: () => false });
     await f.flush(); await f.click('Revise answers'); assert.equal(f.find(e => e.tag === 'form'), undefined);
 });
+for (const status of [401, 403, 404]) for (const phase of ['read', 'review', 'commit']) {
+    test(`${phase} ${status} clears private answers, drafts and confirmation controls`, async () => {
+        let deny = false;
+        const f = fixture(async url => {
+            if (deny && (phase === 'read' || url.endsWith(`/${phase}/`))) throw Object.assign(new Error('Fictional denial.'), { status });
+            if (url.endsWith('/review/')) return { instructions: 'Fictional private instructions.', review_token: 'fictional-token' };
+            return packet();
+        }, { staff: true, canAmend: true });
+        await f.click('Application answers');
+        assert.match(f.root.textContent, /Original fictional answer/);
+        if (phase === 'read') { deny = true; await f.click('Application answers'); }
+        else {
+            await f.click('Request corrections');
+            f.find(e => e.tag === 'textarea').value = 'Fictional private instructions.';
+            f.find(e => e.tag === 'form').events.input();
+            if (phase === 'review') deny = true;
+            await f.submit();
+            if (phase === 'commit') { deny = true; await f.click('Send request'); }
+        }
+        assert.match(f.root.textContent, /Fictional access lost/);
+        assert.doesNotMatch(f.root.textContent, /Original fictional answer|Fictional private instructions/);
+        assert.equal(f.button('Application answers').disabled, true);
+        assert.equal(f.button('Send request'), undefined);
+        assert.equal(f.guard.beforeLeave(), true);
+        assert.equal(f.errors.length, 0);
+    });
+}
 test('form restoration fills checkbox, radio, numbers and dependent questions without running a browser', () => {
     class Dom extends Element {
         constructor(tag) { super(tag); this.type = 'text'; this.classList = { toggle() {} }; this.validity = { valid: true }; }

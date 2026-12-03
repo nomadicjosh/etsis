@@ -83,6 +83,26 @@ test("an unknown overall GPA does not become zero or erase known cumulative GPA"
     await accessible(page);
     expect(f.errors).toEqual([]);
 });
+
+test("a missing transfer grade has review guidance and no pending-course or partial-credit claim", async ({ page }) => {
+    const f = await fixture(page, { assigned: true, missingTransferGrade: true });
+    await page.getByRole("button", { name: "Degree progress", exact: true }).click();
+    const studio = page.locator("dialog.degree-audit-studio");
+    await expect(minimumCard(page, "Total earned credits")).toContainText("Unavailable");
+    await expect(minimumCard(page, "Cumulative GPA")).toContainText("Minimum met");
+    await expect(minimumCard(page, "Overall GPA")).toContainText("Unavailable");
+    await expect(studio).toContainText("different from awaiting a final grade");
+    await expect(studio.getByText("Affected coursework (1)", { exact: true })).toHaveCount(2);
+    await studio.getByText("Affected coursework (1)", { exact: true }).first().click();
+    await expect(studio).toContainText("Grade evidence unavailable");
+    await expect(studio).toContainText("TRANSFER.101");
+    await expect(studio).not.toContainText("Awaiting a final grade");
+    await page.setViewportSize({ width: 320, height: 900 });
+    await accessible(page);
+    expect(f.calls.filter(call => call.path === `${f.base}progress/`)).toHaveLength(1);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    expect(f.errors).toEqual([]);
+});
 for (const mode of ["none", "zero", "resident_range"]) {
     test(`progress preserves ${mode} semantics instead of assuming a minimum is met`, async ({ page }) => {
         const f = await fixture(page, {

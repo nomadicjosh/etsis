@@ -45,7 +45,9 @@ if ($missingCsrf->getStatusCode() !== 403 || $sql->rows('users', limit: 1) !== [
     throw new RuntimeException('Fresh registration did not reject a missing CSRF proof before writing.');
 }
 // Public policy uses actual providers/routes; rejected requests preserve all existing identity/history facts.
-$app->configContainer->setConfigKey('throttle', ['registration' => ['max_attempts' => 100, 'ttl' => 600]]);
+$app->configContainer->setConfigKey('throttle', ['registration' => [
+    'max_attempts' => 100, 'identity_max_attempts' => 100, 'global_max_attempts' => 100, 'ttl' => 600,
+]]);
 $policyTables = ['users', 'sis_persons', 'sis_history_events', 'sis_history_streams', 'sis_history_operations'];
 $policyBefore = array_map($sql->rows(...), $policyTables);
 $assertPolicy = static function (
@@ -78,7 +80,7 @@ $policyGet = $request('/login/')->withHeader('Accept', 'text/html');
 $policyLogin = $app->router->match($policyGet);
 if (
     $policyLogin->getStatusCode() !== 200
-    || str_contains((string) $policyLogin->getBody(), 'Create your campus account')
+    || str_contains((string) $policyLogin->getBody(), 'Ready to apply?')
 ) {
     throw new RuntimeException('Closing public signup hid existing sign-in or retained its signup invitation.');
 }
@@ -110,26 +112,76 @@ $registrationDocument->loadHTML(
     LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING
 );
 $acceptedDomains = $registrationDocument->getElementById('campus-registration-domains');
+$applyFields = new DOMXPath($registrationDocument);
 if (
     $registerPage->getStatusCode() !== 200
     || !str_contains($acceptedDomains?->textContent ?? '', 'example.invalid')
+    || $applyFields->query('//form//input[@name="username"]')->length !== 0
+    || $applyFields->query('//form//input[@name="email" and @type="email" and @required]')->length !== 1
+    || !str_contains((string) $registerPage->getBody(), 'Staff accounts must be created by an administrator')
 ) {
     throw new RuntimeException('The actual registration page omitted its accepted email domains.');
 }
 $response = $app->router->match(
     $request("/create/", "POST", [
-        "username" => "alpha_tester",
+        "username" => "forged_username",
         "first_name" => "Alex",
         "last_name" => "Example",
-        "email" => "alpha.tester@example.invalid",
+        "email" => " ALPHA.TESTER@EXAMPLE.INVALID ",
         "password" => $password,
         "role" => "super",
+        'person_id' => '01K00000000000000000000001',
+        'user_id' => '01K00000000000000000000002',
     ]),
 );
 if ($response->getStatusCode() !== 302 || !str_contains($response->getHeaderLine("Location"), "/login/")) {
     throw new RuntimeException("Fresh account registration did not complete.");
 }
 $user = $sql->one("users", ["email" => "alpha.tester@example.invalid"]);
+if (preg_match('/^p_[a-p]{18}$/D', $user['username']) !== 1 || $user['username'] === 'forged_username') {
+    throw new RuntimeException('Prospect application did not generate its internal username.');
+}
+$usernameLogin = $app->router->match($request('/auth/', 'POST', [
+    'email' => $user['username'], 'password' => $password,
+]));
+if (
+    $usernameLogin->getStatusCode() !== 302
+    || !str_contains($usernameLogin->getHeaderLine('Location'), 'notice=credentials')
+    || $usernameLogin->hasHeader('Set-Cookie')
+) {
+    throw new RuntimeException('The internal username was accepted by the email-only Login route.');
+}
+$applyTables = ['users', 'sis_persons', 'sis_person_identifiers', 'sis_history_events', 'sis_history_streams',
+    'sis_history_operations', 'sis_access_user_roles', 'sis_account_setup', 'sis_audit'];
+$applyBefore = array_map($sql->rows(...), $applyTables);
+$duplicate = $app->router->match($request('/create/', 'POST', [
+    'first_name' => 'Different', 'last_name' => 'Person', 'email' => 'ALPHA.TESTER@EXAMPLE.INVALID',
+    'password' => 'Different fictional password with enough length.', 'role' => 'super',
+]));
+if (
+    $duplicate->getStatusCode() !== $response->getStatusCode()
+    || $duplicate->getHeaderLine('Location') !== $response->getHeaderLine('Location')
+    || array_map($sql->rows(...), $applyTables) !== $applyBefore
+) {
+    throw new RuntimeException('Returning-person application changed existing facts or disclosed a different outcome.');
+}
+foreach ([['first_name' => []], ['first_name' => '   '], ['last_name' => "Invalid\0name"],
+    ['password' => []], ['password' => str_repeat('x', 4097)]] as $invalid) {
+    $rejected = $app->router->match($request('/create/', 'POST', array_replace([
+        'first_name' => 'Fictional', 'last_name' => 'Applicant', 'email' => 'another@example.invalid',
+        'password' => $password,
+    ], $invalid))->withHeader('Accept', 'text/html'));
+    if (
+        $rejected->getStatusCode() !== 422 || $rejected->hasHeader('phpdebugbar-id')
+        || !str_contains($rejected->getHeaderLine('Cache-Control'), 'private, no-store')
+        || !str_contains((string) $rejected->getBody(), 'Return to Apply')
+        || str_contains((string) $rejected->getBody(), 'another@example.invalid')
+        || str_contains((string) $rejected->getBody(), $password)
+        || array_map($sql->rows(...), $applyTables) !== $applyBefore
+    ) {
+        throw new RuntimeException('Malformed application details lost private, no-write recovery.');
+    }
+}
 $userId = new \Domain\Shared\ValueObject\EntityId($user['user_id']);
 $people = $sql->rows('sis_persons', ['owner_user_id' => $userId->value], 2);
 if (count($people) !== 1 || $people[0]['given_name'] !== 'Alex' || $people[0]['family_name'] !== 'Example') {
@@ -149,7 +201,7 @@ if ($tester->execute([]) !== 0 || !$access->isSuper($user["user_id"])) {
     throw new RuntimeException("Fresh interactive administrator bootstrap did not complete.");
 }
 $login = $app->router->match(
-    $request("/auth/", "POST", ["email" => "alpha.tester@example.invalid", "password" => $password]),
+    $request("/auth/", "POST", ["email" => " ALPHA.TESTER@EXAMPLE.INVALID ", "password" => $password]),
 );
 $cookie = null;
 foreach ($login->getHeader("Set-Cookie") as $header) {

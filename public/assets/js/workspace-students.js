@@ -731,7 +731,7 @@ window.createWorkspaceStudents = function (ui) {
     }
 
     async function student(id) {
-        const pendingView = openDrawer("Student record", "RECORD REVIEW");
+        const pendingView = openDrawer("Student record", "RECORD REVIEW", { studentId: id, pendingPrivacy: true });
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading record details…"));
         const record = await request(`/sis/students/${id}/record/`);
         const back = () => student(id);

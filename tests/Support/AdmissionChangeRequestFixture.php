@@ -15,7 +15,7 @@ final class AdmissionChangeRequestFixture
     public readonly EntityId $application;
     public readonly EntityId $manager;
 
-    public function __construct()
+    public function __construct(bool $form = false)
     {
         require_once __DIR__ . '/SisFixture.php';
         $this->sis = new \SisFixture();
@@ -28,6 +28,28 @@ final class AdmissionChangeRequestFixture
         $calendar->type();
         $year = $calendar->year(2027);
         $term = new EntityId($s->sql->rows('sis_term_calendar', ['academic_year_id' => $year['id']], 1)[0]['id']);
+        if ($form) {
+            $forms = new \Domain\Admissions\Service\ApplicationFormService(
+                new \Infrastructure\Persistence\Repository\SqlApplicationFormRepository($s->sql),
+                $s->admissionsService(),
+                $s->access,
+                $s->transactions,
+                $s->audit,
+                $s->submissionService(),
+            );
+            $definition = $forms->save(null, $s->program, 'Fictional application', [
+                ['key' => 'statement', 'label' => 'Statement', 'type' => 'textarea', 'required' => true],
+            ], null);
+            $forms->publish($definition->id, 0);
+            $this->application = $forms->submit(
+                EntityId::generate(),
+                $definition->id,
+                $person->id,
+                $term,
+                ['statement' => 'Original fictional statement.'],
+            );
+            return;
+        }
         $this->application = $s->submissionService()->apply(
             EntityId::generate(),
             $person->id,

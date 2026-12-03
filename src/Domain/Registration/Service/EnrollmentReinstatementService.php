@@ -348,6 +348,11 @@ final readonly class EnrollmentReinstatementService
             ...isset($context['academic']['registered_credit_restoration']) ? [
                 'registered_credit_restoration' => $context['academic']['registered_credit_restoration'],
             ] : [],
+            ...isset($context['academic']['ceu_preservation']) ? [
+                'ceu_preservation' => new \Domain\AcademicRecord\ValueObject\ReinstatementCeuPreservation(
+                    $context['academic']['ceu_preservation'],
+                )->summary(),
+            ] : [],
             "financial_effect" => "preserve_existing_postings",
         ];
     }

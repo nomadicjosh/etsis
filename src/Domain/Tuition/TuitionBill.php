@@ -11,6 +11,7 @@ use Domain\Finance\ValueObject\RegistrationPrice;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Tuition\ValueObject\RefundSchema;
 use Domain\Tuition\ValueObject\TuitionSchema;
 
 final class TuitionBill extends EventSourcedAggregate
@@ -258,14 +259,10 @@ final class TuitionBill extends EventSourcedAggregate
                         \Domain\Tuition\ValueObject\InvoiceCharge::operation($invoice['invoice_id'], $l)->value
                             === $line['source_id']);
                     $courses = $this->invoiceCourses($invoice['invoice_id']);
-                    $credits = array_sum(array_column($courses, 'credits_milli'));
-                    $eligible = $source !== null && $source['source'] === 'term_tuition'
-                    ? ($credits > 0 ? intdiv($source['minor'] * ($courses[$d['enrollment_id']]['credits_milli'] ?? 0)
-                            + intdiv($credits, 2), $credits) : 0)
-                    : (($source['enrollment_id'] ?? null) === $d['enrollment_id'] ? ($source['minor'] ?? 0) : 0);
+                    $eligible = $source === null ? 0
+                    : RefundSchema::eligibleMinor($source, $courses, $d['enrollment_id'], $d['early']);
                     if (
                         $source === null || !in_array($source['source'], $d['policy']['definition']['sources'], true)
-                        || ($d['early'] && $source['source'] !== 'term_tuition')
                         || $eligible !== $line['eligible_minor']
                         || $source['name'] !== $line['name'] || $source['minor'] !== $line['original_minor']
                         || $d['currency'] !== $invoice['currency']

@@ -32,20 +32,42 @@ window.createWorkspaceStudentLedger = function (ui) {
     function reviewPanel(body, form, fields, endpoint, values, after, options = {}) {
         const preview = node("div", { "aria-live": "polite" });
         const submit = node("button", { type: "submit", class: "btn btn-primary" }, L.review);
-        form.append(submit);
+        const inputs = node("fieldset", { class: "border-0 p-0 m-0" },
+            node("legend", { class: "visually-hidden" }, L.review_title), ...form.children, submit);
+        form.append(inputs);
         body.append(form, preview);
-        let proof = null, revision = 0;
+        let proof = null, revision = 0, busy = false, uncertain = false;
+        const active = () => body.isConnected && form.isConnected && preview.isConnected;
+        const feedback = node("p", { role: "status", tabindex: "-1", class: "alert alert-warning text-break" });
+        const denied = error => {
+            if (![403, 404].includes(error.status)) return false;
+            proof = null; revision++;
+            const message = node("p", { role: "status", tabindex: "-1", class: "alert alert-warning" }, L.denied);
+            body.replaceChildren(message); message.focus();
+            return true;
+        };
         const invalidate = () => { revision += 1; proof = null; preview.replaceChildren(); };
         form.addEventListener("input", invalidate);
         form.addEventListener("change", invalidate);
         form.addEventListener("submit", (event) => {
             event.preventDefault();
-            if (!form.reportValidity()) return;
+            if (busy || uncertain || !form.reportValidity()) return;
             task(async () => {
-                const requestedRevision = revision;
+                busy = true;
+                proof = null; preview.replaceChildren();
+                const requestedRevision = ++revision;
                 const draft = values(formData(form, fields));
-                const reviewed = await call(body, endpoint, "POST", draft);
-                if (!body.isConnected || revision !== requestedRevision) return;
+                let reviewed;
+                try {
+                    reviewed = await request(endpoint, "POST", draft);
+                } catch (error) {
+                    if (!active() || revision !== requestedRevision || denied(error)) return;
+                    if (error.status === 401) throw error;
+                    feedback.textContent = L.review_failed;
+                    preview.replaceChildren(feedback); feedback.focus();
+                    return;
+                } finally { busy = false; }
+                if (!active() || revision !== requestedRevision) return;
                 proof = reviewed.review_token;
                 const details = node("dl", { class: "detail-list" });
                 const d = reviewed.definition;
@@ -66,18 +88,37 @@ window.createWorkspaceStudentLedger = function (ui) {
                 if (fees.recognition) details.append(node("dt", {}, L.recognition), node("dd", {}, L[`recognition_${fees.recognition}`]));
                 if (d.minor) details.append(node("dt", {}, L.expense_amount), node("dd", {}, amount(d.minor, d.currency)));
                 for (const key of ["reference", "posted_on"]) if (d[key]) details.append(node("dt", {}, L[key]), node("dd", {}, d[key]));
-                details.append(node("dt", {}, L.reason), node("dd", {}, draft.reason));
+                details.append(node("dt", {}, L.reason), node("dd", {}, reviewed.reason));
                 const extra = options.render ? options.render(details, reviewed) : null;
                 const confirm = button(L.confirm, async () => {
-                    if (!proof) return;
+                    if (!proof || busy || !active()) return;
+                    busy = true; inputs.disabled = true;
+                    const acceptedProof = proof;
+                    let accepted;
                     try {
-                        const accepted = await call(body, options.confirmPath || "/sis/accounting/confirm/", "POST", { review_token: proof });
-                        if (body.isConnected) { ui.notify(L.saved); await after(accepted); }
+                        accepted = await request(options.confirmPath || "/sis/accounting/confirm/", "POST", { review_token: acceptedProof });
                     } catch (error) {
-                        proof = null;
-                        preview.replaceChildren();
-                        throw error;
+                        if (!active() || revision !== requestedRevision || denied(error)) return;
+                        if (error.status === 401) throw error;
+                        if ([409, 422].includes(error.status)) {
+                            proof = null; uncertain = false;
+                            feedback.textContent = L.review_changed;
+                            preview.replaceChildren(feedback);
+                        } else {
+                            uncertain = true;
+                            feedback.textContent = L.confirm_unknown;
+                            confirm.replaceChildren(L.confirm_retry);
+                            confirm.before(feedback);
+                        }
+                        feedback.focus();
+                        return;
+                    } finally {
+                        busy = false;
+                        inputs.disabled = uncertain;
                     }
+                    if (!active() || revision !== requestedRevision) return;
+                    proof = null; uncertain = false;
+                    ui.notify(L.saved); await after(accepted);
                 }, "check2-circle", true);
                 preview.replaceChildren(card(L.review_title, text(options.help || L.review_help), details, extra, confirm));
                 confirm.focus();

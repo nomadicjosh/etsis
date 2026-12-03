@@ -31,11 +31,16 @@ async function fixture(page) {
             state.review = data;
             if (state.hold) await state.hold;
             result = { definition: path.endsWith('/policy/review/') ? { name: data.name, periods: data.periods,
-                sources: ['term_tuition', 'section_fee', 'credit_fee'].filter(k => data[k]) } : data,
+                sources: ['term_tuition', 'section_fee', 'credit_fee', 'term_fee'].filter(k => data[k]) } : data,
                 reason: data.reason, review_token: 'fictional-proof' };
         } else if (path === '/sis/tuition/refunds/confirm/') {
             if (state.stale) { state.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional source changed.' } }); }
             if (state.review.action) state.status = state.review.action === 'approve' ? 'approved' : 'declined';
+            else if (state.review.periods) {
+                policy.definition = { name: state.review.name, periods: state.review.periods,
+                    sources: ['term_tuition', 'section_fee', 'credit_fee', 'term_fee'].filter(k => state.review[k]) };
+                policy.version++;
+            }
             result = { id: id(1), kind: state.review.action ? 'credit' : 'policies' };
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
@@ -66,11 +71,39 @@ test('finance reviews a reduced pending credit and must review again after stale
         expect(call.csrf).toBe('fictional-test-token');
     expect(state.errors).toEqual([]);
 });
+
+test('flat term fee selection survives a conflict and is retained only after a fresh confirmed policy review', async ({ page }) => {
+    const state = await fixture(page);
+    await drawer(page).getByRole('button', { name: 'Refund policies', exact: true }).click();
+    await drawer(page).getByRole('button', { name: 'Edit refund policy', exact: true }).click();
+    const fee = page.getByRole('checkbox', { name: 'Invoiced flat term fees (prorated by original credits)', exact: true });
+    await expect(fee).not.toBeChecked();
+    await fee.check();
+    await page.getByLabel('Reason for this refund decision').fill('Fictional reviewed term fee scope.');
+    await drawer(page).getByRole('button', { name: 'Review refund decision', exact: true }).click();
+    expect(state.review.term_fee).toBe(true);
+    expect(state.review.version).toBe(1);
+    state.stale = true;
+    await drawer(page).getByRole('button', { name: 'Confirm refund decision', exact: true }).click();
+    await expect(fee).toBeChecked();
+    await expect(page.getByLabel('Reason for this refund decision')).toHaveValue('Fictional reviewed term fee scope.');
+    await expect(drawer(page).getByRole('button', { name: 'Confirm refund decision', exact: true })).toHaveCount(0);
+    await drawer(page).getByRole('button', { name: 'Review refund decision', exact: true }).click();
+    await drawer(page).getByRole('button', { name: 'Confirm refund decision', exact: true }).click();
+    await drawer(page).getByRole('button', { name: 'Edit refund policy', exact: true }).click();
+    await expect(fee).toBeChecked();
+    expect(state.errors).toEqual([]);
+});
 test('policy periods use precise percentages and reflow accessibly at 320px', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 });
     const state = await fixture(page);
     await drawer(page).getByRole('button', { name: 'Refund policies', exact: true }).click();
     await drawer(page).getByRole('button', { name: 'Create refund policy', exact: true }).click();
+    const flatFee = page.getByRole('checkbox', { name: 'Invoiced flat term fees (prorated by original credits)', exact: true });
+    await expect(flatFee).not.toBeChecked();
+    await flatFee.focus();
+    await page.keyboard.press('Space');
+    await expect(flatFee).toBeChecked();
     await page.getByRole('textbox', { name: 'Policy name', exact: true }).fill('Fictional policy');
     await page.getByLabel('Through day from term start (inclusive)').fill('14');
     await page.getByLabel('Credit percentage').fill('75.25');
@@ -81,6 +114,10 @@ test('policy periods use precise percentages and reflow accessibly at 320px', as
     await drawer(page).getByRole('button', { name: 'Review refund decision', exact: true }).click();
     await expect(drawer(page).getByRole('button', { name: 'Confirm refund decision', exact: true })).toBeVisible();
     expect(state.review.periods).toEqual([{ through_day: 14, basis_points: 7525 }, { through_day: 21, basis_points: 5000 }]);
+    expect(state.review.term_fee).toBe(true);
+    await expect(drawer(page)).toContainText('Invoiced flat term fees (prorated by original credits)');
+    await flatFee.uncheck();
+    await expect(drawer(page).getByRole('button', { name: 'Confirm refund decision', exact: true })).toHaveCount(0);
     await page.getByRole('textbox', { name: 'Policy name', exact: true }).fill('Fictional revised policy');
     await expect(drawer(page).getByRole('button', { name: 'Confirm refund decision', exact: true })).toHaveCount(0);
     expect(await page.locator('#record-drawer').evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy();
@@ -93,6 +130,7 @@ test('late policy reviews cannot approve an edited draft and denied queues clear
     const state = await fixture(page);
     await drawer(page).getByRole('button', { name: 'Refund policies', exact: true }).click();
     await drawer(page).getByRole('button', { name: 'Edit refund policy', exact: true }).click();
+    await expect(page.getByRole('checkbox', { name: 'Invoiced flat term fees (prorated by original credits)', exact: true })).not.toBeChecked();
     await page.getByLabel('Reason for this refund decision').fill('Fictional held review.');
     let release; state.hold = new Promise(resolve => { release = resolve; });
     const started = page.waitForRequest(r => r.url().endsWith('/policy/review/'));

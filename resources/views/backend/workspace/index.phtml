@@ -45,6 +45,7 @@ $navigation = [
         ["imports", trans("Import data"), "arrow-up-square", "sis:import:manage"],
         ["rules", trans("Rules & audiences"), "sliders2", "sis:rules:manage"],
         ["access", trans("Roles & access"), "shield-check", "admin:access:manage"],
+        ["sso", trans("Institutional sign-in"), "key", "admin:sso:configure"],
         ["moodle", trans("Moodle integration"), "plug", "sis:moodle:manage"],
         ["website", trans("Page builder"), "layout-text-window-reverse", "vihzhuo:manage"],
         ["websiteinbox", trans("Website replies"), "inbox", "sis:website:forms:read"],
@@ -72,6 +73,10 @@ foreach ($navigation as $group => $items) {
     }
 }
 $client = [
+    'primary_schedule_labels' => require dirname(__DIR__, 2) . '/shared/primary-position-schedule-labels.php',
+    'institutional_binding_labels' => require dirname(__DIR__, 2) . '/shared/institutional-binding-labels.php',
+    'institutional_ownership_labels' => require dirname(__DIR__, 2) . '/shared/institutional-ownership-labels.php',
+    'sso_labels' => require dirname(__DIR__, 2) . '/shared/institutional-sso-labels.php',
     'console_available' => $consoleAvailable ?? false,
     'online_meeting_labels' => require dirname(__DIR__, 2) . '/shared/online-meeting-labels.php',
     'console_labels' => require __DIR__ . '/operations-console-labels.php',
@@ -81,6 +86,7 @@ $client = [
     "login_url" => $loginUrl ?? "/login/",
     "document_hold_labels" => require __DIR__ . "/document-hold-labels.php",
     "document_retention_labels" => require __DIR__ . "/document-retention-labels.php",
+    'directory_privacy_labels' => require dirname(__DIR__, 2) . '/shared/directory-privacy-labels.php',
     "admission_program_labels" => require __DIR__ . "/admission-program-labels.php",
     "admission_entry_labels" => require __DIR__ . "/admission-entry-labels.php",
     "history_check_labels" => require __DIR__ . "/history-check-labels.php",
@@ -117,9 +123,12 @@ $client = [
     "ceu_labels" => require dirname(__DIR__, 2) . "/shared/ceu-labels.php",
     'withdrawal_credit_labels' => require dirname(__DIR__, 2) . '/shared/withdrawal-credit-labels.php',
     'coursework_category_labels' => require dirname(__DIR__, 2) . '/shared/coursework-category-labels.php',
+    'waitlist_labels' => require dirname(__DIR__, 2) . '/shared/waitlist-labels.php',
     "credit_policy_labels" => require __DIR__ . "/credit-policy-labels.php",
     'payment_gateway_labels' => require __DIR__ . '/payment-gateway-labels.php',
     'accounting_labels' => require __DIR__ . '/accounting-labels.php',
+    'academic_work_labels' => require __DIR__ . '/academic-work-labels.php',
+    'general_ledger_labels' => require __DIR__ . '/general-ledger-labels.php',
     "waitlist_bypass_labels" => require __DIR__ . "/waitlist-bypass-labels.php",
     "waitlist_allocation_labels" => require __DIR__ . "/waitlist-allocation-labels.php",
     "import_labels" => require dirname(__DIR__, 2) . "/shared/import-labels.php",
@@ -201,9 +210,13 @@ $client = [
         <script defer src="/assets/js/isir-intake.js"></script>
         <script defer src="/assets/js/workspace-tuition.js"></script>
         <script defer src="/assets/js/workspace-accounting.js"></script>
+        <script defer src="/assets/js/general-ledger-report.js"></script>
         <script defer src="/assets/js/workspace-payment-gateways.js"></script>
         <script defer src="/assets/js/workspace-access.js"></script>
         <script defer src="/assets/js/moodle-grade-imports.js"></script>
+        <script defer src="/assets/js/institutional-sso-settings.js"></script>
+        <script defer src="/assets/js/institutional-identity-bindings.js"></script>
+        <script defer src="/assets/js/institutional-ownership-correction.js"></script>
         <script defer src="/assets/js/workspace-moodle.js"></script>
         <script defer src="/assets/js/workspace-moodle-people.js"></script>
         <script defer src="/assets/js/workspace-moodle-requests.js"></script>
@@ -230,6 +243,10 @@ $client = [
         ) ?></script>
         <script defer src="/assets/js/admission-change-requests.js"></script>
         <script defer src="/assets/js/person-addresses.js"></script>
+        <script id="matriculation-labels" type="application/json"><?= json_encode(
+            require dirname(__DIR__, 2) . '/shared/matriculation-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
+        ) ?></script>
         <script defer src="/assets/js/workspace-people.js"></script>
         <script defer src="/assets/js/gradebook-calculation.js"></script>
         <script defer src="/assets/js/teaching-worksheet.js"></script>
@@ -282,6 +299,8 @@ $client = [
         <script defer src="/assets/js/workspace-standing-proposals.js"></script>
         <script defer src="/assets/js/workspace-standing.js"></script>
         <script defer src="/assets/js/workspace-students.js"></script>
+        <script defer src="/assets/js/student-directory-privacy.js"></script>
+        <script defer src="/assets/js/received-directory-privacy.js"></script>
         <script defer src="/assets/js/workspace-transfer-awards.js"></script>
         <script defer src="/assets/js/workspace-transfer.js"></script>
         <script defer src="/assets/js/workspace-reports.js"></script>
@@ -691,6 +710,7 @@ $client = [
                     <?php $this->insert("framework::backend/workspace/rules"); ?>
                     <?php $this->insert("framework::backend/workspace/access"); ?>
                     <?php $this->insert("framework::backend/workspace/moodle"); ?>
+                    <?php $this->insert("framework::backend/workspace/institutional-sso"); ?>
                     <?php if ($consoleAvailable ?? false): ?>
                         <section data-panel="operations" hidden aria-labelledby="operations-console-heading">
                             <div class="page-heading">

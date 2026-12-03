@@ -21,6 +21,21 @@ use Application\Http\Controller\AdmissionDocumentController as Documents;
 use Qubus\Routing\Psr7Router;
 
 return static function (Psr7Router $router): void {
+    $identityLinks = \Application\Http\Controller\InstitutionalBindingController::class;
+    $router->get('/sis/ui/people/{id}/institutional-identities/', [$identityLinks, 'context']);
+    $router->post('/sis/ui/people/{id}/institutional-identities/review/', [$identityLinks, 'review']);
+    $router->post('/sis/ui/people/{id}/institutional-identities/confirm/', [$identityLinks, 'confirm']);
+
+    $identityRecovery = \Application\Http\Controller\InstitutionalOwnershipCorrectionController::class;
+    $router->get('/sis/ui/people/{id}/institutional-identities/recovery/', [$identityRecovery, 'context']);
+    $router->post('/sis/ui/people/{id}/institutional-identities/recovery/review/', [$identityRecovery, 'review']);
+    $router->post('/sis/ui/people/{id}/institutional-identities/recovery/confirm/', [$identityRecovery, 'confirm']);
+
+    $sso = \Application\Http\Controller\InstitutionalSsoSettingsController::class;
+    $router->get('/sis/ui/sso/settings/', [$sso, 'view'])->name('sis.ui.sso.settings');
+    $router->post('/sis/ui/sso/{provider}/review/', [$sso, 'review'])->name('sis.ui.sso.review');
+    $router->post('/sis/ui/sso/{provider}/confirm/', [$sso, 'confirm'])->name('sis.ui.sso.confirm');
+
     $online = \Application\Http\Controller\OnlineMeetingsController::class;
     $router->get('/sis/people/{id}/online-meeting-hosts/', [$online, 'hosts']);
     $router->post('/sis/people/{id}/online-meeting-hosts/review/', [$online, 'reviewHost']);

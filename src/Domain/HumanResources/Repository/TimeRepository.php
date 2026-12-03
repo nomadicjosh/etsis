@@ -6,6 +6,7 @@ namespace Domain\HumanResources\Repository;
 
 use Domain\HumanResources\Employee;
 use Domain\HumanResources\TimeEntry;
+use Domain\HumanResources\ValueObject\TimeSubmission;
 use Domain\Scheduling\TimeSlot;
 use Domain\Shared\ValueObject\EntityId;
 
@@ -22,7 +23,8 @@ interface TimeRepository
     /** Resolve the person only when employment is active, for new time submissions. */
     public function employeePerson(EntityId $employee): EntityId;
     public function lockEmployee(EntityId $employee): void;
-    public function add(TimeEntry $entry): void;
+    public function submission(EntityId $operation): ?TimeSubmission;
+    public function add(TimeEntry $entry, TimeSubmission $submission): void;
     public function get(EntityId $id): TimeEntry;
     public function save(TimeEntry $entry, int $expectedVersion): void;
 }

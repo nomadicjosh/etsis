@@ -90,7 +90,10 @@ final class DatabaseAccessTest extends TestCase
             self::assertTrue($role->isSystem);
             $user = $this->fixture->user();
             $this->service->assign(GrantKind::UserRole, $user, $role->id, true);
-            self::assertTrue($this->repository->allows($user->value, 'admin:dashboard'));
+            self::assertSame(
+                !in_array($name, ['parent', 'student', 'user'], true),
+                $this->repository->allows($user->value, 'admin:dashboard')
+            );
             self::assertFalse($this->repository->allows($user->value, 'sis:student:read'));
             self::assertFalse($this->repository->allows($user->value, 'sis:gradebook:manage'));
             self::assertFalse($this->repository->allows($user->value, AccessService::MANAGE));
@@ -358,7 +361,7 @@ final class DatabaseAccessTest extends TestCase
             ),
         );
         $projection->projectWhenUserWasCreated($event);
-        self::assertTrue($this->repository->allows((string) $id, 'admin:dashboard'));
+        self::assertFalse($this->repository->allows((string) $id, 'admin:dashboard'));
         self::assertFalse($this->repository->allows((string) $id, AccessService::MANAGE));
         $projection->projectWhenRoleWasChanged(\Domain\User\Event\RoleWasChanged::withData(
             $id,

@@ -1,0 +1,108 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans;
+
+return [
+    'title' => trans('Student directory privacy'),
+    'loading' => trans('Checking the current FERPA directory restriction…'),
+    'restricted' => trans('FERPA directory restriction recorded'),
+    'needs_review' => trans('FERPA-coded restriction needs history review'),
+    'not_current' => trans('FERPA-coded restriction is not active today'),
+    'none_recorded' => trans('No current FERPA directory restriction is recorded'),
+    'general' => trans('The separate person-directory privacy setting is restricted.'),
+    'help' => trans(
+        'Before directory disclosure, verify the current restriction and institutional policy. '
+        . 'Education records remain private; this notice does not grant disclosure permission.'
+    ),
+    'unavailable' => trans('Privacy status is unavailable. Verify with the registrar before directory disclosure.'),
+    'denied' => trans('Student privacy status is no longer available to this account.'),
+    'refresh' => trans('Refresh privacy status'),
+    'as_of' => trans('Status date'),
+    'owner_title' => trans('Your directory-information choice'),
+    'owner_help' => trans(
+        'You can ask the institution to restrict disclosure of its designated directory information. '
+        . 'Read the institution’s FERPA notice or contact the registrar about its scope. '
+        . 'This choice does not change registration, account access or ordinary authorized staff access.'
+    ),
+    'owner_none' => trans('You have no recorded online directory-information choice.'),
+    'owner_requested' => trans('Your online directory-information restriction is recorded.'),
+    'owner_rescinded' => trans('You rescinded your online directory-information restriction.'),
+    'owner_legacy' => trans(
+        'A separate FERPA-coded record also exists. Your online choice does not remove that record. '
+        . 'Contact the registrar to review any remaining restriction.'
+    ),
+    'owner_general' => trans('The separate person-directory setting is not evidence of a student request.'),
+    'owner_request' => trans('Request directory restriction'),
+    'owner_rescind' => trans('Rescind my online request'),
+    'owner_request_explanation' => trans(
+        'I ask the institution to restrict disclosure of my designated directory information. '
+        . 'This request continues until I explicitly rescind it; leaving the institution does not cancel it.'
+    ),
+    'owner_rescind_explanation' => trans(
+        'I rescind my recorded online directory-information restriction. '
+        . 'Other recorded restrictions and institutional disclosure rules still apply. '
+        . 'This does not authorize release of other education records.'
+    ),
+    'owner_confirm' => trans('I have read the explanation and confirm this choice.'),
+    'owner_confirm_request' => trans('Confirm directory restriction'),
+    'owner_confirm_rescind' => trans('Confirm rescission of my online request'),
+    'owner_cancel' => trans('Cancel this choice'),
+    'owner_loaded' => trans('Your current directory-privacy status is ready.'),
+    'owner_saved' => trans('Your choice was recorded. The current status is shown below.'),
+    'owner_changed' => trans('Privacy records changed. Refresh your status before making another choice.'),
+    'owner_uncertain' => trans(
+        'The result could not be confirmed. Retry the same choice, or refresh your status before making another choice.'
+    ),
+    'owner_retry' => trans('Retry the same choice'),
+    'owner_denied' => trans('Your directory-privacy record is unavailable to this account.'),
+    'owner_unavailable' => trans('Your directory-privacy status is unavailable. Refresh or contact the registrar.'),
+    'owner_external_requested' => trans(
+        'The institution has also recorded a request received outside this portal. '
+        . 'Your online choice does not remove it. Contact the registrar to review that request.'
+    ),
+    'owner_external_rescinded' => trans(
+        'The most recent request received outside this portal is recorded as rescinded.'
+    ),
+    'staff_title' => trans('Received directory requests'),
+    'staff_help' => trans(
+        'Record an actual student request received outside the portal. Keep the original evidence in approved '
+        . 'private institutional custody and enter its reference here. Records take effect here when recorded; '
+        . 'the received date does not invent earlier enforcement. Other requests and legacy restrictions stay separate.'
+    ),
+    'staff_none' => trans('No received directory request is currently recorded.'),
+    'staff_requested' => trans('Received directory restriction is recorded.'),
+    'staff_rescinded' => trans('Received directory restriction is recorded as rescinded.'),
+    'staff_online' => trans('Online student choice'),
+    'staff_legacy' => trans('Existing FERPA-coded record'),
+    'staff_action' => trans('Receipt action'),
+    'staff_request' => trans('Record received request'),
+    'staff_rescind' => trans('Record received rescission'),
+    'staff_void' => trans('Void the current received record'),
+    'staff_void_help' => trans(
+        'Void corrects a recorded receipt and restores the previous received-record state. '
+        . 'It does not claim that the student rescinded a request. Enter correction evidence and a reason.'
+    ),
+    'staff_received_on' => trans('Date received'),
+    'staff_recorded_at' => trans('Recorded at'),
+    'staff_method' => trans('Evidence source'),
+    'staff_paper' => trans('Paper request'),
+    'staff_secure_message' => trans('Secure institutional message'),
+    'staff_verified_email' => trans('Verified institutional email receipt'),
+    'staff_institution_record' => trans('Retained institutional record'),
+    'staff_evidence' => trans('Private evidence reference'),
+    'staff_policy' => trans('Institutional policy reference'),
+    'staff_reason' => trans('Reason for recording or correcting this receipt'),
+    'staff_verified' => trans(
+        'I verified the student’s actual request or correction evidence and the applicable policy.'
+    ),
+    'staff_review' => trans('Review received record'),
+    'staff_confirm' => trans('Confirm received record'),
+    'staff_edit' => trans('Edit received record'),
+    'staff_reviewed' => trans('Review the received record before confirmation.'),
+    'staff_loaded' => trans('The current received-record context is ready.'),
+    'staff_saved' => trans('The receipt was recorded. The current context is shown below.'),
+    'staff_failed' => trans('The current received-record context is unavailable. Refresh or contact the registrar.'),
+    'staff_review_failed' => trans('The review could not be completed. Your draft is retained; review again.'),
+];

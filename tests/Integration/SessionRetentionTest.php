@@ -1,25 +1,42 @@
 <?php
+
 declare(strict_types=1);
-require_once dirname(__DIR__) . "/Support/SisFixture.php";
+
+namespace Tests\Integration;
+
+use SisFixture;
+use DateTimeImmutable;
+use DateTimeZone;
+use InvalidArgumentException;
+use PDOException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\User\LoginSession;
 use Domain\User\Service\{SessionRetention, LoginSessionAuthority};
 use Domain\User\ValueObject\VerifiedLoginCookie;
 use Infrastructure\Security\{
-    SqlSessionRetentionRepository,
-    SqlLoginSessionRepository,
-    SqlLoginAccountStateReader,
+SqlSessionRetentionRepository,
+SqlLoginSessionRepository,
+SqlLoginAccountStateReader,
 };
 use PHPUnit\Framework\TestCase;
+
 final class SessionRetentionTest extends TestCase
 {
+    public static function setUpBeforeClass(): void
+    {
+        require_once dirname(__DIR__) . "/Support/SisFixture.php";
+    }
+
     private SisFixture $f;
     private SessionRetention $service;
     protected function setUp(): void
     {
         $this->f = new SisFixture();
         $this->service = new SessionRetention(
-            new SqlSessionRetentionRepository($this->f->sql),
+            new SqlSessionRetentionRepository(
+                $this->f->sql,
+                new SqlLoginSessionRepository($this->f->sql, $this->f->dropCipher)
+            ),
             $this->f->transactions,
             $this->f->clock,
         );
@@ -28,7 +45,7 @@ final class SessionRetentionTest extends TestCase
     {
         $now = $this->f->clock->now()->getTimestamp();
         $id = EntityId::generate();
-        new SqlLoginSessionRepository($this->f->sql)->add(
+        new SqlLoginSessionRepository($this->f->sql, $this->f->dropCipher)->add(
             new LoginSession(
                 $id,
                 $this->f->access->actor,
@@ -178,12 +195,23 @@ final class SessionRetentionTest extends TestCase
             $this->f->sql->one("sis_moodle_launches", ["id" => $b->value])["session_expires_at"],
         );
     }
+
+    public function testAlteredProtectedSessionExpiryIsRetainedRatherThanDeletingItsRevocationEvidence(): void
+    {
+        $id = $this->session(90000, true);
+        $this->f->sql->update('sis_login_sessions', ['expires_at' => '2020-01-01T00:00:00Z'], ['id' => $id->value]);
+        $result = $this->service->run(apply: true);
+        self::assertSame(1, $result->invalid);
+        self::assertSame(0, $result->sessions);
+        self::assertCount(1, $this->f->sql->rows('sis_login_sessions'));
+    }
     public function testFailureRollsBackChildAndParentDeletesTogether(): void
     {
         $parent = $this->session(90000);
         $this->launch($parent, 90000);
         $this->f->connection->pdo->exec(
-            "CREATE TRIGGER reject_parent BEFORE DELETE ON sis_login_sessions BEGIN SELECT RAISE(ABORT, 'fictional retention failure'); END",
+            "CREATE TRIGGER reject_parent BEFORE DELETE ON sis_login_sessions "
+            . "BEGIN SELECT RAISE(ABORT, 'fictional retention failure'); END",
         );
         try {
             $this->service->run(apply: true);
@@ -203,11 +231,12 @@ final class SessionRetentionTest extends TestCase
             ["user_id" => $this->f->access->actor->value],
         );
         $authority = new LoginSessionAuthority(
-            new SqlLoginSessionRepository($this->f->sql),
+            new SqlLoginSessionRepository($this->f->sql, $this->f->dropCipher),
             new SqlLoginAccountStateReader($this->f->sql),
             $this->f->access,
             $this->f->transactions,
             $this->f->clock,
+            $this->createStub(\Domain\User\Service\InstitutionalSessionValidator::class),
         );
         $proof = new VerifiedLoginCookie(
             hash("sha256", "fictional-cookie"),

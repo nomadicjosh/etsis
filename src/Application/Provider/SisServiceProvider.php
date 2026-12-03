@@ -77,6 +77,18 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Persistence\Repository\SqlEmailVerificationRepository::class,
             \Domain\User\Service\EmailVerificationPolicy::class =>
                 \Infrastructure\Security\ConfiguredEmailVerificationPolicy::class,
+            \Domain\User\Service\InstitutionalIdentityProvider::class =>
+                \Infrastructure\Security\OpenIdInstitutionalProvider::class,
+            \Domain\User\Service\InstitutionalSessionValidator::class =>
+                \Domain\User\Service\InstitutionalBindingGuard::class,
+            \Domain\User\Service\InstitutionalCookieIssuer::class =>
+                \Infrastructure\Security\FrameworkInstitutionalCookieIssuer::class,
+            \Domain\User\Repository\InstitutionalSsoSettingsRepository::class =>
+                \Infrastructure\Security\SqlInstitutionalSsoSettingsRepository::class,
+            \Domain\User\Repository\InstitutionalAttemptRepository::class =>
+                \Infrastructure\Security\SqlInstitutionalAttemptRepository::class,
+            \Domain\User\Repository\InstitutionalAccountReader::class =>
+                \Infrastructure\Security\SqlInstitutionalAccountReader::class,
             \Domain\User\Service\OwnerEmailVerification::class =>
                 \Domain\User\Service\EmailVerificationService::class,
             \Domain\User\Service\VerifiedEmailRecipient::class =>
@@ -196,6 +208,8 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Persistence\Repository\SqlServiceFeeRepository::class,
             \Domain\Graduation\Repository\GraduationRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlGraduationRepository::class,
+            \Domain\Graduation\Repository\GraduationReportReconciliation::class =>
+                \Infrastructure\Projection\SqlGraduationReportReconciliation::class,
             \Domain\AcademicRecord\Repository\WorkPursuitRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlWorkPursuitRepository::class,
             \Domain\Gradebook\Repository\AcademicGradeRepository::class =>
@@ -518,6 +532,8 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Persistence\Repository\SqlTransferRepository::class,
             \Domain\Finance\Repository\JournalRepository::class =>
                 \Infrastructure\Persistence\Repository\EventSourcedJournalRepository::class,
+            \Domain\Finance\Repository\GeneralLedgerSource::class =>
+                \Infrastructure\Persistence\Repository\SqlGeneralLedgerSource::class,
             \Domain\Finance\Repository\LedgerControlRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlLedgerControlRepository::class,
             \Domain\Shared\EventSourcing\HistoricalEventEvidence::class =>

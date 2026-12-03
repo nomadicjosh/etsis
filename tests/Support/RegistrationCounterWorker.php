@@ -22,6 +22,11 @@ $adapter = new \League\Flysystem\Local\LocalFilesystemAdapter(
 $cache = new \Qubus\Cache\Psr6\ItemPool(
     new \Qubus\Cache\Adapter\FileSystemCacheAdapter(new \League\Flysystem\Filesystem($adapter)),
 );
+$mode = $argv[3] ?? 'peer';
+if ($mode !== 'peer') {
+    $config->setConfigKey('throttle', ['registration' => ['max_attempts' => 100, 'ttl' => 600,
+        'identity_max_attempts' => 5, 'global_max_attempts' => $mode === 'global' ? 5 : 250]]);
+}
 $middleware = new \Application\Http\Middleware\PublicRegistrationThrottleMiddleware(
     $config,
     $cache,
@@ -42,6 +47,16 @@ $handler = new \Qubus\Routing\Handlers\CallableRequestHandler(
     static fn () => new \Laminas\Diactoros\Response\JsonResponse(['accepted' => true]),
 );
 for ($attempt = 0; $attempt < 20; $attempt++) {
+    if ($mode === 'global') {
+        $request = new \Qubus\Http\ServerRequest(['REMOTE_ADDR' => '192.0.2.' .
+            (($worker === 'one' ? 1 : 21) + $attempt)], [], '/create/', 'POST')
+            ->withHeader('Accept', 'application/json');
+    } elseif ($mode === 'email') {
+        $request = new \Qubus\Http\ServerRequest(['REMOTE_ADDR' => $worker === 'one' ? '192.0.2.11' : '192.0.2.12'],
+            [], '/create/', 'POST')->withHeader('Accept', 'application/json')->withParsedBody([
+                'email' => $worker === 'one' ? 'applicant@example.invalid' : ' APPLICANT@EXAMPLE.INVALID ',
+            ]);
+    }
     $statuses[] = $middleware->process($request, $handler)->getStatusCode();
 }
 echo json_encode($statuses, JSON_THROW_ON_ERROR);

@@ -1359,6 +1359,7 @@ final readonly class InstitutionalCreditLedger
             ...($root->reinstatementRegisteredCredits() === null ? [] : [
                 'registered_credit_restoration' => $root->reinstatementRegisteredCredits(),
             ]),
+            ...($root->reinstatementCeus() === null ? [] : ['ceu_preservation' => $root->reinstatementCeus()]),
         ];
     }
     public function reinstate(
@@ -1389,6 +1390,7 @@ final readonly class InstitutionalCreditLedger
                 ...isset($basis['registered_credit_restoration']) ? [
                     'registered_credit_restoration' => $basis['registered_credit_restoration'],
                 ] : [],
+                ...isset($basis['ceu_preservation']) ? ['ceu_preservation' => $basis['ceu_preservation']] : [],
             ],
             ["__aggregate_type" => "academic_credit"],
         )->withPlayhead($root->playhead() + 1);
@@ -1708,6 +1710,12 @@ final readonly class InstitutionalCreditLedger
                     new \Domain\AcademicRecord\ValueObject\RegisteredCreditRestoration(
                         $p['registered_credit_restoration'],
                     )->facts,
+                ] : [],
+                ...isset($p['ceu_preservation']) ? [
+                    'ceu_preservation' =>
+                    new \Domain\AcademicRecord\ValueObject\ReinstatementCeuPreservation(
+                        $p['ceu_preservation'],
+                    )->summary(),
                 ] : [],
                 "academic_on" => $p["academic_on"] ?? null,
                 "previous_academic_on" => $p["previous_academic_on"] ?? null,

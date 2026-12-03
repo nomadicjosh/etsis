@@ -67,7 +67,7 @@ final class PositionLinkedTimeTest extends TestCase
         $s = new SisFixture();
         [$employee, $job, $position] = $this->setupPosition($s);
         $events = $s->sql->rows('sis_history_events');
-        $entry = $s->timesheetService()->submit($employee, $this->work());
+        $entry = $s->timesheetService()->submit($employee, $this->work(), EntityId::generate());
         self::assertSame($position->value, $entry->positionId->value);
         self::assertSame(1, $entry->positionVersion);
         self::assertCount(1, $s->sql->rows('sis_timesheet_positions'));
@@ -115,22 +115,22 @@ final class PositionLinkedTimeTest extends TestCase
         self::assertCount(2, $choices['items']);
         self::assertTrue($choices['position_required']);
         try {
-            $s->timesheetService()->submit($employee, $this->work());
+            $s->timesheetService()->submit($employee, $this->work(), EntityId::generate());
             self::fail('Ambiguous work was assigned silently.');
         } catch (ValidationException) {
             self::assertSame([], $s->sql->rows('sis_timesheets'));
         }
-        $entry = $s->timesheetService()->submit($employee, $this->work(), $other, 1);
+        $entry = $s->timesheetService()->submit($employee, $this->work(), EntityId::generate(), $other, 1);
         self::assertSame($other->value, $entry->positionId->value);
         $this->expectException(\DomainException::class);
-        $s->timesheetService()->submit($employee, $this->work(), $other, 1);
+        $s->timesheetService()->submit($employee, $this->work(), EntityId::generate(), $other, 1);
     }
     public function testEarlierAndUnassignedWorkIsNotBackfilledWhenPositionsAreRecordedLater(): void
     {
         $s = new SisFixture();
         $employee = $s->timesheetService()->addEmployee($s->student()->personId, 'General employee label');
         self::assertFalse($s->timesheetService()->workPositions($employee, $this->work())['position_required']);
-        $entry = $s->timesheetService()->submit($employee, $this->work());
+        $entry = $s->timesheetService()->submit($employee, $this->work(), EntityId::generate());
         self::assertNull($entry->positionId);
         $job = new JobDefinition(EntityId::generate(), 'LIB', 'Fictional job', 'USD', 'hourly', true);
         $s->hrLibrary()->save($job, null);
@@ -158,7 +158,7 @@ final class PositionLinkedTimeTest extends TestCase
         foreach (['end', 'void'] as $change) {
             $s = new SisFixture();
             [$employee, , $position] = $this->setupPosition($s);
-            $entry = $s->timesheetService()->submit($employee, $this->work(), $position, 1);
+            $entry = $s->timesheetService()->submit($employee, $this->work(), EntityId::generate(), $position, 1);
             $before = [$s->sql->rows('sis_timesheets'), $s->sql->rows('sis_timesheet_positions')];
             if ($change === 'end') {
                 $s->positions()->end($employee, $position, 1, '2026-08-10', 'Corrected actual assignment end');
@@ -182,7 +182,7 @@ final class PositionLinkedTimeTest extends TestCase
         [$employee, , $position] = $this->setupPosition($s);
         $s->positions()->end($employee, $position, 1, '2026-12-31', 'Scheduled end');
         $this->expectException(ConcurrentModificationException::class);
-        $s->timesheetService()->submit($employee, $this->work(), $position, 1);
+        $s->timesheetService()->submit($employee, $this->work(), EntityId::generate(), $position, 1);
     }
     public function testMidnightAndDaylightSavingUseInstitutionDatesAndRequireTheFullInterval(): void
     {
@@ -190,14 +190,16 @@ final class PositionLinkedTimeTest extends TestCase
         $s->clock->time = new DateTimeImmutable('2026-08-10T10:00:00', new DateTimeZone('America/Los_Angeles'));
         [$employee, , $position] = $this->setupPosition($s, '2026-03-08', '2026-03-08');
         $work = $this->work('2026-03-08T01:30:00-08:00', '2026-03-08T03:30:00-07:00');
-        self::assertSame($position->value, $s->timesheetService()->submit($employee, $work)->positionId->value);
+        $entry = $s->timesheetService()->submit($employee, $work, EntityId::generate());
+        self::assertSame($position->value, $entry->positionId->value);
         $last = $this->work('2026-03-08T23:00:00-07:00', '2026-03-09T00:00:00-07:00');
-        self::assertSame($position->value, $s->timesheetService()->submit($employee, $last)->positionId->value);
+        $entry = $s->timesheetService()->submit($employee, $last, EntityId::generate());
+        self::assertSame($position->value, $entry->positionId->value);
         $this->expectException(ValidationException::class);
         $s->timesheetService()->submit(
             $employee,
             $this->work('2026-03-08T23:00:00-07:00', '2026-03-09T00:01:00-07:00')
-        );
+        , EntityId::generate());
     }
     public function testOwnersGetPrivateLabelsAndChoicesWithoutCompensationAndOtherPeopleCannotReadThem(): void
     {
@@ -206,7 +208,7 @@ final class PositionLinkedTimeTest extends TestCase
         $s->access->staff = false;
         $choices = $s->timesheetService()->workPositions($employee, $this->work());
         self::assertSame(['id', 'code', 'title', 'version'], array_keys($choices['items'][0]));
-        $entry = $s->timesheetService()->submit($employee, $this->work());
+        $entry = $s->timesheetService()->submit($employee, $this->work(), EntityId::generate());
         self::assertSame($job->title, $s->timesheetService()->entryDetails($entry->id)['position']['title']);
         self::assertSame(
             $job->title,
@@ -222,7 +224,7 @@ final class PositionLinkedTimeTest extends TestCase
         [$employee, , $position] = $this->setupPosition($s);
         $other = $s->timesheetService()->addEmployee($s->student()->personId, 'Another employee');
         try {
-            $s->timesheetService()->submit($other, $this->work(), $position, 1);
+            $s->timesheetService()->submit($other, $this->work(), EntityId::generate(), $position, 1);
             self::fail('Work was attached to another employees position.');
         } catch (AccessDeniedException) {
             self::assertSame([], $s->sql->rows('sis_timesheet_positions'));
@@ -230,7 +232,7 @@ final class PositionLinkedTimeTest extends TestCase
         $audit = $this->createStub(AuditTrail::class);
         $audit->method('record')->willThrowException(new RuntimeException('Fictional audit failure'));
         try {
-            $s->timesheetService($audit)->submit($employee, $this->work(), $position, 1);
+            $s->timesheetService($audit)->submit($employee, $this->work(), EntityId::generate(), $position, 1);
             self::fail('Time or its position reference committed without the required audit.');
         } catch (RuntimeException) {
             self::assertSame([], $s->sql->rows('sis_timesheets'));
@@ -242,7 +244,7 @@ final class PositionLinkedTimeTest extends TestCase
         foreach (['position_id', 'position_version', 'work'] as $field) {
             $s = new SisFixture();
             [$employee, $job, $position] = $this->setupPosition($s);
-            $entry = $s->timesheetService()->submit($employee, $this->work(), $position, 1);
+            $entry = $s->timesheetService()->submit($employee, $this->work(), EntityId::generate(), $position, 1);
             if ($field === 'position_id') {
                 $other = EntityId::generate();
                 $s->positions()->assign(

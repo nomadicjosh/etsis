@@ -117,15 +117,13 @@ final readonly class CourseMatchEvaluator
         ?string $preferredGroup = null,
         array $identicalGradingPublications = [],
     ): Status {
-        $status = $this->status(
+        return $this->status(
             $work,
             array_replace($candidate, ['waived' => false]),
             $scale,
             $preferredGroup,
             $identicalGradingPublications,
         );
-        return $status === Status::InProgress && $work['quality_points_milli'] !== 0
-        ? Status::GradeUnknown : $status;
     }
 
     /** Explain named requirements from the same captured checks, without choosing another plan.
@@ -406,7 +404,10 @@ final readonly class CourseMatchEvaluator
         if ($transfer !== null && $transfer !== Status::TransferInstitutionUnknown) {
             return $transfer;
         }
-        if (!$work["grade_recorded"] && $work["completed_milli"] === 0) {
+        if (
+            ($work['credit_type'] ?? null) === 'institutional' && !$work['grade_recorded'] &&
+            $work['grade'] === null && $work['completed_milli'] === 0 && $work['quality_points_milli'] === 0
+        ) {
             return Status::InProgress;
         }
         $completion = $eligibility->completionStatus(

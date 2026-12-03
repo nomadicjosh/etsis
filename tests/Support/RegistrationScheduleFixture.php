@@ -140,6 +140,7 @@ final class RegistrationScheduleFixture
             $f->windowPolicies(),
             $f->waitlistGuard($audit),
             $f->graduateGate(),
+            $f->enrollmentNotifications(),
         );
     }
     public function digest(): string

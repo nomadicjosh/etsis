@@ -87,4 +87,10 @@ Automated qualification uses fictional source records and injected official SDK 
 
 ## Earlier manual accounting
 
+[Recorded opposing debit and credit lines](manual-processor-journals.md#opposing-recorded-debit-and-credit-lines)
+now supply separate capacity on each account. The staff table shows both remaining sides, and
+whole-statement certification requires every recorded side to be allocated. Equal net amounts
+do not establish completeness. Multi-item reconciliation of a posting that contains only net
+lines remains separate work; no gross source amount is inferred from it.
+
 [Associate an earlier processor journal](manual-processor-journals.md) connects one exact recorded manual journal to an authenticated provider item without posting it again. Choose **Accounting treatment → Associate an earlier manual journal**. Use **Allocate part of an earlier manual journal** for a combined posting: each reviewed signed allocation consumes only its exact remaining account amounts. **Remove journal association** releases only that item’s allocation and preserves the original journal and its financial effects, including in a closed period. Whole-statement certification verifies these current associations and identifies later changes.

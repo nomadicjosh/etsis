@@ -50,6 +50,8 @@ final readonly class WorkspaceService
         "equivalencies" => "sis:transfer:manage",
     ];
     public const array PERMISSIONS = [
+        'admin:sso:link',
+        'admin:sso:configure',
         'sis:finance:close',
         'sis:person:photo:manage',
         'sis:fees:configure',

@@ -11,6 +11,13 @@ async function fixture({
     deliveryGate = null,
     prepareGate = null,
     previewGate = null,
+    contextGate = null,
+    contextFailure = null,
+    contextReply = null,
+    reviewReply = null,
+    documentReply = null,
+    deniedAt = null,
+    malformedAt = null,
 } = {}) {
     const window = {},
         sent = [];
@@ -30,7 +37,8 @@ async function fixture({
         pending,
         prep = 0,
         delivery = 0,
-        fulfilled = false;
+        fulfilled = false, contextReads = 0;
+    const privacy = [], opened = [];
     const snapshot = {
         presentation: { code: 'classic-letter', label: 'Classic · Letter', paper: 'letter', revision: 'a'.repeat(64) },
         student: { name: "Fictional Student", institutional_id: "EXAMPLE" },
@@ -49,7 +57,15 @@ async function fixture({
     };
     const ui = window.createWorkspaceTranscripts({
         node,
-        openDrawer: () => {
+        privacyLabels: { unavailable: 'Privacy status is unavailable. Verify with the registrar.' },
+        studentPrivacy: {
+            active: body => body.isConnected && !body.privacyInvalidated,
+            bind: (body, student) => { privacy.push({ body, student }); return true; },
+            unavailable: () => {},
+            invalidate: body => { body.privacyInvalidated = true; },
+        },
+        openDrawer: (title, label, options) => {
+            opened.push({ title, options });
             close();
             body = node("div");
             return body;
@@ -90,8 +106,22 @@ async function fixture({
         request: async (path, method, data) => {
             if (path === "/sis/transcript-policy/") return { revision: 0, checks: [] };
             sent.push({ path, method, data });
+            if (contextReads > 1 && malformedAt && path.endsWith(`/${malformedAt}/`)) return null;
+            const sourceRequest = /\/portal\/api\/transcripts\/([^/]+)\//.exec(path)?.[1];
+            if (sourceRequest) {
+                contextReads++;
+                if (sourceRequest === 'request' && contextReads > 1 && contextGate) {
+                    await contextGate;
+                    if (contextFailure) throw Object.assign(new Error('Fictional denied context'), { status: contextFailure });
+                }
+                return { id: sourceRequest, student_id: sourceRequest === 'request'
+                    ? '00000000000000000000000001' : '00000000000000000000000002',
+                    status: 'pending', delivery: 'pickup', ...(typeof contextReply === 'function' ? contextReply(contextReads) : contextReply) };
+            }
+            if (deniedAt && path.endsWith(`/${deniedAt}/`)) throw Object.assign(new Error('Fictional denied action'), { status: 403 });
             if (path.endsWith("/fulfillment/"))
                 return {
+                    request_id: /\/sis\/transcript-requests\/([^/]+)\//.exec(path)?.[1],
                     status: fulfilled
                         ? "fulfilled"
                         : saved
@@ -103,12 +133,13 @@ async function fixture({
             if (path.endsWith("/review/")) {
                 if (reviewGate) await reviewGate;
                 return {
+                    request_id: "request", student_id: "00000000000000000000000001",
                     snapshot, release_policy: { revision: 0, checks: [] },
                     layout: snapshot.presentation, layouts: [snapshot.presentation],
                     operation_id: "document",
                     revision: "revision",
                     review_token: "opaque-preparation-proof",
-                    delivery: "pickup",
+                    delivery: "pickup", ...reviewReply,
                 };
             }
             if (path.endsWith("/prepare/")) {
@@ -123,7 +154,7 @@ async function fixture({
                 return {
                     operation_id: "delivery",
                     review_token: "opaque-delivery-proof",
-                    delivery: data, release_policy: { revision: 0, checks: [] },
+                    delivery: { ...data, request_id: "request", document_id: "document" }, release_policy: { revision: 0, checks: [] },
                 };
             }
             if (path.endsWith("/deliver/")) {
@@ -135,13 +166,14 @@ async function fixture({
             if (path.includes("/documents/"))
                 return {
                     ...metadata,
+                    request_id: "request",
                     snapshot,
                     is_latest: true,
                     academic_changed: false,
                     academic_check: 'verified',
-                    delivery: null,
+                    delivery: null, ...documentReply,
                 };
-            return { status: "pending", delivery: "pickup" };
+            return { id: "request", student_id: "00000000000000000000000001", status: "pending", delivery: "pickup" };
         },
     });
     await ui.record("request");
@@ -163,6 +195,9 @@ async function fixture({
             return body;
         },
         sent,
+        privacy,
+        opened,
+        openRequest: id => ui.record(id),
         find,
         click,
         submit,
@@ -319,3 +354,134 @@ test('closing a preparation discards a delayed private layout preview', async ()
     await loading;
     assert.equal(walk(f.body).some(e => e.tag === 'iframe'), false);
 });
+
+test('every transcript processing screen resolves its own current student before mounting privacy', async () => {
+    const f = await fixture({ saved: true });
+    await f.click('Review transcript');
+    await f.click('Record delivery');
+    f.field('delivered_at').value = '2026-08-10T12:30';
+    f.field('evidence').value = 'Fictional approved pickup reference';
+    await f.submit();
+    assert.equal(f.find('Confirm delivery').textContent, 'Confirm delivery');
+    assert.deepEqual(f.opened.map(row => row.title), [
+        'Transcript request', 'Prepared transcript', 'Record transcript delivery', 'Review transcript delivery',
+    ]);
+    assert.ok(f.opened.every(row => row.options.pendingPrivacy === true));
+    assert.equal(f.privacy.length, 4);
+    assert.ok(f.privacy.every(row => row.student === '00000000000000000000000001'));
+    assert.equal(f.sent.filter(row => row.path === '/portal/api/transcripts/request/').length, 4);
+    assert.equal(f.sent.some(row => row.path.endsWith('/deliver/')), false);
+});
+
+for (const contextReply of [{ id: 'different-request' }, { student_id: '<script>wrong student</script>' }, { student_id: null }]) {
+    test(`invalid transcript routing ${JSON.stringify(contextReply)} cannot display a student's privacy or enable processing`, async () => {
+        const f = await fixture({ contextReply });
+        assert.match(f.body.textContent, /Privacy status is unavailable/);
+        assert.equal(f.privacy.length, 0);
+        assert.equal(f.find('Review preparation'), undefined);
+        assert.equal(f.sent.length, 1);
+        assert.equal(f.body.privacyInvalidated, true);
+    });
+}
+
+for (const reviewReply of [{ request_id: 'different-request' }, { student_id: '00000000000000000000000002' }]) {
+    test(`mismatched preparation ${JSON.stringify(reviewReply)} removes the privacy context and review controls`, async () => {
+        const f = await fixture({ reviewReply });
+        await assert.rejects(f.click('Review preparation'), /Privacy status is unavailable/);
+        assert.equal(f.body.privacyInvalidated, true);
+        assert.equal(f.find('Prepare transcript'), undefined);
+        assert.doesNotMatch(f.body.textContent, /Fictional Student/);
+        assert.equal(f.sent.some(row => row.path.endsWith('/prepare/')), false);
+    });
+}
+
+for (const documentReply of [{ request_id: 'different-request' }, { id: 'different-document' }]) {
+    test(`mismatched document ${JSON.stringify(documentReply)} cannot display another record or its privacy context`, async () => {
+        const f = await fixture({ saved: true, documentReply });
+        await assert.rejects(f.click('Review transcript'), /Privacy status is unavailable/);
+        assert.equal(f.body.privacyInvalidated, true);
+        assert.equal(f.find('Record delivery'), undefined);
+        assert.equal(f.find('Download protected PDF'), undefined);
+        assert.doesNotMatch(f.body.textContent, /Fictional Student/);
+    });
+}
+
+for (const contextFailure of [null, 403]) {
+    test(`a delayed ${contextFailure || 'successful'} request context cannot restore a closed or replaced privacy scope`, async () => {
+        let release;
+        const contextGate = new Promise(resolve => { release = resolve; });
+        const f = await fixture({ contextGate, contextFailure });
+        const pending = f.click('Review preparation');
+        await Promise.resolve();
+        f.close();
+        await f.openRequest('other-request');
+        const replacement = f.body;
+        assert.equal(f.privacy.at(-1).student, '00000000000000000000000002');
+        release();
+        await pending;
+        assert.equal(f.body, replacement);
+        assert.equal(f.privacy.at(-1).student, '00000000000000000000000002');
+        assert.equal(f.sent.some(row => row.path.endsWith('/review/')), false);
+        assert.doesNotMatch(f.body.textContent, /unavailable/);
+    });
+}
+
+test('an access denial invalidates pending preview work even while the old drawer body remains connected', async () => {
+    let release;
+    const previewGate = new Promise(resolve => { release = resolve; });
+    const f = await fixture({ previewGate, deniedAt: 'prepare' });
+    await f.click('Review preparation');
+    const check = walk(f.body).find(e => e.id === 'transcript-release-reviewed');
+    check.checked = true; check.events.change();
+    const preview = f.click('Preview layout');
+    await Promise.resolve();
+    await assert.rejects(f.click('Prepare transcript'), /Privacy status is unavailable/);
+    assert.equal(f.body.isConnected, true);
+    assert.equal(f.body.privacyInvalidated, true);
+    release();
+    await preview;
+    assert.equal(walk(f.body).some(e => e.tag === 'iframe'), false);
+    assert.doesNotMatch(f.body.textContent, /Fictional Student/);
+    assert.match(f.body.textContent, /Privacy status is unavailable/);
+});
+
+for (const changedAt of [3, 4]) {
+    test(`delivery context movement at read ${changedAt} cannot relabel retained evidence for another student`, async () => {
+        const f = await fixture({ saved: true, contextReply: count => count === changedAt
+            ? { student_id: '00000000000000000000000002' } : {} });
+        await f.click('Review transcript');
+        await f.click('Record delivery');
+        if (changedAt === 4) {
+            f.field('delivered_at').value = '2026-08-10T12:30';
+            f.field('evidence').value = 'Fictional evidence for the original student';
+            await f.submit();
+        }
+        assert.equal(f.find('Confirm delivery'), undefined);
+        assert.equal(f.find('Review delivery'), undefined);
+        assert.equal(f.body.privacyInvalidated, true);
+        assert.ok(f.privacy.every(row => row.student === '00000000000000000000000001'));
+        assert.equal(f.sent.some(row => row.path.endsWith('/deliver/')), false);
+    });
+}
+
+for (const malformedAt of ['review', 'documents/document', 'fulfillment', 'delivery-review']) {
+    test(`an empty ${malformedAt} response clears the verified context and prevents further processing`, async () => {
+        const f = await fixture({ saved: malformedAt !== 'review', malformedAt });
+        let action;
+        if (malformedAt === 'review') action = () => f.click('Review preparation');
+        else if (malformedAt === 'delivery-review') {
+            await f.click('Review transcript');
+            await f.click('Record delivery');
+            f.field('delivered_at').value = '2026-08-10T12:30';
+            f.field('evidence').value = 'Fictional evidence';
+            action = () => f.submit();
+        } else action = () => f.click('Review transcript');
+        await assert.rejects(action(), /Privacy status is unavailable/);
+        assert.equal(f.body.privacyInvalidated, true);
+        assert.match(f.body.textContent, /Privacy status is unavailable/);
+        assert.doesNotMatch(f.body.textContent, /Fictional Student/);
+        for (const label of ['Prepare transcript', 'Record delivery', 'Confirm delivery', 'Download protected PDF'])
+            assert.equal(f.find(label), undefined);
+        assert.equal(f.sent.some(row => row.path.endsWith('/prepare/') || row.path.endsWith('/deliver/')), false);
+    });
+}

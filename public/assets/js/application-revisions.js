@@ -7,11 +7,19 @@
             beforeChange = () => true, onSubmitted = async () => {} } = {}) {
             const base = `${staff ? '/sis' : '/portal/api'}/applications/${application}/answers/`;
             const regionId = `answer-revisions-${++sequence}`;
-            const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', class: 'form-text' });
+            const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', class: 'form-text', tabindex: '-1' });
             const panel = node('div', { id: regionId, hidden: !initiallyOpen });
-            let busy = false, dirty = false, generation = 0;
+            let busy = false, dirty = false, generation = 0, denied = false;
             const alive = ticket => container.isConnected && ticket === generation;
             const leave = () => !busy && (!dirty || window.confirm('Leave the unfinished answer changes?'));
+            function failure(error) {
+                if (![401, 403, 404].includes(error.status)) return false;
+                denied = true; generation++; busy = false; dirty = false;
+                panel.replaceChildren(); open.disabled = true;
+                status.textContent = window.admissionChangeLabels.answers_denied;
+                status.focus();
+                return true;
+            }
             const button = (label, action, primary = false) => {
                 const b = node('button', { type: 'button', class: `btn ${primary ? 'btn-primary' : 'btn-outline-secondary'}` }, label);
                 b.addEventListener('click', () => { if (!busy) task(action); }); return b;
@@ -23,13 +31,15 @@
             open.setAttribute('aria-controls', regionId); open.setAttribute('aria-expanded', String(initiallyOpen));
             container.append(open, status, panel);
             async function load(query = '') {
+                if (denied) return;
                 const ticket = ++generation; busy = true; status.textContent = 'Loading retained answers…';
                 try {
                     const data = await request(`${base}${query}`);
                     if (!alive(ticket)) return;
                     dirty = false; render(data, query); status.textContent = '';
                 } catch (error) {
-                    if (alive(ticket)) status.textContent = 'Could not load the answers. Try Application answers again.';
+                    if (!alive(ticket) || failure(error)) return;
+                    status.textContent = 'Could not load the answers. Try Application answers again.';
                     throw error;
                 } finally { if (alive(ticket)) busy = false; }
             }
@@ -99,14 +109,16 @@
                                         if (action === 'submit') await onSubmitted(result);
                                         if (alive(ticket)) await load();
                                     } catch (error) {
-                                        if (alive(ticket)) status.textContent = 'Could not finish the confirmation. Retry this confirmation or edit your changes.';
+                                        if (!alive(ticket) || failure(error)) return;
+                                        status.textContent = 'Could not finish the confirmation. Retry this confirmation or edit your changes.';
                                         throw error;
                                     } finally { if (alive(ticket)) { busy = false; confirm.disabled = false; revise.disabled = false; } }
                                 }, true);
                                 preview.append(node('div', { class: 'd-flex flex-wrap gap-2' }, confirm, revise));
                                 status.textContent = 'Review ready. Confirm to save.'; confirm.focus();
                             } catch (error) {
-                                if (alive(ticket)) { form.hidden = false; status.textContent = 'Could not prepare the review. Your changes are still shown.'; instance?.showErrors(error.fields); }
+                                if (!alive(ticket) || failure(error)) return;
+                                form.hidden = false; status.textContent = 'Could not prepare the review. Your changes are still shown.'; instance?.showErrors(error.fields);
                                 throw error;
                             } finally { if (alive(ticket)) busy = false; }
                         });
@@ -115,7 +127,7 @@
                 }
             }
             if (initiallyOpen) task(() => load());
-            return { beforeLeave: leave };
+            return { beforeLeave: leave, focus: () => (denied ? status : open).focus() };
         },
     });
 })();

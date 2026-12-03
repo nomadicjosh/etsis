@@ -104,6 +104,7 @@ final class CatalogVerificationFixture
             ),
             $s->sectionContactHours(),
             new \Infrastructure\Persistence\Repository\SqlSectionProgramPolicyRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository($s->sql),
         );
     }
 

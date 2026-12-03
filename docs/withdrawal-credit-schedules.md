@@ -38,4 +38,4 @@ A tracked withdrawn attempt with an active withdrawal-policy credit cannot be re
 
 The immutable policy reference, percentage, original amount, earlier credited amount, effective date and withdrawal operation are retained with each new linked credit in the existing protected account journal. Earlier unmarked account credits retain their original meaning. Original receipts and issued documents remain unchanged. No schema migration, additional event table or historical backfill is required.
 
-This completes dated registration-charge account credits. Invoice tuition defaults/account overrides and pending credit review are implemented in the linked guide. Flat term fees, retrospective financial reassessments, installment arrangements and external payment settlement remain separate roadmap work.
+This completes dated registration-charge account credits. Invoice tuition defaults/account overrides, explicitly selected prorated flat term fees and pending credit review are implemented in the linked guide. Retrospective financial reassessments and external payment settlement remain separate work; reviewed installment arrangements have their own workflow.

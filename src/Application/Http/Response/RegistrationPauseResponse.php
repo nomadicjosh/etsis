@@ -37,11 +37,11 @@ final class RegistrationPauseResponse
         }
         $message = $limited
         ? trans(
-            'Too many account creation attempts. Please wait before trying again. '
+            'Too many attempts to start an application. Please wait before trying again. '
             . 'You can still sign in if you already have a campus account.',
         )
         : trans(
-            'Account creation is temporarily unavailable. Please wait before trying again. '
+            'Starting an application is temporarily unavailable. Please wait before trying again. '
             . 'You can still sign in if you already have a campus account.',
         );
         $headers = [

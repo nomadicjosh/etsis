@@ -38,15 +38,15 @@ test('public program search pages use published cards and retain a direct applic
         .toHaveAttribute('href', `/portal/apply/?program=${program}`);
     await page.getByRole('link', { name: 'Apply to this program', exact: true }).click();
     await expect(page.getByLabel('Choose your academic program', { exact: true })).toHaveValue(program);
-    await expect(page.getByRole('link', { name: 'Sign in to apply', exact: true })).toHaveCount(0);
+    await expect(page.locator('#campus-service-content').getByRole('link', { name: 'Login', exact: true })).toHaveCount(0);
     await page.goto(`/portal/apply/?guest=1&program=${program}`);
     await page.getByLabel('When would you like to begin?', { exact: true }).selectOption('01K00000000000000000000002');
     await page.getByRole('button', { name: 'See your next step', exact: true }).click();
-    const signIn = page.getByRole('link', { name: 'Sign in to apply', exact: true });
+    const signIn = page.locator('#campus-service-content').getByRole('link', { name: 'Login', exact: true });
     await expect(signIn).toHaveAttribute('href', `/login/?continue=apply&program=${program}&term=01K00000000000000000000002`);
     await signIn.click();
     await expect(page.locator('input[name="program"]')).toHaveValue(program);
-    await page.getByRole('link', { name: 'Create your campus account', exact: true }).click();
+    await page.locator('a[href^="/register/"]').click();
     await expect(page.locator('input[name="program"]')).toHaveValue(program);
     await expect(page.locator('input[name="term"]')).toHaveValue('01K00000000000000000000002');
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);

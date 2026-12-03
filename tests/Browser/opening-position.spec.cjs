@@ -69,6 +69,7 @@ async function fixture(page) {
         else if (path === `/sis/accounts/${id(7)}/`) result = { id: id(7), currency: 'USD', balance_minor: 12500,
             position: 2, institutional_id: 'FICT.007', entries: [] };
         else if (request.method() !== 'GET' && !path.startsWith('/sis/ui/data/')) throw Error('Unexpected fictional mutation: ' + path);
+        if (result.review_token) result.reason = value.reason.trim();
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/workspace/accounts/');

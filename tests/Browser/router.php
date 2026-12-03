@@ -303,6 +303,9 @@ if ($path === '/' || str_starts_with($path, '/portal/') || in_array($path, ['/lo
     } elseif ($path === '/login/' || $path === '/register/') {
         $template = 'auth'; $data += ['mode' => $path === '/login/' ? 'login' : 'register',
             'continue' => true, 'signInFailed' => ($_GET['notice'] ?? '') === 'credentials',
+            'institutionalProviders' => ($_GET['sso'] ?? '') === '1' ? ['google', 'microsoft'] : [],
+            'institutionalPending' => ($_GET['pending'] ?? '') === '1',
+            'institutionalNotice' => $_GET['notice'] ?? null,
             'registrationEmailDomains' => ($_GET['domains'] ?? '') === '1'
                 ? ['alumni.institution.example', 'institution.example'] : [],
             'publicRegistrationEnabled' => ($_GET['registration'] ?? '') !== 'closed',

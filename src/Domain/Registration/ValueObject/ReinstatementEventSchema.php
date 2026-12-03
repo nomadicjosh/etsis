@@ -33,6 +33,15 @@ final class ReinstatementEventSchema
     public static function validate(array $p, bool $academic): void
     {
         $keys = $academic ? self::ACADEMIC : self::ENROLLMENT;
+        if ($academic && array_key_exists('ceu_preservation', $p)) {
+            if (!is_array($p['ceu_preservation'])) {
+                throw new InvalidArgumentException(
+                    \Codefy\Framework\Helpers\trans('Retain the verified CEU preservation facts.'),
+                );
+            }
+            new \Domain\AcademicRecord\ValueObject\ReinstatementCeuPreservation($p['ceu_preservation']);
+            $keys[] = 'ceu_preservation';
+        }
         if ($academic && array_key_exists('registered_credit_restoration', $p)) {
             if (!is_array($p['registered_credit_restoration'])) {
                 throw new InvalidArgumentException(

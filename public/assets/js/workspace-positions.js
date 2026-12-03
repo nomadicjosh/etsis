@@ -2,6 +2,7 @@
 window.createWorkspacePositions = function (ui) {
     "use strict";
     const checkLabels = ui.historyCheckLabels || {};
+    const scheduleLabels = ui.scheduleLabels;
     const canCheck = () => ui.historyChecks && can('sis:hr:manage') && can('sis:history:verify') && can('sis:audit:read');
     const {
         node,
@@ -44,7 +45,7 @@ window.createWorkspacePositions = function (ui) {
                 : "Current";
 
     function unavailable(body, employee) {
-        if (!body.isConnected) return;
+        if (!ui.active(body)) return;
         document.getElementById("drawer-title").textContent = "Position access unavailable";
         const location = document.querySelector("#drawer-body .record-task-location");
         if (location) location.textContent = "Position access unavailable";
@@ -703,25 +704,24 @@ window.createWorkspacePositions = function (ui) {
         })[status] || "Review required";
 
     async function primary(employee, proposed = undefined, context = {}, draftReason = "") {
+        const L = scheduleLabels;
         const {
             back = () => openEmployee(employee),
             backLabel = "Back to employment",
             list = () => page(employee),
+            cancelScheduled = false,
         } = context;
-        const reopen = () => primary(employee, undefined, context);
+        const reopen = () => primary(employee, undefined, { ...context, cancelScheduled: false });
         const body = openDrawer("Primary position", "EMPLOYMENT", {
             record: { key: `primary-position:${employee}`, label: "Primary position", run: reopen },
         });
+        const active = () => ui.active(body);
         body.append(
             button(backLabel, back, "btn-link"),
             node("p", { role: "status" }, "Loading primary position…"),
         );
-        const data = await privateRequest(
-            body,
-            employee,
-            `/sis/employees/${employee}/primary-position/`,
-        );
-        if (!body.isConnected) return;
+        const data = await privateRequest(body, employee, `/sis/employees/${employee}/primary-position/`);
+        if (!active()) return;
         body.replaceChildren(
             button(backLabel, back, "btn-link"),
             node(
@@ -731,132 +731,151 @@ window.createWorkspacePositions = function (ui) {
                 node("p", { class: "position-label" }, primaryLabel(data.selection)),
                 node("p", { role: "status", class: "form-text" }, primaryStatus(data.status)),
             ),
-            node(
-                "p",
-                { class: "form-text" },
-                "This is an explicit HR designation from confirmation onward. It does not change pay, security access or the position actually worked on a timesheet. Ended or replaced appointments stay visible until HR reviews the designation.",
-            ),
+            node("p", { class: "form-text" },
+                "This is an explicit HR designation from confirmation onward. It does not change pay, security access or the position actually worked on a timesheet. Ended or replaced appointments stay visible until HR reviews the designation."),
         );
+        if (data.scheduled) {
+            const pending = data.scheduled;
+            body.append(node("section", { class: "position-card", "aria-label": L.pending },
+                node("h3", { class: "h6" }, L.pending),
+                node("p", { class: "position-label" }, primaryLabel(pending.selection)),
+                recordSummary([[L.date, pending.effective_on]]),
+                node("p", { class: "form-text" }, pending.status === "current" ? L.ready
+                    : pending.status === "cleared" ? L.clear : L.changed)));
+        }
         const allowed = can("sis:hr:manage") && can("sis:hr:primary");
         let reason = null;
         const tasks = node("div", { class: "inline-actions position-actions" });
         if (canCheck()) tasks.append(button(checkLabels.check_primary, () => ui.historyChecks().open('primary', employee,
             () => primary(employee, proposed, context, reason?.value ?? draftReason))));
         if (can("sis:hr:manage")) tasks.append(button("Choose from position assignments", list));
-        if (can("sis:hr:manage") && can("sis:audit:read"))
-            tasks.append(
-                button("Primary designation history", () =>
-                    primaryHistory(
-                        employee,
-                        null,
-                        reason ? () => primary(employee, proposed, context, reason.value) : reopen,
-                    ),
-                ),
-            );
-        if (allowed && proposed === undefined && data.selection)
-            tasks.append(
-                button("Clear primary designation", () => primary(employee, null, context)),
-            );
+        if (can("sis:hr:manage") && can("sis:audit:read")) tasks.append(
+            button("Primary designation history", () => primaryHistory(employee, null,
+                reason ? () => primary(employee, proposed, context, reason.value) : reopen)));
+        if (allowed && proposed === undefined && !cancelScheduled && data.selection)
+            tasks.append(button("Clear primary designation", () => primary(employee, null, context)));
+        if (allowed && data.scheduled && !cancelScheduled)
+            tasks.append(button(L.cancel, () => primary(employee, undefined, { ...context, cancelScheduled: true })));
         body.append(tasks);
-        if (!allowed || proposed === undefined) return;
+        if (!allowed || (proposed === undefined && !cancelScheduled) || (cancelScheduled && !data.scheduled)) return;
         const form = node("form", { class: "record-form" });
-        reason = node("textarea", {
-            id: "primary-position-reason",
-            class: "form-control",
-            required: true,
-            rows: 3,
-            maxlength: 1000,
-            value: draftReason,
-        });
-        const submit = node(
-            "button",
-            { type: "submit", class: "btn btn-primary" },
-            "Review primary designation",
-        );
-        form.append(
-            node(
-                "fieldset",
-                { class: "record-form-section position-form-section" },
-                node("legend", {}, "Proposed primary designation"),
-                node(
-                    "p",
-                    { class: "position-label" },
-                    primaryLabel(
-                        proposed?.job
-                            ? { code: proposed.job.code, title: proposed.job.title }
-                            : proposed,
-                    ),
-                ),
-                node(
-                    "label",
-                    { for: reason.id, class: "form-label" },
-                    "Reason for primary designation",
-                ),
-                reason,
-            ),
-            submit,
-        );
-        const confirmation = node("section", {
-            hidden: true,
-            class: "position-confirmation",
-            "aria-label": "Primary designation review",
-        });
-        body.append(form, confirmation);
+        reason = node("textarea", { id: "primary-position-reason", class: "form-control",
+            required: true, rows: 3, maxlength: 1000, value: draftReason });
+        const tomorrow = new Date(`${data.today}T12:00:00Z`);
+        tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+        const minimum = tomorrow.toISOString().slice(0, 10);
+        const schedule = node("input", { type: "checkbox", id: "primary-position-schedule",
+            checked: context.scheduleDraft?.enabled ?? Boolean(data.scheduled || proposed?.valid_from > data.today) });
+        const date = node("input", { type: "date", id: "primary-position-date", class: "form-control",
+            min: minimum, max: proposed?.valid_through,
+            value: context.scheduleDraft?.date ?? [minimum, proposed?.valid_from, data.scheduled?.effective_on]
+                .filter(Boolean).sort().at(-1) });
+        const dateGroup = node("div", {}, node("label", { for: date.id, class: "form-label" }, L.date), date);
+        const submit = node("button", { type: "submit", class: "btn btn-primary" });
+        const mode = () => cancelScheduled || schedule.checked;
+        const updateMode = () => {
+            dateGroup.hidden = cancelScheduled || !schedule.checked;
+            date.disabled = cancelScheduled || !schedule.checked;
+            date.required = !date.disabled;
+            submit.textContent = cancelScheduled ? L.cancel_review : schedule.checked ? L.review : "Review primary designation";
+        };
+        updateMode();
+        const fieldset = node("fieldset", { class: "record-form-section position-form-section" },
+            node("legend", {}, cancelScheduled ? L.cancel : "Proposed primary designation"),
+            node("p", { class: "position-label" }, primaryLabel(cancelScheduled ? data.scheduled.selection
+                : proposed?.job ? { code: proposed.job.code, title: proposed.job.title } : proposed)),
+            node("p", { class: "form-text" }, cancelScheduled ? L.cancel_help : L.help));
+        if (!cancelScheduled) {
+            fieldset.append(node("label", { for: schedule.id, class: "form-label" }, schedule, " ", L.schedule), dateGroup);
+            if (data.scheduled) fieldset.append(node("p", { class: "form-text" }, L.retained));
+        }
+        fieldset.append(node("label", { for: reason.id, class: "form-label" }, "Reason for primary designation"), reason);
+        form.append(fieldset, submit);
+        const confirmation = node("section", { hidden: true, class: "position-confirmation",
+            "aria-label": "Primary designation review" });
+        const status = node("p", { role: "status", tabindex: "-1", class: "form-text" });
+        const refresh = button(L.refresh, () => primary(employee, proposed,
+            { ...context, scheduleDraft: { enabled: schedule.checked, date: date.value } }, reason.value));
+        refresh.hidden = true;
+        body.append(form, confirmation, status, refresh);
+        let revision = 0;
+        const invalidate = () => {
+            revision++;
+            updateMode();
+            if (!confirmation.hidden) {
+                confirmation.replaceChildren(); confirmation.hidden = true; form.hidden = false;
+                status.textContent = L.draft_changed;
+            }
+        };
+        form.addEventListener("input", invalidate);
+        form.addEventListener("change", invalidate);
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             if (!form.reportValidity()) return;
             task(async () => {
-                const payload = {
-                    operation_id: data.operation_id,
-                    version: data.version,
-                    position_id: proposed?.id ?? null,
-                    position_version: proposed?.version ?? null,
+                const candidate = ++revision;
+                const planned = mode();
+                const payload = Object.freeze({
+                    operation_id: data.operation_id, version: data.version,
+                    position_id: cancelScheduled ? null : proposed?.id ?? null,
+                    position_version: cancelScheduled ? null : proposed?.version ?? null,
                     reason: reason.value,
-                };
-                const reviewed = await privateRequest(
-                    body,
-                    employee,
-                    `/sis/employees/${employee}/primary-position/review/`,
-                    "POST",
-                    payload,
-                );
-                if (!body.isConnected) return;
+                    ...(planned ? { action: cancelScheduled ? "cancelled" : "scheduled",
+                        effective_on: cancelScheduled ? null : date.value } : {}),
+                });
+                const path = `/sis/employees/${employee}/primary-position/${planned ? "schedule/" : ""}`;
+                status.textContent = "";
+                const reviewed = await privateRequest(body, employee, `${path}review/`, "POST", payload);
+                if (!active() || candidate !== revision) return;
+                const target = cancelScheduled ? data.scheduled.selection : proposed;
+                const expectedDate = cancelScheduled ? data.scheduled.effective_on : payload.effective_on;
+                if (planned && (reviewed.employee_id !== employee || reviewed.operation_id !== payload.operation_id
+                    || reviewed.action !== payload.action || reviewed.effective_on !== expectedDate
+                    || reviewed.reason !== payload.reason.trim() || typeof reviewed.review_token !== "string"
+                    || (reviewed.selection?.id ?? null) !== (target?.id ?? null)
+                    || (reviewed.selection?.version ?? null) !== (target?.version ?? null))) {
+                    form.inert = true; status.textContent = L.stale; refresh.hidden = false; return;
+                }
+                const revise = button("Revise primary designation", () => {
+                    revision++; confirmation.replaceChildren(); confirmation.hidden = true;
+                    form.hidden = false; reason.focus();
+                });
+                let confirming = false, uncertain = false;
+                const confirm = button(planned ? cancelScheduled ? L.cancel_confirm : L.confirm : "Confirm primary designation", async () => {
+                    if (!active() || candidate !== revision || confirming) return;
+                    confirming = true; revise.disabled = true;
+                    try {
+                        const receipt = await privateRequest(body, employee, `${path}confirm/`, "POST",
+                            { ...payload, review_token: reviewed.review_token });
+                        if (!active() || candidate !== revision) return;
+                        if (planned && (receipt.employee_id !== employee || receipt.operation_id !== payload.operation_id
+                            || receipt.action !== payload.action || receipt.effective_on !== expectedDate))
+                            throw new Error(L.uncertain);
+                        notify(planned ? L.saved : "Primary position designation recorded.");
+                        await reopen();
+                    } catch (error) {
+                        if (!active() || candidate !== revision) return;
+                        if (error.status === 403) return;
+                        if (planned && [409, 422].includes(error.status)) {
+                            revision++; confirmation.replaceChildren(); confirmation.hidden = true;
+                            form.hidden = false; form.inert = true; status.textContent = L.stale; refresh.hidden = false; status.focus();
+                        } else if (planned) {
+                            uncertain = true; refresh.hidden = false;
+                            confirm.textContent = L.retry; status.textContent = L.uncertain; status.focus();
+                        } else throw error;
+                    } finally {
+                        confirming = false; revise.disabled = uncertain;
+                    }
+                }, "btn-primary");
                 confirmation.replaceChildren(
-                    node("h3", { class: "h5" }, "Review primary designation"),
-                    recordSummary([
-                        ["Before", primaryLabel(reviewed.before)],
-                        ["After", primaryLabel(reviewed.after)],
-                    ]),
+                    node("h3", { class: "h5" }, planned ? cancelScheduled ? L.cancel_review : L.title : "Review primary designation"),
+                    recordSummary(planned ? [[L.current, primaryLabel(reviewed.current)],
+                        ...(reviewed.previous ? [[L.previous, `${primaryLabel(reviewed.previous.selection)} · ${reviewed.previous.effective_on}`]] : []),
+                        ...(!cancelScheduled ? [[L.proposed, primaryLabel(reviewed.selection)]] : []), [L.date, reviewed.effective_on]]
+                        : [["Before", primaryLabel(reviewed.before)], ["After", primaryLabel(reviewed.after)]]),
                     node("p", { class: "position-reason" }, `Reason: ${payload.reason}`),
-                    node(
-                        "div",
-                        { class: "inline-actions position-actions" },
-                        button("Revise primary designation", () => {
-                            confirmation.hidden = true;
-                            form.hidden = false;
-                            reason.focus();
-                        }),
-                        button(
-                            "Confirm primary designation",
-                            async () => {
-                                await privateRequest(
-                                    body,
-                                    employee,
-                                    `/sis/employees/${employee}/primary-position/confirm/`,
-                                    "POST",
-                                    { ...payload, review_token: reviewed.review_token },
-                                );
-                                if (!body.isConnected) return;
-                                notify("Primary position designation recorded.");
-                                await reopen();
-                            },
-                            "btn-primary",
-                        ),
-                    ),
-                );
-                form.hidden = true;
-                confirmation.hidden = false;
-                confirmation.querySelector("button").focus();
+                    node("div", { class: "inline-actions position-actions" }, revise, confirm));
+                form.hidden = true; confirmation.hidden = false; revise.focus();
             }, submit);
         });
     }
@@ -894,6 +913,9 @@ window.createWorkspacePositions = function (ui) {
                                   "li",
                                   { class: "position-card" },
                                   node("h3", { class: "h6" }, `Decision ${item.version}`),
+                                  item.action ? node("p", {}, item.action === "scheduled"
+                                      ? scheduleLabels.history_scheduled : scheduleLabels.history_cancelled) : null,
+                                  item.effective_on ? recordSummary([[scheduleLabels.date, item.effective_on]]) : null,
                                   node(
                                       "p",
                                       { class: "position-label" },

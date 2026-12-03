@@ -7,6 +7,7 @@ namespace Domain\Student\Service;
 use Domain\Catalog\Repository\CatalogYearRepository;
 use Domain\Catalog\Service\CatalogEnrollment;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentRecordRepository;
 use Domain\Student\StudentProgram;
@@ -56,6 +57,29 @@ final readonly class ProgramEntryContext
             }
         }
         return $source;
+    }
+
+    /** Fresh confirmation only: earlier assignments keep their retained labels and curriculum. */
+    public function verifyInitialized(StudentProgram $assignment, array $source): void
+    {
+        StudentProgramStatusSchema::source($source);
+        $current = $this->proposal($assignment->programId, $assignment->entryTermId);
+        foreach (['program_code', 'program_title', 'entry_term_code'] as $field) {
+            if ($current[$field] !== $source[$field]) {
+                throw new ConcurrentModificationException('The reviewed program or entry term changed. Review again.');
+            }
+        }
+        if (($current['cohort'] === null) !== ($source['cohort'] === null)) {
+            throw new ConcurrentModificationException('The reviewed academic-year context changed. Review again.');
+        }
+        if ($source['cohort'] !== null) {
+            foreach (['year_id', 'year_code', 'catalog_id', 'revision'] as $field) {
+                if ($current['cohort'][$field] !== $source['cohort'][$field]) {
+                    throw new ConcurrentModificationException('The reviewed curriculum context changed. Review again.');
+                }
+            }
+        }
+        $this->acceptedCohort($assignment->id, $assignment->programId, $source['cohort']);
     }
     /** @param array{year_id:string,year_code:string,catalog_id:?string,revision:int}|null $plan
      * @return array{catalog_id:string,year_id:string,year_code:string,revision:int}|null */

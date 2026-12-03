@@ -80,6 +80,7 @@ test('leaving a gradebook before attendance returns does not request private sco
 async function transcript(page, { latest = true, changed = false, limited = false } = {}) {
     const state = { paths: [], errors: [] };
     const snapshot = {
+        presentation: { code: 'classic-letter', label: 'Classic · Letter', paper: 'letter', revision: 'a'.repeat(64) },
         issuer: { name: 'Fictional University' },
         student: { name: 'Alex Example', institutional_id: 'S-FICTIONAL' },
         program: { code: 'BA.ENG', title: 'Retained English program' },
@@ -92,11 +93,15 @@ async function transcript(page, { latest = true, changed = false, limited = fals
         state.paths.push(path);
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if (path === '/sis/ui/data/transcripts/') result = { items: [{ id: id(10), delivery: 'pickup', status: 'ready' }], next_after: null };
-        else if (path === `/portal/api/transcripts/${id(10)}/`) result = { status: 'ready', delivery: 'pickup', recipient: '' };
-        else if (path.endsWith('/fulfillment/')) result = { status: 'ready', version: 1, document: { id: id(11) } };
+        else if (path === '/sis/ui/data/transcripts/' || path === '/sis/transcript-worklist/') result = { items: [{ id: id(10), delivery: 'pickup', status: 'ready' }], next_after: null };
+        else if (path.endsWith('/directory-privacy/')) result = { student_id: id(2), name: 'Alex Example',
+            institutional_id: 'S-FICTIONAL', status: 'none_recorded', directory_sharing_restricted: false,
+            as_of: '2026-11-20', timezone: 'UTC' };
+        else if (path.endsWith('/assignment/')) result = { can_assign: false, assignee_name: 'Unassigned' };
+        else if (path === `/portal/api/transcripts/${id(10)}/`) result = { id: id(10), student_id: id(2), status: 'ready', delivery: 'pickup', recipient: '' };
+        else if (path.endsWith('/fulfillment/')) result = { request_id: id(10), status: 'ready', version: 1, document: { id: id(11) } };
         else if (path === `/sis/transcript-requests/${id(10)}/documents/${id(11)}/`) result = {
-            id: id(11), created_at: '2026-11-16T12:00:00Z', is_latest: latest, academic_changed: changed, snapshot, delivery: null,
+            request_id: id(10), id: id(11), created_at: '2026-11-16T12:00:00Z', is_latest: latest, academic_check: 'verified', academic_changed: changed, snapshot, delivery: null,
         };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     };
@@ -117,13 +122,14 @@ for (const scenario of [
         const state = await transcript(page, scenario);
         await page.getByRole('button', { name: 'Review transcript', exact: true }).click();
         const tasks = page.getByRole('group', { name: 'Transcript document tasks', exact: true });
-        await expect(tasks.getByRole('button', { name: 'Record completed delivery', exact: true, includeHidden: true })).toHaveCount(scenario.deliver ? 1 : 0);
+        await expect(tasks).toBeVisible();
+        await expect(tasks.getByRole('button', { name: 'Record delivery', exact: true })).toHaveCount(scenario.deliver ? 1 : 0);
         const link = tasks.getByRole('link', { name: 'Accessible view (opens in a new tab)', exact: true });
         await expect(link).toHaveAttribute('target', '_blank');
         await expect(link).toHaveAttribute('rel', 'noopener');
         await expect(page.locator('#drawer-body')).toContainText('Retained course title');
         await expect(page.locator('#drawer-body')).not.toContainText(/\b(null|undefined)\b/u);
-        if (scenario.changed) await expect(page.locator('#drawer-body .alert-warning')).toContainText('changed after preparation');
+        if (scenario.changed) await expect(page.locator('#drawer-body > .record-task-content .alert-warning')).toContainText('current record no longer matches');
         if (!scenario.latest) await expect(page.locator('#drawer-body .alert-info')).toContainText('superseded');
         await expect(page.getByText('GPA', { exact: true }).locator('..').locator('dd')).toHaveText('4.000');
         await accessible(page);
@@ -146,7 +152,7 @@ for (const scenario of [
 test('transcript-office access without academic read permission does not load documents', async ({ page }) => {
     const state = await transcript(page, { limited: true });
     await expect(page.locator('#drawer-body')).toContainText('student academic read permission');
-    await expect(page.getByRole('button', { name: 'Review transcript', exact: true, includeHidden: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Review transcript', exact: true })).toHaveCount(0);
     expect(state.paths.some(path => path.endsWith('/fulfillment/') || path.includes('/documents/'))).toBe(false);
     expect(state.errors).toEqual([]);
 });

@@ -1,4 +1,10 @@
 /* Reasoned restoration of the selected withdrawn attempt, using the shared registration checks. */
+window.reinstatementCeuText = (preservation, labels) => labels.reinstatement_preserves
+    .replace(/\{(award|date|count)\}/g, (_, key) => ({
+        award: window.earnedCeuText(preservation.award, labels),
+        date: preservation.award.completed_on,
+        count: preservation.decision_count,
+    })[key]);
 window.createEnrollmentReinstatement = function (ui) {
     "use strict";
     const { node, request, task, openDrawer } = ui;
@@ -124,6 +130,8 @@ window.createEnrollmentReinstatement = function (ui) {
                             ? node("p", {class: "alert alert-info"},
                                 `Keep ${r.registered_credit_restoration.registered_milli / 1000} registered credits. Accepted corrections: ${r.registered_credit_restoration.correction_count}. Originally registered: ${r.registered_credit_restoration.original_milli / 1000} credits. This quantity is used for current enrollment load; it does not replace the academic attempted or earned credits. Earlier load determinations remain unchanged.`)
                             : null,
+                        r.ceu_preservation ? node('p', { class: 'alert alert-info text-break' },
+                            window.reinstatementCeuText(r.ceu_preservation, ui.ceuLabels)) : null,
                         !r.section.section_version_id
                             ? node(
                                   "p",

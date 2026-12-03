@@ -85,7 +85,12 @@
                     if (!alive(ticket)) return;
                     draw(data, ticket);
                 } catch (error) {
-                    if (alive(ticket) && error.status === 403) content.replaceChildren(node('p', { role: 'status' }, 'Application documents are no longer available with your current access.'));
+                    if (!alive(ticket)) return;
+                    if (alive(ticket) && [403, 404].includes(error.status)) {
+                        const notice = node('p', { role: 'status', tabindex: '-1' }, 'Application documents are no longer available with your current access.');
+                        content.replaceChildren(notice); leave = () => true; notice.focus();
+                        return;
+                    }
                     throw error;
                 } finally { loading.remove(); }
             }
@@ -111,11 +116,17 @@
                     if (pending) return;
                     pending = true; controls.disabled = true; toggle.disabled = true;
                     try { await run(); } catch (error) {
+                        if (!alive(ticket)) return;
                         if (alive(ticket)) {
-                            status.textContent = error.status === 403
+                            status.textContent = [403, 404].includes(error.status)
                                 ? 'Application documents are no longer available with your current access.'
                                 : 'We couldn’t finish this request. Your selections are still here.';
-                            if (error.status === 403) { controls.replaceChildren(); holdLeave = categoryLeave = () => true; drafts.splice(0); }
+                            if ([403, 404].includes(error.status)) {
+                                if (fileInput) fileInput.value = '';
+                                fileInput = null; controls.replaceChildren(); holdLeave = categoryLeave = () => true;
+                                drafts.splice(0); status.setAttribute('tabindex', '-1'); status.focus();
+                                return;
+                            }
                         }
                         throw error;
                     } finally { pending = false; controls.disabled = false; toggle.disabled = false; }
@@ -246,15 +257,39 @@
                                     }
                                     if (!disposal.reportValidity()) return;
                                     task(() => write(async () => {
+                                        preview.replaceChildren();
                                         const captured = ++epoch;
                                         const reviewed = await request(`${base}${item.id}/purge-review/`, 'POST', { version: item.version, reason: reason.value });
                                         if (!alive(ticket) || captured !== epoch || selection !== controlEpoch) return;
-                                        const confirm = node('button', { type: 'button', class: 'btn btn-danger', onclick: event => task(() => write(async () => {
-                                            if (captured !== epoch || selection !== controlEpoch || fileInput?.files?.length) return;
-                                            await request(`${base}${item.id}/purge/`, 'POST', { review_token: reviewed.review_token });
-                                            if (alive(ticket)) { await load(); notify('File removal approved. Background cleanup will finish the removal.'); }
-                                        }), event.currentTarget) }, 'Permanently remove file');
-                                        preview.replaceChildren(node('p', { class: 'alert alert-warning' }, 'The expired file will become unavailable immediately. Background cleanup removes its encrypted contents. This cannot be undone.'), confirm);
+                                        const feedback = node('p', { role: 'status', tabindex: '-1', class: 'text-break' });
+                                        const confirm = node('button', { type: 'button', class: 'btn btn-danger', onclick: event => task(async () => {
+                                            let focusReason = false;
+                                            await write(async () => {
+                                                if (captured !== epoch || selection !== controlEpoch || fileInput?.files?.length) return;
+                                                feedback.textContent = '';
+                                                try {
+                                                    await request(`${base}${item.id}/purge/`, 'POST', { review_token: reviewed.review_token });
+                                                } catch (error) {
+                                                    if (!alive(ticket) || captured !== epoch || selection !== controlEpoch) return;
+                                                    if ([403, 404, 401].includes(error.status)) throw error;
+                                                    if ([409, 422].includes(error.status)) {
+                                                        ++epoch; confirm.remove();
+                                                        feedback.textContent = retentionLabels.stale_removal;
+                                                        focusReason = true;
+                                                    } else {
+                                                        feedback.textContent = retentionLabels.uncertain_removal;
+                                                        feedback.focus();
+                                                    }
+                                                    return;
+                                                }
+                                                if (alive(ticket)) { await load(); notify('File removal approved. Background cleanup will finish the removal.'); }
+                                            });
+                                            if (focusReason && alive(ticket) && selection === controlEpoch) reason.focus();
+                                        }, event.currentTarget) }, 'Permanently remove file');
+                                        preview.replaceChildren(
+                                            node('p', { class: 'alert alert-warning' }, 'The expired file will become unavailable immediately. Background cleanup removes its encrypted contents. This cannot be undone.'),
+                                            node('p', { class: 'text-break private-text' }, retentionLabels.reviewed_removal_reason, ': ', reviewed.reason),
+                                            feedback, confirm);
                                     }), review);
                                 });
                                 drafts.push({ changed: () => !!reason.value.trim(), focus: () => { settings.open = true; reason.focus(); } });

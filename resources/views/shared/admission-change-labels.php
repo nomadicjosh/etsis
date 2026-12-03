@@ -7,7 +7,7 @@ use function Codefy\Framework\Helpers\trans;
 return [
     "title" => trans("Application correction requests"),
     "help" => trans(
-        "Ask admissions to review your planned program or entry term. Sending a request does not "
+        "Ask admissions to review your planned program, entry term or submitted answers. Sending a request does not "
         . "change your application or guarantee approval.",
     ),
     "staff_help" => trans(
@@ -27,6 +27,7 @@ return [
     "area" => trans("What needs attention?"),
     "program" => trans("Planned program"),
     "entry_term" => trans("Entry term"),
+    "answers" => trans("Submitted answers"),
     "message" => trans("Describe the correction you would like"),
     "privacy" => trans(
         "Include only information needed to review this request. Do not include passwords, payment "
@@ -43,7 +44,8 @@ return [
     "created" => trans("Requested (UTC)"),
     "resolved" => trans("Resolved (UTC)"),
     "changed" => trans(
-        "The application has changed since this request. Review its current program and term before responding.",
+        "The application has changed since this request. "
+        . "Review its current details and submitted answers before responding.",
     ),
     "owner_changed" => trans(
         "The linked account has changed. This reply stays with the original request and will not "
@@ -60,6 +62,16 @@ return [
     ),
     "correct_program" => trans("Review program correction"),
     "correct_entry" => trans("Review entry-term correction"),
+    "review_answers" => trans("Review application answers"),
+    "answers_help" => trans(
+        "An answer follow-up does not reopen the form or pause admissions decisions. Admissions "
+        . "must separately request revised answers when policy requires it. Closing this follow-up "
+        . "does not submit or approve an answer correction.",
+    ),
+    "answers_denied" => trans(
+        "These application answers are no longer available with your current access. Return to "
+        . "the application to review available actions.",
+    ),
     "retained" => trans(
         "Your reply draft is kept while you use the correction editor. Return to the application to "
         . "finish this follow-up.",

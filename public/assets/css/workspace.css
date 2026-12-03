@@ -362,6 +362,23 @@ h3 { font-size: .9rem; font-weight: 650; }
     overflow-wrap: anywhere;
 }
 
+.processor-capacity-table {
+    min-width: 24rem;
+    table-layout: auto;
+}
+
+.processor-capacity-table th[scope="row"] {
+    min-width: 10rem;
+    overflow-wrap: normal;
+    word-break: normal;
+}
+
+@media (max-width: 600px) {
+    .processor-reconciliation-task .card-body {
+        padding: 12px;
+    }
+}
+
 .table-responsive:focus-visible {
     outline: 3px solid var(--bs-primary, #164d87);
     outline-offset: 3px;

@@ -149,6 +149,7 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
         <script defer src="/assets/vendor/photo-cropper.js"></script>
         <script defer src="/assets/js/person-photos.js"></script>
         <script defer src="/assets/js/transcript-copies.js"></script>
+        <script defer src="/assets/js/owner-directory-privacy.js"></script>
         <script defer src="/assets/js/portal.js"></script>
     </head>
     <body class="campus-site">
@@ -226,7 +227,11 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
                                 </form>
                             </li>
                         <?php else : ?>
-                            <li class="nav-item"><a class="nav-link" href="<?= $esc($loginUrl) ?>">Sign in</a></li>
+                            <li class="nav-item">
+                                <a class="nav-link" href="<?= $esc($loginUrl) ?>">
+                                    <?= trans_html('Login') ?>
+                                </a>
+                            </li>
                         <?php endif; ?>
                         <li class="nav-item">
                             <a class="btn campus-button" href="/portal/apply/">

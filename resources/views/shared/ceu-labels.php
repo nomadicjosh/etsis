@@ -2,9 +2,15 @@
 
 declare(strict_types=1);
 
+use function Codefy\Framework\Helpers\trans;
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'reinstatement_preserves' => trans(
+        'Preserve {award}, with verified CEU completion on {date}. '
+        . 'Independent CEU decisions during this withdrawal: {count}. '
+        . 'Reinstatement does not re-award CEUs, change their completion date or create academic credit or charges.',
+    ),
     'withdrawal_preserves' => trans_html(
         'This academic withdrawal preserves the independently recorded CEUs. Any CEU correction '
         . 'or revocation requires a separate reviewed decision.',

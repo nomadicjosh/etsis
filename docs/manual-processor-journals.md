@@ -39,10 +39,10 @@ Allocating an authenticated 2.00 cost leaves 3.00 on each side. A second 3.00 co
 journal. A combined fee-and-bank-payout journal can similarly allocate the fee and the bank
 movement separately while retaining the original gross student receipt.
 
-Each allocation must balance and fit the remaining signed amount on every selected account.
-Positive costs cannot consume negative credit capacity. Opposing debit/credit lines for the same
-account are refused rather than silently netted. Same-sign repeated journal lines may be combined
-for capacity checks, without rewriting their original lines. Unknown accounting history,
+Each allocation must balance and fit the remaining recorded debit or credit amount on every selected account.
+Positive costs cannot consume negative credit capacity. Recorded opposing debit/credit lines on
+the same account are tracked independently, as described below. Same-sign repeated journal lines
+may be combined for capacity checks, without rewriting their original lines. Unknown accounting history,
 unrelated accounts/currencies, reversed journals, zero-cost items and over-allocation fail closed.
 Supported source types remain captured-payment costs, signed standalone provider costs/credits
 and verified bank payouts; allocation does not enable refunds, disputes or failed-payout handling.
@@ -68,7 +68,38 @@ Stripe's [balance-transaction documentation](https://docs.stripe.com/reports/bal
 identifies the distinct source activities, while its
 [payout reconciliation guide](https://docs.stripe.com/reports/payout-reconciliation) distinguishes
 payout activity from actual bank arrival. The SIS allocation rules above are explicit application
-controls, not provider-generated accounting or proof of bank receipt. Reviewed November 29, 2026.
+controls, not provider-generated accounting or proof of bank receipt. Provider source guidance reviewed December 3, 2026.
+
+### Opposing recorded debit and credit lines
+
+When a genuine earlier manual journal contains both debit and credit lines for the same account,
+the allocator keeps separate remaining amounts for each side. **Unallocated journal amounts**
+shows one account row with independent Debit and Credit columns. Each supported provider item
+still requires its own exact authenticated source, account selection, attestation and confirmation.
+
+For example, suppose the original journal records expense debit 7.00, expense credit 2.00,
+clearing credit 7.00 and clearing debit 2.00. The 7.00 cost can consume the recorded expense debit
+and clearing credit; the 2.00 provider credit consumes the expense credit and clearing debit.
+Either item can be allocated first. After only the cost is allocated, 2.00 remains in each
+opposing column. The journal is fully allocated only after both verified items are accepted.
+
+A zero net balance does not establish full allocation. Equal recorded debits and credits remain
+unallocated until their actual sides are claimed. Releasing one item restores only its originally
+claimed amounts; another item's allocation and the original journal remain intact. Earlier accepted
+retries never restore a released allocation. A changed allocation cycle requires fresh review,
+even when the other item uses an opposing side.
+
+This workflow uses the gross lines actually recorded in the original protected journal. If the
+journal records only net expense debit 5.00 and net clearing credit 5.00, it does not provide a
+recorded 7.00 debit and 2.00 credit. The current individual-item allocator cannot consume those
+larger opposing items from that net-only posting. A future explicit multi-item net reconciliation
+must preserve the original posting and independently verify every component; it remains open work.
+
+Whole-statement certification verifies all active allocations sharing the manual journal, including
+a supported credit associated with an item outside the selected payout inventory. Every recorded
+side must be fully allocated. A later release changes the shared source check and requires reopening
+and recertification. Original single-sided journal summaries and their captured certification hashes
+retain their meaning. The extension changes neither retained event fields nor monetary postings.
 
 ## Original facts, corrections and replacements
 

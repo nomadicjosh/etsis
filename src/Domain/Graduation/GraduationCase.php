@@ -22,6 +22,22 @@ final class GraduationCase extends EventSourcedAggregate
     private array $awardedWork = [];
     private bool $everAwarded = false;
     private array $receipts = [];
+    private ?int $evaluationVersion = null;
+    private ?array $selectedEvaluation = null;
+
+    /** Select one retained observation during replay; this does not enter durable state. */
+    public function selectEvaluation(int $version): void
+    {
+        if ($this->playhead() !== 0 || $version < 1 || $version > 2000) {
+            throw new \InvalidArgumentException('Choose one bounded recorded eligibility version before replay.');
+        }
+        $this->evaluationVersion = $version;
+    }
+
+    public function evaluation(): ?array
+    {
+        return $this->selectedEvaluation;
+    }
 
     public static function validate(array $p): void
     {
@@ -77,6 +93,10 @@ final class GraduationCase extends EventSourcedAggregate
         }
         $this->applyThat($event);
         $this->playhead = $event->playhead();
+        if ($p['action'] === 'eligibility' && $event->playhead() === $this->evaluationVersion) {
+            $this->selectedEvaluation = ['version' => $event->playhead(),
+                'recorded_at' => $stored->recordedAt->format(DATE_ATOM), 'details' => $p['details']];
+        }
         $this->receipts[$p["decision_id"]] = [
             "intent" => $p["intent"],
             "actor" => $stored->context->actor->value,

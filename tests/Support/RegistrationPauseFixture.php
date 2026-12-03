@@ -40,7 +40,14 @@ try {
     $handler = new \Qubus\Routing\Handlers\CallableRequestHandler(
         static fn () => new \Laminas\Diactoros\Response\JsonResponse(['accepted' => true]),
     );
-    if (str_starts_with($mode, 'policy-')) {
+    if (str_starts_with($mode, 'institutional-')) {
+        $response = \Application\Http\Response\InstitutionalSignInPauseResponse::make(
+            $request,
+            $mode === 'institutional-limited' ? 429 : 503,
+            60,
+            '/staff-access/'
+        );
+    } elseif (str_starts_with($mode, 'policy-')) {
         $response = \Application\Http\Response\RegistrationPolicyResponse::make(
             $request,
             substr($mode, 7),

@@ -6,7 +6,7 @@ A policy calculates a proposed reduction of **invoiced charges** when a course w
 
 ## Publish and assign a policy
 
-1. Choose **Refund policies → Create refund policy**. Name the policy and select eligible **Invoiced term tuition**, **Invoiced section fees**, and/or **Invoiced per-credit fees**.
+1. Choose **Refund policies → Create refund policy**. Name the policy and select eligible **Invoiced term tuition**, **Invoiced section fees**, **Invoiced per-credit fees**, and/or **Invoiced flat term fees (prorated by original credits)**. Flat term fees start unchecked; an earlier policy that omits them keeps its original scope.
 2. Enter up to twelve periods with **Through day from term start (inclusive)** and **Credit percentage**. Day 0 is the term start, day 1 is the next calendar day and negative days precede the term. Day offsets must increase; percentages must stay the same or decrease. Percentages support hundredths, from 0 through 100. After the final period, the percentage is zero. No percentage is enabled automatically.
 3. Give a reason, choose **Review refund decision**, inspect the exact periods and charge types, then confirm. Editing a field requires another review. Publishing a later version preserves earlier publications and accepted proposals.
 4. Open **Tuition schedules** and choose **Set schedule refund default** on the relevant schedule. Select **Use selected refund policy**, choose the policy, provide a reason, review and confirm.
@@ -22,13 +22,15 @@ A new withdrawal uses the policy and assignment current when it is reviewed and 
 
 The policy uses the actual invoiced amount, including any invoice discount, rather than today's rate or the original unadjusted estimate.
 
-- **Term tuition:** each invoice's actual tuition is prorated by the withdrawn course's original academic credits divided by the total academic credits present when that invoice was issued. Round that share to the nearest minor currency unit, with halves rounded upward. Apply the policy percentage to that share and round half upward again.
+- **Term tuition and selected flat term fees:** each actual invoice line is prorated by the withdrawn course's original academic credits divided by the total academic credits present when that invoice was issued. Round that share to the nearest minor currency unit, with halves rounded upward. Apply the policy percentage to that share and round half upward again. This flat-fee choice explicitly adopts credit proration; it does not claim the whole fee for each course or infer an institution's refund policy.
 - **Section and per-credit fees:** use the actual invoiced charge tied to that enrollment and apply the percentage, rounding half upward.
 - **Earlier credits:** earlier manual credits offset the proposed entitlement. The system retains how much was allocated to each withdrawal proposal so that the same earlier credit is not deducted repeatedly for later courses. Active approved policy credits are identified from their actual recorded entries. Pending proposals reserve their amounts; no source charge can be credited beyond its remaining original amount.
 
 For example, suppose an invoice contains 1,000.00 tuition for twelve academic credits, and a three-credit course is withdrawn in a 75% period. Its tuition share is 250.00 and its proposed tuition credit is 187.50. A refundable 40.00 section fee adds 30.00. Finance reviews 217.50 before acceptance, subject to existing credits and reservations. This illustrates configuration; institutions supply their own dates, percentages and eligible fees.
 
-Each incremental invoice retains its own course/credit basis. A later registration or catalog change does not change that earlier basis. CEUs and auditing do not increase the academic-credit fraction; an auditor's invoiced section fee can still qualify if the policy includes it. Flat term fees, independent manual charges and service fees remain outside this calculation and require their own adjustment workflows.
+Each incremental invoice retains its own course/credit basis. A later registration or catalog change does not change that earlier basis. CEUs and auditing do not increase the academic-credit fraction; an auditor's invoiced section fee can still qualify if the policy includes it. With no original academic credits, the tuition/flat-fee share is zero; institutions needing another allocation must use a separately reviewed adjustment. Independent manual charges and application/transcript service fees remain outside this invoice-policy calculation and use their own adjustment/refund workflows.
+
+A discounted flat term fee of 10.01 invoiced across two equal-credit courses has a 5.01 share for each course. At 50%, each proposal is 2.51 before earlier credits or reservations. At 100%, pending proposals can reserve only 5.01 and 5.00: combined credits cannot exceed the original 10.01. This rounding example does not prescribe institutional dates or percentages.
 
 The amount displayed during a withdrawal review is an estimate. Source balances, earlier-credit allocation and proposals committed together can reduce the final pending amount. Staff review the captured proposal and current account before approving any money effect. Reservations follow accepted server decisions, not browser-click order.
 
@@ -36,7 +38,7 @@ The amount displayed during a withdrawal review is an estimate. Source balances,
 
 Individual staff/student drops, selected-course drops and guided hiatus/withdrawal plans use the same coordinator. Their review shows that an invoice-policy credit requires finance approval. They cannot choose a different percentage or grant themselves a credit. The academic outcome, protected proposal/index, required audit and original drop receipt commit together; failures roll the entire withdrawal back.
 
-An early drop continues to reverse its actual course-linked charges under the existing drop/add workflow. The invoice policy can propose the tuition portion separately; it does not propose a second credit for those already-reversed course fees. A later withdrawal retains the original charges and proposes the selected tuition/course-fee credit. Posted academic grades, original invoices and historical registration facts remain intact.
+An early drop continues to reverse its actual course-linked charges under the existing drop/add workflow. The invoice policy can separately propose the tuition and selected flat-term-fee shares; it does not propose a second credit for those already-reversed course fees. A later withdrawal retains the original charges and proposes the selected tuition/fee credit. Posted academic grades, original invoices and historical registration facts remain intact.
 
 If no issued charge qualifies or the period is over, the retained outcome is **No invoiced credit due** and no money is posted. It does not enter the pending queue. Unissued estimates still need deliberate invoice review; an invoice issued after an earlier withdrawal does not silently generate a retrospective refund. Existing-record conversion, retrospective reassessment and bulk/background billing remain separate work.
 

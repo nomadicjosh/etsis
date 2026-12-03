@@ -1,0 +1,60 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Application\Http\Controller;
+
+use Application\Http\FormInput;
+use Domain\Person\Service\ReceivedDirectoryPrivacyService;
+use Domain\Person\ValueObject\ReceivedDirectoryPrivacyRequest;
+use Domain\Shared\ValueObject\EntityId;
+use Laminas\Diactoros\Response\JsonResponse;
+use Psr\Http\Message\ResponseInterface;
+use Qubus\Http\ServerRequest;
+
+final readonly class ReceivedDirectoryPrivacyController
+{
+    public function __construct(private ReceivedDirectoryPrivacyService $service)
+    {
+    }
+
+    public function context(string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->context(new EntityId($id)));
+    }
+
+    public function review(ServerRequest $request, string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->review(new EntityId($id), $this->input($request)));
+    }
+
+    public function confirm(ServerRequest $request, string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->confirm(
+            new EntityId($id),
+            $this->input($request),
+            FormInput::from($request)->text('review_token', 8192)
+        ));
+    }
+
+    private function input(ServerRequest $request): ReceivedDirectoryPrivacyRequest
+    {
+        $f = FormInput::from($request);
+        return new ReceivedDirectoryPrivacyRequest(
+            $f->id('person_id'),
+            $f->id('student_id'),
+            $f->id('operation_id'),
+            $f->integer('identity_version', 0, 2147483647),
+            $f->integer('version', 0, 1999),
+            $f->text('revision', 64),
+            $f->text('action', 12),
+            $f->requiredNullableDate('received_on')?->format('Y-m-d'),
+            $f->requiredNullableId('target_operation_id'),
+            $f->text('method', 30),
+            $f->text('evidence_reference', 200),
+            $f->text('policy_reference', 200),
+            trim($f->bodyText('reason')),
+            $f->requiredBoolean('verified')
+        );
+    }
+}

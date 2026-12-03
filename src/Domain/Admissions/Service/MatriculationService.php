@@ -89,6 +89,7 @@ final readonly class MatriculationService
                     JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE,
                 ),
             );
+            $this->authorize($actor);
             return [
                 "source" => $source,
                 "person" => [
@@ -97,6 +98,7 @@ final readonly class MatriculationService
                     "institutional_id" => $person->institutionalId->value,
                 ],
                 "effective_on" => $this->clock->now()->format("Y-m-d"),
+                "reason" => trim($reason),
                 "review_token" => $token,
             ];
         });
@@ -158,6 +160,7 @@ final readonly class MatriculationService
             }
             $offer = $this->eligible($a);
             $source = $this->entry->proposal($a->programId, $a->entryTermId);
+            $reviewedSource = $source;
             if (
                 $p["expires"] < $this->clock->now()->getTimestamp() ||
                 !hash_equals($p["context"], $this->context($a, $source, $offer))
@@ -197,9 +200,26 @@ final readonly class MatriculationService
                 [$e],
             );
             $this->audit->record($actor, "student.matriculated", $studentId);
-            if ($this->access->requirePermission('sis:admissions:manage')->value !== $actor->value) {
-                throw new AccessDeniedException('The matriculation actor changed.');
+            $this->authorize($actor);
+            $current = $this->admissions->application($a->id);
+            $recorded = $this->recorded($current, $actor, initial: true);
+            if (
+                $recorded === null || $recorded['facts']['decision_id'] !== $operation->value
+                || $recorded['actor'] !== $actor->value
+            ) {
+                throw new CorruptHistoryException();
             }
+            $this->entry->verifyInitialized($assignment, $source);
+            $currentOffer = $this->offers->proof($current);
+            if (
+                $p['expires'] < $this->clock->now()->getTimestamp()
+                || !hash_equals($p['context'], $this->context($a, $reviewedSource, $currentOffer))
+            ) {
+                throw new ConcurrentModificationException(
+                    'This matriculation review expired or its context changed. Review it again.',
+                );
+            }
+            $this->authorize($actor);
             return $this->result($facts, $at->format(DATE_ATOM));
         });
     }
@@ -256,6 +276,13 @@ final readonly class MatriculationService
         $this->decisions->verify($a);
         return $a;
     }
+
+    private function authorize(EntityId $actor): void
+    {
+        if ($this->access->requirePermission('sis:admissions:manage')->value !== $actor->value) {
+            throw new AccessDeniedException('The matriculation actor changed.');
+        }
+    }
     /** @return array<string,mixed> */
     private function eligible(AdmissionApplication $a): array
     {
@@ -296,6 +323,7 @@ final readonly class MatriculationService
                     $offer,
                     $this->offers->requestRevision($a),
                     $p->identityVersion,
+                    $p->ownerUserId?->value,
                     $p->givenName,
                     $p->familyName,
                     $p->institutionalId->value,
@@ -307,7 +335,7 @@ final readonly class MatriculationService
         );
     }
     /** @return array{facts:array<string,mixed>,actor:?string,effective_at:string}|null */
-    private function recorded(AdmissionApplication $a, EntityId $actor): ?array
+    private function recorded(AdmissionApplication $a, EntityId $actor, bool $initial = false): ?array
     {
         $root = Matriculation::root(new MatriculationId($a->id->value));
         $page = $this->history->page($this->stream($a->id), null, 2);
@@ -344,17 +372,19 @@ final readonly class MatriculationService
         }
         $student = $this->admissions->student($student->id);
         $p = $this->students->assignment(new EntityId($f["assignment_id"]));
+        $positions = [$this->programs->verify($p), $this->activity->verify($student), $this->primary->verify($student)];
         if (
             $student->personId->value !== $f["person_id"] ||
             $student->entryTermId->value !== $f["entry_term_id"] ||
             $p->studentId->value !== $student->id->value ||
             $p->programId->value !== $f["program_id"] ||
             $p->entryTermId->value !== $f["entry_term_id"] ||
-            $this->programs->verify($p) < 1 ||
-            $this->activity->verify($student) < 1 ||
-            $this->primary->verify($student) < 1
+            min($positions) < 1
         ) {
             throw new CorruptHistoryException();
+        }
+        if ($initial && $positions !== [1, 1, 1]) {
+            throw new ConcurrentModificationException('Student program or activity changed before completion.');
         }
         return ["facts" => $f, "actor" => $recordedActor, "effective_at" => $at];
     }

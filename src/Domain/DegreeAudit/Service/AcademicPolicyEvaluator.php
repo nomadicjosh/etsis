@@ -75,7 +75,9 @@ final readonly class AcademicPolicyEvaluator
                     continue;
                 }
                 $lateDrop = $a->status === "W";
+                // Transfers are accepted/observed awards, never pending institutional registrations.
                 $pending =
+                $a->origin === 'institutional' &&
                 !$a->gradeRecorded &&
                 $a->grade === null &&
                 $a->earnedMilli === 0 &&

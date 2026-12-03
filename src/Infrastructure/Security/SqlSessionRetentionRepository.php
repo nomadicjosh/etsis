@@ -8,13 +8,14 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\User\Repository\SessionRetentionRepository;
+use Domain\User\Repository\LoginSessionRepository;
 use Domain\User\ValueObject\SessionRetentionSummary;
 use Infrastructure\Persistence\SqlRecords;
 
 /** Fixed support tables only. Academic history, person links and provisioning receipts are never targets. */
 final readonly class SqlSessionRetentionRepository implements SessionRetentionRepository
 {
-    public function __construct(private SqlRecords $sql)
+    public function __construct(private SqlRecords $sql, private LoginSessionRepository $sessions)
     {
     }
     public function preview(DateTimeImmutable $cutoff, int $limit): SessionRetentionSummary
@@ -55,6 +56,15 @@ final readonly class SqlSessionRetentionRepository implements SessionRetentionRe
         $parents = $this->candidates("sis_login_sessions", "expires_at", $before, $limit);
         foreach ($parents as $row) {
             if (!$this->valid($row, $cutoff)) {
+                $invalid++;
+                continue;
+            }
+            try {
+                $session = $this->sessions->byId(new EntityId($row['id']));
+                if ($session === null || $this->date($session->expiresAt) !== $row['deadline']) {
+                    throw new \RuntimeException();
+                }
+            } catch (\Throwable) {
                 $invalid++;
                 continue;
             }
@@ -104,6 +114,11 @@ final readonly class SqlSessionRetentionRepository implements SessionRetentionRe
             [$before],
             $limit,
         );
+    }
+
+    private function date(int $at): string
+    {
+        return (new DateTimeImmutable('@' . $at))->format('Y-m-d\TH:i:s\Z');
     }
     /** @param array<string,mixed> $row */
     private function valid(array $row, DateTimeImmutable $cutoff): bool

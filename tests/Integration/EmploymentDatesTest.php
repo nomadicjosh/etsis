@@ -259,12 +259,12 @@ final class EmploymentDatesTest extends TestCase
             new DateTimeImmutable('2026-08-10T23:00:00-07:00'),
             new DateTimeImmutable('2026-08-11T00:00:00-07:00')
         );
-        self::assertSame('pending', $s->timesheetService()->submit($employee, $valid)->status);
+        self::assertSame('pending', $s->timesheetService()->submit($employee, $valid, EntityId::generate())->status);
         $this->expectException(ValidationException::class);
         $s->timesheetService()->submit($employee, new TimeSlot(
             new DateTimeImmutable('2026-08-11T09:00:00-07:00'),
             new DateTimeImmutable('2026-08-11T10:00:00-07:00')
-        ));
+        ), EntityId::generate());
     }
     public function testEndDateCorrectionPreservesEarlierTimeAndPreventsNewApprovalOutsideRecordedDates(): void
     {
@@ -275,7 +275,7 @@ final class EmploymentDatesTest extends TestCase
         $entry = $s->timesheetService()->submit($employee, new TimeSlot(
             new DateTimeImmutable('2026-08-11T09:00:00-07:00'),
             new DateTimeImmutable('2026-08-11T10:00:00-07:00')
-        ));
+        ), EntityId::generate());
         $times = $s->sql->rows('sis_timesheets');
         $this->change($s, $employee, $period, 1, '2026-01-01', '2026-08-10');
         self::assertSame($times, $s->sql->rows('sis_timesheets'));
@@ -315,7 +315,7 @@ final class EmploymentDatesTest extends TestCase
         $s->timesheetService()->submit($employee, new TimeSlot(
             new DateTimeImmutable('2026-08-11T09:00:00-07:00'),
             new DateTimeImmutable('2026-08-11T10:00:00-07:00')
-        ));
+        ), EntityId::generate());
     }
     public function testNewAndReopenedPositionsCannotExtendBeyondRecordedEmployment(): void
     {

@@ -39,18 +39,32 @@ final class WeeklyTimeReviewTest extends TestCase
         $s->clock->time = new DateTimeImmutable('2026-08-12T10:00:00', new DateTimeZone('America/Los_Angeles'));
         $service = $s->timesheetService();
         $id = $service->addEmployee($s->student()->personId, 'Fictional assistant');
-        $service->submit($id, $this->slot('2026-08-09T23:00:00-07:00', '2026-08-10T01:00:00-07:00'));
-        $approved = $service->submit($id, $this->slot('2026-08-10T23:00:00-07:00', '2026-08-11T02:00:00-07:00'));
-        $rejected = $service->submit($id, $this->slot('2026-08-12T09:00:00-07:00', '2026-08-12T11:00:00-07:00'));
-        $service->submit($id, $this->slot('2026-08-16T23:00:00-07:00', '2026-08-17T01:00:00-07:00'));
+        $service->submit(
+            $id, $this->slot('2026-08-09T23:00:00-07:00', '2026-08-10T01:00:00-07:00'), EntityId::generate(),
+        );
+        $approved = $service->submit(
+            $id, $this->slot('2026-08-10T23:00:00-07:00', '2026-08-11T02:00:00-07:00'), EntityId::generate(),
+        );
+        $rejected = $service->submit(
+            $id, $this->slot('2026-08-12T09:00:00-07:00', '2026-08-12T11:00:00-07:00'), EntityId::generate(),
+        );
+        $service->submit(
+            $id, $this->slot('2026-08-16T23:00:00-07:00', '2026-08-17T01:00:00-07:00'), EntityId::generate(),
+        );
         // Earlier and later intervals are excluded, even for the same employee.
-        $service->submit($id, $this->slot('2026-08-09T21:00:00-07:00', '2026-08-09T23:00:00-07:00'));
-        $service->submit($id, $this->slot('2026-08-17T01:00:00-07:00', '2026-08-17T02:00:00-07:00'));
+        $service->submit(
+            $id, $this->slot('2026-08-09T21:00:00-07:00', '2026-08-09T23:00:00-07:00'), EntityId::generate(),
+        );
+        $service->submit(
+            $id, $this->slot('2026-08-17T01:00:00-07:00', '2026-08-17T02:00:00-07:00'), EntityId::generate(),
+        );
         $s->access->actor = $s->user();
         $service->decide($approved->id, true, 0);
         $service->decide($rejected->id, false, 0);
         $other = $service->addEmployee($s->student()->personId, 'Fictional other employee');
-        $service->submit($other, $this->slot('2026-08-12T09:00:00-07:00', '2026-08-12T10:00:00-07:00'));
+        $service->submit(
+            $other, $this->slot('2026-08-12T09:00:00-07:00', '2026-08-12T10:00:00-07:00'), EntityId::generate(),
+        );
         $service->editEmployee(
             $id,
             'Fictional assistant',
@@ -88,7 +102,7 @@ final class WeeklyTimeReviewTest extends TestCase
             $s->clock->time = new DateTimeImmutable($start)->setTimezone(new DateTimeZone('America/Los_Angeles'));
             $service = $s->timesheetService();
             $id = $service->addEmployee($s->student()->personId, 'Fictional assistant');
-            $service->submit($id, $this->slot($start, $end));
+            $service->submit($id, $this->slot($start, $end), EntityId::generate());
             $week = $service->week($id);
             self::assertSame($seconds, $week['totals']['pending']['seconds']);
             self::assertSame($seconds, $week['days'][6]['pending_seconds']);

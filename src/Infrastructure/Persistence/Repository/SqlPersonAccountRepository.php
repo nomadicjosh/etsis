@@ -14,6 +14,12 @@ use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlPersonAccountRepository implements PersonAccountRepository
 {
+    public function usernameInUse(string $username): bool
+    {
+        $q = $this->sql->quote(...);
+        return $this->sql->fetch('SELECT ' . $q('user_id') . ' FROM ' . $q('users') . ' WHERE LOWER('
+            . $q('username') . ') = ?', [strtolower(trim($username))], 1) !== [];
+    }
     public function emailInUse(string $email): bool
     {
         $q = $this->sql->quote(...);

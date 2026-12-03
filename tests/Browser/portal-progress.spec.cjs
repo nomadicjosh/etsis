@@ -2,6 +2,8 @@ const {test,expect} = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const id = n => `01K${String(n).padStart(23,'0')}`;
 const student=id(41), program=id(42), pursuit=id(43);
+const noticePaths = ['admissions','academic','transcript','standing','registration','advising','enrollment']
+    .map(kind=>`/portal/api/${kind}-updates/`).concat(['/portal/api/announcements/','/portal/api/registration-open/']);
 async function fixture(page,options={}) {
     const calls=[], errors=[];
     let releaseFirst, markFirst;
@@ -16,7 +18,7 @@ async function fixture(page,options={}) {
         if(path==='/portal/api/me/') data={students:options.noStudent?[]:[{id:student,primary_program_id:program}]};
         else if(path.endsWith('/degree-programs/')) data={items:[{id:body.after?id(44):pursuit,program_code:body.after?'DUAL':'BSCS',program_title:'Computing <script>fictional</script>',term_code:'26/FA',status:'active',catalog_year:'2026-2027'}],next_after:options.morePrograms&&!body.after?pursuit:null};
         else if(path==='/portal/api/notification-preferences/') data={desktop:false,sound:false,sound_file:'',volume:50};
-        else if (['/portal/api/academic-updates/', '/portal/api/transcript-updates/'].includes(path)) data={items:[],next_after:null};
+        else if (noticePaths.includes(path)) data={items:[],next_after:null};
         else if(path.endsWith('/standing/')) data={items:options.standing || [],as_of:'2026-08-10'};
         else if(path.endsWith('/advisors/')) data={items:options.advisors || [],pursuit_status:'active',as_of:'2026-08-10'};
         else if(path.endsWith('/degree-progress/')) {
@@ -24,6 +26,8 @@ async function fixture(page,options={}) {
             if(options.deny) return route.fulfill({status:403,json:{error:'Access denied.'}});
             if(options.limit) data={status:'limited'};
             else if(options.needsSelection) data={status:'needs_selection'};
+            else if(options.missingTransferGrade) data={status:'needs_review',mode:'combined_curriculum',
+                issues:['component_inputs_need_review']};
             else data={status:'review',input_status:'history_gaps',current_record_count:21,
                 context:{name:'B.S. Computing <script>fictional</script>',academic_year_code:'2026-2027',version:1,cohort_changed:true},
                 minimums:[{key:'min_credits_milli',required_milli:120000,actual_minimum_milli:3000,actual_maximum_milli:3000,status:'below_minimum'},
@@ -235,10 +239,26 @@ test('missing selection and review limits do not become partial progress or stud
         expect(f.errors).toEqual([]);
     }
 });
+
+test('unresolved transfer evidence keeps owner combined progress unavailable without partial numbers',async({page})=>{
+    const f=await fixture(page,{missingTransferGrade:true});
+    await page.getByRole('button',{name:'Review progress · BSCS · 26/FA',exact:true}).click();
+    const content=page.locator('#campus-service-content');
+    await expect(content).toContainText('needs registrar review');
+    await expect(content).toContainText('No partial placements are shown');
+    await expect(page.locator('.portal-progress-value')).toHaveCount(0);
+    await expect(content).not.toContainText('Awaiting a final grade');
+    await page.setViewportSize({width:320,height:900});
+    await accessible(page);
+    expect(f.calls.filter(call=>call.path.endsWith('/degree-progress/'))).toHaveLength(1);
+    expect(await page.evaluate(()=>localStorage.length+sessionStorage.length)).toBe(0);
+    expect(f.errors).toEqual([]);
+});
 test('no student and denied owner reads leave no academic result or browser storage',async({page})=>{
     let f=await fixture(page,{noStudent:true});
     await expect(page.locator('#campus-service-content')).toContainText('once you have a student record');
-    expect(f.calls).toHaveLength(1);
+    expect(f.calls.filter(call=>!noticePaths.includes(call.path) && call.path!=='/portal/api/notification-preferences/')
+        .map(call=>call.path)).toEqual(['/portal/api/me/']);
     await page.unroute('**/portal/api/**');
     f=await fixture(page,{deny:true});
     await page.getByRole('button',{name:'Review progress · BSCS · 26/FA',exact:true}).click();

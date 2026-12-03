@@ -8,6 +8,15 @@ const proposal = { title: 'Bachelor of Arts <b>fictional</b>', awarded_on: '2026
 const credential = { id: id(8), proposal, program: { id: program, code: 'ARTS.UG', title: 'Fictional arts' },
     term: { id: term, code: '26/FA' }, components: [{ kind: 'specialization', code: 'ENG', title: 'Fictional English' }] };
 
+const retainedSummary = { as_of_date: '2026-08-10', outcome: 'feasible', current_record_count: 1,
+    components: [{ label: 'Fictional English requirements', context: { name: 'Fictional retained curriculum',
+        academic_year_code: '2026-27', version: 1 }, input_status: 'complete',
+        minimums: [{ key: 'min_credits_milli', required_milli: 3000, actual_minimum_milli: 3000,
+            actual_maximum_milli: 3000, status: 'satisfied' }],
+        gpa: { cumulative: { ready: true, milli: 4000 }, overall: { ready: true, milli: 4000 } },
+        groups: [{ name: 'Fictional capstone', requirement_type: 'courses', required_courses: 1,
+            coverage: { applied_courses: 1, applied_credits_milli: 3000 } }] }] };
+
 async function fixture(page, { eligible = true, awarded = false, stale = false } = {}) {
     const state = { eligible, awarded, calls: [], errors: [], stale, credential: structuredClone(credential) };
     page.on('pageerror', error => state.errors.push(error.message));
@@ -38,11 +47,19 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
         else if (path.endsWith('/graduation/confirm/')) {
             if (state.stale) return route.fulfill({ status: 409, json: { error: 'Fictional graduation inputs changed.' } });
             if (data.action === 'eligibility') state.eligible = true;
-            else if (data.action === 'revoke') { state.awarded = false; state.eligible = false; }
+            else if (data.action === 'revoke') { state.awarded = false; state.eligible = false; state.revoked = true; }
             else { state.awarded = true; if (data.action === 'correct') Object.assign(state.credential.proposal, data.request); }
             result = { status: 'recorded' };
-        } else if (path.endsWith('/graduation/history/')) result = { items: state.awarded
-            ? [{ action: 'confer', recorded_at: '2026-08-10T12:00:00Z', credential, eligible: null }] : [], next_cursor: null };
+        } else if (path.endsWith('/graduation/history/')) result = { items: state.eligible || state.awarded || state.revoked
+            ? [{ action: 'eligibility', recorded_at: '2026-08-10T11:00:00Z', credential: null, eligible: true, evaluation_version: 1 },
+                ...(state.awarded || state.revoked ? [{ action: 'confer', recorded_at: '2026-08-10T12:00:00Z', credential, eligible: null }] : [])]
+            : [], next_cursor: null };
+        else if (path.endsWith('/graduation/evaluation/')) {
+            if (state.evaluationGate) await state.evaluationGate;
+            if (state.evaluationStatus) return route.fulfill({ status: state.evaluationStatus, json: { error: 'Fictional unavailable evaluation.' } });
+            result = { version: 1, eligible: true, recorded_at: '2026-08-10T11:00:00Z', proposal, summary: retainedSummary,
+                ...(path.startsWith('/sis/') ? { institutional_review: { attested: true, history_acknowledged: true } } : {}) };
+        }
         else if (path === '/sis/graduation-conferral/page/') result = { items: state.awarded ? [] : [1, 2].map(n => ({
             student_id: id(n), pursuit_id: id(n + 10), name: `Fictional Graduate ${n}`, student_number: `S-FIX-${n}`, proposal })), next_after: null };
         else if (path === '/sis/graduation-conferral/review/') {
@@ -167,6 +184,10 @@ test('credential correction and revocation show the selected award and preserve 
     await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('No credential has been conferred');
     expect(state.calls.filter(c => c.path.endsWith('/graduation/confirm/')).map(c => c.data.action)).toEqual(['correct', 'revoke']);
+    await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Recorded graduation evaluation', exact: true })).toBeVisible();
+    await expect(page.locator('#drawer-body')).toContainText(`Credential title: ${proposal.title}`);
     expect(state.errors).toEqual([]);
 });
 
@@ -205,5 +226,111 @@ test('group confirmation shows the evidence retained by the review when the work
     release();
     await expect(page.locator('#drawer-body')).toContainText('Fictional reviewed evidence.');
     await expect(page.locator('#drawer-body')).not.toContainText('Fictional working revision while loading.');
+    expect(state.errors).toEqual([]);
+});
+
+
+test('staff inspect a lazy original evaluation with keyboard focus and enlarged narrow-screen explanations', async ({ page }) => {
+    const state = await fixture(page, { awarded: true });
+    await open(page);
+    await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    expect(state.calls.filter(c => c.path.endsWith('/evaluation/'))).toHaveLength(0);
+    const launch = page.getByRole('button', { name: 'View recorded evaluation', exact: true });
+    await launch.focus();
+    await launch.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Recorded graduation evaluation', exact: true })).toBeFocused();
+    const result = page.getByRole('region', { name: 'Retained academic evaluation', exact: true });
+    await expect(result).toContainText('Evaluation date: 2026-08-10. 1 academic records checked.');
+    await expect(result).toContainText('Earned credits: required 3; observed 3. Satisfied.');
+    await expect(result).toContainText('1 courses / 3 credits in the recorded placement.');
+    await expect(page.locator('#drawer-body')).toContainText('clearances.: Confirmed');
+    await expect(page.locator('#drawer-body b')).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await accessible(page);
+    await page.getByRole('button', { name: 'Close recorded evaluation', exact: true }).click();
+    await expect(result).toHaveCount(0);
+    await expect(launch).toBeFocused();
+    expect(state.calls.find(c => c.path.endsWith('/evaluation/'))).toMatchObject({ data: { version: 1 }, csrf: 'fictional-test-token' });
+    expect(state.calls.filter(c => /graduation\/(review|confirm)\//.test(c.path))).toHaveLength(0);
+    expect(state.errors).toEqual([]);
+});
+
+test('owners read the retained evaluation separately from a current credential without staff clearance details', async ({ page }) => {
+    const state = await fixture(page, { awarded: true });
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: 'Graduation & credentials', exact: true }).click();
+    await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Retained academic evaluation', exact: true })).toContainText('original eligibility evidence');
+    await expect(page.locator('.campus-student-main')).not.toContainText('clearances.: Confirmed');
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    const scan = await new AxeBuilder({ page }).include('.campus-student-main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(scan.violations.map(v => v.id)).toEqual([]);
+    expect(await page.locator('.campus-student-main').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(state.calls.filter(c => c.path.endsWith('/evaluation/'))[0].path).toMatch(/^\/portal\/api\//);
+    expect(state.errors).toEqual([]);
+});
+
+for (const channel of ['staff', 'owner']) test(`${channel} denied evaluation clears private graduation context and focuses a local notice`, async ({ page }) => {
+    const state = await fixture(page, { awarded: true });
+    state.evaluationStatus = channel === 'staff' ? 403 : 404;
+    if (channel === 'staff') await open(page);
+    else {
+        await page.goto('/portal/student/progress/');
+        await page.getByRole('button', { name: 'Graduation & credentials', exact: true }).click();
+    }
+    await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
+    const notice = page.getByRole('alert').filter({ hasText: 'This graduation record is no longer available to you.' });
+    await expect(notice).toBeFocused();
+    const scope = page.locator(channel === 'staff' ? '#drawer-body' : '.campus-student-main');
+    await expect(scope).not.toContainText(proposal.title);
+    await expect(page.getByRole('button', { name: 'View recorded evaluation', exact: true })).toHaveCount(0);
+    expect(state.errors).toEqual([]);
+});
+
+test('transient evaluation errors retry locally and closed requests cannot reintroduce original evidence', async ({ page }) => {
+    const state = await fixture(page, { awarded: true });
+    state.evaluationStatus = 503;
+    await open(page);
+    await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'The recorded evaluation could not be loaded.' })).toBeFocused();
+    await expect(page.locator('#drawer-body')).toContainText(proposal.title);
+    state.evaluationStatus = null;
+    let release;
+    state.evaluationGate = new Promise(resolve => { release = resolve; });
+    await page.getByRole('button', { name: 'Retry recorded evaluation', exact: true }).click();
+    await expect.poll(() => state.calls.filter(c => c.path.endsWith('/evaluation/')).length).toBe(2);
+    await page.getByRole('button', { name: 'Close recorded evaluation', exact: true }).click();
+    const settled = page.waitForResponse(response => response.url().endsWith('/graduation/evaluation/'));
+    release();
+    await settled;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.getByRole('heading', { name: 'Recorded graduation evaluation', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Recorded graduation evaluation', exact: true })).toBeVisible();
+    expect(state.errors).toEqual([]);
+});
+
+test('a delayed denial after navigation does not clear the new student record', async ({ page }) => {
+    const state = await fixture(page, { awarded: true });
+    let release;
+    state.evaluationGate = new Promise(resolve => { release = resolve; });
+    state.evaluationStatus = 403;
+    await open(page);
+    await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
+    await expect.poll(() => state.calls.filter(c => c.path.endsWith('/evaluation/')).length).toBe(1);
+    await page.getByRole('button', { name: 'Back to record', exact: true }).click();
+    const settled = page.waitForResponse(response => response.url().endsWith('/graduation/evaluation/'));
+    release();
+    await settled;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.getByRole('region', { name: 'Student programs', exact: true })).toBeVisible();
+    await expect(page.getByText('This graduation record is no longer available to you.', { exact: false })).toHaveCount(0);
     expect(state.errors).toEqual([]);
 });

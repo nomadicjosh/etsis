@@ -26,6 +26,10 @@ class PdoAuthUserRespository implements AuthUserRepository
      */
     public function authenticate(string $credential, #[\SensitiveParameter] ?string $password = null): ?SessionEntity
     {
+        $credential = strtolower(trim($credential));
+        if (strlen($credential) > 191 || filter_var($credential, FILTER_VALIDATE_EMAIL) === false) {
+            return null;
+        }
         /** @var array{identity: string, role: string, token: string, password: string} $fields */
         $fields = $this->config->getConfigKey(key: 'auth.pdo.fields');
 
@@ -33,7 +37,7 @@ class PdoAuthUserRespository implements AuthUserRepository
         $table = $this->config->getConfigKey('auth.pdo.table');
 
         $sql = sprintf(
-            "SELECT * FROM %s WHERE %s = :identity AND sign_in_enabled = 1",
+            "SELECT * FROM %s WHERE LOWER(%s) = :identity AND sign_in_enabled = 1",
             $table,
             $fields['identity']
         );
@@ -48,7 +52,7 @@ class PdoAuthUserRespository implements AuthUserRepository
 
         /** @var object{'token': string|null, 'password': string}|false $result */
         $result = $stmt->fetchObject();
-        if (! $result) {
+        if (!$result || $stmt->fetchObject() !== false) {
             return null;
         }
 
@@ -72,7 +76,7 @@ class PdoAuthUserRespository implements AuthUserRepository
                 ));
                 $update->execute([
                     'hash' => Password::hash($password ?? ''),
-                    'identity' => $credential,
+                    'identity' => $result->{$fields['identity']},
                     'old_hash' => $passwordHash,
                 ]);
             }

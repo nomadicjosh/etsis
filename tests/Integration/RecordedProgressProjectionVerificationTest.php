@@ -13,6 +13,91 @@ use Tests\Support\RecordedProgressVerificationFixture;
 
 final class RecordedProgressProjectionVerificationTest extends TestCase
 {
+    public function testUnknownTransferGradeBlocksNewRecordingWithoutChangingAnEarlierObservation(): void
+    {
+        require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';
+        $f = new RecordedProgressVerificationFixture();
+        $s = $f->sis;
+        $curriculum = $f->curriculum;
+        $r = $curriculum->r;
+        $progress = \DegreeProgressFixture::service(
+            $s,
+            $r->history,
+            $curriculum->requirements(),
+            $r->catalog->fixture->cipher,
+            specializations: $curriculum->service,
+        );
+        $records = $f->records;
+        $review = $records->review(
+            $curriculum->student,
+            $curriculum->assignment,
+            'Record currently verified progress.',
+        );
+        $args = [$curriculum->student, $curriculum->assignment, new EntityId($review['operation_id']),
+            $review['revision'], $review['reason'], $review['review_token']];
+        $receipt = $records->confirm(...$args);
+        $original = $records->show($curriculum->student, $curriculum->assignment, $args[2], 'staff');
+        $stored = new \Domain\DegreeAudit\Service\RecordedProgressReader(
+            new \Infrastructure\Persistence\Repository\SqlDegreeProgressRecordRepository($s->sql),
+            $r->history,
+        )->read($args[2], new \Domain\Shared\EventSourcing\HistoryReadBudget());
+        $snapshot = new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot($stored->event->payload()['snapshot']);
+        $transfer = new \TransferAwardFixture(
+            $s,
+            $r->catalog->fixture->cipher,
+            $curriculum->student,
+            legacy: true,
+            course: new EntityId($r->groupDefinition['courses'][0]['course_id']),
+        );
+        // Explicit earlier current facts; never replace or invent a protected transfer award event.
+        $s->sql->update('sis_academic_credits', [
+            'grade_id' => null, 'completed_milli' => 0, 'grade_points_milli' => 0,
+        ], ['id' => $transfer->credit->value]);
+        $scope = $s->workPursuits()->review(
+            $curriculum->student,
+            $transfer->credit,
+            $curriculum->assignment,
+            'attribute',
+            'Attribute the earlier ungraded receiving award to this pursuit.',
+        );
+        $s->workPursuits()->commit($curriculum->student, $transfer->credit, $scope['review_token']);
+        self::assertSame('needs_review', $progress->combined($curriculum->student, $curriculum->assignment)['status']);
+        $independent = $progress->preview($curriculum->student, $curriculum->assignment);
+        self::assertNull($independent['minimums'][0]['actual_minimum_milli']);
+        self::assertSame(0, $independent['work_summary']['awaiting_grade_count']);
+        $before = \EventStoreFixture::historyDigest($s->sql);
+        try {
+            $records->review($curriculum->student, $curriculum->assignment, 'Do not hide unresolved grade evidence.');
+            self::fail('Unknown component inputs were recordable as a complete progress review.');
+        } catch (\Domain\Shared\Exception\ValidationException) {
+            self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
+            self::assertCount(2, $s->sql->rows('sis_degree_progress_records'));
+        }
+        $change = new \Domain\Transfer\ValueObject\AwardChange(
+            'amend',
+            3000,
+            'TR',
+            'Resolve the earlier grade through an actual reviewed award correction.',
+        );
+        $correction = $transfer->service()->preview($curriculum->student, $transfer->award, $change);
+        $transfer->service()->confirm(
+            $curriculum->student,
+            $transfer->award,
+            new EntityId($correction['operation_id']),
+            $change,
+            $correction['revision'],
+            $correction['review_token'],
+        );
+        $fresh = $progress->preview($curriculum->student, $curriculum->assignment);
+        self::assertSame(3000, $fresh['minimums'][0]['actual_minimum_milli']);
+        $before = \EventStoreFixture::historyDigest($s->sql);
+        self::assertTrue($progress->verifySnapshot($snapshot));
+        $s->clock->time = $s->clock->time->modify('+21 minutes');
+        self::assertSame($receipt, $records->confirm(...$args));
+        self::assertSame($original, $records->show($curriculum->student, $curriculum->assignment, $args[2], 'staff'));
+        self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
+    }
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/RecordedProgressVerificationFixture.php';

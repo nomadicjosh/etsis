@@ -27,6 +27,7 @@ async function fixture(page, options = {}) {
   const held = new Promise((resolve) => {
     release = resolve;
   });
+  let purgeReviews = 0;
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/sis/**", async (route) => {
     const request = route.request(),
@@ -78,6 +79,8 @@ async function fixture(page, options = {}) {
             name: "fictional.pdf",
             status: "ready",
             version: 3,
+            held: false,
+            applicant_visible: false,
             bytes: 50,
             created_at: "2025-01-01T00:00:00Z",
             expires_at: "2025-02-01T00:00:00Z",
@@ -87,6 +90,20 @@ async function fixture(page, options = {}) {
           },
         ],
       };
+    else if (path.endsWith('/purge-review/')) {
+      const body = JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
+      writes.push({ path, body });
+      ++purgeReviews;
+      if (options.purgeReviewGate) await options.purgeReviewGate;
+      if (options.purgeReviewStatus) return route.fulfill({ status: options.purgeReviewStatus, json: { error: 'Fictional review failure.' } });
+      result = { review_token: `fictional-removal-proof-${purgeReviews}`, reason: body.reason.trim() };
+    } else if (path.endsWith('/purge/')) {
+      const body = JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
+      writes.push({ path, body });
+      if (options.purgeGate) await options.purgeGate;
+      if (options.purgeStatus) return route.fulfill({ status: options.purgeStatus, json: { error: 'Fictional removal failure.' } });
+      result = { status: 'recorded' };
+    }
     else if (path.includes("/document-holds/")) {
       if (request.method() === "POST") {
         expect(request.headers()["x-csrf-token"]).toBe("fictional-test-token");
@@ -325,5 +342,93 @@ test("preservation controls support keyboard use, phone reflow, enlarged text an
     ).width,
   ).toBeGreaterThan(150);
   await page.screenshot({ path: "/tmp/etsis-document-holds-phone.png" });
+  expect(f.errors).toEqual([]);
+});
+
+async function removal(page) {
+  await page.getByRole('button', { name: 'File controls', exact: true }).click();
+  await page.getByLabel('Reason for removal', { exact: true }).fill('  Fictional <script>reviewed</script> expiry.  ');
+  await page.getByRole('button', { name: 'Review file removal', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Permanently remove file', exact: true })).toBeVisible();
+}
+
+for (const status of [409, 422]) test(`changed removal ${status} requires a new proof and preserves reviewed evidence`, async ({ page }) => {
+  const options = { purgeStatus: status };
+  const f = await fixture(page, options);
+  await removal(page);
+  await expect(page.locator('#drawer-body')).toContainText('Reviewed removal reason: Fictional <script>reviewed</script> expiry.');
+  await expect(page.locator('#drawer-body script')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Permanently remove file', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Permanently remove file', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Reason for removal', { exact: true })).toBeFocused();
+  await expect(page.getByLabel('Reason for removal', { exact: true })).toHaveValue('  Fictional <script>reviewed</script> expiry.  ');
+  await expect(page.getByRole('status').filter({ hasText: 'The document or preservation rules changed' })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  const scan = await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(scan.violations.map(v => v.id)).toEqual([]);
+  expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  options.purgeStatus = null;
+  await page.getByRole('button', { name: 'Review file removal', exact: true }).click();
+  await page.getByRole('button', { name: 'Permanently remove file', exact: true }).click();
+  const commits = f.writes.filter(c => c.path.endsWith('/purge/'));
+  expect(commits).toHaveLength(2);
+  expect(commits[0].body.review_token).not.toBe(commits[1].body.review_token);
+  expect(f.errors).toEqual([]);
+});
+
+test('an uncertain removal retains the exact original proof for explicit retry', async ({ page }) => {
+  const options = { purgeStatus: 503 };
+  const f = await fixture(page, options);
+  await removal(page);
+  await page.getByRole('button', { name: 'Permanently remove file', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'The removal outcome is not confirmed.' })).toBeFocused();
+  options.purgeStatus = null;
+  await page.getByRole('button', { name: 'Permanently remove file', exact: true }).click();
+  const commits = f.writes.filter(c => c.path.endsWith('/purge/'));
+  expect(commits).toHaveLength(2);
+  expect(commits[0].body).toEqual(commits[1].body);
+  expect(f.writes.filter(c => c.path.endsWith('/purge-review/'))).toHaveLength(1);
+  expect(f.errors).toEqual([]);
+});
+
+for (const status of [403, 404]) test(`denied removal ${status} clears file names, reasons and mutation controls`, async ({ page }) => {
+  const f = await fixture(page, { purgeStatus: status });
+  await removal(page);
+  await page.getByRole('button', { name: 'Permanently remove file', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Application documents are no longer available' })).toBeFocused();
+  await expect(page.locator('#drawer-body')).not.toContainText('fictional.pdf');
+  await expect(page.locator('#drawer-body')).not.toContainText('Fictional <script>reviewed</script> expiry.');
+  await expect(page.getByRole('button', { name: 'Permanently remove file', exact: true })).toHaveCount(0);
+  expect(f.errors).toEqual([]);
+});
+
+test('a failed replacement preview removes its obsolete confirmation and keeps the reason', async ({ page }) => {
+  const options = {};
+  const f = await fixture(page, options);
+  await removal(page);
+  options.purgeReviewStatus = 503;
+  await page.getByRole('button', { name: 'Review file removal', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Permanently remove file', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Reason for removal', { exact: true })).toHaveValue('  Fictional <script>reviewed</script> expiry.  ');
+  await expect(page.getByLabel('Reason for removal', { exact: true })).toBeEditable();
+  expect(f.writes.filter(c => c.path.endsWith('/purge/'))).toHaveLength(0);
+  expect(f.errors).toEqual([]);
+});
+
+test('a detached removal reply cannot restore file controls or show a new result', async ({ page }) => {
+  let release;
+  const options = { purgeStatus: 403, purgeGate: new Promise(resolve => { release = resolve; }) };
+  const f = await fixture(page, options);
+  await removal(page);
+  await page.getByRole('button', { name: 'Permanently remove file', exact: true }).click();
+  await expect.poll(() => f.writes.filter(c => c.path.endsWith('/purge/')).length).toBe(1);
+  await page.getByRole('button', { name: 'Close record', exact: true }).click();
+  const settled = page.waitForResponse(response => response.url().endsWith('/purge/'));
+  release();
+  await settled;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.locator('#record-drawer')).not.toBeVisible();
+  await expect(page.getByRole('button', { name: 'Permanently remove file', exact: true })).toHaveCount(0);
   expect(f.errors).toEqual([]);
 });

@@ -140,6 +140,18 @@ All events use **`sis_history_events`**, the existing authoritative journal. The
 
 The four browser endpoints are POST requests under `/sis/sections/{id}/publication/`: `setup/`, `review/`, `commit/` and `page/`. They retain framework CSRF protection, private/no-store responses and debug suppression. Date/reason fields have native labels; review and history support keyboard interaction and narrow screens.
 
+### Verify the final completion context
+
+Publication, initial offering selection and future-registration amendment now recheck the current reviewer, catalog duty, review expiry and complete reviewed offering source after the required audit. The retained publication/cache and committed publication/selection head must still identify that exact decision. A change to term, fee, capacity, delivery, faculty context, classifications, credits, contact policy or eligibility cannot be accepted merely because the earlier review succeeded. A failed check rolls back the event, projection/pointer, operation receipt and required audit together.
+
+Initial selection also checks the registration-decision sequence across confirmation. A registration followed by an early drop still changes that sequence even when no current enrollment rows remain. An amendment rechecks both the reviewed headcount and committed seat sequence. These checks never recreate removed enrollment/transcript projections or alter existing grades, charges or retained student references.
+
+When completion is rejected, use the existing **Revise** control to retain the entered reason and prepare a fresh review. An exact already accepted retry still returns its original receipt after expiry or a later selection; it never restores older setup, and current authority remains required.
+
+Contact-hour maps and current publication fingerprints now compare map keys independently of serialization order while preserving scalar types, actual list order and the difference between absent and explicitly unknown fields. This fixes publication/selection/registration with a real contact calculation. The configured database contained one retained publication and no offering-selection streams, selection rows or enrollment-version references requiring fingerprint conversion. No recorded event or publication row was rewritten, and no schema migration, compatibility wrapper or journal was added. This workspace inspection does not certify another installation's earlier stored selections; release/conversion qualification remains separate.
+
+Command replay of each section-publication or offering-selection stream is bounded to 2,000 events, 4 MiB and five cooperative seconds per replay, using the shared history-budget component. Ordinary curated history remains paged. These limits are not archive-wide completeness, a global request deadline or larger-history recovery qualification; exceeding them withholds the decision rather than accepting partial verification.
+
 ## Integration boundary and next stage
 
 Published definitions now support explicit initial offering selection for new registrations, as described below. Existing unselected sections keep their staged behavior; no publication is retrospectively assigned to earlier enrollments or credits. Offering-plan confirmation now explicitly reviews and retains the section versions with activation; see [the connected plan workflow](course-publication.md#publish-offering-plans-with-retained-definitions). Operational section settings, teaching authorization and term deadlines remain separate from historical publication references.

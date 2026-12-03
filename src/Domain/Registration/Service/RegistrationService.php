@@ -14,6 +14,7 @@ use Domain\Registration\RegistrationPolicy;
 use Domain\Registration\RegistrationWindow;
 use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Registration\Section;
+use Domain\Registration\ValueObject\EnrollmentFacts;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -448,10 +449,11 @@ final readonly class RegistrationService
                     ));
                 }
             }
+            $this->verifyAcceptedEnrollment($enrollment, $section, $budget);
             // Final checks are part of the same unit of work, including the seat, credit, charge and audit.
             $this->assertEligible(
                 $this->admissions->student($studentId),
-                $section,
+                $freshSection,
                 $window,
                 $byStaff,
                 $coursesBefore,
@@ -478,6 +480,32 @@ final readonly class RegistrationService
             }
             return $enrollment;
         });
+    }
+
+    /** Verify the actual new seat and open academic record after all registration/queue audits. */
+    private function verifyAcceptedEnrollment(
+        Enrollment $expected,
+        Section $reviewedSection,
+        HistoryReadBudget $budget,
+    ): void {
+        $section = $this->repository->section($expected->sectionId);
+        $course = $this->repository->courseForSection($section);
+        $current = $this->repository->enrollment($expected->studentId, $expected->sectionId);
+        if (
+            !$section->active || !$course->active
+            || $section->courseId->value !== $reviewedSection->courseId->value
+            || $section->termId->value !== $expected->termId->value
+            || $section->fee != $reviewedSection->fee
+            || $this->repository->sectionCount($section->id) > $section->capacity
+            || $current === null
+            || EnrollmentFacts::fromEnrollment($current)->facts !== EnrollmentFacts::fromEnrollment($expected)->facts
+        ) {
+            throw new ConcurrentModificationException(\Codefy\Framework\Helpers\trans(
+                'The accepted enrollment or available section changed before completion. Review registration again.',
+            ));
+        }
+        $this->enrollments->verifyExisting($current, $section, $budget);
+        $this->credits->verifyOpenEnrollment($current, $budget);
     }
 
     /** Authorized, selected-student preview. The registration command repeats the assessment under its own locks.

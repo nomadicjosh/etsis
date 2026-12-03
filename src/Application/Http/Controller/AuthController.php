@@ -27,6 +27,9 @@ final readonly class AuthController
         private LoginSessionAuthority $sessions,
         private MaintenanceMode $maintenance,
         private \Domain\User\Service\PublicRegistrationPolicyProvider $registration,
+        private \Application\Http\Security\InstitutionalSignInOptions $institutionalOptions,
+        private \Application\Http\Security\InstitutionalBrowserCookies $institutionalCookies,
+        private \Domain\User\Service\InstitutionalLoginAttempts $institutionalAttempts,
     ) {
     }
 
@@ -48,7 +51,12 @@ final readonly class AuthController
         $continue = ($request->getQueryParams()["continue"] ?? null) === "apply";
         $query = ApplicationContinuation::query($request->getQueryParams());
         $maintenance = $this->maintenance->status()->paused();
-        if (!$maintenance && $this->gate->isLoggedIn()) {
+        $notice = $request->getQueryParams()['notice'] ?? null;
+        $institutionalNotice = in_array($notice, ['institutional', 'institutional-cancelled'], true) ? $notice : null;
+        if (
+            !$maintenance && $this->gate->isLoggedIn() && $institutionalNotice === null
+            && ($request->getQueryParams()['switch'] ?? null) !== '1'
+        ) {
             return new RedirectResponse("/portal/sign-in/" . $query);
         }
         $failed = ($request->getQueryParams()["notice"] ?? null) === "credentials";
@@ -60,6 +68,9 @@ final readonly class AuthController
         }
         return $this->renderer->render("auth", $failed ? "Check your sign-in details" : "Welcome back", [
             "signInFailed" => $failed,
+            'institutionalNotice' => $institutionalNotice,
+            'institutionalProviders' => $this->institutionalOptions->providers($request),
+            'institutionalPending' => $this->institutionalCookies->read($request) !== null,
             "mode" => "login",
             "url" => $this->router->url("auth"),
             "continue" => $continue,
@@ -88,7 +99,8 @@ final readonly class AuthController
      */
     public function logout(ServerRequest $request): ResponseInterface
     {
+        $this->institutionalAttempts->cancel($this->institutionalCookies->read($request)?->secret);
         $this->sessions->revokeCurrent($this->cookies->read($request));
-        return new RedirectResponse($this->router->url("auth.login"));
+        return $this->institutionalCookies->clear(new RedirectResponse($this->router->url("auth.login")));
     }
 }

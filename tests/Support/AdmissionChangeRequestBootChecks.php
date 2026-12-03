@@ -31,6 +31,13 @@ $sis->access->actor = $changeOwner;
 $sis->access->staff = false;
 $sis->access->grants = [];
 $changePage = $changeCheck($changeGet($changeOwnerBase), 200);
+if ($changePage['areas'] !== ['program', 'entry_term']) {
+    throw new RuntimeException('Direct applications offered an answer correction follow-up.');
+}
+$changeCheck($teachingPost($changeOwnerBase . 'request/', [
+    'request_id' => $changePage['new_id'], 'area' => 'answers',
+    'message' => 'Fictional direct application answer request.', 'application_revision' => 0,
+]), 422);
 $changeBody = ['request_id' => $changePage['new_id'], 'area' => 'program',
     'message' => 'Fictional private target request.', 'application_revision' => $changePage['application_revision']];
 $changeCheck($changeGet($changeOwnerBase, ['finished' => 'unexpected']), 422);
@@ -44,6 +51,7 @@ if ($changeAccepted !== $changeCheck($teachingPost($changeOwnerBase . 'request/'
 }
 $sis->access->actor = $sis->user();
 $sis->access->staff = true;
+
 $changeCheck($changeGet($changeOwnerBase), 403);
 $changeCheck($teachingPost($changeOwnerBase . 'request/', $changeBody), 403);
 $sis->access->actor = $changeManager;
@@ -70,6 +78,50 @@ if (
     || $sis->sql->rows('sis_admission_cases', ['application_id' => $changeApplication->id->value]) !== []
 ) {
     throw new RuntimeException('Application follow-up changed formal facts or lost the owner reply.');
+}
+$sis->access->actor = $changeManager;
+$sis->access->staff = true;
+
+$changeForms = new \Domain\Admissions\Service\ApplicationFormService(
+    new \Infrastructure\Persistence\Repository\SqlApplicationFormRepository($sis->sql),
+    $sis->admissionsService(),
+    $sis->access,
+    $sis->transactions,
+    $sis->audit,
+    $sis->submissionService(),
+);
+$changeForm = $changeForms->save(null, $sis->program, 'Fictional answer follow-up form', [
+    ['key' => 'statement', 'label' => 'Statement', 'type' => 'textarea', 'required' => true],
+], null);
+$changeForms->publish($changeForm->id, 0);
+$changeFormApplication = $changeForms->submit(
+    \Domain\Shared\ValueObject\EntityId::generate(),
+    $changeForm->id,
+    $changePerson->id,
+    $sis->term,
+    ['statement' => 'Fictional retained answer.'],
+);
+$changeFormBase = '/portal/api/applications/' . $changeFormApplication->value . '/change-requests/';
+$changeFormHistory = \EventStoreFixture::historyDigest($sis->sql);
+$sis->access->actor = $changeOwner;
+$sis->access->staff = false;
+$sis->access->grants = [];
+$changeFormPage = $changeCheck($changeGet($changeFormBase), 200);
+if ($changeFormPage['areas'] !== ['program', 'entry_term', 'answers']) {
+    throw new RuntimeException('A verified form submission did not offer answer follow-up.');
+}
+$changeAnswerBody = ['request_id' => $changeFormPage['new_id'], 'area' => 'answers',
+    'message' => 'Please review this fictional answer.', 'application_revision' => 0];
+$changeCheck($app->router->match($post->withUri(new \Laminas\Diactoros\Uri(
+    'https://campus.example.invalid' . $changeFormBase . 'request/'
+))->withParsedBody($changeAnswerBody)->withoutHeader('X-CSRF-TOKEN')->withoutHeader('X-XSRF-TOKEN')), 403);
+$changeCheck($teachingPost($changeFormBase . 'request/', $changeAnswerBody), 200);
+if (
+    $changeCheck($changeGet($changeFormBase), 200)['items'][0]['area'] !== 'answers'
+    || $changeFormHistory !== \EventStoreFixture::historyDigest($sis->sql)
+    || $sis->sql->rows('sis_application_revisions', ['application_id' => $changeFormApplication->value]) !== []
+) {
+    throw new RuntimeException('An answer follow-up changed formal answers or was not readable.');
 }
 $sis->access->actor = $changeManager;
 $sis->access->staff = true;

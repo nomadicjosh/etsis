@@ -55,7 +55,7 @@ final class RegisterController extends BaseController
         }
         return $this->renderer->render(
             'auth',
-            'Begin your next chapter',
+            'Apply',
             [
                 'mode' => 'register', 'continue' => true,
                 'applicationSelection' => $selection,
@@ -87,15 +87,19 @@ final class RegisterController extends BaseController
             return $this->refuse($request, 'closed');
         }
         $body = $request->getParsedBody();
-        if (!$policy->permits(is_array($body) ? ($body['email'] ?? null) : null)) {
+        $email = is_array($body) ? ($body['email'] ?? null) : null;
+        if (!$policy->permits(is_string($email) ? trim($email) : null)) {
             return $this->refuse($request, 'domain');
         }
-        if (false === $service->createAccount(RegisterUserValidator::make($request))) {
-            return $this->redirect(
-                url: $this->router->url(
-                    name: 'register.show'
-                ) . ($selection === [] ? '' : '?' . http_build_query($selection))
-            );
+        try {
+            $created = $service->createAccount(RegisterUserValidator::make($request));
+        } catch (\Domain\User\Exception\PublicRegistrationRefusedException $error) {
+            return $this->refuse($request, $error->reason);
+        } catch (\Domain\Shared\Exception\ValidationException | \Qubus\Validation\ValidationException) {
+            return $this->refuse($request, 'values');
+        }
+        if (!$created) {
+            return $this->refuse($request, 'unavailable');
         }
 
         return $this->redirect(

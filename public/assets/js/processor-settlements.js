@@ -10,7 +10,11 @@ window.createProcessorSettlements = function (ui) {
     const card = (title, ...children) => node("section", { class: "card bg-white border mb-3" },
         node("div", { class: "card-body text-break" }, node("h3", { class: "h6" }, title), ...children));
     const controls = (...children) => node("div", { class: "d-flex flex-wrap gap-2 mb-3" }, ...children);
-    const surface = title => ui.openDrawer(title, L.title, { record: null });
+    const surface = title => {
+        const body = ui.openDrawer(title, L.title, { record: null });
+        body.classList.add('processor-reconciliation-task');
+        return body;
+    };
     const money = (n, currency) => {
         const f = new Intl.NumberFormat(undefined, { style: "currency", currency });
         return f.format(n / 10 ** f.resolvedOptions().maximumFractionDigits);
@@ -83,18 +87,26 @@ window.createProcessorSettlements = function (ui) {
                 [node('div', { class: 'table-scroll table-responsive', tabIndex: 0, role: 'region', 'aria-label': effects }, table)]));
     }
     function allocationDetails(summary, currency, openAllocation = null) {
-        const table = node('table', { class: 'table table-sm align-middle' },
+        const table = node('table', { class: 'table table-sm align-middle processor-capacity-table' },
             node('caption', { class: 'visually-hidden' }, L.remaining_amounts),
             node('thead', {}, node('tr', {}, ...[L.account, L.debit, L.credit].map(value => node('th', { scope: 'col' }, value)))));
         const rows = node('tbody');
-        for (const line of summary.remaining) rows.append(node('tr', {},
-            node('th', { scope: 'row' }, `${line.code} · ${line.title}`),
-            node('td', { class: 'text-end' }, line.minor > 0 ? money(line.minor, currency) : '—'),
-            node('td', { class: 'text-end' }, line.minor < 0 ? money(-line.minor, currency) : '—')));
+        const accounts = new Map();
+        for (const line of summary.remaining) {
+            if (!accounts.has(line.account_id)) accounts.set(line.account_id, { code: line.code, title: line.title, debit: 0, credit: 0 });
+            const account = accounts.get(line.account_id);
+            account.debit += Math.max(0, line.minor);
+            account.credit += Math.max(0, -line.minor);
+        }
+        for (const account of accounts.values()) rows.append(node('tr', {},
+            node('th', { scope: 'row' }, `${account.code} · ${account.title}`),
+            node('td', { class: 'text-end text-nowrap' }, account.debit ? money(account.debit, currency) : '—'),
+            node('td', { class: 'text-end text-nowrap' }, account.credit ? money(account.credit, currency) : '—')));
         table.append(rows);
         return card(L.allocation_title,
             node('p', { class: summary.complete ? 'text-success fw-semibold' : 'fw-semibold' }, summary.complete ? L.allocation_complete : L.allocation_incomplete),
             text(L.allocation_count.replace('{count}', summary.allocations.length)),
+            text(L.allocation_sides),
             text(L.allocation_certification),
             node('div', { class: 'table-responsive', tabIndex: 0, role: 'region', 'aria-label': L.remaining_amounts }, table),
             ...(openAllocation ? [controls(...summary.allocations.map((row, i) => button(

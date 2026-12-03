@@ -283,7 +283,7 @@ final readonly class OpeningPositionService
                 array_flip(['account_id', 'student_id', 'term_id', 'account_position', 'balance_minor', 'journal_id'])
             )
                 + $this->control->records->openingLabel($row['account_id']), $rows),
-            'review_token' => $token];
+            'reason' => $claim['reason'], 'review_token' => $token];
         $this->fresh($actor);
         return $response;
     }

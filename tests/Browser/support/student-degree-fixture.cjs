@@ -8,6 +8,13 @@ async function accessible(page) {
     expect(scan.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target) }))).toEqual([]);
 }
 async function fixture(page, options = {}) {
+    const noticePaths = ['admissions', 'academic', 'transcript', 'standing', 'registration', 'advising', 'enrollment']
+        .map(kind => `/portal/api/${kind}-updates/`).concat(['/portal/api/announcements/', '/portal/api/registration-open/']);
+    await page.route("**/portal/api/**", async route => {
+        if (noticePaths.includes(new URL(route.request().url()).pathname))
+            return route.fulfill({ json: { items: [], next_after: null } });
+        return route.fallback();
+    });
     const student = id(1),
         assignment = id(2),
         program = id(3),
@@ -525,6 +532,8 @@ async function fixture(page, options = {}) {
         calls.push({ path, body, csrf: req.headers()["x-csrf-token"] });
         let response;
         if (path === "/sis/ui/metrics/") response = { cards: [], intake: [], pipeline: [], queue: [] };
+        else if (["/sis/imports/notices/", "/sis/moodle/grade-imports/notices/"].includes(path))
+            response = { items: [], next_after: null };
         else if (path === "/sis/ui/data/students/")
             response = {
                 items: [
@@ -754,6 +763,27 @@ async function fixture(page, options = {}) {
                     },
                 };
             }
+            if (options.missingTransferGrade && response?.status === "review" && response.records) {
+                for (const row of response.minimums) if (row.key !== "min_cumulative_gpa_milli")
+                    Object.assign(row, { actual_minimum_milli: null, actual_maximum_milli: null, status: "unknown" });
+                response.current_record_count = 2;
+                response.gpa.overall = { ready: false, milli: null, credits_milli: null, quality_points_milli: null };
+                response.issues = ["credits", "overall"].map(component => ({ component, code: "grade_unknown" }));
+                response.records = response.records.slice(0, 2).map((record, index) => ({ ...record,
+                    course_code: index ? "TRANSFER.101" : record.course_code,
+                    credit_type: index ? "transfer" : "institutional", grade_state: index ? "unknown" : "retained",
+                    retained_grade: index ? null : { code: "A", points_milli: 4000, grading_publication_retained: true },
+                    recorded_earned_milli: index ? 0 : 3000, credit: index ? "grade_unknown" : "undetermined",
+                    overall_gpa: index ? "grade_unknown" : "undetermined", cumulative_gpa: index ? "transfer_excluded" : "included",
+                    academic_state: index ? "grade_unknown" : "completed", placement: "not_established", uses: [],
+                }));
+                response.allocation.outcome = "needs_review";
+                response.allocation.issues = ["grade_unknown"];
+                for (const group of response.allocation.groups)
+                    Object.assign(group, { placements: [], gaps: null, coverage: null, course_review: null });
+                response.work_summary = { placement_established: false, unused_completed_count: null,
+                    awaiting_grade_count: 0, awaiting_grade_milli: 0 };
+            }
             if (options.calculationBlockers && response?.status === "review" && response.records) {
                 response.issues = [{ component: "overall", code: "chronology_unknown" }];
                 response.policy.attempt_order = "academic_period";
@@ -891,7 +921,7 @@ async function fixture(page, options = {}) {
             };
         } else if (path === `${base}academic-work/` || path === `${base}academic-work/matches/`) {
             if (path.endsWith("/matches/") && options.rejectAcademicMatches)
-                return route.fulfill({ status: 403, json: { message: "Access denied." } });
+                return route.fulfill({ status: 403, json: { error: "Access denied." } });
             const record = {
                 course_version_id: id(12),
                 section_version_id: id(13),
@@ -920,7 +950,7 @@ async function fixture(page, options = {}) {
             if (body?.after && options.rejectAcademicPage)
                 return route.fulfill({
                     status: 403,
-                    json: { message: "Access denied." },
+                    json: { error: "Access denied." },
                 });
             response = {
                 items: body?.after

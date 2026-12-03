@@ -5,6 +5,15 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'review_failed' => trans('The accounting review could not be loaded. Keep your entries and try the review again.'),
+    'review_changed' => trans(
+        'This review can no longer be confirmed. Check your entries and review the change again.'
+    ),
+    'confirm_unknown' => trans(
+        'The confirmation result is unknown. Retry this same confirmation to recover its result. '
+        . 'Keep these entries unchanged until the result is known.'
+    ),
+    'confirm_retry' => trans('Retry the same accounting confirmation'),
     'open_title' => trans('Opening-position conversion'),
     'open_help' => trans('Bring existing recorded student balances into the general ledger through '
         . 'reviewed opening positions. Student charges, payments and balances stay '

@@ -1,6 +1,11 @@
 <?php
+
 declare(strict_types=1);
-require_once dirname(__DIR__) . "/Support/SisFixture.php";
+
+namespace Tests\Integration;
+
+use SisFixture;
+use DateTimeImmutable;
 use Domain\Lms\Service\{MoodleLaunchService, MoodleLaunchPolicy};
 use Domain\Lms\ValueObject\{MoodleBinding, MoodlePersonLink, MoodleExternalId, MoodleSiteUrl};
 use Domain\Person\Person;
@@ -10,18 +15,24 @@ use Domain\Shared\ValueObject\EntityId;
 use Domain\User\Service\LoginSessionAuthority;
 use Domain\User\ValueObject\VerifiedLoginCookie;
 use Infrastructure\Lms\{
-    SqlMoodleLaunchRepository,
-    SqlMoodleBindingRepository,
-    SqlMoodlePersonLinkRepository,
-    SignedMoodleSessionChannel,
+SqlMoodleLaunchRepository,
+SqlMoodleBindingRepository,
+SqlMoodlePersonLinkRepository,
+SignedMoodleSessionChannel,
 };
 use Infrastructure\Security\{SqlLoginSessionRepository, SqlLoginAccountStateReader};
 use Laminas\Diactoros\ServerRequest;
 use Laminas\Diactoros\Stream;
 use Qubus\Config\ConfigContainer;
 use PHPUnit\Framework\TestCase;
+
 final class MoodleLaunchTest extends TestCase
 {
+    public static function setUpBeforeClass(): void
+    {
+        require_once dirname(__DIR__) . "/Support/SisFixture.php";
+    }
+
     private SisFixture $f;
     private MoodleLaunchService $service;
     private LoginSessionAuthority $sessions;
@@ -46,11 +57,12 @@ final class MoodleLaunchTest extends TestCase
             $this->f->clock->now()->getTimestamp() + 3600,
         );
         $this->sessions = new LoginSessionAuthority(
-            new SqlLoginSessionRepository($this->f->sql),
+            new SqlLoginSessionRepository($this->f->sql, $this->f->dropCipher),
             new SqlLoginAccountStateReader($this->f->sql),
             $this->f->access,
             $this->f->transactions,
             $this->f->clock,
+            $this->createStub(\Domain\User\Service\InstitutionalSessionValidator::class),
         );
         $this->policy = new class implements MoodleLaunchPolicy {
             public bool $on = true;

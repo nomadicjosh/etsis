@@ -38,10 +38,21 @@ final readonly class PublishedSectionDefinition
     }
     public function fingerprint(): string
     {
-        $data = $this->describe();
-        ksort($data["definition"]);
-        ksort($data);
-        return hash("sha256", json_encode($data, JSON_THROW_ON_ERROR));
+        return hash('sha256', json_encode(self::ordered($this->describe()), JSON_THROW_ON_ERROR));
+    }
+
+    /** Object-key order is not a fact; retain scalar types, absent fields and the order of actual lists. */
+    private static function ordered(array $facts): array
+    {
+        if (!array_is_list($facts)) {
+            ksort($facts);
+        }
+        foreach ($facts as $key => $value) {
+            if (is_array($value)) {
+                $facts[$key] = self::ordered($value);
+            }
+        }
+        return $facts;
     }
 
     public function matchesClassifications(

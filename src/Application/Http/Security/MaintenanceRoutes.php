@@ -13,6 +13,9 @@ final class MaintenanceRoutes
         $method = strtoupper($method);
         return ($path === '/' . trim($loginRoute, '/') . '/' && in_array($method, ['GET', 'HEAD'], true))
         || ($path === '/auth/' && $method === 'POST')
+        || ($method === 'POST' && ($path === '/auth/sso/cancel/'
+            || preg_match('~^/auth/sso/(?:google|microsoft)/start/$~D', $path) === 1))
+        || ($method === 'GET' && preg_match('~^/auth/sso/(?:google|microsoft)/callback/$~D', $path) === 1)
         || ($path === '/logout/' && in_array($method, ['GET', 'HEAD', 'POST'], true));
     }
 

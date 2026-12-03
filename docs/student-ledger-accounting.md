@@ -69,6 +69,58 @@ Every new posting or manual reversal advances the period checkpoint. If activity
 
 Closing retains the period and its verified checkpoint; it never deletes financial history. For an authorized correction to an earlier period, choose its **More accounting actions → Review period reopening**, record a reason, review and confirm. Reopening preserves the earlier closing decision and requires a fresh verification before another close. An ordinary student-account correction posted today can instead affect today's open period while retaining its older source.
 
+## Recover an uncertain accounting confirmation
+
+The review shows the server's normalized reason alongside the actual accounts, dates and amounts. This applies to mapping, service-fee setup, processing expenses, period decisions and opening-position conversion.
+
+If the confirmation result is unknown, the screen keeps that exact confirmation and locks its reviewed entries. Choose **Retry the same accounting confirmation** to recover the original result. Do not start a second expense under a different reference to resolve an uncertain reply. The screen makes no automatic retry and stores no private draft or confirmation in browser storage; leaving the page loses this in-memory recovery option.
+
+A stale or invalid review removes the confirmation and retains the editable entries. Check them, then choose **Review accounting change** again. A failed replacement review also removes the earlier confirmation. Loss of access clears private entries and review details; an expired session follows the sign-in screen.
+
+New confirmations recheck their retained book and relevant period after the required audit. Actual processing expenses also recheck both selected account classifications and labels. A changed source rolls back the new decision and its related writes. An accepted original retry still returns its original receipt after later reversal or review expiry, subject to current authority. Period reconciliation rechecks the book and period after its required read audit: it refuses a stale completion without undoing a separately committed financial posting. Start reconciliation again to include the current activity.
+
+## General Ledger activity report
+
+From **Student accounts**, **Journals** or **Chart of accounts**, choose **General Ledger report**.
+Both `sis:finance:ledger` and `sis:finance:read` are required, including for empty results,
+subsequent pages and returns from an individual journal. Choose the uppercase currency and
+inclusive **First posting date** / **Last posting date**, then **Run ledger report**.
+
+The summary lists each account with activity, cumulative **Debits**, **Credits** and
+**Net debit / (credit)**. Positive net is a debit; negative net is a credit. All-account totals
+cover the complete selected range, including accounts on later pages. Zero-net accounts with
+activity remain visible. **View account activity** opens the original journal reference,
+posting date, recording timestamp, decision, line number, debit and credit. **View journal**
+and **Back to ledger detail / summary** preserve the selected range and recheck its source.
+Dates and currencies never combine across a report. Decimal amounts use the currency's
+known ISO precision; unknown precision is shown explicitly as exact minor units.
+
+This is a current activity report by the journals' original accounting posting dates.
+A manual reversal is a retained decision on its original journal, with no separately dated
+offset journal. Its inverse movement therefore appears against that original date, and the
+detail shows its actual recording timestamp. For example, reversing an August 10 debit of
+100 USD adds a 100 USD credit to that same date's current activity. The original debit is
+still present. This report does not claim what was known as of a past recording time,
+calculate opening/closing balances, certify period reconciliation or prove bank settlement.
+Account names are current chart labels; original publications and journal facts are retained.
+
+Each response verifies protected journal facts before applying date/currency filters, so a
+missing routing row or altered routing date/currency cannot quietly omit activity. A changed
+posting, reversal or used chart label invalidates subsequent pages and detail returns;
+**Run ledger report** again. The encrypted actor/filter/source-bound proof expires after
+15 minutes. It is sent only in protected POST bodies, with framework CSRF protection;
+responses are private/no-store and suppressed from debug collection. Read auditing and
+final current-permission/source checks must succeed together. No financial event is emitted.
+
+Interactive verification currently supports at most 1,000 discovered journals and 10,000
+posting/reversal lines across the ledger, with 8 MiB/2,000 events/1,000 pages/four seconds
+per source capture; results have 20 rows per page. Discovery must verify the entire journal
+inventory before filtering, so narrowing dates does not bypass these limits. An exceeded
+limit produces no partial successful totals. A qualified larger-ledger reporting/recovery
+workflow remains open for beta review. The report also cannot authenticate records erased
+from all indexes and protected storage; independently protected integrity anchors and
+backup/restore acceptance remain separate requirements.
+
 ## Operational and historical boundaries
 
 There is still one authoritative protected domain-event table. Book publications, period decisions/checkpoints and the existing account/journal facts use separate streams in that same store. New ULID routing tables support bounded lookup and reconstruction; they are not independent monetary authorities. Commands serialize through one installation-local finance gate, with expected stream/projection versions and atomic receipts. Ordinary reads do not take that gate.

@@ -7,7 +7,7 @@
     let sequence = 0;
     window.createAdmissionChangeRequests = ({ node, request, task }) => ({
         mount(container, applicationId, { staff = false, toggleTarget = null, label = '', state = {},
-            beforeOpen = () => true, correctProgram = null, correctEntry = null, initiallyOpen = false } = {}) {
+            beforeOpen = () => true, correctProgram = null, correctEntry = null, reviewAnswers = null, initiallyOpen = false } = {}) {
             state.replies ||= {}; state.message ||= ''; state.area ||= 'program';
             let generation = 0, expanded = false, busy = false, denied = false, retaining = false, disposed = false;
             let packet = null, finished = false, after = '', stack = [], needsRefresh = false;
@@ -85,7 +85,7 @@
                     needsRefresh = false; render(); status.textContent = state.pending ? labels.failed : ''; return true;
                 } catch (error) {
                     if (!alive(ticket)) return;
-                    if ([401, 403].includes(error.status)) privateFailure();
+                    if ([401, 403, 404].includes(error.status)) privateFailure();
                     else status.textContent = labels.load_failed;
                 } finally { busy = false; if (alive(ticket)) sync(); }
             }
@@ -102,7 +102,7 @@
                     status.textContent = labels.saved;
                 } catch (error) {
                     if (!alive(ticket)) return;
-                    if ([401, 403].includes(error.status)) privateFailure();
+                    if ([401, 403, 404].includes(error.status)) privateFailure();
                     else status.textContent = labels.failed;
                 } finally { busy = false; if (alive(ticket)) sync(); }
                 if (accepted && alive(ticket)) {
@@ -135,6 +135,7 @@
                         node('p', { class: 'form-text text-break' }, `${labels.created}: ${item.created_at}`));
                     if (item.application_changed) card.append(node('p', { class: 'alert alert-info' }, labels.changed));
                     if (staff && item.owner_changed) card.append(node('p', { class: 'alert alert-info' }, labels.owner_changed));
+                    if (item.area === 'answers') card.append(node('p', { class: 'form-text' }, labels.answers_help));
                     if (item.resolution) card.append(node('p', { class: 'fw-semibold' }, labels.reply),
                         node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, item.resolution),
                         node('p', { class: 'form-text text-break' }, `${labels.resolved}: ${item.resolved_at}`));
@@ -147,9 +148,9 @@
                                 if (form.reportValidity()) task(() => capture('close/', { request_id: item.id, version: item.version,
                                     application_revision: packet.application_revision, message: input.value })); });
                             if (packet.application_status === 'submitted') {
-                                const correct = item.area === 'program' ? correctProgram : correctEntry;
+                                const correct = { program: correctProgram, entry_term: correctEntry, answers: reviewAnswers }[item.area];
                                 if (correct) {
-                                    card.append(button(item.area === 'program' ? 'correct_program' : 'correct_entry', async () => {
+                                    card.append(button({ program: 'correct_program', entry_term: 'correct_entry', answers: 'review_answers' }[item.area], async () => {
                                         if (busy || state.pending || !beforeOpen()) return;
                                         retaining = true;
                                         try { await correct(); } finally { if (container.isConnected) retaining = false; }
@@ -166,10 +167,12 @@
                     if (packet.application_status !== 'submitted') { composer.append(node('p', {}, labels.closed_application)); return; }
                     const form = node('form', { class: 'record-form admission-change-card bg-white border rounded' }, node('h4', { class: 'h6' }, labels.new));
                     const id = `admission-change-area-${++sequence}`;
+                    if (!packet.areas.includes(state.area)) state.area = packet.areas[0];
                     const area = node('select', { id, class: 'form-select mb-3' },
-                        ['program', 'entry_term'].map(value => node('option', { value }, labels[value])));
+                        packet.areas.map(value => node('option', { value }, labels[value])));
                     area.value = state.area; area.addEventListener('change', () => { state.area = area.value; });
                     form.append(node('label', { for: id, class: 'form-label' }, labels.area), area);
+                    if (packet.areas.includes('answers')) form.append(node('p', { class: 'form-text' }, labels.answers_help));
                     const input = textField(form, 'message', state.message, value => { state.message = value; });
                     form.append(node('button', { type: 'submit', class: 'btn btn-primary' }, labels.send));
                     form.addEventListener('submit', event => { event.preventDefault();

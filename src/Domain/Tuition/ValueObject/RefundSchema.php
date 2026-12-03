@@ -21,12 +21,13 @@ final class RefundSchema
             count($d["periods"]) > 12 ||
             !array_is_list($d["sources"]) ||
             $d["sources"] === [] ||
-            count($d["sources"]) > 3 ||
+            count($d["sources"]) > 4 ||
             count(array_unique($d["sources"])) !== count($d["sources"]) ||
             array_diff($d["sources"], [
                 "term_tuition",
                 "section_fee",
                 "credit_fee",
+                "term_fee",
             ]) !== []
         ) {
             throw new \InvalidArgumentException(
@@ -53,6 +54,22 @@ final class RefundSchema
             $percent = $p["basis_points"];
         }
     }
+
+    /** Use validated original invoice lines and their retained academic-credit basis. */
+    public static function eligibleMinor(array $line, array $courses, string $enrollment, bool $early): int
+    {
+        if (in_array($line["source"], ["term_tuition", "term_fee"], true)) {
+            $credits = array_sum(array_column($courses, "credits_milli"));
+            // Amounts <= 2 billion and course credits <= 999,999 keep the product exact in a 64-bit integer.
+            return $credits > 0 ? intdiv(
+                $line["minor"] * ($courses[$enrollment]["credits_milli"] ?? 0) + intdiv($credits, 2),
+                $credits,
+            ) : 0;
+        }
+        // Early drop already reverses the course-linked charge independently of this policy.
+        return !$early && $line["enrollment_id"] === $enrollment ? $line["minor"] : 0;
+    }
+
     public static function assignment(array $d): void
     {
         LedgerSchema::keys($d, ["scope", "scope_id", "mode", "policy_id"]);

@@ -30,6 +30,9 @@ use function Codefy\Framework\Helpers\trans;
 
 final readonly class UserService
 {
+    public function __construct(private PublicAccountRegistration $publicRegistration)
+    {
+    }
     /**
      * @return array<array{
      *      'user_id':string,
@@ -191,25 +194,26 @@ final readonly class UserService
      */
     public function createAccount(RegisterUserValidator $data): bool
     {
+        $account = $data->toDto();
         try {
-            command(
-                command: new CreateUserCommand(
-                    data: $data->toDtoArray()
-                )
+            $this->publicRegistration->register(
+                (string) $account->firstName,
+                (string) $account->lastName,
+                (string) $account->email,
+                (string) $account->username,
+                (string) $account->password,
+                (string) $account->middleName,
             );
 
             Codefy::$PHP->flash->success(
-                message: trans('Account created successfully.'),
+                message: trans(
+                    'Continue by signing in. If you already have a campus account, use its existing sign-in details. '
+                    . 'Contact the institution if you need help.'
+                ),
             );
 
             return true;
-        } catch (
-            PDOException |
-            CommandPropertyNotFoundException |
-            \ReflectionException |
-            UnresolvableCommandHandlerException |
-            CommandCouldNotBeHandledException $e
-        ) {
+        } catch (PDOException) {
             Codefy::$PHP->flash->error(
                 message: trans('Could not create account. Please try again later.'),
             );

@@ -40,7 +40,7 @@ final class EmploymentManagementTest extends TestCase
         $f = new SisFixture();
         $service = $this->service($f);
         $id = $this->employee($f, $service);
-        $entry = $service->submit($id, $this->work());
+        $entry = $service->submit($id, $this->work(), EntityId::generate());
         $before = $service->employeeDetails($id);
         self::assertTrue($before['is_self']);
         $service->editEmployee($id, 'Senior librarian', false, $before['revision'], 'Fictional HR review');
@@ -51,7 +51,7 @@ final class EmploymentManagementTest extends TestCase
         self::assertSame('pending', $service->get($entry->id)->status);
         self::assertCount(1, $service->entries($id)['items']);
         try {
-            $service->submit($id, $this->work(2));
+            $service->submit($id, $this->work(2), EntityId::generate());
             self::fail('Inactive employment accepted new work.');
         } catch (DomainException) {
             self::assertCount(1, $f->sql->rows('sis_timesheets'));
@@ -63,7 +63,7 @@ final class EmploymentManagementTest extends TestCase
             self::assertFalse($service->employeeDetails($id)['active']);
         }
         $service->editEmployee($id, 'Senior librarian', true, $changed['revision'], 'Fictional HR review');
-        self::assertSame($id->value, $service->submit($id, $this->work(2))->employeeId->value);
+        self::assertSame($id->value, $service->submit($id, $this->work(2), EntityId::generate())->employeeId->value);
         self::assertStringNotContainsString('librarian', json_encode($f->sql->rows('sis_audit'), JSON_THROW_ON_ERROR));
     }
 
@@ -72,7 +72,7 @@ final class EmploymentManagementTest extends TestCase
         $f = new SisFixture();
         $service = $this->service($f);
         $id = $this->employee($f, $service);
-        $entry = $service->submit($id, $this->work());
+        $entry = $service->submit($id, $this->work(), EntityId::generate());
         $service->editEmployee($id, 'Fictional librarian', false, $service->employeeDetails($id)['revision'], 'Fictional HR review');
         try {
             $service->decide($entry->id, true, 0);
@@ -98,7 +98,7 @@ final class EmploymentManagementTest extends TestCase
         $f = new SisFixture();
         $service = $this->service($f);
         $id = $this->employee($f, $service);
-        $entry = $service->submit($id, $this->work());
+        $entry = $service->submit($id, $this->work(), EntityId::generate());
         $f->access->staff = false;
         self::assertTrue($service->employeeDetails($id)['is_self']);
         self::assertCount(1, $service->entries($id)['items']);
@@ -128,7 +128,7 @@ final class EmploymentManagementTest extends TestCase
         $service = $this->service($f);
         $id = $this->employee($f, $service);
         for ($i = 0; $i < 51; ++$i) {
-            $latest = $service->submit($id, $this->work($i));
+            $latest = $service->submit($id, $this->work($i), EntityId::generate());
         }
         $first = $service->entries($id);
         self::assertCount(50, $first['items']);
@@ -192,11 +192,13 @@ final class EmploymentManagementTest extends TestCase
         $repository->method('employee')->willReturnCallback(fn ($id) => $real->employee($id));
         $repository->method('employeePerson')->willReturnCallback(fn ($id) => $real->employeePerson($id));
         $repository->method('lockEmployee')->willReturnCallback(function () use ($f, $id): void {
-            $f->sql->update('sis_employees', ['active' => 0], ['id' => $id->value]);
+            $detail = $f->timesheetService()->employeeDetails($id);
+            $f->timesheetService()->editEmployee($id, $detail['job_title'], false, $detail['revision'],
+                'Fictional preceding employment deactivation.');
         });
         $repository->expects(self::never())->method('add');
         try {
-            $this->service($f, repository: $repository)->submit($id, $this->work());
+            $this->service($f, repository: $repository)->submit($id, $this->work(), EntityId::generate());
             self::fail('A preceding deactivation was ignored.');
         } catch (DomainException) {
             self::assertSame([], $f->sql->rows('sis_timesheets'));
@@ -208,7 +210,7 @@ final class EmploymentManagementTest extends TestCase
         $f = new SisFixture();
         $service = $this->service($f);
         $id = $this->employee($f, $service);
-        $entry = $service->submit($id, $this->work());
+        $entry = $service->submit($id, $this->work(), EntityId::generate());
         $records = new SqlWorkspaceRepository($f->sql, $f->gradeCatalog(), $f->clock)->records('timesheets', null, 'Alex', null);
         self::assertCount(1, $records['items']);
         self::assertSame($entry->id->value, $records['items'][0]['id']);
@@ -233,7 +235,7 @@ final class EmploymentManagementTest extends TestCase
         });
         $repository->expects(self::never())->method('add');
         try {
-            $this->service($f, repository: $repository)->submit($id, $this->work());
+            $this->service($f, repository: $repository)->submit($id, $this->work(), EntityId::generate());
             self::fail('The former owner submitted time after an ownership change.');
         } catch (AccessDeniedException) {
             self::assertSame([], $f->sql->rows('sis_timesheets'));

@@ -53,6 +53,19 @@ final readonly class HistoricalSchemaRegistry
     private function definition(string $class): array
     {
         return match ($class) {
+            \Domain\User\Event\InstitutionalIdentityWasBound::class => [
+                'type' => 'institutional_identity_bindings',
+                'root' => \Domain\User\InstitutionalIdentityBindings::class,
+                'fields' => \Domain\User\InstitutionalIdentityBindings::FIELDS,
+            ],
+            \Domain\User\Event\InstitutionalSubjectWasClaimed::class => [
+                'type' => 'institutional_identity_claim', 'root' => \Domain\User\InstitutionalIdentityClaim::class,
+                'fields' => \Domain\User\InstitutionalIdentityClaim::FIELDS,
+            ],
+            \Domain\User\Event\InstitutionalSubjectOwnershipWasCorrected::class => [
+                'type' => 'institutional_identity_claim', 'root' => \Domain\User\InstitutionalIdentityClaim::class,
+                'fields' => \Domain\User\ValueObject\InstitutionalOwnershipCorrection::FIELDS,
+            ],
             \Domain\Aid\Event\PellInstitutionSettingsWereRecorded::class => [
                 'type' => 'pell_institution_settings', 'root' => \Domain\Aid\PellInstitutionSettings::class,
                 'fields' => \Domain\Aid\PellInstitutionSettings::FIELDS,
@@ -172,6 +185,14 @@ final readonly class HistoricalSchemaRegistry
                 'type' => 'person_photo', 'root' => \Domain\Person\PhotoHistory::class,
                 'fields' => \Domain\Person\PhotoHistory::FIELDS,
             ],
+            \Domain\Person\Event\DirectoryPrivacyRequestWasRecorded::class => [
+                'type' => 'directory_privacy', 'root' => \Domain\Person\DirectoryPrivacy::class,
+                'fields' => \Domain\Person\DirectoryPrivacy::RECEIVED_FIELDS,
+            ],
+            \Domain\Person\Event\DirectoryPrivacyWasChosen::class => [
+                'type' => 'directory_privacy', 'root' => \Domain\Person\DirectoryPrivacy::class,
+                'fields' => \Domain\Person\DirectoryPrivacy::FIELDS,
+            ],
             \Domain\Person\Event\PersonSsnWasRecorded::class => [
                 'type' => 'person_ssn', 'root' => \Domain\Person\PersonSsnHistory::class,
                 'fields' => \Domain\Person\PersonSsnHistory::FIELDS,
@@ -287,6 +308,10 @@ final readonly class HistoricalSchemaRegistry
             \Domain\HumanResources\Event\PrimaryPositionWasRecorded::class => [
                 'type' => 'employment_primary_position', 'root' => \Domain\HumanResources\PrimaryPositionHistory::class,
                 'fields' => ['operation_id', 'previous_operation_id', 'facts', 'intent'],
+            ],
+            \Domain\HumanResources\Event\PrimaryPositionScheduleWasRecorded::class => [
+                'type' => 'employment_primary_position', 'root' => \Domain\HumanResources\PrimaryPositionHistory::class,
+                'fields' => \Domain\HumanResources\ValueObject\PrimaryPositionPlan::FIELDS,
             ],
             \Domain\HumanResources\Event\EmployeePositionWasRecorded::class => [
                 'type' => 'employment_position', 'root' => \Domain\HumanResources\PositionHistory::class,
@@ -937,6 +962,38 @@ final readonly class HistoricalSchemaRegistry
                     throw new CorruptHistoryException();
                 }
             }
+            if ($class === \Domain\Person\Event\DirectoryPrivacyRequestWasRecorded::class) {
+                \Domain\Person\DirectoryPrivacy::validateReceived($payload);
+                if ($payload['input']['person_id'] !== (string) $stream->aggregateId) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            if ($class === \Domain\User\Event\InstitutionalIdentityWasBound::class) {
+                \Domain\User\InstitutionalIdentityBindings::validate($payload);
+                if ($payload['person_id'] !== (string) $stream->aggregateId) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            if ($class === \Domain\User\Event\InstitutionalSubjectWasClaimed::class) {
+                \Domain\User\InstitutionalIdentityClaim::validate($payload);
+                $subject = new \Domain\User\ValueObject\InstitutionalSubject(...$payload['identity']);
+                if ($subject->claimId()->value !== (string) $stream->aggregateId) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            if ($class === \Domain\User\Event\InstitutionalSubjectOwnershipWasCorrected::class) {
+                \Domain\User\ValueObject\InstitutionalOwnershipCorrection::validate($payload);
+                $subject = new \Domain\User\ValueObject\InstitutionalSubject(...$payload['identity']);
+                if ($subject->claimId()->value !== (string) $stream->aggregateId) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            if ($class === \Domain\Person\Event\DirectoryPrivacyWasChosen::class) {
+                \Domain\Person\DirectoryPrivacy::validate($payload);
+                if ($payload['person_id'] !== (string) $stream->aggregateId) {
+                    throw new CorruptHistoryException();
+                }
+            }
             if ($class === \Domain\Person\Event\PersonSsnWasRecorded::class) {
                 \Domain\Person\PersonSsnHistory::validate($payload);
                 if ($payload['person_id'] !== (string) $stream->aggregateId) {
@@ -1110,6 +1167,12 @@ final readonly class HistoricalSchemaRegistry
             if ($class === \Domain\HumanResources\Event\PrimaryPositionWasRecorded::class) {
                 \Domain\HumanResources\PrimaryPositionHistory::validate($payload);
                 if ($payload['facts']['employee_id'] !== (string) $stream->aggregateId) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            if ($class === \Domain\HumanResources\Event\PrimaryPositionScheduleWasRecorded::class) {
+                \Domain\HumanResources\ValueObject\PrimaryPositionPlan::validate($payload);
+                if ($payload['employee_id'] !== (string) $stream->aggregateId) {
                     throw new CorruptHistoryException();
                 }
             }
@@ -1320,6 +1383,12 @@ final readonly class HistoricalSchemaRegistry
                 $definition['fields'][] = 'registered_credit_restoration';
             }
             if (
+                $class === \Domain\AcademicRecord\Event\InstitutionalCreditWasReinstated::class
+                && array_key_exists('ceu_preservation', $payload)
+            ) {
+                $definition['fields'][] = 'ceu_preservation';
+            }
+            if (
                 $definition["type"] !== $stream->type ||
                 $definition["root"] !== $stream->aggregateId->aggregateClassName() ||
                 count($payload) !== count($definition["fields"]) ||
@@ -1478,6 +1547,11 @@ final readonly class HistoricalSchemaRegistry
                     \Domain\Finance\Event\LedgerOpeningWasRecorded::class,
                     \Domain\Person\Event\PersonPhotoWasRecorded::class,
                     \Domain\Person\Event\PersonSsnWasRecorded::class,
+                    \Domain\User\Event\InstitutionalIdentityWasBound::class,
+                    \Domain\User\Event\InstitutionalSubjectWasClaimed::class,
+                    \Domain\User\Event\InstitutionalSubjectOwnershipWasCorrected::class,
+                    \Domain\Person\Event\DirectoryPrivacyWasChosen::class,
+                    \Domain\Person\Event\DirectoryPrivacyRequestWasRecorded::class,
                     \Domain\Registration\Event\EnrollmentWasReinstated::class,
                     \Domain\AcademicRecord\Event\InstitutionalCreditWasReinstated::class,
                     \Domain\Registration\Waitlist\WaitlistPolicyWasSet::class,
@@ -1488,6 +1562,7 @@ final readonly class HistoricalSchemaRegistry
                     \Domain\Gradebook\Event\GradeComparisonPolicyWasPublished::class,
                     \Domain\HumanResources\Event\TimeApprovalPolicyWasPublished::class,
                     \Domain\HumanResources\Event\TimeEntryWasDecided::class,
+                    \Domain\HumanResources\Event\PrimaryPositionScheduleWasRecorded::class,
                     \Domain\Gradebook\Event\ClassGradesWereCertified::class,
                     \Domain\DegreeAudit\Event\DegreeProgressWasRecorded::class,
                     \Domain\Student\Event\EnrollmentLoadWasDetermined::class,
@@ -2408,6 +2483,9 @@ final readonly class HistoricalSchemaRegistry
             \Domain\Tuition\TuitionBill::class => 'tuition_bill',
             \Domain\Person\PhotoHistory::class => 'person_photo',
             \Domain\Person\PersonSsnHistory::class => 'person_ssn',
+            \Domain\User\InstitutionalIdentityBindings::class => 'institutional_identity_bindings',
+            \Domain\User\InstitutionalIdentityClaim::class => 'institutional_identity_claim',
+            \Domain\Person\DirectoryPrivacy::class => 'directory_privacy',
             \Domain\Registration\Waitlist\SectionWaitlist::class => 'section_waitlist',
             \Domain\Student\StandingProposalPolicy::class => 'standing_proposal_policy',
             \Domain\Registration\GraduateRegistrationPolicy::class => 'graduate_registration_policy',
@@ -2499,6 +2577,9 @@ final readonly class HistoricalSchemaRegistry
             'tuition_bill' => new \Domain\Tuition\ValueObject\TuitionBillId($id),
             'person_photo' => new \Domain\Person\ValueObject\PhotoHistoryId($id),
             'person_ssn' => new \Domain\Person\ValueObject\PersonSsnId($id),
+            'institutional_identity_bindings' => new \Domain\User\ValueObject\InstitutionalBindingsId($id),
+            'institutional_identity_claim' => new \Domain\User\ValueObject\InstitutionalSubjectClaimId($id),
+            'directory_privacy' => new \Domain\Person\ValueObject\DirectoryPrivacyId($id),
             'section_waitlist' => new \Domain\Registration\Waitlist\WaitlistId($id),
             'standing_proposal_policy' => new \Domain\Student\ValueObject\StandingProposalPolicyId($id),
             'graduate_registration_policy' => new \Domain\Registration\ValueObject\GraduateRegistrationPolicyId($id),

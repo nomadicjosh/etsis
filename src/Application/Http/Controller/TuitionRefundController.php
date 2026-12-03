@@ -55,7 +55,7 @@ final readonly class TuitionRefundController
             ];
         }
         $sources = [];
-        foreach (["term_tuition", "section_fee", "credit_fee"] as $key) {
+        foreach (["term_tuition", "section_fee", "credit_fee", "term_fee"] as $key) {
             if ($f->boolean($key)) {
                 $sources[] = $key;
             }

@@ -26,6 +26,7 @@ use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -34,6 +35,8 @@ use Domain\Shared\ValueObject\EntityId;
 use DomainException;
 use InvalidArgumentException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class SectionPublicationService
 {
@@ -52,6 +55,7 @@ final readonly class SectionPublicationService
         private SectionClassificationRepository $classifications,
         private SectionContactHoursService $contactHours,
         private \Domain\Registration\Repository\SectionProgramPolicyRepository $programPolicies,
+        private \Domain\Registration\Repository\EnrollmentHistoryRepository $enrollments,
     ) {
     }
 
@@ -371,18 +375,28 @@ final readonly class SectionPublicationService
                 "section.definition_published",
                 $section,
             );
-            $this->authorize($actor);
+            $head = $this->history->latest($this->stream($section));
             if (
-                $r["expires_at"] <= $this->clock->now()->getTimestamp() ||
-                $this->contactHours->snapshot($section) !== $r["definition"]["contact_hours"] ||
-                $this->programPolicies->current($section)->programIds !== $r["definition"]["eligible_program_ids"] ||
-                $this->programPolicies->current($section)->requireCampus
-                    !== $r["definition"]["require_program_campus"]
+                $head?->event->playhead() !== $receipt['last_version'] ||
+                $head->context->correlation?->value !== $operation->value
             ) {
                 throw new ConcurrentModificationException(
-                    "Contact time or its policy changed. Review the offering again."
+                    trans('The published section changed before completion. Review it again.'),
                 );
             }
+            $this->assertOfferingCompletion(
+                $section,
+                new PublishedSectionDefinition(
+                    $section,
+                    $operation,
+                    $receipt['last_version'],
+                    new SectionDefinitionV1($r['definition']),
+                    SectionClassifications::fromArray($r['classifications']),
+                ),
+                $actor,
+                $r['source_hash'],
+                $r['expires_at'],
+            );
             return $receipt;
         });
     }
@@ -732,6 +746,7 @@ final readonly class SectionPublicationService
                 throw new CorruptHistoryException();
             }
             $this->assertOfferingValues($section, $definition);
+            $sequence = $this->enrollments->maximumSequence($section);
             $event = \Domain\Registration\Event\SectionOfferingVersionWasSelected::occur(
                 $stream->aggregateId,
                 $payload,
@@ -758,10 +773,59 @@ final readonly class SectionPublicationService
                 "section.offering_version_selected",
                 $section,
             );
-            $this->authorize($actor);
-            $this->assertOfferingValues($section, $definition);
+            $current = SectionOfferingSelection::verify($section, $this->versions, $this->history);
+            if (
+                $current?->publication->value !== $publication->value ||
+                $this->versions->selectionPosition($section) !== 1 ||
+                $this->enrollments->maximumSequence($section) !== $sequence ||
+                $this->bindings->hasStudentRecords($section)
+            ) {
+                throw new ConcurrentModificationException(
+                    trans('The offering or student records changed. Review the selection again.'),
+                );
+            }
+            $this->assertOfferingCompletion($section, $definition, $actor, $r['source_hash'], $r['expires_at']);
             return $receipt;
         });
+    }
+
+    /** Internal final source fence. The coordinating writer owns the transaction and required audit. */
+    public function assertOfferingCompletion(
+        EntityId $section,
+        PublishedSectionDefinition $definition,
+        EntityId $actor,
+        string $sourceHash,
+        int $expiresAt,
+    ): void {
+        $this->authorize($actor);
+        if ($expiresAt <= $this->clock->now()->getTimestamp()) {
+            throw new ConcurrentModificationException(
+                trans('The offering review expired before completion. Review it again.'),
+            );
+        }
+        try {
+            $current = $this->offeringContext($section, $definition->publication);
+        } catch (ValidationException) {
+            throw new ConcurrentModificationException(
+                trans('The offering source changed before completion. Review it again.'),
+            );
+        }
+        $cached = $this->versions->find($definition->publication);
+        if (
+            !hash_equals($sourceHash, $current['source_hash']) ||
+            !hash_equals($definition->fingerprint(), $current['selected']->fingerprint()) ||
+            $cached === null || !hash_equals($definition->fingerprint(), $cached->fingerprint())
+        ) {
+            throw new ConcurrentModificationException(
+                trans('The offering source changed before completion. Review it again.'),
+            );
+        }
+        $this->authorize($actor);
+        if ($expiresAt <= $this->clock->now()->getTimestamp()) {
+            throw new ConcurrentModificationException(
+                trans('The offering review expired before completion. Review it again.'),
+            );
+        }
     }
 
     private function assertOfferingValues(EntityId $section, PublishedSectionDefinition $definition): void
@@ -793,7 +857,10 @@ final readonly class SectionPublicationService
         }
         if (
             array_key_exists('contact_hours', $data) &&
-            $this->contactHours->snapshot($section) !== $data['contact_hours']
+            !\Domain\Registration\ValueObject\ContactHours::same(
+                $this->contactHours->snapshot($section),
+                $data['contact_hours'],
+            )
         ) {
             throw new ConcurrentModificationException('Contact time or its policy changed. Review the offering again.');
         }
@@ -953,8 +1020,9 @@ final readonly class SectionPublicationService
         $root = SectionPublication::root($this->stream($section)->aggregateId);
         $accepted = null;
         $cursor = null;
+        $budget = new HistoryReadBudget(maximumEvents: 2000, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
         do {
-            $page = $this->history->page($this->stream($section), $cursor, 20);
+            $page = $budget->page($this->history, $this->stream($section), $cursor);
             foreach ($page->events as $stored) {
                 $root->acceptHistorical($stored->event);
                 if (

@@ -39,7 +39,7 @@ final readonly class PrimaryPositionService
     {
         $actor = $this->access->authenticatedUserId();
         $profile = $this->employment->employeeProfile($employee);
-        $summary = $this->ledger->summary($this->ledger->inspect($employee)["root"]->designation());
+        $summary = $this->ledger->summary($this->ledger->inspect($employee)["root"]);
         $this->employment->recheckEmployee($profile->employee, $actor);
         return $summary + ["operation_id" => EntityId::generate()->value];
     }
@@ -55,9 +55,10 @@ final readonly class PrimaryPositionService
     ): array {
         $actor = $this->requireAuthority();
         $profile = $this->employment->employeeProfile($employee);
-        $before = $this->ledger->inspect($employee)["root"]->designation();
+        $root = $this->ledger->inspect($employee)["root"];
+        $before = $root->currentOn($this->clock->now()->format("Y-m-d"));
         $selection = $this->selection($employee, $position, $positionVersion);
-        $this->requireChange($before, $version, $selection);
+        $this->requireChange($before, $version, $selection, $root->playhead());
         $intent = $this->intent($version, $position, $positionVersion, $reason);
         $this->employment->recheckEmployee($profile->employee, $actor);
         $this->requireAuthority($actor);
@@ -120,7 +121,12 @@ final readonly class PrimaryPositionService
             }
             $root = $loaded["root"];
             $selection = $this->selection($parent->id, $position, $positionVersion);
-            $this->requireChange($root->designation(), $version, $selection);
+            $this->requireChange(
+                $root->currentOn($this->clock->now()->format("Y-m-d")),
+                $version,
+                $selection,
+                $root->playhead()
+            );
             $today = $this->clock->now()->format("Y-m-d");
             $this->ledger->record(
                 $root,
@@ -219,9 +225,9 @@ final readonly class PrimaryPositionService
     }
 
     /** @param ?array<string,mixed> $selection */
-    private function requireChange(PrimaryPosition $before, int $version, ?array $selection): void
+    private function requireChange(PrimaryPosition $before, int $version, ?array $selection, int $streamVersion): void
     {
-        if ($before->version !== $version) {
+        if ($streamVersion !== $version) {
             throw new ConcurrentModificationException(
                 "The primary designation changed. Review it again.",
             );

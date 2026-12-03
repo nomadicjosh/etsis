@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Domain\HumanResources\Service;
 
 use Domain\HumanResources\Event\PrimaryPositionWasRecorded;
+use Domain\HumanResources\Event\PrimaryPositionScheduleWasRecorded;
 use Domain\HumanResources\PrimaryPositionHistory;
 use Domain\HumanResources\Repository\PrimaryPositionRepository;
 use Domain\HumanResources\ValueObject\PrimaryPosition;
@@ -79,7 +80,10 @@ final readonly class PrimaryPositionLedger
                 }
                 $items[] = [
                     "version" => $root->playhead(),
-                    "selection" => $root->designation()->selection,
+                    "selection" => $stored->event instanceof PrimaryPositionScheduleWasRecorded
+                        ? $payload['selection'] : $root->designation()->selection,
+                    ...($stored->event instanceof PrimaryPositionScheduleWasRecorded
+                        ? ['action' => $payload['action'], 'effective_on' => $payload['effective_on']] : []),
                     "actor_id" => $stored->context->actor->value,
                     "reason" => $stored->context->reason,
                     "effective_at" => $stored->context->effectiveAt->format(DATE_ATOM),
@@ -102,9 +106,27 @@ final readonly class PrimaryPositionLedger
     /** Current, minimized context; never grants authority or selects the position actually worked.
      * @return array<string,mixed>
      */
-    public function summary(PrimaryPosition $designation, ?HistoryReadBudget $budget = null): array
+    public function summary(PrimaryPositionHistory $root, ?HistoryReadBudget $budget = null): array
     {
-        return $this->summaryOn($designation, $budget, $this->clock->now()->format('Y-m-d'));
+        $today = $this->clock->now()->format('Y-m-d');
+        $future = $root->futureOn($today);
+        $scheduled = null;
+        if ($future !== null) {
+            $planned = new PrimaryPosition(
+                new EntityId((string) $root->aggregateId()),
+                $future['selection'],
+                $future['version']
+            );
+            $scheduled = ['selection' => $planned->selection, 'effective_on' => $future['effective_on'],
+                'status' => $this->summaryOn($planned, $budget, $future['effective_on'])['status']];
+        }
+        $current = $root->currentOn($today);
+        return array_replace(
+            $this->summaryOn($current, $budget, $today),
+            ['version' => $root->playhead(), 'designation_version' => $current->version,
+            'scheduled' => $scheduled,
+            'today' => $today]
+        );
     }
 
     private function summaryOn(PrimaryPosition $designation, ?HistoryReadBudget $budget, string $today): array
@@ -146,7 +168,7 @@ final readonly class PrimaryPositionLedger
     public function approvalEvidence(EntityId $employee, HistoryReadBudget $budget): array
     {
         $checkedOn = $this->clock->now()->format('Y-m-d');
-        $designation = $this->inspect($employee, budget: $budget)['root']->designation();
+        $designation = $this->inspect($employee, budget: $budget)['root']->currentOn($checkedOn);
         $summary = $this->summaryOn($designation, $budget, $checkedOn);
         return [
             'designation_version' => $designation->version,
@@ -179,7 +201,7 @@ final readonly class PrimaryPositionLedger
             ],
             ["__aggregate_type" => "employment_primary_position"],
         )->withPlayhead($version + 1);
-        $root->applyRecord($event);
+        $root->applyRecord($event, $this->clock->now()->format('Y-m-d'));
         $this->history->append(
             new StreamReference($root->aggregateId(), "employment_primary_position"),
             $operation,
@@ -188,5 +210,38 @@ final readonly class PrimaryPositionLedger
             [$event],
         );
         $this->rows->save($next, $version);
+    }
+
+    public function plan(
+        PrimaryPositionHistory $root,
+        #[\SensitiveParameter] array $data,
+        EntityId $actor,
+        #[\SensitiveParameter] string $reason,
+    ): void {
+        if ($root->playhead() >= 2000) {
+            throw new HistoryReadLimitException();
+        }
+        $operation = new EntityId($data['operation_id']);
+        $event = PrimaryPositionScheduleWasRecorded::occur(
+            $root->aggregateId(),
+            $data,
+            ['__aggregate_type' => 'employment_primary_position']
+        )->withPlayhead($root->playhead() + 1);
+        $version = $root->playhead();
+        $root->applySchedule($event, $this->clock->now()->format('Y-m-d'));
+        $this->history->append(
+            new StreamReference($root->aggregateId(), 'employment_primary_position'),
+            $operation,
+            $version,
+            new EventContext(
+                $actor,
+                $this->clock->now(),
+                $operation,
+                $data['replaces_operation_id'] === null ? null : new EntityId($data['replaces_operation_id']),
+                reason: $reason
+            ),
+            [$event]
+        );
+        $this->rows->save($root->designation(), $version);
     }
 }

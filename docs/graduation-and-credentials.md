@@ -42,6 +42,10 @@ Original accepted retries return their original receipt, including after later c
 
 In **Degree progress**, students can open **Graduation & credentials** for their own pursuit. They see current credential details and a bounded decision history. Original conferrals remain visible after correction/revocation. Protected reasons, actor identities, full audit inputs and raw events are withheld.
 
+Open **Credential decision history → View recorded evaluation** on an eligibility decision to inspect its original academic result. The view shows the recorded time, proposed credential and graduation date, eligibility outcome, retained requirement versions, academic minimums, GPA and course-group placement. It remains available after a later eligibility decision, conferral, wording correction or revocation. A later academic correction can make a fresh review unavailable without changing this earlier observation. Use current Degree progress for a fresh calculation; the recorded evaluation does not establish a current credential.
+
+Staff need student-record access plus either graduation review or conferral authority. Staff additionally see the original institutional-clearance and history-gap confirmations. The actual student owner receives the curated academic summary without these staff confirmations. Individual historical coursework, protected reasons, actor identities, proof tokens and raw frozen inputs are withheld. Loading the selected result is audited and bounded; it adds no graduation or academic event. The browser loads it only on request, provides close/retry controls, clears private graduation context after denied access and ignores responses after closure or navigation.
+
 New official academic transcripts retain currently conferred credentials, their graduation dates/terms, honors and curriculum labels. Their preparation fingerprint includes the verified credential revisions. A correction or revocation invalidates an unaccepted preparation review; it does not rewrite an earlier prepared document. Earlier protected HTML/PDF documents retain their original content. CEU transcript layouts continue to represent continuing education and do not receive academic degree credentials.
 
 ## Coursework from a graduated pursuit
@@ -49,6 +53,40 @@ New official academic transcripts retain currently conferred credentials, their 
 Once a genuine conferral is recorded, coursework belonging to that pursuit or included in its award evidence cannot satisfy another pursuit through an ordinary reuse approval. This applies to earlier reuse approvals too. New ordinary approvals and attribution changes cannot bypass the rule. The staff scope screen identifies **formal transfer evaluation required** instead of offering a new reuse approval.
 
 The original academic work and credential remain intact. Use [same-institution transfer evaluation](same-institution-transfers.md) from the receiving pursuit to review institutionally earned work and record a separate receiving award. It retains the original attempt/credential lineage, requires a published receiving course and explicit grade/quantity/term, and prevents duplicate awards within that pursuit. Do not create a fictional external college/equivalency, move the original credits, or relabel them as transfer work to work around that boundary. A closed pursuit without a recorded award is not presumed graduated.
+
+## Report recorded graduation facts
+
+In **Reports → Report Studio**, choose **Recorded graduation decisions**. The starting columns show the current student name/ID, recorded status, credential award date, title, honors and retained program/term codes. The source has one current recorded decision per program pursuit, not one row per person or a complete award-history ledger. Existing student-related sources also offer **Recorded graduation decisions** as an optional one-to-many relationship.
+
+| Recorded graduation status | Meaning |
+| --- | --- |
+| Reviewed eligible | The latest recorded eligibility review found its captured requirements satisfied. This is not a credential or a fresh eligibility calculation. |
+| Reviewed ineligible | An actual eligibility review was recorded for follow-up without a qualifying outcome. |
+| Conferred | An actual current credential is recorded. Credential identity, award date, wording and retained program/term labels describe that credential. |
+| Revoked | The latest decision revoked the credential. There is no current credential; its report fields are empty. The earlier award and revocation remain in protected history. |
+
+An unreviewed pursuit has no graduation-source row. A left relationship preserves its student with empty related fields; an inner relationship intentionally excludes it. A closed pursuit or legacy graduation-looking date never creates an award in this source. **Credential previously or currently conferred** describes genuine earlier conferral, including after revocation; it is not a current-credential flag. Use the actual credential history to inspect earlier awards or original wording.
+
+For current awards, explicitly filter **Recorded graduation status → Conferred**. Group **Current credential award date** by month or year when needed; the date is the actual accepted award date, not the term start or the day staff entered it. Count distinct **Student reference** values for people, distinct **Graduation pursuit reference** values for pursuits, and distinct **Current credential reference** values for current credentials. Joining several pursuits or other repeated records can repeat a student; these counts answer different questions. Related-record conditions, latest/earliest date selection and named copies keep their existing explicit candidate-filter and tie semantics.
+
+Credential wording and program/term labels are retained from the genuine award and its authorized wording corrections. Current student names/IDs and pursuit status are separate current labels. Dynamic reports follow later accepted corrections/revocations. Static captures and completed private exports retain their earlier captured values. None of these outputs performs a fresh eligibility review or authorizes conferral, transfer reuse or disclosure.
+
+This source and every graduation-related filter, hidden field, copied relationship, static reader and export require current `sis:student:read` plus `sis:graduation:review`, alongside the existing report duties/ownership. Conferral permission alone is not this reporting grant. Sharing a report does not grant these duties. Private evaluation inputs, clearance attestations, reasons, actors, proof tokens and raw events are not report fields. Existing private/no-store, CSRF and formula-safe CSV controls apply; report data remains subject to approved institutional disclosure procedures.
+
+### Reconcile the graduation reporting projection
+
+Actual new graduation decisions atomically maintain `sis_graduation_report_index` alongside the routing header and original protected event. Ordinary reports use indexed coverage/source-reference checks, without decrypting or scanning event payloads. This is operational projection readiness, not cryptographic certification of every result value or institutional release acceptance. Missing/stale/mismatched coverage refuses the whole live preview/capture/export rather than returning a partial set. Static historical captures remain separate facts under current access checks.
+
+A trusted deployment operator can inspect one genuine graduation stream using the installation's configured PHP executable:
+
+```sh
+php codex sis:projections:graduation-reports --pursuit=ULID --json
+php codex sis:projections:graduation-reports --pursuit=ULID --apply --json
+```
+
+The first command is read-only. Review its fixed outcome before deliberately using `--apply`. The command completely authenticates/replays the actual stream, verifies the canonical student/pursuit and existing graduation header, prepares an isolated curated result and promotes only that reporting row. It does not infer an old award, repair business projections, write a graduation decision, send a message, reopen a pursuit or change an academic record. Unknown/untracked pursuits stay untracked. Missing/damaged business headers or invalid history require separate institutional investigation; this command cannot invent or bypass them.
+
+Omit `--pursuit` to inspect one next stream. Resume only with the returned `next_after` using `--after=ULID`; do not combine both selectors. Each invocation handles one stream, defaults to 500 events and accepts `--events=1..2000`, with shared four-MiB/five-second checked replay bounds. An exhausted allowance or changed source refuses promotion. Output contains fixed status, a routing reference, position and continuation only, never credential wording or evidence. Use an explicit suitable memory cap and outer process deadline on the deployment server. The migration creates an empty reconstructible index without historical conversion or grants; reconcile genuine earlier streams deliberately before using this reporting source.
 
 ## Authority and retained facts
 

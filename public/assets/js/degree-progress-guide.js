@@ -1125,6 +1125,52 @@ window.createDegreeProgressBlockers = function (ui, data, headingLevel = 2) {
   return section;
 };
 
+/* Render a curated retained result without fetching or recalculating academic work. */
+window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
+    const t = {
+        title: "Recorded progress summary", date: "Review date: {date}. {count} academic records checked.",
+        feasible: "A complete course-group placement was found.",
+        incomplete: "A complete course-group placement was not found.",
+        help: "A progress review does not certify graduation or award a credential. Individual historical coursework is withheld from this summary.",
+        needs_review: "Needs review", version: "Version", minimum: "Minimum",
+        min_credits_milli: "Earned credits", min_resident_milli: "Institutional credits",
+        min_cumulative_gpa_milli: "Cumulative GPA", min_overall_gpa_milli: "Overall GPA",
+        check: "{name}: required {required}; observed {actual}. {status}.",
+        history_gaps: "Earlier history was unknown for some work at this review.",
+        gpa: "Cumulative GPA: {cumulative}. Overall GPA: {overall}.",
+        courses: "{count} required courses", credits: "{count} required credits",
+        coverage: "{courses} courses / {credits} credits in the recorded placement.",
+        no_coverage: "Placement not established.", ...labels
+    };
+    const format = (template, values) => template.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
+    const amount = n => n == null ? t.needs_review : String(n / 1000);
+    const box = node("section", { class: "text-break", "aria-label": t.title }, node("h3", {}, t.title),
+        node("p", {}, format(t.date, { date: data.as_of_date, count: data.current_record_count })),
+        node("p", {}, data.outcome === "feasible" ? t.feasible : t.incomplete), node("p", {}, t.help));
+    for (const component of data.components) {
+        const card = node("section", { class: "mb-3" }, node("h4", {}, component.label),
+            node("p", {}, `${component.context.name} · ${component.context.academic_year_code} · ${t.version} ${component.context.version}`));
+        const checks = node("ul");
+        for (const check of component.minimums) {
+            const actual = check.actual_minimum_milli == null ? t.needs_review :
+                check.actual_minimum_milli === check.actual_maximum_milli ? amount(check.actual_minimum_milli) : `${amount(check.actual_minimum_milli)}–${amount(check.actual_maximum_milli)}`;
+            checks.append(node("li", {}, format(t.check, { name: t[check.key] || t.minimum,
+                required: amount(check.required_milli), actual,
+                status: t.statuses?.[check.status] || String(check.status).replaceAll("_", " ") })));
+        }
+        if (component.input_status === "history_gaps") card.append(node("p", {}, t.history_gaps));
+        card.append(checks, node("p", {}, format(t.gpa, {
+            cumulative: component.gpa.cumulative.ready ? amount(component.gpa.cumulative.milli) : t.needs_review,
+            overall: component.gpa.overall.ready ? amount(component.gpa.overall.milli) : t.needs_review })));
+        for (const group of component.groups) {
+            if (group.work_eligibility || group.requirement_origins?.length || group.requirement_grade_floors?.length) card.append(node("p", {}, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")));
+            card.append(node("p", {}, `${group.name}: ${group.requirement_type === "courses" ? format(t.courses, { count: group.required_courses }) : format(t.credits, { count: amount(group.required_credits_milli) })}. ${group.coverage ? format(t.coverage, { courses: group.coverage.applied_courses, credits: amount(group.coverage.applied_credits_milli) }) : t.no_coverage}`));
+        }
+        box.append(card);
+    }
+    return box;
+};
+
 /* Shared private, summary-only recorded progress workflow. Drafts and proofs stay in page memory. */
 window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "btn-outline-primary", checkHistory = null, labels = {} }, base, allowRecording = false) {
     const element = node("section", { class: "record-section", "aria-label": "Recorded progress reviews" });
@@ -1154,34 +1200,7 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
         }
         finally { if (control?.isConnected) control.disabled = false; }
     }
-    const amount = n => n == null ? "Needs review" : String(n / 1000);
-    function summary(data) {
-        const box = node("section", { "aria-label": "Recorded progress summary" },
-            node("h3", {}, "Recorded progress summary"),
-            node("p", {}, `Review date: ${data.as_of_date}. ${data.current_record_count} academic records checked.`),
-            node("p", {}, data.outcome === "feasible" ? "A complete course-group placement was found." : "A complete course-group placement was not found."),
-            node("p", {}, "A progress review does not certify graduation or award a credential. Individual historical coursework is withheld from this summary."));
-        const names = { min_credits_milli: "Earned credits", min_resident_milli: "Institutional credits", min_cumulative_gpa_milli: "Cumulative GPA", min_overall_gpa_milli: "Overall GPA" };
-        for (const component of data.components) {
-            const card = node("section", { class: "mb-3" }, node("h4", {}, component.label),
-                node("p", {}, `${component.context.name} · ${component.context.academic_year_code} · Version ${component.context.version}`));
-            const checks = node("ul");
-            for (const check of component.minimums) {
-                const actual = check.actual_minimum_milli == null ? "Needs review" :
-                    check.actual_minimum_milli === check.actual_maximum_milli ? amount(check.actual_minimum_milli) : `${amount(check.actual_minimum_milli)}–${amount(check.actual_maximum_milli)}`;
-                checks.append(node("li", {}, `${names[check.key] || "Minimum"}: required ${amount(check.required_milli)}; observed ${actual}. ${String(check.status).replaceAll("_", " ")}.`));
-            }
-            if (component.input_status === "history_gaps") card.append(node("p", {}, "Earlier history was unknown for some work at this review."));
-            card.append(checks, node("p", {}, `Cumulative GPA: ${component.gpa.cumulative.ready ? amount(component.gpa.cumulative.milli) : "Needs review"}. Overall GPA: ${component.gpa.overall.ready ? amount(component.gpa.overall.milli) : "Needs review"}.`));
-            for (const group of component.groups) {
-                if (group.work_eligibility || group.requirement_origins?.length || group.requirement_grade_floors?.length) card.append(node("p", {}, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")));
-                card.append(node("p", {},
-                `${group.name}: ${group.requirement_type === "courses" ? `${group.required_courses} required courses` : `${amount(group.required_credits_milli)} required credits`}. ${group.coverage ? `${group.coverage.applied_courses} courses / ${amount(group.coverage.applied_credits_milli)} credits in the recorded placement.` : "Placement not established."}`));
-            }
-            box.append(card);
-        }
-        return box;
-    }
+    const summary = data => window.renderRecordedDegreeProgress({ node }, data);
     async function page(after = null) {
         const current = ++generation;
         const data = await request(base + "page/", "POST", after ? { after } : {});

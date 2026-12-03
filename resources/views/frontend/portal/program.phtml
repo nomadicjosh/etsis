@@ -93,7 +93,7 @@ $kindLabels = ['major' => trans_html('Majors'), 'minor' => trans_html('Minors'),
         <?php if ($program['application_available']): ?>
             <p>
                 <?= trans_html(
-                    'Choose an entry term, then sign in or create an account to complete your private application.',
+                    'Choose an entry term, then use Login or Apply to complete your private application.',
                 ); ?>
             </p>
             <a class="btn campus-button" href="/portal/apply/?program=<?= $this->esc($program['id']); ?>">

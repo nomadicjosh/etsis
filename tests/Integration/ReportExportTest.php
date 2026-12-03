@@ -102,6 +102,63 @@ final class ReportExportTest extends TestCase
         return $id;
     }
 
+    public function testRecordedCredentialsUseProtectedBackgroundExportAndCurrentGraduationAuthority(): void
+    {
+        require_once dirname(__DIR__) . '/Support/GraduationFixture.php';
+        $f = new \Tests\Support\GraduationFixture();
+        $f->proposal['title'] = '=Fictional credential';
+        $f->confirm($f->review());
+        $f->confirm($f->review('confer'));
+        $s = $f->sis;
+        $query = ['dataset' => 'graduation', 'columns' => [
+            ['field' => 'status', 'label' => 'Status', 'aggregate' => 'none'],
+            ['field' => 'credential_title', 'label' => 'Credential', 'aggregate' => 'none'],
+            ['field' => 'awarded_on', 'label' => 'Award date', 'aggregate' => 'none'],
+        ]];
+        $report = $this->report($s, $query);
+        $service = $this->service($s);
+        $job = EntityId::generate();
+        $before = $this->history($s);
+        $service->request($report, $job, 0);
+        self::assertSame(1, $service->work(true)['ready']);
+        $csv = implode('', $service->download($report, $job)->chunks);
+        self::assertSame(
+            ['conferred', "'=Fictional credential", $f->proposal['awarded_on']],
+            str_getcsv(explode("\n", trim($csv))[1], escape: '')
+        );
+        self::assertStringNotContainsString(
+            'Fictional credential',
+            json_encode($s->sql->rows('sis_report_export_chunks')),
+        );
+        self::assertStringNotContainsString('Fictional reviewed graduation evidence', $csv);
+        self::assertSame($before, $this->history($s));
+        $s->access->staff = false;
+        $s->access->grants = ['sis:reporting:manage', 'sis:reporting:run', 'sis:student:read'];
+        $this->expectException(AccessDeniedException::class);
+        $service->download($report, $job);
+    }
+
+    public function testMissingGraduationProjectionCannotBecomeAPartialBackgroundArtifact(): void
+    {
+        require_once dirname(__DIR__) . '/Support/GraduationFixture.php';
+        $f = new \Tests\Support\GraduationFixture();
+        $f->confirm($f->review());
+        $s = $f->sis;
+        $report = $this->report($s, ['dataset' => 'graduation', 'columns' => [
+            ['field' => 'status', 'label' => 'Status', 'aggregate' => 'none'],
+        ]]);
+        $service = $this->service($s);
+        $job = EntityId::generate();
+        $service->request($report, $job, 0);
+        $s->sql->execute('DELETE FROM sis_graduation_report_index WHERE id = ?', [$f->curriculum->assignment->value]);
+        $before = $this->history($s);
+        self::assertSame(1, $service->work(true)['failed']);
+        self::assertSame([], $s->sql->rows('sis_report_export_chunks'));
+        self::assertSame($before, $this->history($s));
+        $this->expectException(RecordNotFoundException::class);
+        $service->download($report, $job);
+    }
+
     public function testAccountChargeComponentsUseTheExistingEncryptedBackgroundExport(): void
     {
         $s = new SisFixture();

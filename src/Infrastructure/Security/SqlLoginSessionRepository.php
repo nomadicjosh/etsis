@@ -10,11 +10,16 @@ use Domain\Shared\ValueObject\EntityId;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Infrastructure\Persistence\SqlRecords;
 use PDOException;
+use Domain\Communications\Service\MessageCipher;
+use Domain\User\Service\InstitutionalSessionData;
 
 final readonly class SqlLoginSessionRepository implements LoginSessionRepository
 {
-    public function __construct(private SqlRecords $sql)
+    private InstitutionalSessionData $data;
+
+    public function __construct(private SqlRecords $sql, MessageCipher $cipher)
     {
+        $this->data = new InstitutionalSessionData($cipher);
     }
     public function forCookie(#[\SensitiveParameter] string $hash): ?LoginSession
     {
@@ -27,7 +32,7 @@ final readonly class SqlLoginSessionRepository implements LoginSessionRepository
     public function add(LoginSession $session): void
     {
         try {
-            $this->sql->insert("sis_login_sessions", [
+            $row = [
                 "id" => $session->id->value,
                 "user_id" => $session->user->value,
                 "cookie_hash" => $session->cookieHash,
@@ -36,18 +41,30 @@ final readonly class SqlLoginSessionRepository implements LoginSessionRepository
                 "observed_at" => $this->date($session->observedAt),
                 "revoked" => $session->revokedAt === null ? 0 : 1,
                 "revoked_at" => $session->revokedAt === null ? null : $this->date($session->revokedAt),
-            ]);
+                'auth_method' => $session->method,
+            ];
+            $row['protected_auth'] = $this->data->seal($row, $session->institutional);
+            $this->sql->insert("sis_login_sessions", $row);
         } catch (PDOException) {
             throw new ConcurrentModificationException("The sign-in reference could not be saved.");
         }
     }
     public function revoke(EntityId $id, int $at): void
     {
-        $this->sql->update(
-            "sis_login_sessions",
-            ["revoked" => 1, "revoked_at" => $this->date($at)],
-            ["id" => $id->value, "revoked" => 0],
-        );
+        $row = $this->sql->rows('sis_login_sessions', ['id' => $id->value], 1)[0] ?? null;
+        if ($row === null) {
+            return;
+        }
+        $context = $this->data->open($row);
+        if ((int) $row['revoked'] === 1) {
+            return;
+        }
+        $next = array_replace($row, ['revoked' => 1, 'revoked_at' => $this->date($at)]);
+        $changed = $this->sql->update('sis_login_sessions', ['revoked' => 1, 'revoked_at' => $next['revoked_at'],
+            'protected_auth' => $this->data->seal($next, $context)], ['id' => $id->value, 'revoked' => 0]);
+        if ($changed !== 1 && $this->byId($id)?->revokedAt === null) {
+            throw new ConcurrentModificationException('The sign-in revocation changed.');
+        }
     }
     /** @param array<string,string> $criteria */
     private function find(array $criteria): ?LoginSession
@@ -70,6 +87,8 @@ final readonly class SqlLoginSessionRepository implements LoginSessionRepository
             $this->timestamp($row["expires_at"]),
             $this->timestamp($row["observed_at"]),
             (int) $row["revoked"] === 1 ? $this->timestamp($row["revoked_at"]) : null,
+            $row['auth_method'],
+            $this->data->open($row),
         );
     }
     private function date(int $at): string

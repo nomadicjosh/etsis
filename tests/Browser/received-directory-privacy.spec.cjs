@@ -1,0 +1,148 @@
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const id = n => String(n).padStart(26, '0');
+const student = id(1), person = id(3);
+const drawer = page => page.locator('#record-drawer');
+
+async function fixture(page) {
+    const state = { version: 0, reads: 0, stack: [], posts: [], errors: [], failure: null, reviewFailure: null, hold: null };
+    page.on('pageerror', error => state.errors.push(error.message));
+    await page.route('**/sis/**', async route => {
+        const req = route.request(), path = new URL(req.url()).pathname;
+        const data = req.method() === 'POST' ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : null;
+        if (data) { expect(req.headers()['x-csrf-token']).toBe('fictional-test-token'); state.posts.push({ path, data }); }
+        let result = { items: [], next_after: null };
+        if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
+        else if (path === '/sis/ui/data/students/') result.items = [{ id: student, given_name: 'Fictional', family_name: 'Student', institutional_id: 'F-1', active: true }];
+        else if (path.endsWith('/record/')) result = { id: student, person_id: person, given_name: 'Fictional', family_name: 'Student', institutional_id: 'F-1', active: true,
+            primary_program: { code: 'FICT', title: 'Fictional program' }, entry_term: { code: '26/FA' } };
+        else if (path.endsWith('/directory-privacy/')) result = { student_id: student, name: 'Fictional Student', institutional_id: 'F-1',
+            status: state.stack.at(-1)?.action === 'requested' ? 'restricted' : 'none_recorded', directory_sharing_restricted: true,
+            as_of: '2026-08-10', timezone: 'UTC' };
+        else if (path.endsWith('/received/')) {
+            state.reads++;
+            result = { person_id: person, student_id: state.mismatch ? id(99) : student, name: 'Fictional Student', institutional_id: 'F-1',
+                identity_version: 0, version: state.version, revision: 'a'.repeat(64), operation_id: id(10 + state.reads), today: '2026-08-10',
+                online_status: 'none_recorded', legacy_status: 'none_recorded', external: state.stack.at(-1) || null };
+        } else if (path.endsWith('/received/review/')) {
+            if (state.reviewFailure) return route.fulfill({ status: state.reviewFailure, json: { error: 'Fictional private upstream detail' } });
+            result = { command: data, review_token: `fictional-${data.operation_id}-${data.action}` };
+        } else if (path.endsWith('/received/confirm/')) {
+            if (state.hold) await state.hold;
+            if (state.failure) return route.fulfill({ status: state.failure, json: { error: 'Fictional private upstream detail' } });
+            if (data.action === 'voided') state.stack.pop();
+            else state.stack.push({ ...data, recorded_at: '2026-08-10T00:00:00+00:00' });
+            state.version = data.version + 1;
+            result = { person_id: person, student_id: student, action: data.action, operation_id: data.operation_id,
+                version: state.version, effective_at: '2026-08-10T00:00:00+00:00' };
+        }
+        await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
+    });
+    await page.goto('/admin/workspace/students/');
+    await page.getByLabel('Search this workspace', { exact: true }).fill('Fictional');
+    await page.getByLabel('Search this workspace', { exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Fictional Student', exact: true }).click();
+    await page.getByRole('button', { name: 'Received directory requests', exact: true }).click();
+    await expect(drawer(page)).toContainText('No received directory request is currently recorded.');
+    expect(state.errors).toEqual([]);
+    return state;
+}
+
+async function review(page, action = null) {
+    const panel = drawer(page);
+    if (action) await panel.getByRole('combobox', { name: 'Receipt action', exact: true }).selectOption(action);
+    await panel.getByLabel('Private evidence reference', { exact: true }).fill('  Fictional private evidence <script>  ');
+    await panel.getByLabel('Institutional policy reference', { exact: true }).fill('Fictional handbook §8');
+    await panel.getByLabel('Reason for recording or correcting this receipt', { exact: true }).fill('Fictional verified request.');
+    await panel.getByRole('checkbox', { name: 'I verified the student’s actual request or correction evidence and the applicable policy.', exact: true }).check();
+    await panel.getByRole('button', { name: 'Review received record', exact: true }).click();
+    await expect(panel.getByRole('button', { name: 'Confirm received record', exact: true })).toBeFocused();
+}
+
+test('staff record received requests, rescissions and reasoned voids while preserving private literal evidence', async ({ page }) => {
+    const state = await fixture(page);
+    for (const action of ['requested', 'rescinded', 'voided', 'voided']) {
+        await review(page, action);
+        await expect(drawer(page)).toContainText('Fictional private evidence <script>');
+        await expect(drawer(page).locator('script')).toHaveCount(0);
+        await drawer(page).getByRole('button', { name: 'Confirm received record', exact: true }).click();
+        await expect(drawer(page)).toContainText('The receipt was recorded.');
+    }
+    expect(state.stack).toEqual([]);
+    const commands = state.posts.filter(value => value.path.endsWith('/confirm/')).map(value => value.data);
+    expect(commands.map(value => value.action)).toEqual(['requested', 'rescinded', 'voided', 'voided']);
+    expect(commands.every(value => value.verified && value.person_id === person && value.student_id === student)).toBe(true);
+    expect(commands[0].evidence_reference).toBe('Fictional private evidence <script>');
+    expect(commands[2].target_operation_id).toBe(commands[1].operation_id);
+    expect(commands[3].target_operation_id).toBe(commands[0].operation_id);
+    expect(state.errors).toEqual([]);
+});
+
+test('review and void confirmations reflow with enlarged text and remain keyboard accessible', async ({ page }) => {
+    await fixture(page);
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.addStyleTag({ content: 'html {font-size:200%}' });
+    for (const action of ['requested', 'voided']) {
+        await review(page, action);
+        const result = await new AxeBuilder({ page }).include('#record-drawer')
+            .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+        expect(result.violations).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await page.keyboard.press('Enter');
+        await expect(drawer(page)).toContainText('The receipt was recorded.');
+    }
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('uncertain confirmation locks the draft and retries the exact reviewed command', async ({ page }) => {
+    const state = await fixture(page); await review(page); state.failure = 503;
+    await drawer(page).getByRole('button', { name: 'Confirm received record', exact: true }).click();
+    await expect(drawer(page)).toContainText('result could not be confirmed');
+    await expect(drawer(page).getByLabel('Private evidence reference', { exact: true })).toBeDisabled();
+    const first = state.posts.at(-1).data; state.failure = null;
+    await drawer(page).getByRole('button', { name: 'Retry the same choice', exact: true }).click();
+    await expect(drawer(page)).toContainText('The receipt was recorded.');
+    expect(state.posts.at(-1).data).toEqual(first);
+    await expect(drawer(page)).not.toContainText('upstream detail');
+});
+
+for (const failure of [409, 422, 403, 404]) test(`confirmation ${failure} removes its invalid proof and clears denied private details`, async ({ page }) => {
+    const state = await fixture(page); await review(page); state.failure = failure;
+    await drawer(page).getByRole('button', { name: 'Confirm received record', exact: true }).click();
+    await expect(drawer(page).getByRole('button', { name: 'Confirm received record', exact: true })).toHaveCount(0);
+    if (failure < 409) {
+        await expect(drawer(page)).not.toContainText('Fictional private evidence');
+        await expect(drawer(page)).toContainText('no longer available');
+    } else {
+        await expect(drawer(page)).toContainText('Privacy records changed');
+        await expect(drawer(page).getByLabel('Reason for recording or correcting this receipt', { exact: true })).toHaveValue('Fictional verified request.');
+        await expect(drawer(page).getByLabel('Reason for recording or correcting this receipt', { exact: true })).toBeFocused();
+    }
+    expect(state.errors).toEqual([]);
+});
+
+test('editing a reviewed field invalidates the proof and a failed replacement review retains the draft', async ({ page }) => {
+    const state = await fixture(page); await review(page);
+    await drawer(page).getByLabel('Private evidence reference', { exact: true }).fill('A changed fictional reference.');
+    await expect(drawer(page).getByRole('button', { name: 'Confirm received record', exact: true })).toHaveCount(0);
+    state.reviewFailure = 503;
+    await drawer(page).getByRole('button', { name: 'Review received record', exact: true }).click();
+    await expect(drawer(page)).toContainText('Your draft is retained');
+    await expect(drawer(page).getByLabel('Private evidence reference', { exact: true })).toHaveValue('A changed fictional reference.');
+    expect(state.posts.filter(value => value.path.endsWith('/confirm/'))).toHaveLength(0);
+});
+
+for (const failure of [null, 403]) test(`a closed ${failure || 'successful'} confirmation cannot restore private receipt context`, async ({ page }) => {
+    const state = await fixture(page); await review(page);
+    let release; state.hold = new Promise(resolve => { release = resolve; });
+    await drawer(page).getByRole('button', { name: 'Confirm received record', exact: true }).click();
+    await expect.poll(() => state.posts.filter(value => value.path.endsWith('/confirm/')).length).toBe(1);
+    await page.getByRole('button', { name: 'Close record', exact: true }).click();
+    await expect(drawer(page)).not.toHaveClass(/show/);
+    const finished = page.waitForEvent('requestfinished', { predicate: request => request.method() === 'POST'
+        && new URL(request.url()).pathname.endsWith('/received/confirm/') });
+    const reads = state.reads; state.failure = failure; release(); await finished;
+    expect(state.reads).toBe(reads);
+    await expect(drawer(page)).not.toHaveClass(/show/);
+    expect(state.errors).toEqual([]);
+});

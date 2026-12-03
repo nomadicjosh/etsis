@@ -137,7 +137,7 @@ final class EmploymentHistoryTest extends TestCase
         $s->sql->update('sis_employees', ['active' => 1], ['id' => $id->value]);
         $this->expectException(CorruptHistoryException::class);
         $start = new DateTimeImmutable('2026-08-11T09:00:00Z');
-        $service->submit($id, new TimeSlot($start, $start->modify('+1 hour')));
+        $service->submit($id, new TimeSlot($start, $start->modify('+1 hour')), EntityId::generate());
     }
     public function testRequiredAuditFailureOrRevokedAuthorityRollsBackTheProfileEventsAndReceipt(): void
     {
