@@ -15,6 +15,7 @@ use Domain\Registration\Section;
 use Domain\Registration\ValueObject\EnrollmentFacts;
 use Domain\Registration\ValueObject\EnrollmentHistoryId;
 use Domain\Registration\ValueObject\PrerequisiteDecision;
+use Domain\Registration\ValueObject\ReinstatementOfferingReview;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
@@ -323,20 +324,27 @@ final readonly class EnrollmentLedger
         $root = $this->load($enrollment->id, $budget);
         if (
             !$root->canReinstate() ||
-            $root->source()["course_version_id"] === null ||
-            $root->sectionVersion() !== $section->publicationVersionId?->value ||
-            !$this->same(
-                $root->source(),
-                $this->source($section, $enrollment->termId, $course->publicationVersionId),
-            )
+            $root->source()["course_version_id"] === null
         ) {
             throw new \Domain\Shared\Exception\ValidationException([
                 [
                     "field" => "enrollment",
-                    "message" =>
+                    "message" => \Codefy\Framework\Helpers\trans(
                         "Reinstatement needs a tracked withdrawal, its original published course " .
-                        "and unchanged offering facts. Review unknown or amended sources with the registrar.",
+                        "and original offering publication. Review unknown or amended definitions with the registrar."
+                    ),
                 ],
+            ]);
+        }
+        try {
+            $publications = $this->reinstatementPublications($root, $section, $budget);
+            $review = new ReinstatementOfferingReview([
+                'original' => $root->source(),
+                'current' => $this->source($section, $enrollment->termId, $course->publicationVersionId),
+            ] + ($publications === null ? [] : ['publications' => $publications]));
+        } catch (\InvalidArgumentException $error) {
+            throw new \Domain\Shared\Exception\ValidationException([
+                ['field' => 'enrollment', 'message' => $error->getMessage()],
             ]);
         }
         return [
@@ -344,19 +352,56 @@ final readonly class EnrollmentLedger
             "status" => $root->reinstatementStatus(),
             "history_version" => $root->playhead(),
             "section_version_id" => $root->sectionVersion(),
+            'offering_review' => $review->facts,
         ];
+    }
+    private function reinstatementPublications(
+        EnrollmentHistory $root,
+        Section $section,
+        HistoryReadBudget $budget
+    ): ?array {
+        $original = $root->sectionVersion();
+        $current = $section->publicationVersionId?->value;
+        if ($original === null && $current === null) {
+            return null;
+        }
+        if ($original === null || $current === null) {
+            throw new \InvalidArgumentException(\Codefy\Framework\Helpers\trans(
+                'An unrecorded offering publication cannot be inferred during reinstatement.'
+            ));
+        }
+        $publications = new RetainedSectionReader($this->history)->publications([
+            ['section_id' => $section->id->value, 'version_id' => $original],
+            ['section_id' => $section->id->value, 'version_id' => $current],
+        ], $budget)[$section->id->value];
+        $selected = $this->selectedOffering($section->id) ?? throw new CorruptHistoryException();
+        if (
+            $selected->publication->value !== $current
+            || !hash_equals($selected->fingerprint(), $publications[$current]->fingerprint())
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return ['original' => $publications[$original]->describe(), 'current' => $publications[$current]->describe()];
     }
     public function verifyReinstatementOffering(
         Enrollment $enrollment,
         Section $section,
         Course $course,
+        array $offeringReview,
         HistoryReadBudget $budget,
     ): void {
         $root = $this->load($enrollment->id, $budget);
+        $review = new ReinstatementOfferingReview($offeringReview);
+        $review->verifyOriginal($root->source());
         if (
-            $root->sectionVersion() !== $section->publicationVersionId?->value ||
+            !$review->references(
+                $root->sectionVersion(),
+                $section->publicationVersionId?->value,
+                $enrollment->sectionId->value,
+                $enrollment->termId->value
+            ) ||
             !$this->same(
-                $root->source(),
+                $review->facts['current'],
                 $this->source($section, $enrollment->termId, $course->publicationVersionId),
             )
         ) {
@@ -380,11 +425,23 @@ final readonly class EnrollmentLedger
         EntityId $operation,
         string $revision,
         array $evidence,
+        array $offeringReview,
         EventContext $context,
         HistoryReadBudget $budget,
     ): Enrollment {
         $this->actor($context->actor ?? throw new CorruptHistoryException());
         $root = $this->load($enrollment->id, $budget);
+        $review = new ReinstatementOfferingReview($offeringReview);
+        $review->verifyOriginal($root->source());
+        if (
+            !$this->same($review->facts['current'], $this->source(
+                $section,
+                $enrollment->termId,
+                new EntityId($root->source()['course_version_id'])
+            ))
+        ) {
+            throw new \Domain\Shared\Exception\ConcurrentModificationException();
+        }
         if (
             !$root->canReinstate() ||
             $root->facts()["version"] !== $enrollment->version ||
@@ -404,13 +461,14 @@ final readonly class EnrollmentLedger
             "__aggregate_type" => "enrollment",
             "prerequisite_evidence" => $evidence["prerequisites"]->retained(),
             "schedule_evidence" => $evidence["schedule"]->facts,
+            'offering_review' => $review->facts,
         ];
         if (($evidence['campus_evidence'] ?? null) !== null) {
             $proof = new \Domain\Registration\ValueObject\ProgramCampusEvidence($evidence['campus_evidence']);
             $proof->routing(
                 $enrollment->studentId->value,
                 $section->id->value,
-                $root->sectionVersion(),
+                $section->publicationVersionId?->value,
                 $evidence['prerequisites']->assignment->value
             );
             $this->campuses->verify($proof, $budget);
@@ -420,7 +478,7 @@ final readonly class EnrollmentLedger
             throw new CorruptHistoryException();
         }
         if ($root->sectionVersion() !== null) {
-            $metadata["section_version_id"] = $root->sectionVersion();
+            $metadata["section_version_id"] = $section->publicationVersionId?->value;
         }
         if (($evidence['graduate_evidence'] ?? null) !== null) {
             $metadata['graduate_course_evidence'] = $evidence['graduate_evidence'];
@@ -510,6 +568,12 @@ final readonly class EnrollmentLedger
                 "section_sequence" => $p["seat"]["sequence"] ?? null,
                 "effective_at" => $stored->context->describe()["effective_at"],
                 "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
+                ...$e instanceof \Domain\Registration\Event\EnrollmentWasReinstated
+                    && isset($e->metadata()['reinstatement_evidence']['offering_review']) ? [
+                        'offering_changes' => new ReinstatementOfferingReview(
+                            $e->metadata()['reinstatement_evidence']['offering_review']
+                        )->summary(),
+                    ] : [],
             ];
         }
         return [
@@ -574,11 +638,29 @@ final readonly class EnrollmentLedger
     ): EnrollmentHistory {
         $budget ??= new HistoryReadBudget();
         $root = EnrollmentHistory::root(new EnrollmentHistoryId($id->value));
+        $offeringReviews = [];
+        $offeringReferences = [];
         $cursor = null;
         do {
             $page = $budget->page($this->history, $this->stream($id), $cursor);
             foreach ($page->events as $stored) {
                 $root->acceptHistorical($stored->event, $stored->context);
+                $review = $stored->event->metadata()['reinstatement_evidence']['offering_review'] ?? null;
+                if (isset($review['publications'])) {
+                    $offeringReviews[] = new ReinstatementOfferingReview($review);
+                    foreach ($review['publications'] as $publication) {
+                        $offeringReferences[$publication['version_id']] = [
+                            'section_id' => $publication['section_id'], 'version_id' => $publication['version_id'],
+                        ];
+                    }
+                    if (count($offeringReferences) > 200) {
+                        throw new \Domain\Shared\EventSourcing\HistoryReadLimitException(
+                            \Codefy\Framework\Helpers\trans(
+                                'Review this offering history through the institutional bulk process.'
+                            )
+                        );
+                    }
+                }
                 $graduate = $stored->event->metadata()['graduate_course_evidence']
                 ?? $stored->event->metadata()['reinstatement_evidence']['graduate_course_evidence'] ?? null;
                 if ($graduate !== null) {
@@ -595,6 +677,15 @@ final readonly class EnrollmentLedger
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
+        if ($offeringReferences !== []) {
+            $publications = new RetainedSectionReader($this->history)->publications(
+                array_values($offeringReferences),
+                $budget
+            );
+            foreach ($offeringReviews as $review) {
+                $review->verifyRetained($publications);
+            }
+        }
         $f = $root->facts();
         $m = $this->records->mapping($id);
         if ($f === null) {

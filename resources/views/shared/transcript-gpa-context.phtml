@@ -1,0 +1,16 @@
+<?php
+
+use function Codefy\Framework\Helpers\trans;
+use function Codefy\Framework\Helpers\trans_html;
+
+$gpaContextReview = $document['gpa_review'] ?? null;
+?>
+<?php if (
+    $gpaContextReview !== null && $gpaContextReview['status'] === 'undetermined'
+    && ($row['counts_gpa'] ?? false) && $row['attempted_milli'] > 0
+): ?>
+    <br>
+    <small><?= ($row['gpa_context'] ?? null) === null
+        ? trans_html('Grading history not recorded')
+        : $escape(sprintf(trans('Grading context %d'), $row['gpa_context'])) ?></small>
+<?php endif; ?>

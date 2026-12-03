@@ -319,10 +319,10 @@ $ceu = $layout->purpose === "continuing_education";
                                 <td><?= $credits(
                                     $row["completed_milli"],
                                 ) ?></td>
-                                <td><?= $escape(
-                                    $row["grade_code"] ??
-                                        trans("In progress"),
-                                ) ?></td>
+                                <td>
+                                    <?= $escape($row['grade_code'] ?? trans('In progress')) ?>
+                                    <?php require dirname(__DIR__) . '/shared/transcript-gpa-context.phtml'; ?>
+                                </td>
                                 <td>
                                     <div>
                                         <?= trans_html("Source period:") ?>
@@ -384,9 +384,14 @@ $ceu = $layout->purpose === "continuing_education";
                 <dd><?= $credits($document["totals"]["completed_milli"]) ?></dd>
                 <dt><?= trans_html("Cumulative GPA") ?></dt>
                 <dd><?= $document["totals"]["gpa_milli"] === null
-                    ? trans("Not yet available")
+                    ? match ($document['gpa_review']['status'] ?? null) {
+                        'undetermined' => trans('Undetermined'),
+                        'not_applicable' => trans('Not applicable'),
+                        default => trans('Not yet available'),
+                    }
                     : $credits($document["totals"]["gpa_milli"]) ?></dd>
             </dl>
+            <?php require dirname(__DIR__) . '/shared/transcript-gpa-summary.phtml'; ?>
                     <?php endif; ?>
                 <?php elseif ($section === "notes" && $d["notes"] !== ""): ?>
                     <p class="plain"><?= $escape($d["notes"]) ?></p>

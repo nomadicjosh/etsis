@@ -7,19 +7,23 @@ namespace Application\Console\Commands;
 use Codefy\Framework\Application;
 use Codefy\Framework\Console\ConsoleCommand;
 use Domain\Access\Service\BootstrapAccess;
+use Domain\Access\Service\CreateFirstAdministrator;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\User\Repository\AccountIdentityLookup;
 use Symfony\Component\Console\Helper\QuestionHelper;
 use Symfony\Component\Console\Question\Question;
 use Throwable;
 
-/** Deployment only. Interactive bootstrap never prints identity inputs or asks for a password. */
+/** Deployment only. Names, email and passwords use hidden prompts rather than command arguments. */
 final class BootstrapAccessCommand extends ConsoleCommand
 {
     protected string $name = "sis:access:bootstrap";
     protected string $description = "Assign the first super administrator when none exists.";
     protected array $args = [
         ["user_id", "optional", "Existing user ULID; omit to select by email interactively."],
+    ];
+    protected array $options = [
+        ['create', null, 'none', 'Create a new person/account and grant the first super role interactively.'],
     ];
 
     public function __construct(Application $codefy)
@@ -31,9 +35,22 @@ final class BootstrapAccessCommand extends ConsoleCommand
     {
         try {
             $value = $this->getArgument("user_id");
+            if ($this->input->getOption('create')) {
+                if ($value !== null || !$this->input->isInteractive()) {
+                    $this->terminalError('Use --create interactively without an existing user argument.');
+                    return self::INVALID;
+                }
+                if (!$this->createAccount()) {
+                    return self::INVALID;
+                }
+                $this->terminalRaw(
+                    'Initial person, sign-in account and super administrator created. Sign in at /login/.'
+                );
+                return self::SUCCESS;
+            }
             if ($value === null && !$this->input->isInteractive()) {
                 $this->terminalError(
-                    "Provide an existing user ULID or run interactively after registering an account.",
+                    "Provide an existing user ULID, select an existing account interactively, or use --create.",
                 );
                 return self::INVALID;
             }
@@ -54,10 +71,53 @@ final class BootstrapAccessCommand extends ConsoleCommand
         return self::SUCCESS;
     }
 
+    private function privateInput(string $prompt): mixed
+    {
+        $question = new Question($prompt);
+        $question->setHidden(true);
+        $question->setHiddenFallback(false);
+        $question->setMaxAttempts(1);
+        /** @var QuestionHelper $helper */
+        $helper = $this->getHelper('question');
+        return $helper->ask($this->input, $this->output, $question);
+    }
+
+    private function createAccount(): bool
+    {
+        $minimum = $this->codefy->configContainer->integer('auth.password_min_length', 26);
+        $this->terminalRaw(
+            'Create the first administrator directly. Prospect Apply and demonstration seeding are not required.'
+        );
+        $given = $this->privateInput('Given name (input hidden): ');
+        $family = $this->privateInput('Family name (input hidden): ');
+        $email = $this->privateInput('Email (input hidden): ');
+        $password = $this->privateInput('Password, at least ' . $minimum . ' characters (input hidden): ');
+        $confirmation = $this->privateInput('Repeat password (input hidden): ');
+        if (
+            !is_string($given) || !is_string($family) || !is_string($email)
+            || !is_string($password) || !is_string($confirmation)
+            || trim($given) === '' || trim($family) === ''
+            || strlen($email) > 191 || filter_var(trim($email), FILTER_VALIDATE_EMAIL) === false
+            || mb_strlen($password) < $minimum || strlen($password) > 4096
+            || str_contains($password, "\0") || !hash_equals($password, $confirmation)
+        ) {
+            $this->terminalError(
+                'Creation refused. Use complete names, a valid email and matching passwords of the required length.'
+            );
+            return false;
+        }
+        if ($this->confirm('Create this new person/account and grant the first super administrator role?') !== true) {
+            $this->terminalRaw('Bootstrap cancelled. No account or role was created.');
+            return false;
+        }
+        $this->codefy->make(CreateFirstAdministrator::class)->create($given, $family, $email, $password);
+        return true;
+    }
+
     private function chooseAccount(): ?EntityId
     {
         $this->terminalRaw(
-            "Register your own etSIS account first. This command grants the first super role only.",
+            "Select an existing account. For a new administrator account, cancel and run with --create.",
         );
         $question = new Question("Existing account email (input hidden): ");
         $question->setHidden(true);
@@ -71,13 +131,13 @@ final class BootstrapAccessCommand extends ConsoleCommand
             strlen($email) > 191 ||
             filter_var(trim($email), FILTER_VALIDATE_EMAIL) === false
         ) {
-            $this->terminalError("Enter the valid email used when registering the account.");
+            $this->terminalError("Enter the valid email for the existing account.");
             return null;
         }
         $user = $this->codefy->make(AccountIdentityLookup::class)->forEmail(trim($email));
         if ($user === null) {
             $this->terminalError(
-                "No unique local account matched. Register the account first and try again.",
+                "No unique local account matched. Use --create for a new administrator account.",
             );
             return null;
         }

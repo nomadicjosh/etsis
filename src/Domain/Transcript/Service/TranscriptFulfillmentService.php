@@ -58,6 +58,7 @@ final readonly class TranscriptFulfillmentService
         private TranscriptNotifications $notifications,
         private \Domain\Graduation\Service\GraduationReader $graduation,
         private \Domain\ServiceFee\Service\FeeClearance $fees,
+        private TranscriptGpaService $gpa,
     ) {
     }
 
@@ -892,6 +893,7 @@ final readonly class TranscriptFulfillmentService
             }
             $credentials = $continuingEducation ? [] : $this->graduation->credentials($student, $budget);
             $verified = $this->academicInputs->verify($student, $budget);
+            $gpa = $continuingEducation ? null : $this->gpa->summarize($verified->items, $budget);
             if ($includeStanding === null) {
                 $standingPolicy = $this->releasePolicies->current();
                 $includeStanding = $standingPolicy->includeStanding;
@@ -993,6 +995,7 @@ final readonly class TranscriptFulfillmentService
                     ? ($work['status'] === 'W' ? 'AU/W' : 'AU')
                     : ($work["status"] === "V" ? "Voided" : $work["grade"]["code"] ?? null),
                 "counts_gpa" => $work["grade"]["counts_gpa"] ?? false,
+                ...$continuingEducation ? [] : ['gpa_context' => $gpa['contexts'][$work['id']] ?? null],
                 "academic_on" => $work["academic_on"],
                 "completed_on" => $work["completed_on"],
                 "history_recorded" => $work["history_recorded"],
@@ -1015,14 +1018,10 @@ final readonly class TranscriptFulfillmentService
             }
             unset($academicRow);
         }
-        $attempted = $earned = $points = $gpaCredits = 0;
+        $attempted = $earned = 0;
         foreach ($rows as $row) {
             $attempted += $row["attempted_milli"];
             $earned += $row["completed_milli"];
-            if ($row["counts_gpa"] && $row["grade_code"] !== null) {
-                $gpaCredits += $row["attempted_milli"];
-                $points += $row["grade_points_milli"];
-            }
         }
         return [
             "issuer" => [
@@ -1066,8 +1065,9 @@ final readonly class TranscriptFulfillmentService
             ))] : [
                 "attempted_milli" => $attempted,
                 "completed_milli" => $earned,
-                "gpa_milli" => $gpaCredits === 0 ? null : intdiv($points * 1000, $gpaCredits),
+                "gpa_milli" => $gpa['review']['value_milli'],
             ],
+            ...$continuingEducation ? [] : ['gpa_review' => $gpa['review']],
         ] + ($includeLevel ? ['academic_level' => $label['classifications']['academic_level'] ?? null] : [])
         + ($standing === null ? [] : ['standing' => $standing])
         + ($credentials === [] ? [] : ['credentials' => $credentials]);
@@ -1179,6 +1179,12 @@ final readonly class TranscriptFulfillmentService
     /** Source-version changes alone do not change the printed standing facts at the retained cutoff. */
     private function academicRevision(#[\SensitiveParameter] array $snapshot): string
     {
+        // Added comparison explanations do not by themselves claim an academic-record change.
+        unset($snapshot['gpa_review']);
+        foreach ($snapshot['credits'] as &$credit) {
+            unset($credit['gpa_context']);
+        }
+        unset($credit);
         if (isset($snapshot['standing'])) {
             unset($snapshot['standing']['stream_version']);
             if (($snapshot['standing']['presentation']['show_dates'] ?? true) === false) {

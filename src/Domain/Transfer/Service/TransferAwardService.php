@@ -226,13 +226,25 @@ final readonly class TransferAwardService
                     ->setTimezone(new DateTimeZone("UTC"))
                     ->format(DATE_ATOM),
             );
+            $receipt = $this->awards->action($operation) ??
+                throw new RecordNotFoundException("Transfer correction receipt not found.");
             $this->audit->record($actor, "transfer.award_" . $change->kind, $award);
             $this->authorizedActor($actor);
-            $this->reviewProof($reviewToken, $award, $actor, $operation, $change, $revision);
-            return $this->receiptRow(
-                $this->awards->action($operation) ??
-                    throw new RecordNotFoundException("Transfer correction receipt not found."),
+            $this->credits->assertCurrentDecision(
+                $student,
+                $award,
+                $operation,
+                $current['credit']['version'] + 1,
+                $budget,
             );
+            if ($this->awards->action($operation) !== $receipt) {
+                throw new ConcurrentModificationException(
+                    trans('The accepted transfer receipt changed during confirmation. Review the current award again.'),
+                );
+            }
+            $this->reviewProof($reviewToken, $award, $actor, $operation, $change, $revision);
+            $this->authorizedActor($actor);
+            return $this->receiptRow($receipt);
         });
     }
 

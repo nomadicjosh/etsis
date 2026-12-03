@@ -87,4 +87,20 @@ final class AlphaInstallTest extends TestCase
         self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
         self::assertStringContainsString("initial administrator access passed", $process->getOutput());
     }
+
+    public function testFreshMigrationsConsoleAccountCreationAndLoginWithPublicApplyClosed(): void
+    {
+        $process = new Process([
+            PHP_BINARY,
+            '-d',
+            'memory_limit=128M',
+            dirname(__DIR__) . '/Support/AlphaInstallSmoke.php',
+            'sqlite',
+            'create-first',
+        ]);
+        $process->setTimeout(60);
+        $process->run();
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+        self::assertStringContainsString('initial administrator access passed', $process->getOutput());
+    }
 }

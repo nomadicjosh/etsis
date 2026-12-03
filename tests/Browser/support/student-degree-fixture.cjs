@@ -534,6 +534,10 @@ async function fixture(page, options = {}) {
         if (path === "/sis/ui/metrics/") response = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (["/sis/imports/notices/", "/sis/moodle/grade-imports/notices/"].includes(path))
             response = { items: [], next_after: null };
+        else if (path === `/sis/students/${student}/directory-privacy/`)
+            response = { student_id: student, name: 'Alex Example', institutional_id: 'FICTIONAL-1',
+                status: 'none_recorded', directory_sharing_restricted: true, as_of: '2026-08-10',
+                timezone: 'America/Los_Angeles' };
         else if (path === "/sis/ui/data/students/")
             response = {
                 items: [

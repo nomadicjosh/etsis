@@ -10,6 +10,20 @@ window.createWorkspaceTranscripts = function (ui) {
         selected_standing_empty: "No selected academic standing is included through this date.",
     };
     const text = key => ui.standingLabels?.[key] || fallbackLabels[key];
+    const gpaLabels = ui.gpaLabels;
+    const gpaPanel = snapshot => {
+        const review = snapshot.gpa_review;
+        if (!review) return null;
+        return ui.node('section', { 'aria-label': gpaLabels.title, class: 'mt-3' },
+            ui.node('h4', {}, gpaLabels.title), ui.node('p', {}, gpaLabels.basis),
+            review.status === 'undetermined' ? ui.node('p', { class: 'alert alert-warning' }, gpaLabels.separate) : null,
+            review.status === 'not_applicable' ? ui.node('p', {}, gpaLabels.none) : null,
+            review.unknown_records > 0 ? ui.node('p', { class: 'alert alert-warning' }, gpaLabels.unknown) : null,
+            (review.groups.length > 1 || (review.unknown_records > 0 && review.groups.length))
+                ? ui.table([gpaLabels.context_column, gpaLabels.credits, gpaLabels.gpa],
+                    review.groups.map(group => [gpaLabels.context.replace('{number}', group.number),
+                        units(group.gpa_credits_milli), units(group.gpa_milli)]), gpaLabels.contexts) : null);
+    };
     const {
         node,
         request,
@@ -337,7 +351,10 @@ window.createWorkspaceTranscripts = function (ui) {
                     row.course_title,
                     units(row.attempted_milli),
                     units(row.completed_milli),
-                    row.grade_code || "In progress",
+                    node('span', {}, row.grade_code || 'In progress',
+                        snapshot.gpa_review?.status === 'undetermined' && row.counts_gpa && row.attempted_milli > 0
+                            ? node('small', { class: 'd-block' }, row.gpa_context
+                                ? gpaLabels.context.replace('{number}', row.gpa_context) : gpaLabels.unknown_context) : null),
                     node(
                         "details",
                         {},
@@ -375,11 +392,14 @@ window.createWorkspaceTranscripts = function (ui) {
                     [
                         "GPA",
                         snapshot.totals.gpa_milli === null
-                            ? "Not yet available"
+                            ? (snapshot.gpa_review?.status === 'undetermined' ? gpaLabels.undetermined
+                                : snapshot.gpa_review?.status === 'not_applicable' ? gpaLabels.not_applicable
+                                    : 'Not yet available')
                             : units(snapshot.totals.gpa_milli),
                     ],
                 ]),
             ),
+            gpaPanel(snapshot),
         );
     }
     async function record(id) {
@@ -549,13 +569,13 @@ window.createWorkspaceTranscripts = function (ui) {
             preview,
             academic(reviewed.snapshot),
             checklist.section,
-            !reviewed.snapshot.issuer.name
-                ? node(
+            ...!reviewed.snapshot.issuer.name
+                ? [node(
                       "p",
                       { class: "alert alert-warning" },
                       "Configure the institution's transcript issuer before preparing an official document.",
-                  )
-                : null,
+                  )]
+                : [],
             node(
                 "p",
                 {},
@@ -630,7 +650,7 @@ window.createWorkspaceTranscripts = function (ui) {
                 node(
                     "p",
                     { class: "alert alert-warning" },
-                    "The current record no longer matches this document’s preparation checks. Review and prepare an updated revision before recording delivery.",
+                    gpaLabels.changed,
                 ),
             );
         if (!value.is_latest)
@@ -677,8 +697,8 @@ window.createWorkspaceTranscripts = function (ui) {
             actions.append(
                 button("Record delivery", () => delivery(id, documentId, current.version, source.student_id), "btn-primary"),
             );
-        body.append(actions, academic(value.snapshot), releaseSummary("Preparation checks", value.preparation_release),
-            releaseSummary("Delivery checks", value.delivery_release));
+        body.append(...[actions, academic(value.snapshot), releaseSummary("Preparation checks", value.preparation_release),
+            releaseSummary("Delivery checks", value.delivery_release)].filter(item => item !== null));
         if (value.delivery)
             body.append(
                 node(

@@ -238,12 +238,19 @@ final class TranscriptFulfillmentTest extends TestCase
     {
         $t = new TranscriptFixture();
         $f = $t->sis;
+        $f->gradeScale([
+            ['code' => 'A', 'min_score_milli' => 0, 'max_score_milli' => 100000,
+                'points_milli' => 4000, 'passes' => true, 'counts_gpa' => true],
+            ['code' => 'W', 'min_score_milli' => null, 'max_score_milli' => null,
+                'points_milli' => 0, 'passes' => false, 'counts_gpa' => false],
+        ]);
         $request = $t->request();
         $student = new EntityId($t->repository->request($request)["student_id"]);
         $enrollment = $f->sql->rows("sis_enrollments", ["student_id" => $student->value])[0];
-        $grade = new \Domain\Gradebook\GradeDefinition(EntityId::generate(), "A", 4000, true, true);
-        $t->campus->sis->legacyGrade($grade);
-        $t->campus->gradebook->finalGrade($student, new EntityId($enrollment["section_id"]), $grade->id, 0);
+        $sectionId = new EntityId($enrollment['section_id']);
+        $choices = $f->academicCredits()->choices($student, $sectionId, new EntityId($enrollment['id']));
+        $grade = array_column($choices['items'], 'id', 'code')['A'];
+        $t->campus->gradebook->finalGrade($student, $sectionId, new EntityId($grade), 0);
         $progress = $f->section(20, 0);
         $withdrawn = $f->section(20, 0);
         $dropped = $f->section(20, 0);
@@ -252,7 +259,6 @@ final class TranscriptFulfillmentTest extends TestCase
         }
         $f->service->drop($student, $dropped->id);
         $f->clock->time = new DateTimeImmutable("2026-08-20T10:00:00-07:00");
-        $f->legacyGrade(new \Domain\Gradebook\GradeDefinition(EntityId::generate(), "W", 0, false, false));
         $f->publishDropPolicy(
             $f->term,
             -1,

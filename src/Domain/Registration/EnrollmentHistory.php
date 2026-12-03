@@ -312,6 +312,23 @@ final class EnrollmentHistory extends EventSourcedAggregate
             "version" => $p["enrollment_version"],
         ]);
         $offering = $this->sectionVersion;
+        $evidence = $event->metaParam('reinstatement_evidence');
+        $review = null;
+        if (array_key_exists('offering_review', $evidence)) {
+            $review = new \Domain\Registration\ValueObject\ReinstatementOfferingReview($evidence['offering_review']);
+            $review->verifyOriginal($this->source);
+            if (
+                $review->facts['current']['capacity'] !== $p['seat']['capacity']
+                || !$review->references(
+                    $offering,
+                    $evidence['section_version_id'] ?? null,
+                    $this->facts['section_id'],
+                    $this->facts['term_id']
+                )
+            ) {
+                throw new CorruptHistoryException();
+            }
+        }
         $this->eligibilityEvidence($event->metaParam("reinstatement_evidence"), [
             "provenance" => "registered",
             "enrollment" => $restored,
@@ -319,13 +336,14 @@ final class EnrollmentHistory extends EventSourcedAggregate
             "eligibility" => $p["eligibility"],
         ]);
         if (
-            $offering !== $this->sectionVersion ||
+            ($review === null && $offering !== $this->sectionVersion) ||
             ($this->prerequisites?->permission !== null &&
                 new \DateTimeImmutable($this->prerequisites->permission->data["expires_at"]) <=
                     new \DateTimeImmutable($p["status_at"]))
         ) {
             throw new CorruptHistoryException();
         }
+        $this->sectionVersion = $offering;
         $this->facts = $restored;
         new EnrollmentFacts($this->facts);
         $this->seat = $p["seat"];

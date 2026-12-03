@@ -1095,6 +1095,11 @@ window.createWorkspaceRegistration = function (ui) {
                     "Recorded registration decisions",
                 ),
             );
+            for (const decision of record.items) {
+                if (decision.offering_changes?.length) panel.append(
+                    window.createEnrollmentReinstatement(ui).changes(decision.offering_changes, decision.recorded_at),
+                );
+            }
             if (
                 record.status === "W" &&
                 !record.earlier_history_unknown &&

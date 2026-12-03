@@ -54,7 +54,8 @@ final readonly class RegisteredTranscriptLayouts implements TranscriptLayoutCata
             default => $definition[0],
         }, $definition[1], hash(
             'sha256',
-            json_encode([$code, $definition, $template, $renderer], JSON_THROW_ON_ERROR)
+            json_encode([$code, $definition, $template, $renderer,
+                ...$purpose === 'academic' ? self::gpaResources() : []], JSON_THROW_ON_ERROR)
         ), $purpose);
     }
 
@@ -72,8 +73,23 @@ final readonly class RegisteredTranscriptLayouts implements TranscriptLayoutCata
         }
         return new TranscriptLayout($d['code'], $d['label'], $d['paper'], hash(
             'sha256',
-            json_encode([$design, $template, $renderer], JSON_THROW_ON_ERROR)
+            json_encode([$design, $template, $renderer,
+                ...$d['purpose'] === 'academic' ? self::gpaResources() : []], JSON_THROW_ON_ERROR)
         ), $d['purpose'], $design);
+    }
+
+    private static function gpaResources(): array
+    {
+        $root = dirname(__DIR__, 3) . '/resources/views/shared/';
+        $hashes = [];
+        foreach (['transcript-gpa-context.phtml', 'transcript-gpa-summary.phtml'] as $file) {
+            $hash = hash_file('sha256', $root . $file);
+            if ($hash === false) {
+                throw new \RuntimeException('Transcript layout resources are unavailable.');
+            }
+            $hashes[] = $hash;
+        }
+        return $hashes;
     }
 
     public function available(): array

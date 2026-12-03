@@ -1,6 +1,9 @@
 <IfModule mod_rewrite.c>
 RewriteEngine on
 
+# Private files and repository metadata are never public web resources.
+RewriteRule (^|/)\.(?!well-known(?:/|$)) - [R=404,L,NC]
+
 # Rewrite /themes/{theme}/{file} to /themes/{theme}/public/{file}
 RewriteRule ^themes/([^/]+)/(?!public/)(.*)$ themes/$1/public/$2 [L]
 

@@ -285,6 +285,8 @@ final readonly class TransferAcademicDetailsService
                     $termChange ? "transfer.posting_term_changed" : "transfer.academic_dates_recorded",
                     $award,
                 );
+                $this->actor($actor);
+                $this->credits->assertCurrentDecision($student, $award, $operation, $current['version'], $budget);
                 if ($termChange) {
                     $this->verifyTerm($d);
                 }

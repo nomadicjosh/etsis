@@ -8,6 +8,23 @@ window.reinstatementCeuText = (preservation, labels) => labels.reinstatement_pre
 window.createEnrollmentReinstatement = function (ui) {
     "use strict";
     const { node, request, task, openDrawer } = ui;
+    const labels = ui.reinstatementLabels;
+    const offeringChanges = (changes, recordedAt = null) => {
+        if (!changes?.length) return null;
+        const list = node('dl', { class: 'mb-0' });
+        for (const change of changes) {
+            const value = current => change.field === 'fee_minor'
+                ? ui.money(current, change.currency)
+                : change.field === 'web_registration' ? (current ? labels.enabled : labels.disabled) : String(current);
+            list.append(node('dt', {}, labels[change.field]), node('dd', { class: 'text-break' },
+                change.field === 'faculty_user_id' ? labels.faculty_changed
+                    : `${labels.previous}: ${value(change.previous)}. ${labels.current}: ${value(change.current)}.`));
+        }
+        return node('section', { class: 'alert alert-info', 'aria-label': labels.changes },
+            node('h4', {}, labels.changes),
+            recordedAt ? node('p', {}, labels.recorded.replace('{when}', recordedAt)) : null,
+            node('p', {}, labels.help), list);
+    };
     const button = (label, run, primary = false) =>
         node(
             "button",
@@ -132,11 +149,12 @@ window.createEnrollmentReinstatement = function (ui) {
                             : null,
                         r.ceu_preservation ? node('p', { class: 'alert alert-info text-break' },
                             window.reinstatementCeuText(r.ceu_preservation, ui.ceuLabels)) : null,
+                        offeringChanges(r.offering_changes),
                         !r.section.section_version_id
                             ? node(
                                   "p",
                                   { class: "alert alert-info" },
-                                  "An original offering publication was not recorded. The captured offering facts must remain unchanged, and the original course publication is required.",
+                                  labels.original_publication,
                               )
                             : null,
                         checks.readiness(r.student.readiness),
@@ -174,5 +192,5 @@ window.createEnrollmentReinstatement = function (ui) {
             }, submit);
         });
     }
-    return { open };
+    return { open, changes: offeringChanges };
 };

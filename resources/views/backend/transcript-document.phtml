@@ -204,9 +204,10 @@ use function Codefy\Framework\Helpers\trans_html;
                                 <td><?= $credits(
                                     $row["completed_milli"],
                                 ) ?></td>
-                                <td><?= $escape(
-                                    $row["grade_code"] ?? "In progress",
-                                ) ?></td>
+                                <td>
+                                    <?= $escape($row['grade_code'] ?? \Codefy\Framework\Helpers\trans('In progress')) ?>
+                                    <?php require dirname(__DIR__) . '/shared/transcript-gpa-context.phtml'; ?>
+                                </td>
                                 <td>
                                     <div>
                                         Source period:
@@ -245,9 +246,14 @@ use function Codefy\Framework\Helpers\trans_html;
                 <dd><?= $credits($document["totals"]["completed_milli"]) ?></dd>
                 <dt>Cumulative GPA</dt>
                 <dd><?= $document["totals"]["gpa_milli"] === null
-                    ? "Not yet available"
+                    ? match ($document['gpa_review']['status'] ?? null) {
+                        'undetermined' => \Codefy\Framework\Helpers\trans('Undetermined'),
+                        'not_applicable' => \Codefy\Framework\Helpers\trans('Not applicable'),
+                        default => \Codefy\Framework\Helpers\trans('Not yet available'),
+                    }
                     : $credits($document["totals"]["gpa_milli"]) ?></dd>
             </dl>
+            <?php require dirname(__DIR__) . '/shared/transcript-gpa-summary.phtml'; ?>
             <p>Grades and credit values reflect the academic record at preparation.
                 In-progress courses have no final grade.
                 GPA includes only posted grades configured to count toward GPA;

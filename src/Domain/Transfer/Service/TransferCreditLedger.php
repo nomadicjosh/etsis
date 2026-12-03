@@ -30,6 +30,8 @@ use Domain\Transfer\ValueObject\InternalTransferSource;
 use Domain\Transfer\ValueObject\TransferCreditFacts;
 use Qubus\Exception\Data\TypeException;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Internal academic ledger. Entry-point services authorize and own student/catalog locks. */
 final readonly class TransferCreditLedger
 {
@@ -473,6 +475,23 @@ final readonly class TransferCreditLedger
             throw new CorruptHistoryException();
         }
         return [$root, $credit];
+    }
+
+    /** Final new-command guard under the caller's student lock and shared replay allowance. */
+    public function assertCurrentDecision(
+        EntityId $student,
+        EntityId $award,
+        EntityId $operation,
+        int $creditVersion,
+        HistoryReadBudget $budget,
+    ): void {
+        [$root, $credit] = $this->decisionRecord($student, $award, $budget);
+        $budget->checkTime();
+        if ($root->decision() !== $operation->value || $credit['version'] !== $creditVersion) {
+            throw new \Domain\Shared\Exception\ConcurrentModificationException(
+                trans('The accepted transfer award changed during confirmation. Review its current record again.'),
+            );
+        }
     }
     /**
      * @throws TypeException

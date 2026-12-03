@@ -21,6 +21,7 @@ final class EnrollmentReinstatementFixture
         ?SisFixture $sis = null,
         bool $selfRegistered = false,
         array $registeredQuantities = [],
+        ?\Closure $beforeRegistration = null,
     ) {
         $this->sis = $s = $sis ?? new SisFixture();
         $s->gradeScale([
@@ -61,6 +62,7 @@ final class EnrollmentReinstatementFixture
             "Fictional original course definition.",
         );
         $bindings->commit($this->section->id, $binding["review_token"]);
+        $beforeRegistration?->__invoke($this);
         $registrar = $s->access->actor;
         if ($selfRegistered) {
             $s->access->actor = $s->admissions->person($this->student->personId)->ownerUserId;

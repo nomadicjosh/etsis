@@ -4,6 +4,8 @@ Hosted Stripe card payments for student accounts, application fees and official 
 
 For example, a student opens checkout for USD 100.00. Staff then credit USD 25.00 before authorization completes. The server reserves and captures USD 75.00, records that payment and releases the remainder of the authorization. If nothing remains payable, it cancels the authorization and records no payment. Application and transcript fees use their own outstanding assessments, separately from a student's account.
 
+On **My campus → Student accounts**, **Credit balance** means the credit remains on the student account. The account card and statement explain that this does not mean a cash refund has been issued. Contact student accounts to review refund options. A zero balance or amount due does not show this credit guidance.
+
 ## Read payment activity
 
 - **Workspace:** open the student account record and choose **Payment activity**. Staff need `sis:finance:read`; requesting verification additionally requires `sis:finance:post`.

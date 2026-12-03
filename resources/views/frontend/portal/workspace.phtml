@@ -34,6 +34,15 @@ $client = [
     'graduate_registration_labels' => require dirname(__DIR__, 2) . '/shared/graduate-registration-labels.php',
     'tuition_refund_labels' => require dirname(__DIR__, 2) . '/shared/tuition-refund-labels.php',
     'payment_plan_labels' => require dirname(__DIR__, 2) . '/shared/payment-plan-labels.php',
+    'student_account_labels' => [
+        'amount_due' => \Codefy\Framework\Helpers\trans('Amount due'),
+        'credit_balance' => \Codefy\Framework\Helpers\trans('Credit balance'),
+        'current_balance' => \Codefy\Framework\Helpers\trans('Current balance'),
+        'credit_review' => \Codefy\Framework\Helpers\trans(
+            'This credit remains on your student account. It does not mean a cash refund has been issued. '
+            . 'Contact student accounts to review refund options.'
+        ),
+    ],
     'aid_labels' => require dirname(__DIR__, 2) . '/shared/aid-labels.php',
     'eligibility_labels' => require dirname(__DIR__, 2) . '/shared/aid-eligibility-labels.php',
     'sap_labels' => require dirname(__DIR__, 2) . '/shared/sap-labels.php',

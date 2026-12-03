@@ -88,19 +88,19 @@ Generate `.enc.key` **once for a new installation**. Reuse it when it already ex
 
 [Encrypted backups and isolated recovery](docs/encrypted-backups.md) covers private operator setup, PostgreSQL/SQLite native exports, local/optional S3 Restic repositories, independent checkpoints, recovered keys/files and deliberately isolated restoration.
 
-### 4. Register your account and grant initial administrator access
+### 4. Create the first administrator account
 
-Open [the registration page](https://etsis.ddev.site/register/) and create your own account using a fictional name/email and a password of at least **26 characters**. Usernames use 6–20 lowercase letters, underscores or hyphens; for example, `alpha_tester`. Registration creates a person record and its ordinary sign-in account together. Staff-created people also receive an account, with private [initial password setup](docs/person-identity-and-accounts.md).
-
-Public signup defaults to open. Deployment operators can close it or require selected exact email domains in [the public signup policy](docs/person-identity-and-accounts.md#institutional-public-signup-policy), configured in `config/registration.php`. Keep it open while creating the initial account; closing it later preserves existing sign-in and authorized staff account creation.
-
-Then run:
+After migrations, run this command from an interactive terminal:
 
 ```sh
-ddev codex sis:access:bootstrap
+ddev codex sis:access:bootstrap --create
 ```
 
-Enter that account's email at the hidden prompt, then confirm granting the first `super` administrator role. No password is requested by this command. Bootstrap refuses further grants once a super administrator exists; subsequent access changes belong in **Roles & access**.
+Enter the administrator's given name, family name, email and password, repeat the password, then confirm. All identity and password inputs are hidden. The password uses `auth.password_min_length`, which defaults to **26 characters**. The system generates the internal username and atomically creates one canonical person, linked sign-in account and first `super` assignment. It creates no prospect application or password-setup email. Public **Apply** can remain disabled; it is for prospective applicants, not staff onboarding.
+
+If the intended administrator already has an account, run `ddev codex sis:access:bootstrap` without `--create`, enter the existing email at the hidden prompt and confirm the first role assignment. Creation never adopts an existing email or resets its password. Both modes refuse further first-administrator grants once a super administrator exists; use **Roles & access** for later access changes and [private staff account setup](docs/person-identity-and-accounts.md) for subsequent staff.
+
+`db:seed` is not an account-installation step. The old `UserSeeder` demonstration accounts and shared preset password have been removed; invoking it now directs operators to the bootstrap command. Migrations create system/reference setup without an administrator login.
 
 Sign in at [the etSIS login page](https://etsis.ddev.site/login/) and open [the staff workspace](https://etsis.ddev.site/admin/). Explore the public portal at [Campus portal](https://etsis.ddev.site/portal/). A fresh installation has system roles and permissions, but no demonstration student/course records. Start with [academic calendar setup](docs/academic-calendar-setup.md) and [grading scales](docs/grading-scale-setup.md), then create fictional catalog and student data as you explore.
 

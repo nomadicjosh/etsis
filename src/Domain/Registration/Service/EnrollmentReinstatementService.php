@@ -208,6 +208,7 @@ final readonly class EnrollmentReinstatementService
                 $operation,
                 $revision,
                 $context["assessment"]["evidence"],
+                $context['basis']['offering_review'],
                 $eventContext,
                 $budget,
             );
@@ -230,6 +231,7 @@ final readonly class EnrollmentReinstatementService
                 $restored,
                 $this->records->section($section),
                 $this->records->courseForSection($this->records->section($section)),
+                $context['basis']['offering_review'],
                 $budget,
             );
             $this->credits->verifyReinstatementCompletion(
@@ -354,6 +356,9 @@ final readonly class EnrollmentReinstatementService
                 )->summary(),
             ] : [],
             "financial_effect" => "preserve_existing_postings",
+            'offering_changes' => new \Domain\Registration\ValueObject\ReinstatementOfferingReview(
+                $context['basis']['offering_review']
+            )->summary(),
         ];
     }
     private function lock(EntityId $student, EntityId $section): EntityId

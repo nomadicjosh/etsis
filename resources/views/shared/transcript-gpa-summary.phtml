@@ -1,0 +1,53 @@
+<?php
+
+use function Codefy\Framework\Helpers\trans;
+use function Codefy\Framework\Helpers\trans_html;
+
+$gpaReview = $document['gpa_review'] ?? null;
+?>
+<?php if ($gpaReview !== null): ?>
+    <section aria-label="<?= \Codefy\Framework\Helpers\trans_attr('GPA calculation context') ?>">
+        <p><?= trans_html(
+            'This summary includes all posted GPA-eligible attempts using their retained grading policies.'
+        ) ?></p>
+        <?php if ($gpaReview['status'] === 'not_applicable'): ?>
+            <p><?= trans_html('No posted GPA-eligible credits are available.') ?></p>
+        <?php elseif ($gpaReview['status'] === 'undetermined'): ?>
+            <p><?= trans_html(
+                'A combined GPA is undetermined. '
+                . 'Separate grading contexts have not been converted or combined.'
+            ) ?></p>
+        <?php endif; ?>
+        <?php if ($gpaReview['unknown_records'] > 0): ?>
+            <p><?= trans_html(
+                'Some GPA-eligible records have no retained grading policy. '
+                . 'Ask the records office to review the grading history.'
+            ) ?></p>
+        <?php endif; ?>
+        <?php if (
+            count($gpaReview['groups']) > 1 || ($gpaReview['unknown_records'] > 0 && $gpaReview['groups'] !== [])
+        ): ?>
+            <table>
+                <caption><?= trans_html('GPAs by retained grading context') ?></caption>
+                <thead>
+                    <tr>
+                        <th scope="col"><?= trans_html('Grading context') ?></th>
+                        <th scope="col"><?= trans_html('GPA credits') ?></th>
+                        <th scope="col"><?= trans_html('GPA') ?></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($gpaReview['groups'] as $gpaGroup): ?>
+                        <tr>
+                            <th scope="row">
+                                <?= $escape(sprintf(trans('Grading context %d'), $gpaGroup['number'])) ?>
+                            </th>
+                            <td><?= $credits($gpaGroup['gpa_credits_milli']) ?></td>
+                            <td><?= $credits($gpaGroup['gpa_milli']) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+    </section>
+<?php endif; ?>

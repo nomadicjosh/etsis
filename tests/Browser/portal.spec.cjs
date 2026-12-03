@@ -72,7 +72,7 @@ async function mockServices(page, options = {}) {
     const me = { person: { id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-EXAMPLE' },
         contact: { preferred_name: 'Alex', phone: '', address: '', version: 0 },
         students: [{ id: student, primary_program_id: program, entry_term_id: term, active: 1, enrollments: [{ section_id: section, term_id: term, section_code: course.section_code, course_code: course.course_code, title: 'Algebra', status: 'N', credits_milli: 3000 }] }],
-        applications: [], restrictions: [], accounts: [{ id: account, student_id: student, term_id: term, currency: 'USD', balance_minor: 15000 }],
+        applications: [], restrictions: [], accounts: [{ id: account, student_id: student, term_id: term, currency: 'USD', balance_minor: options.balanceMinor ?? 15000 }],
         news: options.news || [{ title: 'A fictional campus update', content: 'A welcoming place to connect.' }],
         transcript_requests: [], request_id: requestId, payment_id: id(14) };
     await page.route(/\/(?:portal\/api|sis\/forms|sis\/registration-schedule)\//, async route => {
@@ -328,6 +328,46 @@ test('owners order and clear emergency contacts using the shared accessible edit
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await accessible(page);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+for (const theme of ['campus-harbor', 'campus-quad', 'campus-horizon'])
+for (const balanceMinor of [-10000, 0, 2500]) test(`student account ${balanceMinor} distinguishes credit from an issued refund${theme === 'campus-harbor' ? '' : ` in ${theme}`}`, async ({ page }) => {
+    await mockServices(page, { balanceMinor });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route(`**/portal/api/accounts/${account}/`, route => route.fulfill({
+        json: { id: account, currency: 'USD', balance_minor: balanceMinor, entries: [] },
+        headers: { 'Cache-Control': 'private, no-store' },
+    }));
+    await page.goto(`/portal/student/accounts/?theme=${theme}`);
+    const explanation = 'This credit remains on your student account. It does not mean a cash refund has been issued. Contact student accounts to review refund options.';
+    const card = page.locator('.campus-surface').filter({ has: page.getByRole('button', { name: 'View statement', exact: true }) });
+    await expect(card.getByText(explanation, { exact: true })).toHaveCount(balanceMinor < 0 ? 1 : 0);
+    await expect(card).toContainText(balanceMinor < 0 ? 'Credit balance' : balanceMinor > 0 ? 'Amount due' : 'Current balance');
+    await expect(page.getByRole('button', { name: 'Pay bill', exact: true })).toHaveCount(balanceMinor > 0 ? 1 : 0);
+    await page.getByRole('button', { name: 'View statement', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.locator('#campus-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(explanation, { exact: true })).toHaveCount(balanceMinor < 0 ? 1 : 0);
+    await page.setViewportSize({ width: 320, height: 812 });
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await accessible(page);
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    if (balanceMinor < 0 && theme === 'campus-harbor') await page.screenshot({ path: '/tmp/etsis-student-credit-statement-mobile.png', fullPage: true });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('button', { name: 'View statement', exact: true })).toBeFocused();
+    await expect(card.getByText(explanation, { exact: true })).toHaveCount(balanceMinor < 0 ? 1 : 0);
+    await accessible(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const skip = await page.locator('.campus-skip').evaluate(node => ({
+        focused: node.matches(':focus'), bottom: node.getBoundingClientRect().bottom,
+    }));
+    expect(skip).toEqual({ focused: false, bottom: 0 });
+    if (balanceMinor < 0 && theme === 'campus-harbor') await page.screenshot({ path: '/tmp/etsis-student-credit-account-mobile.png', fullPage: true });
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    expect(errors).toEqual([]);
 });
 
 test('students see linked charge credits as deductions in their own statement', async ({ page }) => {

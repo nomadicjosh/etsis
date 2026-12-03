@@ -305,6 +305,8 @@ final readonly class TransferCourseService
                     $replacement ? "transfer.course_replaced" : "transfer.course_accepted",
                     $award,
                 );
+                $this->actor($actor);
+                $this->credits->assertCurrentDecision($student, $award, $operation, $current['version'], $budget);
                 if ($d["expires_at"] <= $this->clock->now()->getTimestamp()) {
                     throw new ConcurrentModificationException(
                         "The accepted-course review expired during confirmation.",

@@ -30,6 +30,110 @@ window.createWorkspaceTransferAwards = function (ui) {
             action
         ];
     const endpoint = (student, award) => `/sis/students/${student}/transfer-awards/${award}/`;
+    const recoveryLabels = ui.recoveryLabels;
+    function confirmationControls(body, student, award, options) {
+        const status = node('p', { role: 'status', 'aria-live': 'polite', tabindex: '-1' });
+        const controls = node('div', { class: 'inline-actions' });
+        let busy = false, uncertain = false, rejected = false, attempted = false, unavailable = false;
+        const control = (label, run, style = 'btn-outline-primary') =>
+            node('button', { type: 'button', class: `btn ${style}`, onclick: run }, label);
+        const message = key => {
+            status.textContent = recoveryLabels[key];
+            if (body.isConnected) status.focus();
+        };
+        const denied = () => {
+            status.className = 'alert alert-danger';
+            body.replaceChildren(status);
+            message('denied');
+        };
+        const privateFailure = error => [401, 403, 404].includes(error.status);
+        const update = () => {
+            submit.disabled = busy || rejected;
+            revise.disabled = busy || uncertain || unavailable;
+            currentAward.disabled = busy;
+            if (check) check.disabled = busy || !attempted || rejected;
+        };
+        const revise = control(options.reviseLabel, async () => {
+            if (busy || uncertain || unavailable || !body.isConnected) return;
+            busy = true;
+            update();
+            message('loading');
+            try {
+                const current = await request(endpoint(student, award));
+                if (!body.isConnected) return;
+                if (current.id !== award || current.student_id !== student || current.source_kind === 'same_institution') {
+                    denied();
+                    return;
+                }
+                const available = options.available ? options.available(current) : ['A', 'N'].includes(current.credit.status);
+                if (!available) {
+                    rejected = true;
+                    unavailable = true;
+                    message('state_changed');
+                    return;
+                }
+                await task(() => options.revise(current));
+            } catch (error) {
+                if (!body.isConnected) return;
+                if (privateFailure(error)) denied();
+                else message('refresh_failed');
+            } finally {
+                busy = false;
+                if (body.isConnected) update();
+            }
+        });
+        const submit = control(options.confirmLabel, async () => {
+            if (busy || rejected || !body.isConnected) return;
+            busy = true;
+            attempted = true;
+            update();
+            status.textContent = recoveryLabels.saving;
+            try {
+                const receipt = await options.commit();
+                if (body.isConnected) await task(() => options.saved(receipt));
+            } catch (error) {
+                if (!body.isConnected) return;
+                if (privateFailure(error)) {
+                    denied();
+                } else if ([400, 409, 410, 422].includes(error.status)) {
+                    rejected = true;
+                    uncertain = false;
+                    message('changed');
+                } else {
+                    uncertain = true;
+                    submit.textContent = recoveryLabels.retry;
+                    message('uncertain');
+                }
+            } finally {
+                busy = false;
+                if (body.isConnected) update();
+            }
+        }, 'btn-primary');
+        const check = options.check ? control(recoveryLabels.check, async () => {
+            if (busy || !attempted || rejected || !body.isConnected) return;
+            busy = true;
+            update();
+            try {
+                const receipt = await options.check();
+                if (body.isConnected) await task(() => options.saved(receipt));
+            } catch (error) {
+                if (!body.isConnected) return;
+                if ([401, 403].includes(error.status)) denied();
+                else message('read_failed');
+            } finally {
+                busy = false;
+                if (body.isConnected) update();
+            }
+        }) : null;
+        const currentAward = control(recoveryLabels.current, () => {
+            if (!busy && body.isConnected) task(() => record(student, award));
+        });
+        controls.append(submit, revise, ...check ? [check] : [], currentAward);
+        if (options.operation) body.append(node('p', { class: 'form-text' },
+            recoveryLabels.reference, ': ', node('code', {}, options.operation)));
+        body.append(status, controls);
+        update();
+    }
     function identity(record) {
         return node(
             "div",
@@ -379,13 +483,13 @@ window.createWorkspaceTransferAwards = function (ui) {
                         ],
                         "Accepted course comparison",
                     ),
-                    review.replacement
-                        ? node(
+                    ...review.replacement
+                        ? [node(
                               "p",
                               { class: "alert alert-warning" },
                               "This replaces the receiving course for this award only. It does not create a reusable equivalency or re-award catalog credits. Course matching and repeat-course calculations may change.",
-                          )
-                        : null,
+                          )]
+                        : [],
                     node("p", {}, `Effective ${review.effective_on}`),
                     node("p", {}, review.reason),
                     node(
@@ -398,18 +502,14 @@ window.createWorkspaceTransferAwards = function (ui) {
                         { class: "text-muted small" },
                         "This review expires after 20 minutes. Interrupted confirmations retry the same review.",
                     ),
-                    button("Revise accepted course", () =>
-                        editCourse(student, award, value, selected, draftValues()),
-                    ),
-                    button(
-                        "Confirm course acceptance",
-                        async () => {
-                            await request(base + "commit/", "POST", { review_token: review.review_token });
-                            if (confirm.isConnected) await record(student, award);
-                        },
-                        "btn-primary",
-                    ),
                 );
+                const draft = draftValues();
+                confirmationControls(confirm, student, award, {
+                    confirmLabel: 'Confirm course acceptance', reviseLabel: 'Revise accepted course',
+                    revise: current => editCourse(student, award, current, selected, draft),
+                    commit: () => request(base + 'commit/', 'POST', { review_token: review.review_token }),
+                    saved: () => record(student, award),
+                });
             }, submit);
         });
     }
@@ -544,13 +644,13 @@ window.createWorkspaceTransferAwards = function (ui) {
                     node("p", {}, `Completion: ${review.previous_completed_on} → ${review.completed_on}`),
                     node("p", {}, `Effective: ${review.effective_at}`),
                     node("p", {}, review.reason),
-                    review.earlier_history_unknown
-                        ? node(
+                    ...review.earlier_history_unknown
+                        ? [node(
                               "p",
                               { class: "alert alert-info" },
                               "Existing facts will be observed now. Earlier decision times and authors remain unknown.",
-                          )
-                        : null,
+                          )]
+                        : [],
                     node(
                         "p",
                         {},
@@ -561,16 +661,13 @@ window.createWorkspaceTransferAwards = function (ui) {
                         { class: "text-muted small" },
                         "This review expires after 20 minutes. An interrupted confirmation retries the same review.",
                     ),
-                    button("Revise details", () => editDetails(student, award, value, data)),
-                    button(
-                        "Confirm details",
-                        async () => {
-                            await request(base + "commit/", "POST", { review_token: review.review_token });
-                            if (confirm.isConnected) await record(student, award);
-                        },
-                        "btn-primary",
-                    ),
                 );
+                confirmationControls(confirm, student, award, {
+                    confirmLabel: 'Confirm details', reviseLabel: 'Revise details',
+                    revise: current => editDetails(student, award, current, data),
+                    commit: () => request(base + 'commit/', 'POST', { review_token: review.review_token }),
+                    saved: () => record(student, award),
+                });
             }, submit);
         });
     }
@@ -740,47 +837,16 @@ window.createWorkspaceTransferAwards = function (ui) {
                 "Future prerequisite checks and newly prepared transcripts use the corrected award. Existing enrollments, posted charges and previously generated documents retain their history. A prepared transcript must be reviewed again before delivery.",
             ),
         );
-        const status = node("p", { role: "status", "aria-live": "polite" });
-        let attempted = false;
-        const change = button("Change correction", () =>
-            edit(student, award, review.record, review.request.action, review.request),
-        );
-        const submit = button(
-            "Confirm academic correction",
-            async () => {
-                attempted = true;
-                change.disabled = true;
-                status.textContent = `Saving correction ${operation}. After an interrupted connection, retry with this reference or check the saved correction.`;
-                let receipt;
-                try {
-                    receipt = await request(endpoint(student, award) + "confirm/", "POST", payload);
-                } catch (error) {
-                    if ([400, 403, 404, 409, 422].includes(error.status)) {
-                        attempted = false;
-                        change.disabled = false;
-                    }
-                    throw error;
-                }
-                if (body.isConnected) saved(student, award, receipt);
-            },
-            "btn-primary",
-        );
-        const check = button("Check saved correction", async () => {
-            if (!attempted) throw new Error("Confirm this reviewed correction before checking its receipt.");
-            const receipt = await request(endpoint(student, award) + `changes/${operation}/`);
-            if (body.isConnected) saved(student, award, receipt);
+        confirmationControls(body, student, award, {
+            operation,
+            confirmLabel: 'Confirm academic correction', reviseLabel: 'Change correction',
+            available: current => review.request.action === 'reinstate'
+                ? current.credit.status === 'V' : ['A', 'N'].includes(current.credit.status),
+            revise: current => edit(student, award, current, review.request.action, review.request),
+            commit: () => request(endpoint(student, award) + 'confirm/', 'POST', payload),
+            check: () => request(endpoint(student, award) + `changes/${operation}/`),
+            saved: receipt => saved(student, award, receipt),
         });
-        body.append(
-            status,
-            node(
-                "div",
-                { class: "inline-actions" },
-                submit,
-                check,
-                change,
-                button("Review current award", () => record(student, award)),
-            ),
-        );
     }
     function saved(student, award, receipt) {
         const body = openDrawer("Transfer correction saved", "ACADEMIC RECEIPT");

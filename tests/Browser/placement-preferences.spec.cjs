@@ -277,9 +277,11 @@ test("an obsolete rule-course lookup cannot replace a later exception choice wit
     await page.getByRole("button", { name: "Requirement minimum", exact: true }).click();
     release();
     await expect(
-        page.getByRole("button", { name: "Select course version 1", exact: true, includeHidden: true }),
+        studio.locator('button').filter({ hasText: /^Select course version 1$/ }),
     ).toBeEnabled();
     await expect(page.getByLabel("Search exception targets", { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Requirement minimum', exact: true }))
+        .toHaveAttribute('aria-pressed', 'true');
     await expect(studio.locator('[role="alert"]')).toBeHidden();
     expect(f.calls.some((c) => c.path === `${f.adjustmentBase}review/`)).toBe(false);
     expect(f.errors).toEqual([]);

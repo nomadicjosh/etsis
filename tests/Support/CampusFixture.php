@@ -183,9 +183,9 @@ final class CampusFixture
         );
     }
 
-    public function __construct()
+    public function __construct(?SisFixture $sis = null)
     {
-        $f = $this->sis = new SisFixture();
+        $f = $this->sis = $sis ?? new SisFixture();
         $this->repository = new SqlCampusRepository(
             $f->sql,
             $f->clock,

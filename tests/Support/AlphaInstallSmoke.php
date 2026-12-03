@@ -103,7 +103,7 @@ try {
     $run([$root . "/codex", "migrate", "--no-interaction"], "fresh database migration");
     $run([$root . "/codex", "migrate", "--no-interaction"], "repeat migration");
     $run(
-        [$root . "/tests/Support/AlphaInstallWebChecks.php", $fixture],
+        [$root . "/tests/Support/AlphaInstallWebChecks.php", $fixture, $argv[2] ?? 'existing'],
         "registration and first administrator access",
     );
     if (!hash_equals($key, file_get_contents($fixture . '/.enc.key'))) {

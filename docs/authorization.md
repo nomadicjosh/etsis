@@ -82,7 +82,15 @@ Run the normal project migration command using the configured PHP 8.4+ interpret
 
 The new migration reads `config/rbac.php` **once** as the initial system seed, preserves current `users.role` assignments by seeded role name, and falls back to `user` for unrecognized values. It imports user IDs/roles in bounded batches and does not read password/token fields. The persisted marker prevents a rerun from restoring revoked assignments or reapplying config changes. Existing `admin` users remain ordinary administrators; they are not silently promoted to `super`. This migration imports the current application's users, not legacy person-role tables from another database. The legacy numeric role IDs listed above are reference mappings for a future data importer.
 
-If no super administrator exists, a deployment operator can select an existing account explicitly:
+If no super administrator exists, a deployment operator can create the first person/account directly:
+
+```sh
+ddev codex sis:access:bootstrap --create
+```
+
+Run interactively. Given name, family name, email, password and repeated password use hidden prompts; the final confirmation creates the person/account and first `super` role in one transaction. The internal username is generated. The configured password minimum defaults to 26 characters. This console-only setup works while public Apply is disabled and creates no prospect application or setup-email job. Existing-email conflicts and required-audit failures cannot leave a partial or adopted administrator. Demo user seeding is not part of installation.
+
+For an existing account, omit `--create` to select its email interactively, or select its user explicitly:
 
 ```sh
 /usr/local/bin/php84 codex sis:access:bootstrap USER_ULID

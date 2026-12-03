@@ -940,3 +940,20 @@ test('long configuration examples wrap at narrow widths without changing copied 
   await disclosure.getByRole('button', { name: 'Copy example', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__kbCopiedConfiguration)).toBe(source);
 });
+
+test('private editorial sources and repository metadata are excluded from the public site', async ({ page }) => {
+  for (const path of ['/docs/.git/HEAD', '/docs/.git/config', '/docs/.git/index', '/docs/%2egit/HEAD',
+    '/docs/.env', '/docs/managed-hosting-architecture.md', '/docs/sis-hosting-conversation.md']) {
+    const response = await page.request.get(path);
+    expect(response.status(), path).toBe(404);
+  }
+  await page.goto('/docs/articles/independent-installations/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Understand an institution’s SIS installation');
+  await expect(page.locator('main')).not.toContainText('proposed hosting service');
+  await expect(page.locator('main')).not.toContainText('control plane');
+  const index = await page.request.get('/docs/assets/search-index.json');
+  expect(index.status()).toBe(200);
+  const search = await index.text();
+  for (const privateText of ['managed-hosting-architecture.md', 'sis-hosting-conversation.md',
+    'proposed hosting service', 'proposed provisioning lifecycle']) expect(search).not.toContain(privateText);
+});

@@ -20723,3 +20723,261 @@ msgstr ""
 #: src/Application/Http/Controller/SisCampaignController.php:212
 msgid "Choose email or text delivery."
 msgstr ""
+
+#: resources/views/frontend/portal/workspace.phtml:38
+msgid "Amount due"
+msgstr ""
+
+#: resources/views/frontend/portal/workspace.phtml:39
+msgid "Credit balance"
+msgstr ""
+
+#: resources/views/frontend/portal/workspace.phtml:40
+msgid "Current balance"
+msgstr ""
+
+#: resources/views/frontend/portal/workspace.phtml:42
+msgid "This credit remains on your student account. It does not mean a cash refund has been issued. Contact student accounts to review refund options."
+msgstr ""
+
+
+#: resources/views/shared/reinstatement-labels.php:8
+msgid "Reviewed section changes"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:9
+msgid "Recorded {when}"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:11
+msgid "Review the current section settings below. The original course publication, academic record and financial postings remain unchanged. Current seat and eligibility checks still apply."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:14
+msgid "Seat capacity"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:15
+msgid "Offering publication"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:16
+msgid "Student self-registration"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:18
+msgid "Instructor assignment"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:19
+msgid "At registration"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:20
+msgid "At this review"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:23
+msgid "The instructor assignment changed. The original assignment remains recorded."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:25
+msgid "An original offering publication was not recorded. The original course publication and academic offering facts are required. Operational changes are reviewed separately below."
+msgstr ""
+
+#: src/Domain/Registration/ValueObject/ReinstatementOfferingReview.php:25
+msgid "Retain complete original and current offering facts."
+msgstr ""
+
+#: src/Domain/Registration/ValueObject/ReinstatementOfferingReview.php:32
+msgid "Reinstatement requires the original course publication, offering identity, delivery mode and currency. Review other amendments with the registrar."
+msgstr ""
+
+#: src/Domain/Registration/ValueObject/ReinstatementOfferingReview.php:49
+msgid "Retain both verified offering publications."
+msgstr ""
+
+#: src/Domain/Registration/ValueObject/ReinstatementOfferingReview.php:54
+msgid "Keep the original section identity during reinstatement."
+msgstr ""
+
+#: src/Domain/Registration/ValueObject/ReinstatementOfferingReview.php:68
+msgid "Offering review must match its retained publications."
+msgstr ""
+
+#: src/Domain/Registration/ValueObject/ReinstatementOfferingReview.php:83
+msgid "Academic offering definitions changed. Review instructional dates, credit, classification and eligibility amendments separately with the registrar."
+msgstr ""
+
+#: src/Domain/Registration/ValueObject/ReinstatementOfferingReview.php:98
+msgid "Retain complete verified offering publications."
+msgstr ""
+
+#: src/Domain/Registration/ValueObject/ReinstatementEventSchema.php:39
+msgid "Retain the verified CEU preservation facts."
+msgstr ""
+
+#: src/Domain/Registration/ValueObject/ReinstatementEventSchema.php:129
+msgid "Retain complete reinstatement offering review."
+msgstr ""
+
+#: src/Domain/Registration/ValueObject/ReinstatementEventSchema.php:138
+msgid "Retain the reviewed current seat capacity."
+msgstr ""
+
+#: src/Domain/Registration/Service/EnrollmentLedger.php:333
+msgid "Reinstatement needs a tracked withdrawal, its original published course and original offering publication. Review unknown or amended definitions with the registrar."
+msgstr ""
+
+#: src/Domain/Registration/Service/EnrollmentLedger.php:370
+msgid "An unrecorded offering publication cannot be inferred during reinstatement."
+msgstr ""
+
+
+#: src/Domain/Registration/Service/EnrollmentLedger.php:659
+msgid "Review this offering history through the institutional bulk process."
+msgstr ""
+
+
+#: resources/views/shared/transcript-gpa-labels.php:8
+#: resources/views/backend/transcript-document.phtml:250
+#: resources/views/backend/designed-transcript-document.phtml:388
+msgid "Undetermined"
+msgstr ""
+
+#: resources/views/shared/transcript-gpa-labels.php:9
+#: resources/views/backend/transcript-document.phtml:251
+#: resources/views/backend/designed-transcript-document.phtml:389
+msgid "Not applicable"
+msgstr ""
+
+#: resources/views/shared/transcript-gpa-labels.php:10
+#: resources/views/shared/transcript-gpa-summary.phtml:9
+msgid "GPA calculation context"
+msgstr ""
+
+#: resources/views/shared/transcript-gpa-labels.php:11
+#: resources/views/shared/transcript-gpa-summary.phtml:10
+msgid "This summary includes all posted GPA-eligible attempts using their retained grading policies."
+msgstr ""
+
+#: resources/views/shared/transcript-gpa-labels.php:13
+#: resources/views/shared/transcript-gpa-summary.phtml:14
+msgid "A combined GPA is undetermined. Separate grading contexts have not been converted or combined."
+msgstr ""
+
+#: resources/views/shared/transcript-gpa-labels.php:16
+#: resources/views/shared/transcript-gpa-summary.phtml:17
+msgid "Some GPA-eligible records have no retained grading policy. Ask the records office to review the grading history."
+msgstr ""
+
+#: resources/views/shared/transcript-gpa-labels.php:19
+#: resources/views/shared/transcript-gpa-summary.phtml:12
+msgid "No posted GPA-eligible credits are available."
+msgstr ""
+
+#: resources/views/shared/transcript-gpa-labels.php:20
+msgid "Grading context {number}"
+msgstr ""
+
+#: resources/views/shared/transcript-gpa-labels.php:21
+#: resources/views/shared/transcript-gpa-summary.phtml:24
+msgid "Grading context"
+msgstr ""
+
+#: resources/views/shared/transcript-gpa-labels.php:23
+#: resources/views/shared/transcript-gpa-summary.phtml:26
+msgid "GPA"
+msgstr ""
+
+#: resources/views/shared/transcript-gpa-labels.php:24
+#: resources/views/shared/transcript-gpa-summary.phtml:21
+msgid "GPAs by retained grading context"
+msgstr ""
+
+#: resources/views/shared/transcript-gpa-labels.php:25
+#: resources/views/shared/transcript-gpa-context.phtml:12
+msgid "Grading history not recorded"
+msgstr ""
+
+#: resources/views/shared/transcript-gpa-labels.php:27
+msgid "The current academic review differs from this document. Review the current records and calculated totals before delivery."
+msgstr ""
+
+#: resources/views/shared/transcript-gpa-summary.phtml:32
+#: resources/views/shared/transcript-gpa-context.phtml:13
+#, php-format
+msgid "Grading context %d"
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:6
+msgid "Saving the reviewed transfer decision…"
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:7
+msgid ""
+"The transfer award or review changed. Revise the decision using its current "
+"record."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:8
+msgid ""
+"The result is uncertain. Retry the original confirmation before changing "
+"this decision."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:9
+msgid "Retry original confirmation"
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:10
+msgid ""
+"This transfer record is no longer available to you. Private review details "
+"have been cleared."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:11
+msgid "Refreshing the current transfer award…"
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:13
+msgid ""
+"The current award could not be loaded. Your reviewed entries are preserved; "
+"try revising again."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:15
+msgid "Check saved correction"
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:16
+msgid ""
+"The original receipt could not be loaded. Retry the original confirmation or "
+"check again."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:17
+msgid "Original confirmation reference"
+msgstr ""
+
+#: src/Domain/Transfer/Service/TransferCreditLedger.php:492
+msgid ""
+"The accepted transfer award changed during confirmation. Review its current "
+"record again."
+msgstr ""
+
+#: src/Domain/Transfer/Service/TransferAwardService.php:242
+msgid ""
+"The accepted transfer receipt changed during confirmation. Review the "
+"current award again."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:18
+msgid "Review current award"
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:20
+msgid ""
+"The award status no longer supports this action. Open the current award to "
+"choose its next task."
+msgstr ""

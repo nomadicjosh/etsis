@@ -763,6 +763,15 @@ final class SisServiceProvider extends CodefyServiceProvider
                 $this->codefy->configContainer->integer('auth.password_min_length', 26),
             );
         });
+        $this->codefy->delegate(\Domain\Access\Service\CreateFirstAdministrator::class, function () {
+            return new \Domain\Access\Service\CreateFirstAdministrator(
+                $this->codefy->make(\Domain\Access\Repository\AccessRepository::class),
+                $this->codefy->make(\Domain\Person\Service\PersonRegistrationService::class),
+                $this->codefy->make(\Domain\Access\Service\BootstrapAccess::class),
+                $this->codefy->make(\Domain\Shared\Persistence\UnitOfWork::class),
+                $this->codefy->configContainer->integer('auth.password_min_length', 26),
+            );
+        });
         $this->codefy->delegate(\Domain\Person\Service\AccountSetupService::class, function () {
             return new \Domain\Person\Service\AccountSetupService(
                 $this->codefy->make(\Domain\Person\Repository\AccountSetupRepository::class),

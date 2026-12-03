@@ -2563,16 +2563,19 @@
                         'p',
                         { class: 'campus-muted mb-1' },
                         balance > 0
-                            ? 'Amount due'
+                            ? config.student_account_labels.amount_due
                             : balance < 0
-                              ? 'Credit balance'
-                              : 'Current balance',
+                              ? config.student_account_labels.credit_balance
+                              : config.student_account_labels.current_balance,
                     ),
                     el(
                         'p',
                         { class: 'campus-amount' },
                         amount(Math.abs(balance), account.currency),
                     ),
+                    balance < 0
+                        ? el('p', { class: 'campus-muted' }, config.student_account_labels.credit_review)
+                        : null,
                     el(
                         'div',
                         { class: 'campus-actions mt-3' },
@@ -2600,6 +2603,9 @@
                                         statement.currency,
                                     ),
                                 ),
+                                Number(statement.balance_minor) < 0
+                                    ? el('p', { class: 'campus-muted' }, config.student_account_labels.credit_review)
+                                    : null,
                                 table(
                                     ['Entry', 'Amount', 'Status'],
                                     statement.entries.map((entry) => [

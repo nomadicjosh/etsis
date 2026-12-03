@@ -18,6 +18,7 @@ async function fixture(page, options = {}) {
         course = id(46),
         creditId = id(47);
     const checks = [];
+    let completionFailureUsed = false;
     let serial = 70,
         interrupted = false;
     let courseReview,
@@ -116,6 +117,23 @@ async function fixture(page, options = {}) {
         calls.push({ path, data, csrf: route.request().headers()["x-csrf-token"] });
         let result = {},
             status = 200;
+        if ([endpoint + 'confirm/', endpoint + 'source-period/commit/', endpoint + 'accepted-course/commit/'].includes(path)) {
+            if (options.deferConfirmation) await options.deferConfirmation();
+            if (options.completionStatus && !completionFailureUsed) {
+                completionFailureUsed = true;
+                if (options.completionStatus === 409) value.credit.version++;
+                if (options.statusAfterConflict === 'V') {
+                    value.credit.status = 'V';
+                    value.credit.completed_milli = 0;
+                    value.credit.attempted_milli = 0;
+                    value.grade_code = null;
+                }
+                await route.fulfill({ status: options.completionStatus,
+                    json: { error: 'Fictional changed or unavailable transfer confirmation.' },
+                    headers: { 'Cache-Control': 'private, no-store' } });
+                return;
+            }
+        }
         if (path.includes('/history-checks/')) {
             if (path.endsWith('/run/')) {
                 if (options.delayCheck) await options.delayCheck();
@@ -375,7 +393,13 @@ async function fixture(page, options = {}) {
                 status = 500;
                 result = { error: "Unable to complete the request." };
             }
-        } else if (path.startsWith(endpoint + "changes/")) result = operations.get(path.split("/").at(-2));
+        } else if (path.startsWith(endpoint + "changes/")) {
+            result = operations.get(path.split("/").at(-2));
+            if (!result) {
+                status = 404;
+                result = { error: 'Fictional original correction not yet accepted.' };
+            }
+        }
         else if (path === endpoint + "history/")
             result = { items: [...operations.values()].reverse(), next_after: null };
         await route.fulfill({ status, json: result, headers: { "Cache-Control": "private, no-store" } });
@@ -525,7 +549,7 @@ test("interrupted confirmation retains the same operation and permits receipt-ba
     const f = await fixture(page, { interrupt: true });
     await correction(page);
     await page.getByRole("button", { name: "Confirm academic correction", exact: true }).click();
-    await expect(page.locator("#drawer-error")).toBeVisible();
+    await expect(page.locator('#drawer-body [role="status"]')).toContainText('The result is uncertain.');
     await expect(page.getByRole("button", { name: "Change correction", exact: true })).toBeDisabled();
     await page.getByRole("button", { name: "Check saved correction", exact: true }).click();
     await expect(page.locator("#drawer-body")).toContainText("Saved correction");
@@ -549,8 +573,8 @@ test("an unchanged retry after an interrupted confirmation uses one durable acad
     const f = await fixture(page, { interrupt: true });
     await correction(page);
     await page.getByRole("button", { name: "Confirm academic correction", exact: true }).click();
-    await expect(page.locator("#drawer-error")).toBeVisible();
-    await page.getByRole("button", { name: "Confirm academic correction", exact: true }).click();
+    await expect(page.locator('#drawer-body [role="status"]')).toContainText('The result is uncertain.');
+    await page.getByRole("button", { name: "Retry original confirmation", exact: true }).click();
     await expect(page.locator("#drawer-body")).toContainText("Saved correction");
     const writes = f.calls.filter((call) => call.path.endsWith("/confirm/"));
     expect(writes).toHaveLength(2);
@@ -707,8 +731,9 @@ test("an interrupted confirmation reuses the same reviewed source-period command
         .fill("Fictional reviewed source.");
     await page.getByRole("button", { name: "Review details", exact: true }).click();
     await page.getByRole("button", { name: "Confirm details", exact: true }).click();
-    await expect(page.locator("#drawer-error")).toBeVisible();
-    await page.getByRole("button", { name: "Confirm details", exact: true }).click();
+    await expect(page.locator('#drawer-body [role="status"]')).toContainText('The result is uncertain.');
+    await expect(page.getByRole('button', { name: 'Revise details', exact: true })).toBeDisabled();
+    await page.getByRole("button", { name: "Retry original confirmation", exact: true }).click();
     await expect(page.locator("#drawer-body")).toContainText(
         "Sending institution's period start: 2026-01-12",
     );
@@ -754,8 +779,9 @@ test("registrar resolves unknown acceptance with explicit choices, review and in
     expect(a11y.violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("button", { name: "Confirm course acceptance", exact: true }).click();
-    await expect(page.locator("#drawer-error")).toContainText("interrupted");
-    await page.getByRole("button", { name: "Confirm course acceptance", exact: true }).click();
+    await expect(page.locator('#drawer-body [role="status"]')).toContainText('The result is uncertain.');
+    await expect(page.getByRole('button', { name: 'Revise accepted course', exact: true })).toBeDisabled();
+    await page.getByRole("button", { name: "Retry original confirmation", exact: true }).click();
     await expect(page.locator("#drawer-body")).toContainText("Reviewed <script>algebra</script>");
     await expect(page.getByRole("region", { name: "Current transfer award", exact: true })).toContainText(
         "3",
@@ -878,6 +904,7 @@ for (const status of ['verified', 'limited']) {
         await expect(page.getByRole('heading', {name: 'Selected academic record', exact: true})).toBeVisible();
         expect(calls.some(c => c.path.endsWith('/run/'))).toBe(false);
         const run = page.getByRole('button', {name: 'Run history check', exact: true});
+        await expect(run).toBeEnabled();
         await run.focus(); await page.keyboard.press('Enter');
         const result = page.getByRole('region', {name: 'Current check result', exact: true});
         await expect(result).toContainText(status === 'limited' ? 'Check limit reached' : 'Academic sources checked: 1');
@@ -922,4 +949,114 @@ test('selected transfer credit check clears results after permission loss', asyn
     await expect(result).toBeEmpty();
     await expect(page.getByRole('region', {name: 'Previous history checks', exact: true})).toBeEmpty();
     expect(errors).toEqual([]);
+});
+
+const completionFlows = [
+    { kind: 'correction', confirm: 'Confirm academic correction', revise: 'Change correction',
+        review: 'Review proposed correction', reason: 'Registrar reason', write: 'confirm/' },
+    { kind: 'details', confirm: 'Confirm details', revise: 'Revise details',
+        review: 'Review details', reason: 'Reason and source evidence', write: 'source-period/commit/' },
+    { kind: 'course', confirm: 'Confirm course acceptance', revise: 'Revise accepted course',
+        review: 'Review accepted definition', reason: 'Reason and acceptance evidence', write: 'accepted-course/commit/' },
+];
+async function prepareCompletion(page, flow) {
+    if (flow.kind === 'correction') return correction(page);
+    await page.getByRole('button', { name: flow.kind === 'course' ? 'Review accepted course' : 'Academic details', exact: true }).click();
+    if (flow.kind === 'course') await page.getByLabel('Accepted course publication', { exact: false }).selectOption(id(51));
+    else await page.getByLabel('Source period start', { exact: true }).fill('2026-01-12');
+    await page.getByRole('textbox', { name: flow.reason, exact: true }).fill('Fictional recovery <script>private</script>');
+    await page.getByRole('button', { name: flow.review, exact: true }).click();
+}
+for (const flow of completionFlows) {
+    test(`${flow.kind} review directs a changed award status to its current tasks`, async ({ page }) => {
+        const f = await fixture(page, { completionStatus: 409, statusAfterConflict: 'V' });
+        await prepareCompletion(page, flow);
+        await page.getByRole('button', { name: flow.confirm, exact: true }).click();
+        await expect(page.locator('#drawer-body [role="status"]')).toContainText('The transfer award or review changed.');
+        await page.getByRole('button', { name: flow.revise, exact: true }).click();
+        await expect(page.locator('#drawer-body [role="status"]')).toContainText('The award status no longer supports this action.');
+        await expect(page.getByRole('button', { name: flow.revise, exact: true })).toBeDisabled();
+        await page.getByRole('button', { name: 'Review current award', exact: true }).click();
+        await expect(page.getByRole('button', { name: 'Reinstate this award', exact: true })).toBeVisible();
+        expect(f.calls.filter(c => c.path.endsWith(flow.kind === 'correction' ? '/preview/' : '/review/'))).toHaveLength(1);
+        expect(f.errors).toEqual([]);
+    });
+    test(`${flow.kind} confirmation refreshes changed sources and preserves the reviewed draft`, async ({ page }) => {
+        const f = await fixture(page, { completionStatus: 409 });
+        await prepareCompletion(page, flow);
+        await page.getByRole('button', { name: flow.confirm, exact: true }).click();
+        const status = page.locator('#drawer-body [role="status"]');
+        await expect(status).toContainText('The transfer award or review changed.');
+        await expect(status).toBeFocused();
+        await expect(page.getByRole('button', { name: flow.confirm, exact: true })).toBeDisabled();
+        if (flow.kind === 'correction') await page.screenshot({ path: '/tmp/etsis-transfer-completion-desktop.png' });
+        await page.setViewportSize({ width: 320, height: 900 });
+        await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+        const a11y = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+        expect(a11y.violations).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        if (flow.kind === 'correction') {
+            await status.scrollIntoViewIfNeeded();
+            await page.screenshot({ path: '/tmp/etsis-transfer-completion-mobile.png' });
+        }
+        await page.getByRole('button', { name: flow.revise, exact: true }).click();
+        await expect(page.getByRole('textbox', { name: flow.reason, exact: false })).toHaveValue(
+            flow.kind === 'correction' ? 'Fictional correction <script>private</script>' : 'Fictional recovery <script>private</script>',
+        );
+        if (flow.kind === 'course') await expect(page.getByLabel('Accepted course publication', { exact: false })).toHaveValue(id(51));
+        if (flow.kind === 'details') await expect(page.getByLabel('Source period start', { exact: true })).toHaveValue('2026-01-12');
+        await page.getByRole('button', { name: flow.review, exact: true }).click();
+        const reviews = f.calls.filter(c => c.path.endsWith(flow.kind === 'correction' ? '/preview/' : '/review/'));
+        expect(reviews).toHaveLength(2);
+        if (flow.kind !== 'correction') expect(reviews[1].data.version).toBe(1);
+        await page.getByRole('button', { name: flow.confirm, exact: true }).click();
+        await expect(page.locator('#drawer-body')).toContainText(flow.kind === 'correction' ? 'Saved correction' : 'Current award');
+        expect(f.calls.filter(c => c.path === f.endpoint)).toHaveLength(flow.kind === 'correction' ? 2 : 3);
+        expect(f.errors).toEqual([]);
+        expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    });
+    test(`${flow.kind} confirmation clears private review details after access loss`, async ({ page }) => {
+        const f = await fixture(page, { completionStatus: 403 });
+        await prepareCompletion(page, flow);
+        await page.getByRole('button', { name: flow.confirm, exact: true }).click();
+        const body = page.locator('#drawer-body'), status = body.getByRole('status');
+        await expect(status).toContainText('Private review details have been cleared.');
+        await expect(status).toBeFocused();
+        for (const text of ['Alex', 'Example', 'Fictional College', 'private</script>', '3.125']) await expect(body).not.toContainText(text);
+        await expect(body.locator('input, textarea')).toHaveCount(0);
+        await expect(body.getByRole('button', { name: flow.confirm, exact: true })).toHaveCount(0);
+        await expect(body.getByRole('button', { name: flow.revise, exact: true })).toHaveCount(0);
+        expect(f.errors).toEqual([]);
+    });
+    test(`${flow.kind} confirmation discards a late result after the drawer closes`, async ({ page }) => {
+        let release;
+        const pending = new Promise(resolve => { release = resolve; });
+        const f = await fixture(page, { deferConfirmation: () => pending });
+        await prepareCompletion(page, flow);
+        const response = page.waitForResponse(r => r.url().endsWith(f.endpoint + flow.write));
+        await page.getByRole('button', { name: flow.confirm, exact: true }).click();
+        await expect(page.getByRole('button', { name: flow.revise, exact: true })).toBeDisabled();
+        await page.getByRole('button', { name: 'Close record', exact: true }).click();
+        release();
+        await response;
+        await expect(page.locator('#record-drawer')).not.toHaveClass(/show/);
+        expect(f.calls.filter(c => c.path === f.endpoint)).toHaveLength(1);
+        expect(f.errors).toEqual([]);
+    });
+}
+test('an uncertain correction with no accepted receipt can still retry its original confirmation', async ({ page }) => {
+    const f = await fixture(page, { completionStatus: 500 });
+    await correction(page);
+    await page.getByRole('button', { name: 'Confirm academic correction', exact: true }).click();
+    await expect(page.locator('#drawer-body [role="status"]')).toContainText('The result is uncertain.');
+    await page.getByRole('button', { name: 'Check saved correction', exact: true }).click();
+    await expect(page.locator('#drawer-body [role="status"]')).toContainText('The original receipt could not be loaded.');
+    await expect(page.locator('#drawer-body')).toContainText('Fictional correction <script>private</script>');
+    await page.getByRole('button', { name: 'Retry original confirmation', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Saved correction');
+    const writes = f.calls.filter(c => c.path.endsWith('/confirm/'));
+    expect(writes).toHaveLength(2);
+    expect(writes[0].data).toEqual(writes[1].data);
+    expect(f.operations.size).toBe(1);
+    expect(f.errors).toEqual([]);
 });

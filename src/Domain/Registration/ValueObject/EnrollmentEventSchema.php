@@ -111,7 +111,7 @@ final class EnrollmentEventSchema
         }
     }
     /** @param array<string,mixed> $s */
-    private static function source(array $s): void
+    public static function source(array $s): void
     {
         self::keys($s, [
             "course_id",

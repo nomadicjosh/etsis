@@ -365,7 +365,7 @@
         registerGroup: (section, students, back, label) => batchRegistration.start(section, students, back, label) });
     const graduateRegistration = window.createGraduateRegistration({ node, request, task, openDrawer, buildForm, can, historyChecks: () => historyChecks,
         labels: config.graduate_registration_labels });
-    const batchRegistration = window.createWorkspaceRegistration({ ceuLabels: config.ceu_labels, graduate: graduateRegistration, graduateLabels: config.graduate_registration_labels, allocationLabels: config.waitlist_allocation_labels, node, request, task, can, table, money, recordSummary, buildForm, openDrawer, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
+    const batchRegistration = window.createWorkspaceRegistration({ reinstatementLabels: config.reinstatement_labels, ceuLabels: config.ceu_labels, graduate: graduateRegistration, graduateLabels: config.graduate_registration_labels, allocationLabels: config.waitlist_allocation_labels, node, request, task, can, table, money, recordSummary, buildForm, openDrawer, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const moodleGrades = window.createMoodleGradeImports({ node, request, task, openDrawer, buildForm, formData,
         notify, labels: config.moodle_grade_labels,
         openGradeChange: (id, back) => teachingStudio.gradeChangeRecord(id, back) });
@@ -393,7 +393,7 @@
     const transcriptWorklist = window.createTranscriptWorklist({ node, request, labels: config.transcript_worklist_labels,
         changed: () => current === 'transcripts' ? task(() => loadDirectory()) : Promise.resolve() });
     const transcriptDesigner = window.createTranscriptDesigner({ node, request, task, openDrawer, labels: config.transcript_design_labels });
-    const transcriptStudio = window.createWorkspaceTranscripts({ worklist: transcriptWorklist, ceuLabels: config.ceu_labels,
+    const transcriptStudio = window.createWorkspaceTranscripts({ gpaLabels: config.transcript_gpa_labels, worklist: transcriptWorklist, ceuLabels: config.ceu_labels,
         standingLabels: config.transcript_standing_labels, privacyLabels: config.directory_privacy_labels,
         studentPrivacy: { bind: setStudentPrivacy, active: studentPrivacyActive, invalidate: invalidateStudentPrivacy,
             unavailable: content => setStudentPrivacy(content, null) },
@@ -402,7 +402,7 @@
     const financeReviewStudio = window.createWorkspaceFinanceReviews({ node, request, task, table, badge, money, recordSummary, actionMenu,
         buildForm, formData, openDrawer, account: (id, back, label) => operations.openAccount(id, back, label) });
     const hiatusStudio = window.createWorkspaceHiatus({ refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money, node, request, task, table, badge, buildForm, formData, openDrawer, financeReviews: () => financeReviewStudio, flow: operations.flow, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
-    const transferAwardStudio = window.createWorkspaceTransferAwards({ internalTransfers: () => internalTransfers, openStudent: id => openRecord('students', { id }), historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, can, node, request, task, table, recordSummary, actionMenu, buildForm, formData, openDrawer, back: id => transferStudio.record('equivalencies', id) });
+    const transferAwardStudio = window.createWorkspaceTransferAwards({ recoveryLabels: config.transfer_recovery_labels, internalTransfers: () => internalTransfers, openStudent: id => openRecord('students', { id }), historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, can, node, request, task, table, recordSummary, actionMenu, buildForm, formData, openDrawer, back: id => transferStudio.record('equivalencies', id) });
     const prerequisitePermissions = window.createWorkspacePrerequisitePermissions({ node, request, task, can, openDrawer });
     const contentAudience = window.createCampusContentAudience({ node, request, task, labels: config.campus_audience_labels });
     const contentPublication = window.createCampusContentPublication({ audience: contentAudience, audienceLabels: config.campus_audience_labels, node, request, task, openDrawer, recordSummary, badge,

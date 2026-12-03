@@ -78,6 +78,9 @@ final class EarnedCeuTranscriptTest extends TestCase
             ),
             $s->graduationReader(),
             $s->feeClearance(),
+            new \Domain\Transcript\Service\TranscriptGpaService(new \Domain\Gradebook\Service\RetainedGradingReader(
+                \EventStoreFixture::history($s->connection->queryBuilder())
+            )),
         );
         $f->confirm($f->review());
         $unofficial = new \Domain\Transfer\Service\TransferService(

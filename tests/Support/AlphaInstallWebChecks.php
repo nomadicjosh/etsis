@@ -37,6 +37,54 @@ $request = static function (
 };
 $password = bin2hex(random_bytes(32));
 $sql = $app->make(\Infrastructure\Persistence\SqlRecords::class);
+if (($argv[2] ?? '') === 'create-first') {
+    $app->configContainer->setConfigKey('registration', ['enabled' => false]);
+    $command = $app->make(\Application\Console\Commands\BootstrapAccessCommand::class);
+    new \Symfony\Component\Console\Application()->add($command);
+    $tester = new \Symfony\Component\Console\Tester\CommandTester($command);
+    $email = 'first.administrator@example.invalid';
+    $tester->setInputs(['Fictional', 'Administrator', $email, $password, $password, 'yes']);
+    if ($tester->execute(['--create' => true]) !== 0) {
+        throw new RuntimeException('Fresh console administrator creation failed.');
+    }
+    $users = $sql->rows('users', limit: 2);
+    $people = $sql->rows('sis_persons', limit: 2);
+    $access = $app->make(\Domain\Access\Repository\AccessRepository::class);
+    if (
+        count($users) !== 1 || count($people) !== 1
+        || $people[0]['owner_user_id'] !== $users[0]['user_id']
+        || !$access->isSuper($users[0]['user_id'])
+        || $sql->rows('sis_applications', limit: 1) !== []
+        || $sql->rows('sis_account_setup', limit: 1) !== []
+        || str_contains($tester->getDisplay(), $email) || str_contains($tester->getDisplay(), $password)
+    ) {
+        throw new RuntimeException('Fresh console creation lost canonical identity, role or private input protection.');
+    }
+    $login = $app->router->match($request('/auth/', 'POST', ['email' => $email, 'password' => $password]));
+    $cookie = null;
+    foreach ($login->getHeader('Set-Cookie') as $header) {
+        $value = \Qubus\Http\Cookies\SetCookieCollection::fromSetCookieString($header);
+        if ($value->getName() === 'USERSESSID') {
+            $cookie = $value->getValue();
+        }
+    }
+    if ($login->getStatusCode() !== 302 || $cookie === null) {
+        throw new RuntimeException('The console-created administrator could not sign in by email.');
+    }
+    $admin = $app->router->match($request('/admin/')->withCookieParams(['USERSESSID' => $cookie]));
+    if ($admin->getStatusCode() !== 200 || !str_contains($admin->getHeaderLine('Cache-Control'), 'no-store')) {
+        throw new RuntimeException('The console-created administrator could not open the private workspace.');
+    }
+    $before = array_map($sql->rows(...), ['users', 'sis_persons', 'sis_history_events', 'sis_access_user_roles']);
+    $tester->setInputs(['Another', 'Administrator', 'second@example.invalid', $password, $password, 'yes']);
+    if (
+        $tester->execute(['--create' => true]) !== 1
+        || $before !== array_map($sql->rows(...), ['users', 'sis_persons', 'sis_history_events', 'sis_access_user_roles'])
+    ) {
+        throw new RuntimeException('A later first-administrator creation changed the installed identity or role.');
+    }
+    return;
+}
 $missingCsrf = $app->router->match(
     $request('/create/', 'POST', ['email' => 'rejected@example.invalid'])
         ->withoutHeader('X-CSRF-Token'),

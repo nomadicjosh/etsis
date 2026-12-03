@@ -215,7 +215,8 @@ final class TranscriptAcademicHistoryTest extends TestCase
         );
         $review = $service->review($request);
         self::assertSame("A", $review["snapshot"]["credits"][0]["grade_code"]);
-        self::assertSame(4000, $review["snapshot"]["totals"]["gpa_milli"]);
+        self::assertNull($review['snapshot']['totals']['gpa_milli']);
+        self::assertSame(1, $review['snapshot']['gpa_review']['unknown_records']);
         self::assertFalse($service->view($request, $document)["academic_changed"]);
     }
 
@@ -289,7 +290,8 @@ final class TranscriptAcademicHistoryTest extends TestCase
         self::assertTrue($row["term_label_retained"]);
         self::assertSame("TR", $row["grade_code"]);
         self::assertSame(6000, $snapshot["totals"]["completed_milli"]);
-        self::assertSame(4000, $snapshot["totals"]["gpa_milli"]);
+        self::assertNull($snapshot['totals']['gpa_milli']);
+        self::assertSame(1, $snapshot['gpa_review']['unknown_records']);
     }
     public function testOlderUngradedObservationsAreLabelledWithoutInventingHistoricalEvents(): void
     {

@@ -1,7 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const AxeBuilder = require("@axe-core/playwright").default;
 const id = (n) => String(n).padStart(26, "0");
-async function fixture(page, mode = "retry", quantity = null, ceus = null) {
+async function fixture(page, mode = "retry", quantity = null, ceus = null, offering = null) {
     const calls = [],
         errors = [];
     let restored = false,
@@ -65,6 +65,7 @@ async function fixture(page, mode = "retry", quantity = null, ceus = null) {
                             ? [
                                   {
                                       action: "reinstated",
+                                      offering_changes: offering || [],
                                       section_sequence: 3,
                                       effective_at: "2026-08-21T17:00:00Z",
                                       recorded_at: "2026-08-21T17:00:00Z",
@@ -90,6 +91,7 @@ async function fixture(page, mode = "retry", quantity = null, ceus = null) {
                 financial_effect: "preserve_existing_postings",
                 ...(quantity ? {registered_credit_restoration: quantity} : {}),
                 ...(ceus ? {ceu_preservation: ceus} : {}),
+                ...(offering ? {offering_changes: offering} : {}),
                 section: {
                     code: "HIST.101.A",
                     section_version_id: null,
@@ -135,6 +137,9 @@ async function fixture(page, mode = "retry", quantity = null, ceus = null) {
             if (mode === "denied") {
                 status = 403;
                 result = { error: "Access changed." };
+            } else if (mode === 'stale' && confirms === 1) {
+                status = 409;
+                result = { error: 'The current section settings changed. Review reinstatement again.' };
             } else if (mode === "retry" && confirms === 1) {
                 status = 503;
                 result = { error: "Fictional interrupted response. Retry the same confirmation." };
@@ -172,6 +177,65 @@ async function review(page) {
         page.getByRole("button", { name: "Confirm reinstatement", exact: true }),
     ).toBeVisible();
 }
+
+test('reinstatement compares operational changes and retains the reviewed comparison in history', async ({ page }) => {
+    const changes = [
+        { field: 'publication', previous: 1, current: 2 },
+        { field: 'capacity', previous: 1, current: 3 },
+        { field: 'web_registration', previous: true, current: false },
+        { field: 'fee_minor', previous: 5000, current: 7500, currency: 'USD' },
+        { field: 'faculty_user_id' },
+    ];
+    const f = await fixture(page, 'accept', null, null, changes);
+    await review(page);
+    const comparison = page.getByRole('region', { name: 'Reviewed section changes', exact: true });
+    await expect(comparison).toContainText('Seat capacity');
+    await expect(comparison).toContainText('Offering publication');
+    await expect(comparison).toContainText('At registration: 1. At this review: 3.');
+    await expect(comparison).toContainText('At registration: Enabled. At this review: Disabled.');
+    await expect(comparison).toContainText('At registration: $50.00. At this review: $75.00.');
+    await expect(comparison).toContainText('The original assignment remains recorded.');
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(result.violations.map(v => v.id)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole('button', { name: 'Confirm reinstatement', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'View registration history', exact: true }).click();
+    await expect(comparison).toContainText('Recorded 2026-08-21T17:00:00Z');
+    await expect(comparison).toContainText('$75.00');
+    expect(f.calls.filter(c => c.path.endsWith('/reinstatement/confirm/'))).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    await comparison.scrollIntoViewIfNeeded();
+    expect(await comparison.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: '/tmp/etsis-reinstatement-offering-mobile.png', fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.addStyleTag({ content: 'html { font-size: 100% !important; }' });
+    await comparison.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: '/tmp/etsis-reinstatement-offering-desktop.png', fullPage: true });
+});
+
+test('changed operational settings require a refreshed comparison while retaining the reason', async ({ page }) => {
+    const changes = [{ field: 'capacity', previous: 1, current: 3 }];
+    const f = await fixture(page, 'stale', null, null, changes);
+    await review(page);
+    await page.getByRole('button', { name: 'Confirm reinstatement', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('The current section settings changed.');
+    changes[0].current = 4;
+    await page.getByRole('button', { name: 'Refresh reinstatement review', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Reviewed section changes', exact: true }))
+        .toContainText('At registration: 1. At this review: 4.');
+    await page.getByRole('button', { name: 'Confirm reinstatement', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Enrollment reinstated.');
+    const confirms = f.calls.filter(c => c.path.endsWith('/reinstatement/confirm/'));
+    expect(confirms).toHaveLength(2);
+    expect(confirms[0].data.reason).toBe(confirms[1].data.reason);
+    expect(confirms[0].data.operation_id).not.toBe(confirms[1].data.operation_id);
+    expect(confirms[0].data.review_token).not.toBe(confirms[1].data.review_token);
+    expect(f.errors).toEqual([]);
+});
 
 for (const milli of [1250, 0, null]) {
     test(`reinstatement explicitly preserves independent CEUs ${milli} without posting another award`, async ({ page }) => {

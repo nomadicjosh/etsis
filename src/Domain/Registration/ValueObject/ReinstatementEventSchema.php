@@ -111,6 +111,7 @@ final class ReinstatementEventSchema
             "registration_window",
             "section_version_id",
             "auditing_policy",
+            'offering_review',
         ];
         if (
             array_diff($required, array_keys($value)) !== [] ||
@@ -122,6 +123,22 @@ final class ReinstatementEventSchema
         }
         $prerequisites = PrerequisiteDecision::fromRetained($value["prerequisite_evidence"]);
         $schedule = new RegistrationScheduleDecision($value["schedule_evidence"]);
+        if (array_key_exists('offering_review', $value)) {
+            if (!is_array($value['offering_review'])) {
+                throw new InvalidArgumentException(\Codefy\Framework\Helpers\trans(
+                    'Retain complete reinstatement offering review.'
+                ));
+            }
+            $offering = new ReinstatementOfferingReview($value['offering_review']);
+            if (
+                $offering->facts['current']['capacity'] !== $payload['seat']['capacity']
+                || $offering->currentPublication() !== ($value['section_version_id'] ?? null)
+            ) {
+                throw new InvalidArgumentException(\Codefy\Framework\Helpers\trans(
+                    'Retain the reviewed current seat capacity.'
+                ));
+            }
+        }
         if (
             $schedule->blocked() ||
             $prerequisites->required !== $payload["eligibility"]["required_course_ids"] ||

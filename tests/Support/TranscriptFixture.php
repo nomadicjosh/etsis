@@ -19,9 +19,9 @@ final class TranscriptFixture
     public SisFixture $sis;
     public SqlTranscriptRepository $repository;
 
-    public function __construct()
+    public function __construct(?CampusFixture $campus = null)
     {
-        $this->campus = new CampusFixture();
+        $this->campus = $campus ?? new CampusFixture();
         $this->sis = $this->campus->sis;
         $this->repository = new SqlTranscriptRepository($this->sis->sql);
     }
@@ -97,6 +97,9 @@ final class TranscriptFixture
             ),
             $f->graduationReader(),
             $f->feeClearance(),
+            new \Domain\Transcript\Service\TranscriptGpaService(new \Domain\Gradebook\Service\RetainedGradingReader(
+                EventStoreFixture::history($f->connection->queryBuilder())
+            )),
         );
     }
 }

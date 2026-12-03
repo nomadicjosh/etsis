@@ -10,8 +10,9 @@ async function accessible(page) {
     ).toEqual([]);
 }
 
-for (const [academicCheck, dates] of [["verified", true], ["history_gaps", true], ["unavailable", true], ["verified", false]])
-    test(`transcript fulfillment retains documents with ${academicCheck} current history and ${dates ? "dated" : "label-only"} standing`, async ({
+for (const [academicCheck, dates, gpaMode] of [["verified", true], ["history_gaps", true], ["unavailable", true], ["verified", false],
+    ['verified', true, 'mixed'], ['verified', true, 'unknown'], ['verified', true, 'no_eligible']])
+    test(`transcript fulfillment retains documents with ${academicCheck} current history and ${dates ? "dated" : "label-only"} standing${gpaMode ? ` and ${gpaMode} GPA contexts` : ''}`, async ({
         page,
     }) => {
         const request = id(1),
@@ -60,6 +61,26 @@ for (const [academicCheck, dates] of [["verified", true], ["history_gaps", true]
             prepared_version: 1,
             pdf_hash: "a".repeat(64),
         };
+        if (gpaMode) {
+            snapshot.totals.gpa_milli = null;
+            snapshot.credits[0].counts_gpa = gpaMode !== 'no_eligible';
+            snapshot.credits[0].gpa_context = gpaMode === 'no_eligible' ? null : 1;
+            const groups = gpaMode === 'no_eligible' ? [] : [{ number: 1, gpa_credits_milli: 3000,
+                quality_points_milli: 12000, gpa_milli: 4000, publications: [] }];
+            if (gpaMode !== 'no_eligible') {
+                snapshot.credits.push({ ...snapshot.credits[0], course_code: 'HIST.101', course_title: 'Fictional history',
+                    gpa_context: gpaMode === 'mixed' ? 2 : null });
+                snapshot.totals.attempted_milli = snapshot.totals.completed_milli = 6000;
+            }
+            if (gpaMode === 'mixed') groups.push({ number: 2, gpa_credits_milli: 3000,
+                quality_points_milli: 15000, gpa_milli: 5000, publications: [] });
+            if (gpaMode === 'no_eligible') {
+                snapshot.credits[0].grade_code = null;
+                snapshot.credits[0].completed_milli = snapshot.totals.completed_milli = 0;
+            }
+            snapshot.gpa_review = { status: gpaMode === 'no_eligible' ? 'not_applicable' : 'undetermined',
+                groups, unknown_records: gpaMode === 'unknown' ? 1 : 0, value_milli: null };
+        }
         page.on("pageerror", (error) => errors.push(error.message));
         const handler = async (route) => {
             const path = new URL(route.request().url()).pathname,
@@ -149,7 +170,26 @@ for (const [academicCheck, dates] of [["verified", true], ["history_gaps", true]
         await page.locator("#directory-results tbody button").first().click();
         await page.getByRole("button", { name: "Review preparation", exact: true }).click();
         await expect(page.getByRole("button", { name: "Prepare transcript", exact: true })).toBeDisabled();
-        await expect(page.getByText("GPA", { exact: true }).locator("..").locator("dd")).toHaveText("4.000");
+        expect(await page.locator('#drawer-body').evaluate(node =>
+            [...node.childNodes].filter(child => child.nodeType === Node.TEXT_NODE)
+                .map(child => child.textContent.trim()).filter(Boolean))).not.toContain('null');
+        await expect(page.locator('.transcript-totals').getByText("GPA", { exact: true }).locator("..").locator("dd"))
+            .toHaveText(gpaMode === 'no_eligible' ? 'Not applicable' : gpaMode ? 'Undetermined' : '4.000');
+        if (gpaMode) {
+            const context = page.getByRole('region', { name: 'GPA calculation context', exact: true });
+            await expect(context).toContainText('all posted GPA-eligible attempts');
+            if (gpaMode === 'mixed') {
+                await expect(context).toContainText('4.000');
+                await expect(context).toContainText('5.000');
+                await expect(context).not.toContainText('4.500');
+            }
+            if (gpaMode === 'unknown') await expect(context).toContainText('no retained grading policy');
+            if (gpaMode === 'no_eligible') await expect(context).toContainText('No posted GPA-eligible credits');
+            if (gpaMode === 'mixed') {
+                await context.scrollIntoViewIfNeeded();
+                await page.screenshot({ path: '/tmp/etsis-transcript-gpa-desktop.png', fullPage: true });
+            }
+        }
         await expect(page.getByRole("region", { name: "Transcript academic standing", exact: true })).toContainText("Retained <b>Standing</b>");
         if (!dates) {
             await expect(page.getByRole('region', { name: 'Transcript academic standing', exact: true })).not.toContainText('2026-08-01');
@@ -158,8 +198,15 @@ for (const [academicCheck, dates] of [["verified", true], ["history_gaps", true]
         await expect(page.locator("#drawer-body b")).toHaveCount(0);
         await expect(page.locator("#drawer-body script")).toHaveCount(0);
         expect(calls.some((call) => call.path.endsWith("/prepare/"))).toBe(false);
-        await page.setViewportSize({ width: 375, height: 812 });
+        await page.setViewportSize({ width: gpaMode ? 320 : 375, height: 812 });
+        if (gpaMode) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
         await accessible(page);
+        if (gpaMode) expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        if (gpaMode === 'mixed') {
+            const context = page.getByRole('region', { name: 'GPA calculation context', exact: true });
+            await context.scrollIntoViewIfNeeded();
+            await page.screenshot({ path: '/tmp/etsis-transcript-gpa-mobile.png', fullPage: true });
+        }
         await page
             .getByLabel("I reviewed the academic record and institutional release requirements")
             .check();
@@ -172,7 +219,7 @@ for (const [academicCheck, dates] of [["verified", true], ["history_gaps", true]
         expect((await downloaded).suggestedFilename()).toBe(`transcript-${document}.pdf`);
         expect(status).toBe("ready");
         expect(calls.some((call) => call.path.endsWith("/deliver/"))).toBe(false);
-        await page.locator("#drawer-body summary").filter({ hasText: "Dates & history" }).click();
+        await page.locator("#drawer-body summary").filter({ hasText: "Dates & history" }).first().click();
         await expect(page.locator("#drawer-body")).toContainText("2026-05-12");
         await expect(page.locator("#drawer-body")).toContainText("Closed at preparation");
         await expect(page.locator("#drawer-body")).toContainText("Retained cohort publication");
