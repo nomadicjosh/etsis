@@ -38,6 +38,10 @@ After its mandatory audit, a new award rechecks the exact protected decision/ver
 
 No event format, migration or earlier fact is rewritten. Institution-selected transcript repeat/transfer/career policies, native concurrency/recovery and independent institutional/security/accessibility acceptance remain open.
 
+## Directory privacy during posted-award tasks
+
+**Review award**, correction and source-definition editors, confirmations, saved academic receipts and history readers now resolve the actual award/student before selecting the current [student directory-privacy notice](student-directory-privacy.md#privacy-during-posted-transfer-work). Missing, denied or mismatched context clears private controls; closed or superseded replies cannot restore them. The notice refreshes through task changes while uncertain academic confirmations keep their original proof. These are authorized current reads, with no new grant, event, schema or academic/financial effect. Initial award entry remains a separate recipient-context coverage task.
+
 ## Select the receiving program
 
 Choose the student, then **Receiving program pursuit**. The form loads one verified private page of up to 50 program pursuits under the existing student-read duty, shows active choices with program and entry-term labels and marks the primary program. **Load more receiving programs** continues when available, including when the current page contains only closed pursuits. A new student clears earlier choices; late pages for a previous student cannot replace the current selection. No academic-work attribution permission is needed to create the award.

@@ -14,7 +14,7 @@ const receiving = { student_id: student, assignment_id: assignment, program_id: 
 async function fixture(page, { stale = false } = {}) {
     const state = { calls: [], errors: [], granted: false, voided: false, units: 3000, grade: 'TR', stale };
     const grades = [{ code: 'TR', counts_gpa: false }, { code: 'A', counts_gpa: true }];
-    const record = () => ({ id: award, source, completed_on: source.completed_on, term_code: 'REC.26', course_version_id: publication,
+    const record = () => ({ id: award, student_id: student, source, completed_on: source.completed_on, term_code: 'REC.26', course_version_id: publication,
         effective_on_default: '2026-08-10', academic_on: null, retained_credits_milli: state.units, retained_grade_code: state.grade, grades, credit: { id: id(8), course_id: course, course_code: 'REC.301',
             course_title: 'Receiving seminar', completed_milli: state.voided ? 0 : state.units, attempted_milli: state.voided ? 0 : state.units,
             grade_code: state.voided ? null : state.grade, term_id: term, status: state.voided ? 'V' : 'A', version: 0 } });

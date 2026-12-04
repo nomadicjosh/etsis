@@ -407,7 +407,10 @@
     const financeReviewStudio = window.createWorkspaceFinanceReviews({ node, request, task, table, badge, money, recordSummary, actionMenu,
         buildForm, formData, openDrawer, account: (id, back, label) => operations.openAccount(id, back, label) });
     const hiatusStudio = window.createWorkspaceHiatus({ refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money, node, request, task, table, badge, buildForm, formData, openDrawer, financeReviews: () => financeReviewStudio, flow: operations.flow, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
-    const transferAwardStudio = window.createWorkspaceTransferAwards({ recoveryLabels: config.transfer_recovery_labels, internalTransfers: () => internalTransfers, openStudent: id => openRecord('students', { id }), historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, can, node, request, task, table, recordSummary, actionMenu, buildForm, formData, openDrawer, back: id => transferStudio.record('equivalencies', id) });
+    const transferAwardStudio = window.createWorkspaceTransferAwards({ recoveryLabels: config.transfer_recovery_labels,
+        privacyLabels: config.directory_privacy_labels,
+        studentPrivacy: { bind: setStudentPrivacy, active: studentPrivacyActive, invalidate: invalidateStudentPrivacy },
+        internalTransfers: () => internalTransfers, openStudent: id => openRecord('students', { id }), historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, can, node, request, task, table, recordSummary, actionMenu, buildForm, formData, openDrawer, back: id => transferStudio.record('equivalencies', id) });
     const prerequisitePermissions = window.createWorkspacePrerequisitePermissions({ node, request, task, can, openDrawer });
     const contentAudience = window.createCampusContentAudience({ node, request, task, labels: config.campus_audience_labels });
     const contentPublication = window.createCampusContentPublication({ audience: contentAudience, audienceLabels: config.campus_audience_labels, node, request, task, openDrawer, recordSummary, badge,

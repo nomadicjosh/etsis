@@ -16,7 +16,10 @@ async function fixture() {
         reviewedDates,
         reviewedCourse;
     const sent = [];
+    const student = '01K00000000000000000000041', award = '01K00000000000000000000042';
     const value = {
+        id: award,
+        student_id: student,
         given_name: "Fictional",
         family_name: "Student",
         institutional_id: "TEST100",
@@ -42,6 +45,15 @@ async function fixture() {
         return (body = node("div"));
     };
     const ui = {
+        recoveryLabels: { check: 'Check saved correction', current: 'Review current award',
+            changed: 'The transfer award or review changed.', uncertain: 'The result is uncertain.',
+            saving: 'Saving…', denied: 'Private review details have been cleared.', retry: 'Retry original confirmation',
+            loading: 'Refreshing…', refresh_failed: 'Try revising again.', read_failed: 'Retry the original confirmation.',
+            reference: 'Original confirmation reference', state_changed: 'Review current award' },
+        privacyLabels: { unavailable: 'Privacy status is unavailable' },
+        studentPrivacy: { active: content => content === body && content.isConnected,
+            bind: (content, id) => content === body && id === student,
+            invalidate: content => { content.isConnected = false; } },
         node,
         openDrawer,
         table: (headers, rows) => node("table", {}, rows.flat().join(" ")),
@@ -193,16 +205,16 @@ async function fixture() {
                 throw error;
             }
             if (path.endsWith("/confirm/") || path.includes("/changes/"))
-                return { operation_id: "operation-" + reviews, action: "amend", version: 1 };
+                return { operation_id: "operation-" + reviews, award_id: award, action: "amend", version: 1 };
             return value;
         },
     };
     const component = window.createWorkspaceTransferAwards(ui);
-    await component.record("student", "award");
+    await component.record(student, award);
     const click = async (label) => {
         const button = walk(body).find((e) => e.tag === "button" && e.textContent === label);
         assert.ok(button, label);
-        button.attributes.onclick({ currentTarget: button });
+        await button.attributes.onclick({ currentTarget: button });
         await pending;
     };
     const submit = () => {
@@ -263,7 +275,7 @@ test("expiry permits a fresh review with preserved values and a new operation", 
     await f.edit();
     await f.submit();
     f.fail(409);
-    await assert.rejects(f.click("Confirm academic correction"), /Fictional/);
+    await f.click("Confirm academic correction");
     const change = walk(f.body()).find((e) => e.tag === "button" && e.textContent === "Change correction");
     assert.equal(change.disabled, false);
     await f.click("Change correction");
@@ -283,8 +295,9 @@ test("an interrupted confirmation retries the same proof and operation", async (
     await f.edit();
     await f.submit();
     f.fail(0);
-    await assert.rejects(f.click("Confirm academic correction"), /Fictional/);
     await f.click("Confirm academic correction");
+    assert.match(f.body().textContent, /result is uncertain/);
+    await f.click("Retry original confirmation");
     const requests = f.sent.filter((r) => r.path.endsWith("/confirm/"));
     assert.deepEqual(requests[0].data, requests[1].data);
 });
@@ -293,7 +306,7 @@ test("an interrupted request can check its saved receipt without resubmitting", 
     await f.edit();
     await f.submit();
     f.fail(0);
-    await assert.rejects(f.click("Confirm academic correction"), /Fictional/);
+    await f.click("Confirm academic correction");
     await f.click("Check saved correction");
     assert.equal(f.sent.filter((r) => r.path.endsWith("/confirm/")).length, 1);
     assert.ok(f.sent.some((r) => r.path.endsWith("/changes/operation-1/")));
@@ -339,8 +352,9 @@ test("academic dates share one review, retain edited values and apply completion
     await f.submit();
     assert.equal(f.sent.filter((r) => r.path.endsWith("/source-period/review/")).at(-1).data.version, 2);
     f.fail(0);
-    await assert.rejects(f.click("Confirm details"), /Fictional/);
     await f.click("Confirm details");
+    assert.match(f.body().textContent, /result is uncertain/);
+    await f.click("Retry original confirmation");
     const commands = f.sent.filter((r) => r.path.endsWith("/source-period/commit/"));
     assert.equal(commands.length, 2);
     assert.deepEqual(commands[0].data, commands[1].data);
@@ -416,8 +430,9 @@ test("receiving-course search reuses the editor and preserves reasons while requ
     await f.click("Refresh award");
     await f.submit();
     f.fail(0);
-    await assert.rejects(f.click("Confirm course acceptance"), /Fictional/);
     await f.click("Confirm course acceptance");
+    assert.match(f.body().textContent, /result is uncertain/);
+    await f.click("Retry original confirmation");
     assert.equal(f.value.credit.course_id, "course-target");
     assert.equal(f.value.credit.completed_milli, 3000);
     const commits = f.sent.filter((r) => r.path.endsWith("/accepted-course/commit/"));

@@ -12,6 +12,13 @@ test('a registrar transfers credit to a secondary pursuit and the owner reads cu
     });
     const ids = await start(page, '?transfer=1');
     await page.clock.setFixedTime(new Date('2027-08-10T17:00:00Z'));
+    await page.goto('/portal/student/profile/');
+    const directoryChoice = page.getByRole('region', { name: 'Your directory-information choice', exact: true });
+    await directoryChoice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await directoryChoice.getByRole('checkbox').check();
+    await directoryChoice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(directoryChoice).toContainText('Your online directory-information restriction is recorded.');
+    const privacy = page.getByRole('region', { name: 'Student directory privacy', exact: true });
     const before = await facts(page);
     const owner = await (await page.request.get('/portal/api/me/')).json();
     expect(before).toMatchObject({ student_credits: 0, balance_minor: null });
@@ -53,6 +60,9 @@ test('a registrar transfers credit to a secondary pursuit and the owner reads cu
         student_credits: 1, enrollment_id: null, balance_minor: null, financial_digest: before.financial_digest });
     await page.getByRole('button', { name: 'Retry original confirmation', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Review award', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Review award', exact: true }).click();
+    await expect(privacy).toContainText('Fictional Browser Student');
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
     expect(await facts(page)).toEqual(awarded);
     const listing = await post(page, `/sis/ui/transfer/equivalencies/${ids.equivalency}/awards/`, {}, staff);
     expect(listing.status()).toBe(200);
@@ -100,16 +110,22 @@ test('a registrar transfers credit to a secondary pursuit and the owner reads cu
     await page.getByRole('button', { name: 'Review equivalency', exact: true }).click();
     await page.getByRole('button', { name: 'Review award', exact: true }).click();
     await page.getByRole('button', { name: 'Correct credits or grade', exact: true }).click();
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
     await page.getByLabel('Credits awarded', { exact: false }).fill('3');
     await page.getByLabel('Awarded grade code', { exact: false }).fill('A');
     const reason = 'Fictional private transfer correction for connected qualification.';
     await page.getByLabel('Registrar reason', { exact: false }).fill(reason);
     await page.getByRole('textbox', { name: 'Effective date', exact: true }).fill('2027-08-10');
     await page.getByRole('button', { name: 'Review proposed correction', exact: true }).click();
+    await expect(privacy).toContainText('Fictional Browser Student');
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
     expect((await new AxeBuilder({ page }).include('#record-drawer')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     await page.getByRole('button', { name: 'Confirm academic correction', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Saved correction');
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
+    await page.getByRole('button', { name: 'Correction history', exact: true }).click();
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
     const corrected = await facts(page);
     expect(corrected).toMatchObject({ student_credits: 1, enrollment_id: null,
         balance_minor: null, financial_digest: before.financial_digest });
