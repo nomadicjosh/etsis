@@ -27,6 +27,11 @@ async function setup(page, portal = false) {
         }
         if (ref) {
             if (detailsDenied) return route.fulfill({ status: 403, json: { error: 'Denied' } });
+            if (kind === 'graduation') return route.fulfill({ json: {
+                notice_id: ref, version: 1, status: 'confer', program_code: 'ARTS', program_title: 'Fictional arts',
+                credential: { proposal: { title: 'Fictional <b>Graduate</b>', awarded_on: '2026-11-26', honors: 'With distinction' },
+                    program: { code: 'ARTS', title: 'Fictional retained arts' } }, eligibility: null,
+            } });
             return route.fulfill({ json: { course_code: 'HIST.101', course_title: 'Fictional <b>History</b>',
                 grade: 'B', term_code: 'FALL26', status: 'A', completed_milli: 3000, private_reason: 'Never display staff evidence' } });
         }
@@ -75,6 +80,65 @@ for (const portal of [false, true]) test(`${portal ? 'portal' : 'workspace'} has
     expect(scan.violations.map(item => item.id)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    expect(f.errors).toEqual([]);
+});
+
+for (const portal of [false, true]) test(`${portal ? 'portal' : 'workspace'} graduation notice opens its private award and returns after deletion`, async ({ page }) => {
+    const f = await setup(page, portal);
+    f.rows.set('graduation', [{ ...notice(1, 'confer'), program_code: 'ARTS', program_title: 'Fictional arts' }]);
+    await f.open();
+    await page.getByRole('button', { name: 'View graduation decision', exact: true }).click();
+    const dialog = page.locator('.workspace-notification-dialog');
+    await expect(dialog.getByRole('heading', { name: 'Credential conferred', exact: true })).toBeFocused();
+    await expect(dialog).toContainText('Fictional <b>Graduate</b>');
+    await expect(dialog).toContainText('With distinction');
+    await expect(dialog.locator('b')).toHaveCount(0);
+    await expect(dialog.getByRole('link', { name: 'Open graduation history', exact: true })).toHaveAttribute('href', '/portal/student/progress/');
+    await page.setViewportSize({ width: 320, height: 900 });
+    const scan = await new AxeBuilder({ page }).include('.workspace-notification-dialog')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(scan.violations).toEqual([]);
+    await dialog.getByRole('button', { name: 'Delete notification', exact: true }).click();
+    await expect(dialog.getByText('You have no notifications.', { exact: true })).toBeVisible();
+    expect(f.posts.map(post => [post.kind, post.action])).toEqual([['graduation', 'read'], ['graduation', 'delete']]);
+    expect(f.errors).toEqual([]);
+});
+
+test('denied graduation detail clears the private list and reopens only currently authorized sources', async ({ page }) => {
+    const f = await setup(page, true);
+    f.rows.set('graduation', [{ ...notice(1, 'confer'), program_code: 'PRIVATE', program_title: 'Fictional private program' }]);
+    await f.open();
+    f.denyDetails();
+    await page.getByRole('button', { name: 'View graduation decision', exact: true }).click();
+    const dialog = page.locator('.workspace-notification-dialog');
+    await expect(dialog.getByRole('alert')).toBeFocused();
+    await expect(dialog).not.toContainText('Fictional private program');
+    await expect(dialog.getByRole('button', { name: 'View graduation decision', exact: true })).toHaveCount(0);
+    expect(f.posts).toEqual([]);
+    expect(f.errors).toEqual([]);
+});
+
+test('a detached graduation reply cannot acknowledge or restore its private credential', async ({ page }) => {
+    const f = await setup(page, true);
+    f.rows.set('graduation', [notice(1, 'confer')]);
+    let release, arrive;
+    const gate = new Promise(resolve => { release = resolve; });
+    const requested = new Promise(resolve => { arrive = resolve; });
+    await page.route(`**/portal/api/graduation-updates/${id(1)}/`, async route => {
+        arrive(); await gate;
+        await route.fulfill({ json: { notice_id: id(1), version: 1, status: 'confer',
+            program_code: 'PRIVATE', program_title: 'Late private credential', credential: null, eligibility: null } });
+    });
+    await f.open();
+    await page.getByRole('button', { name: 'View graduation decision', exact: true }).click();
+    await requested;
+    await page.getByRole('button', { name: 'Back to notifications', exact: true }).click();
+    const settled = page.waitForResponse(response => new URL(response.url()).pathname === `/portal/api/graduation-updates/${id(1)}/`);
+    release(); await settled;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.getByRole('list', { name: 'Your notifications', exact: true })).toBeVisible();
+    await expect(page.getByText('Late private credential', { exact: false })).toHaveCount(0);
+    expect(f.posts).toEqual([]);
     expect(f.errors).toEqual([]);
 });
 

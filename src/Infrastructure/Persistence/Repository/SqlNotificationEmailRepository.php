@@ -105,6 +105,7 @@ final readonly class SqlNotificationEmailRepository implements NotificationEmail
             'advising' => (new SqlAdvisingUpdatesRepository($this->sql))->owned($owner, $person, $notice),
             'grades' => (new SqlAcademicUpdatesRepository($this->sql))->owned($owner, $person, $notice),
             'standing' => (new SqlStandingUpdatesRepository($this->sql))->owned($owner, $person, $notice),
+            'graduation' => (new SqlGraduationUpdatesRepository($this->sql))->owned($owner, $person, $notice),
             'transcript' => (new SqlTranscriptUpdatesRepository($this->sql))->owned($owner, $person, $notice),
             default => null,
         };

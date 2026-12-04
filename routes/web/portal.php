@@ -109,6 +109,15 @@ return static function (Psr7Router $router): void {
     $router->post('/portal/api/website-forms/{page}/{form}/submit/', [$websiteForms, 'submit'])
         ->name('portal.website-forms.submit');
 
+    $graduationUpdates = \Application\Http\Controller\GraduationUpdatesController::class;
+    $router->get('/portal/api/graduation-updates/', [$graduationUpdates, 'page'])->name('portal.graduation-updates');
+    $router->get('/portal/api/graduation-updates/{id}/', [$graduationUpdates, 'detail'])
+        ->name('portal.graduation-updates.detail');
+    $router->post('/portal/api/graduation-updates/{id}/read/', [$graduationUpdates, 'read'])
+        ->name('portal.graduation-updates.read');
+    $router->post('/portal/api/graduation-updates/{id}/delete/', [$graduationUpdates, 'delete'])
+        ->name('portal.graduation-updates.delete');
+
     $standingUpdates = \Application\Http\Controller\StandingUpdatesController::class;
     $router->get('/portal/api/standing-updates/', [$standingUpdates, 'page'])->name('portal.standing-updates');
     $router->get('/portal/api/standing-updates/{id}/', [$standingUpdates, 'detail'])

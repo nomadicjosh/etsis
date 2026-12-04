@@ -6,7 +6,7 @@ There are no empty category drawers to expand. Staff see their own personal noti
 staff duties, department membership or an advising relationship do not open another person's bell.
 
 The list combines accepted admissions, course-registration, waitlist, advising, final-grade,
-standing, transcript and import updates, current registration openings, available campus announcements and recent action feedback.
+standing, graduation, transcript and import updates, current registration openings, available campus announcements and recent action feedback.
 Each source keeps its existing account and source checks. A type with no available notices adds
 no heading or empty panel. Notification preferences remain under the person's workspace drawer
 or the portal's **Personal information** screen.
@@ -18,7 +18,7 @@ verified current email; reading or deleting an eligible notice cancels pending d
 ## Read and return
 
 Use a notice's action to open its existing owner-authorized workflow. Academic, standing,
-transcript, advising and announcement readers stay inside the bell. **Back to notifications**
+transcript, graduation, advising and announcement readers stay inside the bell. **Back to notifications**
 returns to the same list page and focuses that notice's action. The Back control is also available
 while details load or need refreshing. Admissions and registration links lead to their existing
 portal pages. Opening a notice acknowledges only the displayed revision where applicable.
@@ -48,6 +48,12 @@ Recent action feedback is removed from page memory together with any remaining t
 There is no notification archive or trash. Earlier academic, financial and publication facts retain
 their own histories. Later genuine outcomes may create fresh notices; replay and accepted original
 retries do not recreate a deleted notice.
+
+## Graduation notices
+
+New accepted graduation eligibility reviews, conferrals, wording corrections and revocations create a private notice for the current canonical account owner. Each pursuit keeps only its latest notice, including after it closes. Staff permissions do not open another person's notice. **View graduation decision** reads a minimized outcome; **Open graduation history** leads to the original decisions and recorded evaluations in Degree progress. Protected staff reasons, clearance confirmations and raw academic inputs stay outside the bell.
+
+Reading or deleting the exact notice cancels its pending optional email. Deleting it leaves the credential and academic history unchanged, and retrying an original accepted command does not recreate it. A later genuine decision can create a fresh notice. Existing generic notification-email consent applies; there is no historical backfill or notification archive. See [graduation decision updates](graduation-and-credentials.md#private-decision-updates).
 
 ## Course-registration notices
 

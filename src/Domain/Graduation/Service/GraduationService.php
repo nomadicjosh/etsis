@@ -52,6 +52,7 @@ final readonly class GraduationService
         private Clock $clock,
         private \Domain\Person\Service\ProfileLedger $profiles,
         private \Domain\Person\Repository\PersonProfileRepository $people,
+        private GraduationNotifications $notifications,
     ) {
     }
 
@@ -59,6 +60,7 @@ final readonly class GraduationService
         EntityId $student,
         EntityId $pursuit,
         string $channel,
+        ?HistoryReadBudget $budget = null,
     ): array {
         $actor = $this->authorize($student, $pursuit, $channel);
         return $this->transactions->run(function () use (
@@ -66,9 +68,10 @@ final readonly class GraduationService
             $pursuit,
             $channel,
             $actor,
+            $budget,
         ): array {
             $this->students->lock($student);
-            $budget = new HistoryReadBudget();
+            $budget ??= new HistoryReadBudget();
             $personId = $this->admissions->student($student)->personId;
             $this->people->lock($personId);
             $person = $this->admissions->person($personId);
@@ -480,7 +483,15 @@ final readonly class GraduationService
             $root->accept($stored);
             $acceptedState = $root->state();
             $this->records->save($root, $state["version"]);
+            $notification = $this->notifications->record(
+                $this->admissions->student($student),
+                $this->students->assignment($pursuit),
+                $operation,
+                $root->playhead(),
+                $action,
+            );
             $check = [
+                "notification" => $notification,
                 "student" => $student,
                 "pursuit" => $pursuit,
                 "actor" => $actor,
@@ -733,6 +744,7 @@ final readonly class GraduationService
             ));
         }
         $this->authorize($student, $pursuit, $check["action"], $check["actor"]);
+        $this->notifications->verify($check["notification"]);
     }
 
     private function context(

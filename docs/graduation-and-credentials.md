@@ -92,6 +92,18 @@ The first command is read-only. Review its fixed outcome before deliberately usi
 
 Omit `--pursuit` to inspect one next stream. Resume only with the returned `next_after` using `--after=ULID`; do not combine both selectors. Each invocation handles one stream, defaults to 500 events and accepts `--events=1..2000`, with shared four-MiB/five-second checked replay bounds. An exhausted allowance or changed source refuses promotion. Output contains fixed status, a routing reference, position and continuation only, never credential wording or evidence. Use an explicit suitable memory cap and outer process deadline on the deployment server. The migration creates an empty reconstructible index without historical conversion or grants; reconcile genuine earlier streams deliberately before using this reporting source.
 
+## Private decision updates
+
+Each new accepted eligibility, conferral, wording correction or revocation produces a private notice for the canonical person's current linked account. The account bell includes the latest notice for each pursuit, including closed pursuits, with the program label and decision date. Reviews alone, projection replay and original accepted retries create no notice. A later decision replaces that pursuit's earlier notice; it does not replace notices for another pursuit.
+
+**View graduation decision** opens a minimized, owner-authorized reader. It shows the recorded eligibility outcome or current credential title, honors and award date, without staff reasons, clearance attestations or academic inputs. **Open graduation history** leads to Degree progress for the separate original decisions and retained evaluations. A stale or denied notice cannot reveal a different decision, and closing or leaving a reader prevents a delayed reply from acknowledging or restoring private content.
+
+Reading acknowledges the exact notice revision. **Delete notification** physically removes the personal notice and cancels pending email work; it does not revoke an award, reopen a pursuit or change its protected history. A deleted notice stays deleted when an original accepted command is retried. New genuine graduation decisions can create later notices.
+
+The existing owner-consented [generic notification emails](notification-email-delivery.md) cover future graduation notices. Email stays off until the owner opts in using a verified current email. The queue contains only protected routing references and versions, and the worker rechecks current ownership, consent, verified email and unread source before sending the existing generic sign-in prompt. It sends no name, program, eligibility, credential, reason or attachment. Replacing, reading or deleting the notice cancels its older pending work. No new delivery worker, consent archive or external delivery guarantee is introduced.
+
+`sis_graduation_updates` is a disposable ULID reference table, maintained atomically with the actual decision and existing optional email queue. It is not an academic record or another event store. The additive migration does not notify or reinterpret existing awards. Historical decisions stay in the sole protected journal.
+
 ## Authority and retained facts
 
 Grant `sis:student:read` with `sis:graduation:review` to eligibility reviewers. Grant `sis:student:read` with `sis:graduation:confer` to authorized conferral/correction/revocation officers. These are independent duties; installing the migration grants no roles or accounts either permission. Staff may hold both duties when institution policy allows it. Portal ownership never grants either staff duty.

@@ -5,11 +5,51 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'feed_graduation' => trans_html('Graduation'),
+    'graduation_updates' => trans_html('Graduation updates'),
+    'graduation_loading' => trans_html('Loading graduation updates…'),
+    'graduation_help' => trans_html(
+        'Confirmed graduation decisions appear here. Delete a notice when it is no longer needed.',
+    ),
+    'graduation_empty' => trans_html('There are no graduation updates.'),
+    'graduation_include' => trans_html('Show read updates'),
+    'graduation_refresh' => trans_html('Refresh graduation updates'),
+    'graduation_pages' => trans_html('Graduation update pages'),
+    'graduation_previous' => trans_html('Previous updates'),
+    'graduation_more' => trans_html('More updates'),
+    'graduation_eligibility' => trans_html('Graduation review recorded'),
+    'graduation_confer' => trans_html('Credential conferred'),
+    'graduation_correct' => trans_html('Credential corrected'),
+    'graduation_revoke' => trans_html('Credential revoked'),
+    'graduation_mark' => trans_html('Mark as read'),
+    'graduation_delete' => trans_html('Delete update'),
+    'graduation_loaded' => trans_html('Graduation updates loaded. Program labels are current.'),
+    'graduation_failed' => trans_html('Graduation updates could not load. Reopen the list to try again.'),
+    'graduation_denied' => trans_html('Graduation updates are unavailable for this account.'),
+    'graduation_changed' => trans_html('This update changed or is unavailable. Reopen the list.'),
+    'graduation_new' => trans_html('New graduation updates are available.'),
+    'graduation_link' => trans_html('View graduation decision'),
+    'graduation_back' => trans_html('Back to graduation updates'),
+    'graduation_marked' => trans_html('Graduation update marked as read.'),
+    'graduation_deleted' => trans_html('Graduation update deleted.'),
+    'graduation_title' => trans_html('Credential title'),
+    'graduation_date' => trans_html('Graduation date'),
+    'graduation_honors' => trans_html('Honors'),
+    'graduation_eligible' => trans_html(
+        'The recorded review found eligibility. Conferral is a separate decision '
+        . 'and rechecks current requirements.',
+    ),
+    'graduation_incomplete' => trans_html('The recorded review found graduation requirements incomplete.'),
+    'graduation_history_help' => trans_html(
+        'Original decisions and recorded evaluations remain in your graduation history.',
+    ),
+    'graduation_history' => trans_html('Open graduation history'),
     ...require __DIR__ . '/sms-labels.php',
     'email_title' => trans_html('Notification emails'),
     'email_help' => trans_html(
         'Opt in to a generic email when a new private admissions, registration, waitlist, advising, grade, '
-        . 'standing or transcript update is recorded. Sign in to read the details. Existing notices are not emailed.',
+        . 'standing, graduation or transcript update is recorded. Sign in to read the details. '
+        . 'Existing notices are not emailed.',
     ),
     'email_enable' => trans_html('Email me about new private campus updates'),
     'email_save' => trans_html('Save email preference'),

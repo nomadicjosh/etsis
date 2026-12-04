@@ -119,6 +119,24 @@ test('registrar graduation survives a lost response and owners retain original e
     await expect(page.getByRole('heading', { name: 'Credential revoked', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
     await expect(page.locator('main')).toContainText(`Credential title: ${original.proposal.title}`);
+    const beforeNotice = await facts(page);
+    await page.locator('#campus-notifications-open').click();
+    await page.getByRole('button', { name: 'View graduation decision', exact: true }).click();
+    const noticeDialog = page.locator('.workspace-notification-dialog');
+    await expect(noticeDialog.getByRole('heading', { name: 'Credential revoked', exact: true })).toBeFocused();
+    await expect(noticeDialog.getByRole('link', { name: 'Open graduation history', exact: true })).toHaveAttribute('href', '/portal/student/progress/');
+    await expect(noticeDialog).not.toContainText('Fictional reasoned institutional revocation.');
+    await page.setViewportSize({ width: 320, height: 900 });
+    const noticeScan = await new AxeBuilder({ page }).include('.workspace-notification-dialog')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(noticeScan.violations).toEqual([]);
+    await noticeDialog.getByRole('button', { name: 'Delete notification', exact: true }).click();
+    await expect(noticeDialog.getByRole('heading', { name: 'Credential revoked', exact: true })).toHaveCount(0);
+    expect(await facts(page)).toEqual(beforeNotice);
+    expect((await (await page.request.get('/portal/api/graduation-updates/?include_read=1')).json()).items).toEqual([]);
+    expect((await post(page, `${base}confirm/`, reviewed, staff)).status()).toBe(200);
+    expect((await (await page.request.get('/portal/api/graduation-updates/')).json()).items).toEqual([]);
+    expect(await facts(page)).toEqual(beforeNotice);
     expect(errors).toEqual([]);
     expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).toEqual({ local: 0, session: 0 });
 });

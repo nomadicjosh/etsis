@@ -9,6 +9,7 @@ use SisFixture;
 use ReusableGroupFixture;
 use DegreeProgressFixture;
 use Domain\Graduation\Service\GraduationService;
+use Domain\Graduation\Service\GraduationUpdatesService;
 use Domain\Shared\ValueObject\EntityId;
 
 final class GraduationFixture
@@ -18,8 +19,11 @@ final class GraduationFixture
     public GraduationService $service;
     public array $proposal;
 
-    public function __construct(bool $complete = true, ?SisFixture $sis = null)
-    {
+    public function __construct(
+        bool $complete = true,
+        ?SisFixture $sis = null,
+        ?\Domain\Person\Person $person = null,
+    ) {
         require_once __DIR__ . "/StudentSpecializationRequirementsFixture.php";
         require_once __DIR__ . "/DegreeProgressFixture.php";
         $r = new ReusableGroupFixture($sis);
@@ -65,6 +69,7 @@ final class GraduationFixture
         $this->curriculum = $f = new StudentSpecializationRequirementsFixture(
             $r,
             "multiple_components",
+            person: $person,
         );
         $this->sis = $s = $r->sis;
         $r->saveDegree();
@@ -252,6 +257,8 @@ final class GraduationFixture
                 "sis_history_operations",
                 "sis_graduation_cases",
                 "sis_graduation_report_index",
+                "sis_graduation_updates",
+                "sis_notification_emails",
                 "sis_student_programs",
                 "sis_students",
                 "sis_persons",
@@ -267,6 +274,7 @@ final class GraduationFixture
     public function service(
         ?\Domain\Audit\Repository\AuditTrail $audit = null,
         ?\Domain\Graduation\Repository\GraduationRepository $records = null,
+        ?\Domain\Graduation\Repository\GraduationUpdatesRepository $updates = null,
     ): GraduationService {
         $s = $this->sis;
         $f = $this->curriculum;
@@ -299,6 +307,33 @@ final class GraduationFixture
             new \Infrastructure\Persistence\Repository\SqlPersonProfileRepository(
                 $s->sql,
             ),
+            new \Domain\Graduation\Service\GraduationNotifications(
+                $updates ?? new \Infrastructure\Persistence\Repository\SqlGraduationUpdatesRepository($s->sql),
+                $s->admissions,
+                new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
+                $s->clock,
+            ),
+        );
+    }
+
+    public function updates(?\Domain\Audit\Repository\AuditTrail $audit = null): GraduationUpdatesService
+    {
+        $s = $this->sis;
+        return new GraduationUpdatesService(
+            new \Infrastructure\Persistence\Repository\SqlGraduationUpdatesRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
+            $s->admissions,
+            new \Infrastructure\Persistence\Repository\SqlPersonAccountRepository(
+                $s->sql,
+                $s->admissions,
+                new \Infrastructure\Identity\RandomInstitutionalIdGenerator(),
+            ),
+            $this->service,
+            $s->graduationReader(),
+            $s->access,
+            $s->transactions,
+            $audit ?? $s->audit,
+            $s->clock,
         );
     }
 

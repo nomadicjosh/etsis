@@ -245,6 +245,43 @@ if ($teachingPost($owner . "history/", [])->getStatusCode() !== 200) {
 if (array_key_exists('institutional_review', $evaluation($owner))) {
     throw new RuntimeException('The owner received staff clearance confirmations.');
 }
+$notices = '/portal/api/graduation-updates/';
+$noticePage = $read($notices);
+if (count($noticePage['items']) !== 1 || $noticePage['items'][0]['status'] !== 'confer') {
+    throw new RuntimeException('Confirmed graduation did not create one owner notice.');
+}
+$notice = $noticePage['items'][0];
+$noticePath = $notices . $notice['id'] . '/';
+$noticeDetail = $read($noticePath);
+if (
+    $noticeDetail['credential']['proposal']['title'] !== $f->proposal['title']
+    || isset($noticeDetail['identity']) || isset($noticeDetail['institutional_review'])
+    || str_contains(json_encode($noticeDetail), 'Fictional reviewed graduation evidence.')
+) {
+    throw new RuntimeException('The graduation notification exposed protected staff context.');
+}
+$noticeFacts = array_map($sis->sql->rows(...), ['sis_history_events', 'sis_graduation_cases']);
+foreach (['read', 'delete'] as $action) {
+    $request = $get->withMethod('POST')->withUri(new \Laminas\Diactoros\Uri($noticePath . $action . '/'))
+        ->withParsedBody(['revision' => $notice['revision']]);
+    if ($app->router->match($request)->getStatusCode() !== 403) {
+        throw new RuntimeException('Graduation notice mutation bypassed CSRF.');
+    }
+    $response = $teachingPost($noticePath . $action . '/', ['revision' => $notice['revision']]);
+    if (
+        $response->getStatusCode() !== 200
+        || !str_contains($response->getHeaderLine('Cache-Control'), 'no-store')
+        || $response->hasHeader('phpdebugbar-id')
+    ) {
+        throw new RuntimeException('Graduation notice mutation lost its private transport.');
+    }
+}
+if (
+    $sis->sql->rows('sis_graduation_updates') !== []
+    || $noticeFacts !== array_map($sis->sql->rows(...), ['sis_history_events', 'sis_graduation_cases'])
+) {
+    throw new RuntimeException('Deleting the notice altered graduation history.');
+}
 $sis->access->actor = $sis->user();
 if ($teachingPost($owner . 'evaluation/', ['version' => 1])->getStatusCode() !== 403) {
     throw new RuntimeException('An unrelated owner read recorded academic evidence.');

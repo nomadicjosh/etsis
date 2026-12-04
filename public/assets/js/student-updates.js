@@ -1,9 +1,10 @@
 /* Private, account-pinned outcome notices. Loading and deletion are explicit; nothing is persisted in this browser. */
 'use strict';
 window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'registration', notificationsOnly = false, changed = () => {}, initialItem = null, backToFeed = null }) => {
-    if (!['registration', 'advising', 'academic', 'transcript', 'standing', 'admissions'].includes(kind)) throw new Error('Unsupported student update source.');
+    if (!['registration', 'advising', 'academic', 'transcript', 'standing', 'graduation', 'admissions'].includes(kind)) throw new Error('Unsupported student update source.');
     const advising = kind === 'advising', academic = kind === 'academic', transcript = kind === 'transcript', standing = kind === 'standing';
     const admissions = kind === 'admissions';
+    const graduation = kind === 'graduation';
     const endpoint = `/portal/api/${kind}-updates/`;
     const advisingDefaults = {
         advising_updates: 'Advising updates', advising_loading: 'Loading advising updates…',
@@ -86,11 +87,11 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             baseline = true; cursor = after; previous = stack;
             const list = node('ul', { class: 'list-unstyled registration-updates-list' });
             for (const item of result.items) {
-                if (!admissions && !(standing ? ['recorded', 'corrected'] : advising ? ['open', 'closed', 'cancelled'] : academic ? ['posted', 'corrected'] : transcript ? ['ready', 'fulfilled'] : ['registered', 'removed']).includes(item.status)) throw new Error('Invalid registration outcome.');
+                if (!admissions && !(graduation ? ['eligibility', 'confer', 'correct', 'revoke'] : standing ? ['recorded', 'corrected'] : advising ? ['open', 'closed', 'cancelled'] : academic ? ['posted', 'corrected'] : transcript ? ['ready', 'fulfilled'] : ['registered', 'removed']).includes(item.status)) throw new Error('Invalid registration outcome.');
                 const card = node('li', { class: 'registration-update-card border rounded mb-3 text-start' },
                     node('h3', { class: 'h6' }, text(admissions ? 'registration_updated' : `registration_${item.status}`)),
-                    node('p', { class: 'fw-semibold text-break mb-1' }, transcript ? text(`transcript_${item.delivery}`) : admissions ? `${item.program_code} · ${item.term_code}` : advising || standing ? item.program_code : `${item.course_code} · ${item.section_code} · ${item.term_code}`),
-                    node('p', { class: 'text-break' }, transcript ? `${text('transcript_requested_on')} · ${String(item.requested_at).slice(0, 10)}` : admissions || advising || standing ? item.program_title : item.course_title),
+                    node('p', { class: 'fw-semibold text-break mb-1' }, transcript ? text(`transcript_${item.delivery}`) : admissions ? `${item.program_code} · ${item.term_code}` : advising || standing || graduation ? item.program_code : `${item.course_code} · ${item.section_code} · ${item.term_code}`),
+                    node('p', { class: 'text-break' }, transcript ? `${text('transcript_requested_on')} · ${String(item.requested_at).slice(0, 10)}` : admissions || advising || standing || graduation ? item.program_title : item.course_title),
                     node('time', { class: 'form-text d-block mb-2', datetime: admissions ? item.updated_at : item.recorded_at },
                         new Date(admissions ? item.updated_at : item.recorded_at).toLocaleString()),
                     node('span', { class: 'badge text-bg-light border mb-2' }, text(item.unread ? 'announcement_unread' : 'announcement_read')));
@@ -102,6 +103,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
                         class: 'btn btn-outline-secondary btn-sm' }, icon('arrow-right'), text('registration_link'))
                         : transcript ? button('registration_link', 'arrow-right', () => openTranscriptRequest(item))
                         : standing ? button('registration_link', 'arrow-right', () => openStanding(item))
+                        : graduation ? button('registration_link', 'arrow-right', () => openGraduation(item))
                         : academic ? button('registration_link', 'arrow-right', () => openAcademicRecord(item))
                         : advising ? button('registration_link', 'arrow-right', () => openCheckIn(item))
                         : node('a', { href: '/portal/student/registration/', class: 'btn btn-outline-secondary btn-sm' },
@@ -130,6 +132,42 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
                 status.textContent = text(action === 'delete' ? 'registration_deleted' : 'registration_marked');
                 status.focus();
             }
+        } catch (error) { failed(turn, error); }
+        finally { if (active(turn)) controls(false); }
+    }
+    async function openGraduation(item) {
+        const turn = ++serial; controls(true);
+        try {
+            if (typeof item.id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(item.id)) throw new Error('Invalid graduation notification.');
+            const result = await request(`${endpoint}${encodeURIComponent(item.id)}/`);
+            if (!active(turn)) return;
+            if (result.notice_id !== item.id || result.version !== item.revision || result.status !== item.status
+                || !['eligibility', 'confer', 'correct', 'revoke'].includes(result.status)) throw new Error('Changed graduation notification.');
+            await request(`${endpoint}${encodeURIComponent(item.id)}/read/`, 'POST', { revision: item.revision });
+            if (!active(turn)) return;
+            const back = button('registration_back', 'arrow-left', async () => {
+                if (backToFeed) return backToFeed();
+                const loaded = await load(cursor, previous);
+                if (loaded) (content.querySelector('button') || status).focus();
+            });
+            const title = node('h3', { class: 'h6 text-break', tabindex: '-1' }, text(`graduation_${result.status}`));
+            const award = result.credential;
+            const proposal = award?.proposal || result.eligibility?.proposal;
+            const details = node('dl', { class: 'record-summary record-summary-paired' });
+            if (proposal) {
+                for (const [label, value] of [['graduation_title', proposal.title], ['graduation_date', proposal.awarded_on],
+                    ['graduation_honors', proposal.honors]]) {
+                    if (value) details.append(node('div', {}, node('dt', {}, text(label)), node('dd', {}, value)));
+                }
+            }
+            content.replaceChildren(node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, back,
+                button('registration_delete', 'trash', () => mutate(item, 'delete'))), title,
+                node('p', { class: 'fw-semibold text-break' }, award
+                    ? `${award.program.code} · ${award.program.title}` : `${result.program_code} · ${result.program_title}`),
+                ...(result.eligibility ? [node('p', {}, text(result.eligibility.eligible ? 'graduation_eligible' : 'graduation_incomplete'))] : []),
+                details, node('p', { class: 'form-text' }, text('graduation_history_help')),
+                node('a', { class: 'btn btn-sm btn-outline-secondary', href: '/portal/student/progress/' }, text('graduation_history')));
+            status.textContent = ''; title.focus(); changed();
         } catch (error) { failed(turn, error); }
         finally { if (active(turn)) controls(false); }
     }
@@ -265,7 +303,8 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             root.querySelector(':scope > p.form-text')?.remove();
         }
         if (initialItem) {
-            if (standing) void openStanding(initialItem);
+            if (graduation) void openGraduation(initialItem);
+            else if (standing) void openStanding(initialItem);
             else if (transcript) void openTranscriptRequest(initialItem);
             else if (academic) void openAcademicRecord(initialItem);
             else if (advising) void openCheckIn(initialItem);

@@ -278,7 +278,13 @@ final class StudentLifecycleJourneyTest extends TestCase
             new ReviewProof($s->dropCipher, $s->clock),
             $s->clock,
             $s->profileLedger(),
-            new SqlPersonProfileRepository($s->sql)
+            new SqlPersonProfileRepository($s->sql),
+            new \Domain\Graduation\Service\GraduationNotifications(
+                new \Infrastructure\Persistence\Repository\SqlGraduationUpdatesRepository($s->sql),
+                $s->admissions,
+                new SqlStudentRecordRepository($s->sql),
+                $s->clock,
+            )
         );
         $eligibility = $graduation->review(
             $j['student']->id,

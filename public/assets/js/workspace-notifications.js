@@ -135,7 +135,7 @@ window.createWorkspaceNotifications = function (ui) {
         importLoading = true;
         try {
             let count = 0, more = false;
-            const endpoints = ['admissions', 'academic', 'transcript', 'standing', 'registration', 'advising', 'enrollment']
+            const endpoints = ['admissions', 'academic', 'transcript', 'standing', 'graduation', 'registration', 'advising', 'enrollment']
                 .map(kind => `/portal/api/${kind}-updates/`);
             endpoints.push('/portal/api/announcements/');
             endpoints.push('/portal/api/registration-open/');

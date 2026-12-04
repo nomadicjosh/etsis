@@ -25,10 +25,14 @@ delivery work. Earlier preferences are not archived.
 ## Which updates send email
 
 After consent, new accepted private admissions, course-registration, waitlist, advising check-in,
-final-grade, academic-standing and transcript preparation/delivery notices can queue email.
+final-grade, academic-standing, graduation and transcript preparation/delivery notices can queue email.
 The queue is written in the same transaction as the new notice. Original operation retries,
 event replay, ordinary reads and enabling the preference do not email existing notices.
 An updated source notice replaces its earlier pending delivery.
+
+Graduation eligibility, conferral, wording correction and revocation use the same consent and worker.
+They replace pending mail only for that pursuit. Their details remain in the private owner reader;
+the email remains the same generic sign-in prompt. Earlier awards are not backfilled into notices.
 
 Shared campus announcements, current registration-opening notices, temporary action feedback,
 staff import results and automatic appointment reminders are outside this delivery milestone.

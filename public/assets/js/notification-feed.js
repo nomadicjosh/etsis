@@ -4,7 +4,7 @@ window.createNotificationFeed = ({ node, request, labels, importLabels = {}, moo
     feedback = () => [], deleteFeedback, changed = () => {}, includePrivate = true }) => {
     const text = key => labels[key] || key;
     const icon = name => node('i', { class: `bi bi-${name}`, 'aria-hidden': 'true' });
-    const definitions = ['admissions', 'academic', 'transcript', 'standing', 'registration', 'advising', 'enrollment']
+    const definitions = ['admissions', 'academic', 'transcript', 'standing', 'graduation', 'registration', 'advising', 'enrollment']
         .map(kind => ({ kind, endpoint: `/portal/api/${kind}-updates/` }));
     definitions.push({ kind: 'announcement', endpoint: '/portal/api/announcements/' });
     definitions.push({ kind: 'window', endpoint: '/portal/api/registration-open/' });
@@ -107,7 +107,7 @@ window.createNotificationFeed = ({ node, request, labels, importLabels = {}, moo
                 node('h3', { class: 'h6 text-break' }, heading(row)));
             card.dataset.notificationKey = key(row);
             card.dataset.updateId = item.id;
-            const context = kind === 'admissions' || kind === 'advising' || kind === 'standing'
+            const context = ['admissions', 'advising', 'standing', 'graduation'].includes(kind)
                 ? [item.program_code, item.program_title, item.term_code]
                 : kind === 'moodle_grade' ? [`${moodleGradeLabels.processed}: ${item.processed}`, `${moodleGradeLabels.ready}: ${item.ready}`]
                 : kind === 'import' ? [String(item.target || '').replaceAll('_', ' '), `${item.processed} / ${item.total}`]
