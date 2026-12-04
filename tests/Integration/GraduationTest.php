@@ -8,6 +8,9 @@ use Tests\Support\GraduationFixture;
 use SisFixture;
 use TranscriptFixture;
 use RuntimeException;
+use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\ValidationException;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use PHPUnit\Framework\TestCase;
 
 final class GraduationTest extends TestCase
@@ -440,6 +443,93 @@ final class GraduationTest extends TestCase
         } catch (\Domain\Shared\Exception\ValidationException | \Domain\Shared\EventSourcing\CorruptHistoryException) {
             self::assertSame($before, $f->facts());
         }
+    }
+
+    public function testCompletionRejectsSourceChangesAfterTheCredentialWasSaved(): void
+    {
+        foreach (["header", "academic", "pursuit", "identity"] as $source) {
+            $f = new GraduationFixture();
+            $f->confirm($f->review());
+            $review = $f->review("confer");
+            $records = $f->afterSave(static function () use ($f, $source): void {
+                if ($source === "header") {
+                    $f->sis->sql->update("sis_graduation_cases", ["source_hash" => str_repeat("0", 64)], [
+                        "id" => $f->curriculum->assignment->value,
+                    ]);
+                } elseif ($source === "academic") {
+                    $credit = $f->sis->sql->rows("sis_academic_credits")[0];
+                    $f->sis->sql->update("sis_academic_credits", ["completed_milli" => 0], ["id" => $credit["id"]]);
+                } elseif ($source === "pursuit") {
+                    $f->sis->sql->update("sis_student_programs", ["status" => "active"], [
+                        "id" => $f->curriculum->assignment->value,
+                    ]);
+                } else {
+                    $person = $f->sis->admissions->student($f->curriculum->student)->personId;
+                    $f->sis->sql->update("sis_persons", ["family_name" => "Changed during completion"], [
+                        "id" => $person->value,
+                    ]);
+                }
+            });
+            $before = $f->facts();
+            try {
+                $f->confirm($review, $f->service(records: $records));
+                self::fail("Completion must reject changes to " . $source . ".");
+            } catch (ConcurrentModificationException | ValidationException | CorruptHistoryException) {
+                self::assertSame($before, $f->facts(), $source);
+            }
+        }
+    }
+
+    public function testLaterGroupWritesCannotInvalidateAnEarlierCandidate(): void
+    {
+        $first = new GraduationFixture();
+        $second = $first->anotherCandidate();
+        foreach ([$first, $second] as $f) {
+            $f->confirm($f->review());
+        }
+        $reviews = $first->service->reviewGroup(array_map(static fn(GraduationFixture $f): array => [
+            "student_id" => $f->curriculum->student->value,
+            "pursuit_id" => $f->curriculum->assignment->value,
+        ], [$first, $second]), "Fictional reviewed group.");
+        $writes = 0;
+        $records = $first->afterSave(static function () use ($first, &$writes): void {
+            if (++$writes === 2) {
+                $first->sis->sql->update("sis_graduation_cases", ["source_hash" => str_repeat("0", 64)], [
+                    "id" => $first->curriculum->assignment->value,
+                ]);
+            }
+        });
+        $before = $first->facts();
+        try {
+            $first->service(records: $records)->confirmGroup($reviews["reviews"]);
+            self::fail("Every candidate must remain verified through the final group write.");
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertSame($before, $first->facts());
+        }
+    }
+
+    public function testTenCompletedCandidatesFitOneBoundedAtomicConferral(): void
+    {
+        $first = new GraduationFixture();
+        $candidates = [$first];
+        for ($index = 1; $index < 10; $index++) {
+            $candidates[] = $first->anotherCandidate();
+        }
+        foreach ($candidates as $f) {
+            $f->confirm($f->review());
+        }
+        $reviews = $first->service->reviewGroup(array_map(static fn(GraduationFixture $f): array => [
+            "student_id" => $f->curriculum->student->value,
+            "pursuit_id" => $f->curriculum->assignment->value,
+        ], $candidates), "Fictional completed ten-candidate ceremony.");
+        self::assertCount(10, $first->service->confirmGroup($reviews["reviews"])["items"]);
+        self::assertSame([], $first->service->queue()["items"]);
+        foreach ($candidates as $f) {
+            self::assertNotNull($f->current()["credential"]);
+        }
+        $before = $first->facts();
+        self::assertCount(10, $first->service->confirmGroup($reviews["reviews"])["items"]);
+        self::assertSame($before, $first->facts());
     }
 
     public function testDuplicateAndOversizedGroupSelectionsCannotMutate(): void

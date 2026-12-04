@@ -30,6 +30,43 @@ window.createGraduation = function (ui) {
         return true;
     }
 
+    function confirmation(host, path, reviewed, content, revise, inspect, saved, label = t.confirm) {
+        // Every retry uses the original reviewed operation, including its proof and reason.
+        const payload = JSON.stringify(reviewed);
+        let busy = false;
+        let uncertain = false;
+        const notice = node('p', { role: 'status', 'aria-live': 'polite', tabindex: -1 });
+        const change = btn(t.revise, revise);
+        const current = btn(t.check_current, inspect);
+        const accept = btn(label, async () => {
+            if (busy || !host.isConnected || !host.contains(accept)) return;
+            busy = true;
+            change.disabled = current.disabled = accept.disabled = true;
+            try {
+                await request(path, 'POST', JSON.parse(payload));
+            } catch (error) {
+                if (!host.isConnected || !host.contains(accept) || denied(error, host, accept)) return;
+                if ([400, 409, 422].includes(error.status)) {
+                    const stale = node('p', { role: 'alert', tabindex: -1 }, t.review_stale);
+                    host.replaceChildren(stale, btn(t.revise, revise), btn(t.check_current, inspect));
+                    stale.focus();
+                } else {
+                    uncertain = true;
+                    notice.textContent = t.confirm_uncertain;
+                    accept.querySelector('span').textContent = t.retry_original;
+                    notice.focus();
+                }
+                return;
+            } finally {
+                busy = false;
+                accept.disabled = current.disabled = false;
+                change.disabled = uncertain;
+            }
+            if (host.isConnected && host.contains(accept)) await saved();
+        }, true);
+        host.append(change, ...content, notice, accept, current);
+    }
+
     function evaluation(item, path, scope) {
         const panel = node('div');
         const launch = btn(t.view_evaluation, () => {
@@ -188,14 +225,12 @@ window.createGraduation = function (ui) {
                     const reviewed = await request(base(student, pursuit) + 'review/', 'POST', { action, request: command, reason: values.reason });
                     if (!body.isConnected) return;
                     const confirm = ui.openDrawer(t.review, t.title);
-                    const accept = btn(t.confirm, async () => {
-                        accept.disabled = true;
-                        try { await request(base(student, pursuit) + 'confirm/', 'POST', reviewed);
-                            if (confirm.isConnected) await open(student, pursuit, back, returnLabel); }
-                        finally { accept.disabled = false; }
-                    }, true);
-                    confirm.append(btn(t.revise, () => edit(student, pursuit, data, action, back, values, returnLabel)), summary(reviewed),
-                        text(reviewed.reason), accept);
+                    const inspect = () => open(student, pursuit, back, returnLabel);
+                    confirmation(confirm, base(student, pursuit) + 'confirm/', reviewed,
+                        [summary(reviewed), text(reviewed.reason)],
+                        () => edit(student, pursuit, data, action, back, values, returnLabel), inspect, inspect);
+                } catch (error) {
+                    if (body.isConnected && !denied(error, body, form)) throw error;
                 } finally { busy = submit.disabled = false; }
             });
         });
@@ -242,17 +277,14 @@ window.createGraduation = function (ui) {
                     const reviewed = await request('/sis/graduation-conferral/review/', 'POST', { candidates, reason: reason.value });
                     if (!body.isConnected) return;
                     const confirm = ui.openDrawer(t.confirm_group, t.queue);
-                    const accept = btn(t.confirm_group, async () => {
-                        accept.disabled = true;
-                        try { await request('/sis/graduation-conferral/confirm/', 'POST', reviewed);
-                            if (confirm.isConnected) { await queue(back, after, previous); ui.notify?.(t.group_saved); } }
-                        finally { accept.disabled = false; }
-                    }, true);
-                    confirm.append(btn(t.back_queue, restore), text(t.queue_help));
-                    reviewed.reviews.forEach(review => {
-                        confirm.append(summary(review));
-                    });
-                    confirm.append(text(reviewed.reviews[0].reason), accept);
+                    confirmation(confirm, '/sis/graduation-conferral/confirm/', reviewed,
+                        [text(t.queue_help), ...reviewed.reviews.map(summary), text(reviewed.reviews[0].reason)],
+                        restore, () => queue(back, after, previous), async () => {
+                            await queue(back, after, previous);
+                            ui.notify?.(t.group_saved);
+                        }, t.confirm_group);
+                } catch (error) {
+                    if (body.isConnected && !denied(error, body, form)) throw error;
                 } finally { busy = submit.disabled = false; }
             });
         });

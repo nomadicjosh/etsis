@@ -45,6 +45,8 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
             eligibility: state.eligible && !state.awarded ? { eligible: true, proposal } : null, can_review: true, can_confer: true };
         else if (path.endsWith('/graduation/review/')) result = review();
         else if (path.endsWith('/graduation/confirm/')) {
+            if (state.confirmGate) await state.confirmGate;
+            if (state.confirmStatus) return route.fulfill({ status: state.confirmStatus, json: { error: 'Fictional unavailable confirmation.' } });
             if (state.stale) return route.fulfill({ status: 409, json: { error: 'Fictional graduation inputs changed.' } });
             if (data.action === 'eligibility') state.eligible = true;
             else if (data.action === 'revoke') { state.awarded = false; state.eligible = false; state.revoked = true; }
@@ -67,6 +69,8 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
             if (state.reviewGate) await state.reviewGate;
         }
         else if (path === '/sis/graduation-conferral/confirm/') {
+            if (state.confirmGate) await state.confirmGate;
+            if (state.confirmStatus) return route.fulfill({ status: state.confirmStatus, json: { error: 'Fictional unavailable confirmation.' } });
             if (state.stale) return route.fulfill({ status: 409, json: { error: 'Fictional candidate changed. Review again.' } });
             state.awarded = true; result = { items: data.reviews.map(r => ({ operation_id: r.operation_id })) };
         } else if (path === '/portal/api/me/') result = { person: { id: id(5), given_name: 'Fictional', family_name: 'Learner' },
@@ -136,7 +140,7 @@ test('a selected group is reviewed and conferred together with CSRF and narrow-s
     expect(state.errors).toEqual([]);
 });
 
-test('stale group confirmation leaves the review available for correction', async ({ page }) => {
+test('stale group confirmation discards its proof and preserves the selection for a fresh review', async ({ page }) => {
     const state = await fixture(page, { stale: true });
     await open(page);
     await page.getByRole('button', { name: 'Group conferral queue', exact: true }).click();
@@ -144,10 +148,10 @@ test('stale group confirmation leaves the review available for correction', asyn
     await page.getByLabel('Reason and supporting evidence', { exact: true }).fill('Fictional ceremony.');
     await page.getByRole('button', { name: 'Review selected conferrals', exact: true }).click();
     await page.getByRole('button', { name: 'Confer selected group', exact: true }).click();
-    await expect(page.getByRole('alert')).toContainText('Fictional candidate changed');
-    await expect(page.getByRole('button', { name: 'Back to conferral queue', exact: true })).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('Graduation information changed');
+    await expect(page.getByRole('button', { name: 'Confer selected group', exact: true })).toHaveCount(0);
     expect(state.awarded).toBe(false);
-    await page.getByRole('button', { name: 'Back to conferral queue', exact: true }).click();
+    await page.getByRole('button', { name: 'Revise review', exact: true }).click();
     await expect(page.getByLabel('Reason and supporting evidence', { exact: true })).toHaveValue('Fictional ceremony.');
     await expect(page.getByLabel('Fictional Graduate 1 · S-FIX-1', { exact: true })).toBeChecked();
     expect(state.errors).toEqual([]);
@@ -334,3 +338,63 @@ test('a delayed denial after navigation does not clear the new student record', 
     await expect(page.getByText('This graduation record is no longer available to you.', { exact: false })).toHaveCount(0);
     expect(state.errors).toEqual([]);
 });
+
+for (const group of [false, true]) {
+    async function ready(page) {
+        const state = await fixture(page);
+        await open(page);
+        if (group) {
+            await page.getByRole('button', { name: 'Group conferral queue', exact: true }).click();
+            await page.getByLabel('Fictional Graduate 1 · S-FIX-1', { exact: true }).check();
+        } else await page.getByRole('button', { name: 'Review conferral', exact: true }).click();
+        await page.getByLabel('Reason and supporting evidence', { exact: false }).fill('Fictional reviewed conferral.');
+        await page.getByRole('button', { name: group ? 'Review selected conferrals' : 'Review decision', exact: true }).click();
+        return state;
+    }
+    const label = group ? 'group' : 'individual';
+    const accept = group ? 'Confer selected group' : 'Confirm decision';
+    test(`${label} uncertain confirmation freezes revisions and retries its original operation`, async ({ page }) => {
+        const state = await ready(page);
+        state.confirmStatus = 503;
+        await page.getByRole('button', { name: accept, exact: true }).click();
+        await expect(page.getByRole('status').filter({ hasText: 'The result could not be confirmed.' })).toBeFocused();
+        await expect(page.getByRole('button', { name: 'Revise review', exact: true })).toBeDisabled();
+        await page.setViewportSize({ width: 320, height: 900 });
+        await accessible(page);
+        state.confirmStatus = null;
+        await page.getByRole('button', { name: 'Retry original graduation decision', exact: true }).click();
+        await expect(page.locator('#drawer-body')).toContainText(group ? 'No recorded eligible candidates' : proposal.title);
+        const commands = state.calls.filter(c => c.path.endsWith('/confirm/'));
+        expect(commands).toHaveLength(2);
+        expect(commands[1].data).toEqual(commands[0].data);
+        expect(state.errors).toEqual([]);
+    });
+    test(`${label} denied confirmation removes private summaries and reusable controls`, async ({ page }) => {
+        const state = await ready(page);
+        state.confirmStatus = 403;
+        await page.getByRole('button', { name: accept, exact: true }).click();
+        await expect(page.getByRole('alert').filter({ hasText: 'This graduation record is no longer available' })).toBeFocused();
+        await expect(page.locator('#drawer-body')).not.toContainText(proposal.title);
+        await expect(page.getByRole('button', { name: accept, exact: true })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Revise review', exact: true })).toHaveCount(0);
+        expect(state.errors).toEqual([]);
+    });
+    test(`${label} delayed confirmation cannot replace a newly opened student record`, async ({ page }) => {
+        const state = await ready(page);
+        let release;
+        state.confirmGate = new Promise(resolve => { release = resolve; });
+        state.confirmStatus = 403;
+        await page.getByRole('button', { name: accept, exact: true }).click();
+        await expect.poll(() => state.calls.filter(c => c.path.endsWith('/confirm/')).length).toBe(1);
+        await page.getByRole('button', { name: 'Close record', exact: true }).click();
+        await page.getByRole('button', { name: 'Fictional Learner', exact: true }).click();
+        await recordAction(page, 'Graduation & credentials');
+        const response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/confirm/'));
+        release();
+        await response;
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await expect(page.locator('#drawer-body')).toContainText('Eligible for conferral');
+        await expect(page.getByText('This graduation record is no longer available', { exact: false })).toHaveCount(0);
+        expect(state.errors).toEqual([]);
+    });
+}

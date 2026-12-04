@@ -5,6 +5,15 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'check_current' => trans('Check current graduation record'),
+    'retry_original' => trans('Retry original graduation decision'),
+    'review_stale' => trans(
+        'Graduation information changed or this review expired. Review the decision again before confirming.',
+    ),
+    'confirm_uncertain' => trans(
+        'The result could not be confirmed. Retry the original decision or check the current record '
+        . 'before starting another review.',
+    ),
     'view_evaluation' => trans('View recorded evaluation'),
     'recorded_evaluation' => trans('Recorded graduation evaluation'),
     'loading_evaluation' => trans('Loading the recorded evaluation…'),

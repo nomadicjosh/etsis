@@ -331,7 +331,10 @@ final class GraduationReportTest extends TestCase
             $s->graduationReporting()->verified($s->graduationReporting()->current($f->curriculum->assignment))
         );
         self::assertSame('ready', $reconcile->run($f->curriculum->assignment, null, true)['status']);
-        self::assertSame($before, $f->facts());
+        $after = $f->facts();
+        self::assertSame(array_replace($before, [
+            'sis_graduation_report_index' => $after['sis_graduation_report_index'],
+        ]), $after);
     }
 
     public function testChangedSourceDuringPromotionRollsBackTheCandidateProjection(): void

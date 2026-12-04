@@ -251,8 +251,10 @@ final class GraduationFixture
                 "sis_history_streams",
                 "sis_history_operations",
                 "sis_graduation_cases",
+                "sis_graduation_report_index",
                 "sis_student_programs",
                 "sis_students",
+                "sis_persons",
                 "sis_academic_credits",
                 "sis_audit",
             ] as $table
@@ -264,12 +266,13 @@ final class GraduationFixture
 
     public function service(
         ?\Domain\Audit\Repository\AuditTrail $audit = null,
+        ?\Domain\Graduation\Repository\GraduationRepository $records = null,
     ): GraduationService {
         $s = $this->sis;
         $f = $this->curriculum;
         return new GraduationService(
             $s->graduationReader(),
-            new \Infrastructure\Persistence\Repository\SqlGraduationRepository(
+            $records ?? new \Infrastructure\Persistence\Repository\SqlGraduationRepository(
                 $s->sql,
                 $s->graduationReporting(),
             ),
@@ -297,6 +300,37 @@ final class GraduationFixture
                 $s->sql,
             ),
         );
+    }
+
+    public function afterSave(\Closure $hook): \Domain\Graduation\Repository\GraduationRepository
+    {
+        return new class ($this->sis, $hook) implements \Domain\Graduation\Repository\GraduationRepository {
+            private \Domain\Graduation\Repository\GraduationRepository $inner;
+
+            public function __construct(SisFixture $sis, private \Closure $hook)
+            {
+                $this->inner = new \Infrastructure\Persistence\Repository\SqlGraduationRepository(
+                    $sis->sql,
+                    $sis->graduationReporting(),
+                );
+            }
+
+            public function find(EntityId $pursuit): ?array
+            {
+                return $this->inner->find($pursuit);
+            }
+
+            public function save(\Domain\Graduation\GraduationCase $root, int $expected): void
+            {
+                $this->inner->save($root, $expected);
+                ($this->hook)($root);
+            }
+
+            public function queue(?EntityId $after = null): array
+            {
+                return $this->inner->queue($after);
+            }
+        };
     }
 
     public function review(

@@ -307,6 +307,33 @@ final readonly class GraduationService
         #[\SensitiveParameter] string $reason,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->recordReviewed(
+            $student,
+            $pursuit,
+            $operation,
+            $action,
+            $request,
+            $revision,
+            $reason,
+            $token,
+            new HistoryReadBudget(),
+            true,
+        )["result"];
+    }
+
+    /** Internal completion evidence stays within the transaction; it is never a customer response. */
+    private function recordReviewed(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $operation,
+        string $action,
+        array $request,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+        HistoryReadBudget $budget,
+        bool $verifyImmediately,
+    ): array {
         $actor = $this->authorize($student, $pursuit, $action);
         $this->reason($reason);
         $this->request($action, $request);
@@ -329,9 +356,10 @@ final readonly class GraduationService
             $token,
             $actor,
             $intent,
+            $budget,
+            $verifyImmediately,
         ): array {
             $this->students->lock($student);
-            $budget = new HistoryReadBudget();
             $root = $this->reader->load($student, $pursuit, $budget);
             $receipt = $root->receipt($operation->value);
             $this->proofs->validate(
@@ -352,11 +380,11 @@ final readonly class GraduationService
                 ) {
                     throw new AccessDeniedException();
                 }
-                return [
+                return ["result" => [
                     "status" => "recorded",
                     "operation_id" => $operation->value,
                     "action" => $action,
-                ];
+                ], "check" => null];
             }
             $context = $this->context(
                 $student,
@@ -391,11 +419,12 @@ final readonly class GraduationService
                     ),
                 ),
             );
-            // All academic writers share this lock. Final source/audit checks precede intentional closure.
+            // All academic writers share this lock. Only the reviewed closure may change these facts.
             $state = $root->state();
             $at = $this->clock->now();
+            $program = $context["program"];
             if ($action === "confer") {
-                $this->statuses->change(
+                $closure = $this->statuses->change(
                     $this->students->assignment($pursuit),
                     "closed",
                     PublishedGradeId::forVersion(
@@ -406,6 +435,8 @@ final readonly class GraduationService
                     trim($reason),
                     correlation: $operation,
                 );
+                $program["status"] = "closed";
+                $program["stream_version"] = $closure["version"];
             }
             $payload = [
                 "decision_id" => $operation->value,
@@ -447,13 +478,31 @@ final readonly class GraduationService
                 throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
             }
             $root->accept($stored);
+            $acceptedState = $root->state();
             $this->records->save($root, $state["version"]);
-            $this->authorize($student, $pursuit, $action, $actor);
-            return [
+            $check = [
+                "student" => $student,
+                "pursuit" => $pursuit,
+                "actor" => $actor,
+                "action" => $action,
+                "identity" => $context["identity"],
+                "identity_label" => $context["identity_label"],
+                "program" => $program,
+                "state" => $acceptedState,
+                "snapshot" => match ($action) {
+                    "eligibility" => $context["details"]["snapshot"],
+                    "confer" => $state["eligibility"]["snapshot"],
+                    default => null,
+                },
+            ];
+            if ($verifyImmediately) {
+                $this->verifyCompletion($check, $budget);
+            }
+            return ["result" => [
                 "status" => "recorded",
                 "operation_id" => $operation->value,
                 "action" => $action,
-            ];
+            ], "check" => $check];
         });
     }
 
@@ -571,9 +620,11 @@ final readonly class GraduationService
             foreach ($locks as $student) {
                 $this->students->lock($student);
             }
-            $results = [];
+            $results = $checks = [];
+            // One allowance caps repeated source replay across at most ten candidates.
+            $budget = new HistoryReadBudget(maximumPages: 1000);
             foreach ($selected as $review) {
-                $results[] = $this->confirm(
+                $accepted = $this->recordReviewed(
                     new EntityId($review["student_id"]),
                     new EntityId($review["pursuit_id"]),
                     new EntityId($review["operation_id"]),
@@ -582,7 +633,16 @@ final readonly class GraduationService
                     $review["revision"],
                     $review["reason"],
                     $review["review_token"],
+                    $budget,
+                    false,
                 );
+                $results[] = $accepted["result"];
+                if ($accepted["check"] !== null) {
+                    $checks[] = $accepted["check"];
+                }
+            }
+            foreach ($checks as $check) {
+                $this->verifyCompletion($check, $budget);
             }
             return ["items" => $results];
         });
@@ -632,6 +692,47 @@ final readonly class GraduationService
                 "next_after" => count($rows) > 10 ? $rows[9]["id"] : null,
             ];
         });
+    }
+
+    /** Recheck the accepted facts after all writes, including later candidates in a group. */
+    private function verifyCompletion(array $check, HistoryReadBudget $budget): void
+    {
+        $student = $check["student"];
+        $pursuit = $check["pursuit"];
+        $this->authorize($student, $pursuit, $check["action"], $check["actor"]);
+        $state = $this->reader->load($student, $pursuit, $budget)->state();
+        $this->same(GraduationSchema::hash($check["state"]), GraduationSchema::hash($state));
+        $person = $this->admissions->person($this->admissions->student($student)->personId);
+        $identity = $this->profiles->coreReference($person, $budget);
+        $program = $this->statuses->documentContext($this->students->assignment($pursuit), $budget);
+        $this->same(
+            GraduationSchema::hash([$check["identity"], $check["identity_label"], $check["program"]]),
+            GraduationSchema::hash([
+                $identity,
+                [
+                    "name" => trim($person->givenName . " " . $person->familyName),
+                    "institutional_id" => $person->institutionalId->value,
+                ],
+                $program,
+            ]),
+        );
+        if ($check["snapshot"] !== null) {
+            $expected = new DegreeProgressSnapshot($check["snapshot"]);
+            $actual = new DegreeProgressSnapshot($this->progress->capture(
+                $student,
+                $pursuit,
+                $budget,
+                $expected->data["as_of_date"],
+            ));
+            $this->same($expected->fingerprint(), $actual->fingerprint());
+        }
+        if ($check["action"] === "confer") {
+            $credential = $state["credential"];
+            $this->same(GraduationSchema::hash($credential["term"]), GraduationSchema::hash(
+                $this->students->term(new EntityId($credential["proposal"]["term_id"])),
+            ));
+        }
+        $this->authorize($student, $pursuit, $check["action"], $check["actor"]);
     }
 
     private function context(
