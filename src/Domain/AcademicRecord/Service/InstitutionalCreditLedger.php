@@ -1612,8 +1612,11 @@ final readonly class InstitutionalCreditLedger
     }
 
     /** Internal registration completion check; caller owns authorization and student locks. */
-    public function verifyOpenEnrollment(Enrollment $enrollment, HistoryReadBudget $budget): void
-    {
+    public function verifyOpenEnrollment(
+        Enrollment $enrollment,
+        HistoryReadBudget $budget,
+        ?EntityId $assignment = null,
+    ): void {
         $row = $this->records->forEnrollment($enrollment->id) ?? throw new CorruptHistoryException();
         $facts = $this->auditFacts(new EntityId($row["id"]), $enrollment->studentId, $budget)["credit"];
         if (
@@ -1624,6 +1627,19 @@ final readonly class InstitutionalCreditLedger
             $facts["grade_points_milli"] !== 0
         ) {
             throw new CorruptHistoryException();
+        }
+        if ($assignment !== null) {
+            $scope = $this->pursuits->load(new EntityId($row['id']), $budget)->projection()
+            ?? throw new CorruptHistoryException();
+            if (
+                $scope['owner_assignment_id'] !== $assignment->value
+                || WorkPursuitLedger::fingerprint($scope['source'])
+                    !== WorkPursuitLedger::fingerprint(WorkPursuitLedger::source($facts))
+            ) {
+                throw new ConcurrentModificationException(\Codefy\Framework\Helpers\trans(
+                    'The accepted coursework attribution changed before registration completed. Review again.',
+                ));
+            }
         }
     }
 

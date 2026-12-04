@@ -43,6 +43,7 @@ final class StudentProgressRegistrationJourneySetup
         $sis->sql->update('sis_courses', ['code' => $academic['course_code'] . '.EXTRA'], [
             'id' => $other->courseId->value,
         ]);
-        return ['target_pursuit' => $target->value, 'primary_pursuit' => $primary->value] + $academic;
+        return ['target_pursuit' => $target->value, 'primary_pursuit' => $primary->value,
+            'planning_section' => $other->id->value] + $academic;
     }
 }

@@ -159,6 +159,7 @@ test('a late denied review for the earlier pursuit cannot replace the currently 
     await expect(accept).toBeEnabled();
     await expect(page.locator('#campus-error')).toBeHidden();
     await accept.click();
+    await expect(page.getByRole('dialog')).toBeHidden();
     expect(mutations.find(call => call.path === '/portal/api/register/').data.assignment_id).toBe(id(18));
 });
 
@@ -166,7 +167,7 @@ test('denied pursuit choices clear the selector and cannot enable a registration
     const mutations = await mockServices(page, { pursuitsDenied: true });
     await page.goto('/portal/student/registration/');
     await page.getByRole('button', { name: 'Review & register', exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'Program choices could not load.' })).toBeFocused();
+    await expect(page.getByRole('dialog').getByRole('alert').filter({ hasText: 'Program choices could not load.' })).toBeFocused();
     await expect(page.getByLabel('Program pursuit for this registration', { exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Confirm registration', exact: true })).toBeDisabled();
     expect(mutations.filter(call => /\/registration\/review\/|\/register\//.test(call.path))).toEqual([]);
@@ -244,7 +245,7 @@ test('student applications, records, registration and accounts stay in one acces
     await accessible(page);
     await page.getByRole('button', { name: 'Confirm registration', exact: true }).click();
     await expect(page.locator('#campus-notice')).toContainText('registered');
-    expect(mutations.at(-1).data).toEqual({ student_id: student, section_id: section,
+    expect(mutations.find(call => call.path === '/portal/api/register/').data).toEqual({ student_id: student, section_id: section,
         assignment_id: id(17),
         basis: 'standard', credits_milli: null,
         operation_id: id(16), revision: 'a'.repeat(64), review_token: 'fictional-registration-review' });

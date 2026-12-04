@@ -177,6 +177,7 @@ try {
                 'student', 'section', 'course_code', 'program', 'term', 'degree', 'requirements_version',
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
+                'planning_section',
             ])),
             JSON_THROW_ON_ERROR
         );

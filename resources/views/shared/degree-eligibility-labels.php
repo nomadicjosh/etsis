@@ -12,6 +12,26 @@ return [
         . 'retained requirement are checked separately.',
     ),
     'pursuit' => trans_html('Program pursuit for this registration'),
+    'plan_pursuit' => trans_html('Program pursuit for this schedule'),
+    'plan_pursuit_help' => trans_html(
+        'All sections in this schedule use the selected program pursuit for academic eligibility and attribution. '
+        . 'Review the proposed charges separately.',
+    ),
+    'plan_uncertain' => trans_html(
+        'The schedule confirmation outcome is uncertain. Retry Confirm schedule to recover this exact request. '
+        . 'Editing and new reviews are paused until its result is known.',
+    ),
+    'plan_stale' => trans_html('This schedule review is no longer valid. Refresh the review before confirming.'),
+    'plan_denied' => trans_html('Access changed. Private schedule details have been cleared.'),
+    'plan_review' => trans_html('Review schedule'),
+    'plan_checking' => trans_html('Checking eligibility, meetings and charges…'),
+    'plan_revise' => trans_html('Revise selection'),
+    'plan_confirm' => trans_html('Confirm schedule'),
+    'plan_refresh' => trans_html('Refresh schedule review'),
+    'plan_retry' => trans_html(
+        'If confirmation is interrupted, retry Confirm schedule to check the same request. '
+        . 'Previously accepted requests cannot add duplicate registrations or charges.',
+    ),
     'pursuit_loading' => trans_html('Loading your program pursuits…'),
     'pursuit_choose' => trans_html('Choose an active program pursuit before reviewing registration.'),
     'pursuit_more' => trans_html('Load more program pursuits'),

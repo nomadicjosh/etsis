@@ -309,6 +309,7 @@ final readonly class RegistrationBatchService
                     $selection->student,
                     $section,
                     $byStaff,
+                    assignment: $selection->pursuit(),
                     budget: $budget,
                     chargeQuote: $quote,
                     courseRead: $courseRead,
@@ -453,7 +454,9 @@ final readonly class RegistrationBatchService
                     $selection->creditsMilli($section) === null ? [] : [
                         $selection->student->value => $selection->creditsMilli($section)
                     ]
-                ),
+                )->withPursuitChoices($selection->pursuit() === null ? [] : [
+                    $selection->student->value => $selection->pursuit()->value,
+                ]),
                 $budget,
                 $byStaff,
                 $childQuotes,

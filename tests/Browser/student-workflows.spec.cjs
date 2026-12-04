@@ -61,6 +61,66 @@ test('an unmet course leads through exact discovery to reviewed registration for
     expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).toEqual({ local: 0, session: 0 });
 });
 
+test('an owner confirms a secondary-pursuit schedule and recovers the exact accepted plan after a lost reply', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('response', response => {
+        if (response.status() >= 500) errors.push(`${response.status()} ${new URL(response.url()).pathname}`);
+    });
+    const ids = await start(page, '?progress_registration=1');
+    await page.goto('/portal/student/registration/');
+    const before = await facts(page);
+    const me = await (await page.request.get('/portal/api/me/')).json();
+    await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(2);
+    for (const add of await page.getByRole('button', { name: 'Add to schedule', exact: true }).all()) await add.click();
+    const reviewButton = page.getByRole('button', { name: 'Review schedule', exact: true });
+    await expect(page.getByRole('region', { name: 'Your planned schedule' })).toContainText('2 of 10 sections selected');
+    await expect(reviewButton).toBeDisabled();
+    await page.getByLabel('Program pursuit for this schedule', { exact: true }).selectOption(ids.target_pursuit);
+    const reply = page.waitForResponse(response => new URL(response.url()).pathname === '/portal/api/registration-plan/review/');
+    await reviewButton.click();
+    const reviewed = await (await reply).json();
+    expect(reviewed.sections.map(row => row.student.assignment_id)).toEqual([ids.target_pursuit, ids.target_pursuit]);
+    expect(new Set(reviewed.sections.map(row => row.section.id))).toEqual(new Set([ids.section, ids.planning_section]));
+    await page.getByRole('button', { name: 'Refresh schedule review', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm schedule', exact: true })).toBeEnabled();
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect((await new AxeBuilder({ page }).include('#campus-dialog')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    let accepted = null, original = null, lost = false;
+    await page.route('**/portal/api/registration-plan/commit/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (!lost) {
+            lost = true;
+            const response = await route.fetch();
+            expect(response.status()).toBe(200);
+            accepted = await response.json(); original = command;
+            return route.abort('failed');
+        }
+        expect(command).toEqual(original);
+        await route.continue();
+    });
+    const confirm = page.getByRole('button', { name: 'Confirm schedule', exact: true });
+    await confirm.click();
+    await expect(page.getByRole('alert').filter({ hasText: 'The schedule confirmation outcome is uncertain.' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Refresh schedule review', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Revise selection', exact: true })).toBeDisabled();
+    await expect(confirm).toBeEnabled();
+    expect(original.assignment_id).toBe(ids.target_pursuit);
+    expect(accepted.created).toBe(2);
+    const registered = await facts(page);
+    expect(registered).toMatchObject({ persons: before.persons, students: before.students, credits: 2, balance_minor: 20000 });
+    await confirm.click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    expect(await facts(page)).toEqual(registered);
+    expect((await (await page.request.get('/portal/api/me/')).json()).students[0].primary_program_id).toBe(me.students[0].primary_program_id);
+    expect((await post(page, '/portal/api/registration-plan/commit/', { ...original, assignment_id: ids.primary_pursuit })).status()).toBe(409);
+    expect(await facts(page)).toEqual(registered);
+    expect(errors).toEqual([]);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
 test('owner registration, billing, early drop and re-registration share actual protected decisions', async ({ page }) => {
     const ids = await start(page);
     const errors = [];

@@ -22,6 +22,7 @@ function review(options = {}) {
                 prerequisite_courses: [],
             },
             student: {
+                assignment_id: options.assignment || id(7),
                 issues: [],
                 readiness: [],
                 enrollment_id: null,
@@ -53,6 +54,7 @@ async function mock(page, options = {}) {
     const calls = [],
         errors = [];
     let failed = false;
+    let reviewCount = 0;
     page.on("pageerror", (e) => errors.push(e.message));
     const courses = [a, b].map((section, i) => ({
         id: section,
@@ -87,6 +89,16 @@ async function mock(page, options = {}) {
                 restrictions: [],
                 transcript_requests: [],
             };
+        else if (path.endsWith('/degree-programs/')) {
+            if (options.deniedPursuits) return route.fulfill({ status: 403, json: { error: 'Fictional denied choices.' } });
+            if (options.pursuitGate) await options.pursuitGate;
+            result = { items: options.pursuits || [{ id: id(7), program_code: 'SECOND',
+                program_title: 'Fictional second program', term_code: '26/FA', status: 'active' }],
+                next_after: null };
+            if (options.pagedPursuits) result = data.after ? { items: [{ id: id(8), program_code: 'LATER',
+                program_title: 'Fictional later program', term_code: '26/FA', status: 'active' }], next_after: null }
+                : { ...result, next_after: id(7) };
+        }
         else if (path === "/portal/api/courses/" || path === "/sis/ui/data/sections/")
             result = { items: courses, next_after: null };
         else if (path === "/sis/ui/metrics/") result = { cards: [], intake: [], pipeline: [], queue: [] };
@@ -116,13 +128,21 @@ async function mock(page, options = {}) {
                 entry_term: { code: "26/FA" },
             };
         else if (path.includes("registration-plan") && path.endsWith("/review/")) {
+            if (options.reviewGate && ++reviewCount === 1) {
+                await options.reviewGate;
+                return route.fulfill({ status: 403, json: { error: 'Fictional earlier review denied.' } });
+            }
             if (options.stale)
                 return route.fulfill({
                     status: 409,
                     json: { error: "The selected schedule changed. Review it again." },
                 });
-            result = review(options);
+            result = review({ ...options, assignment: options.wrongPursuit ? id(99) : data.assignment_id });
         } else if (path.includes("registration-plan") && path.endsWith("/commit/")) {
+            if (options.commitFailure && !failed) {
+                failed = true;
+                return route.fulfill({ status: options.commitFailure, json: { error: 'Fictional changed context.' } });
+            }
             if (options.uncertain && !failed) {
                 failed = true;
                 return route.fulfill({
@@ -180,7 +200,7 @@ test("staff selects a schedule, revises it and confirms one accessible private r
 test("student builds the same reviewed schedule and retries an uncertain confirmation with the original proof", async ({
     page,
 }) => {
-    const f = await mock(page, { uncertain: true });
+    const f = await mock(page, { uncertain: true, variable: true });
     await page.goto("/portal/student/registration/");
     for (const add of await page.getByRole("button", { name: "Add to schedule", exact: true }).all())
         await add.click();
@@ -205,12 +225,18 @@ test("student builds the same reviewed schedule and retries an uncertain confirm
         .analyze();
     expect(scan.violations).toEqual([]);
     await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'The schedule confirmation outcome is uncertain.' })).toBeFocused();
+    await expect(page.getByLabel('SEC.1', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Refresh schedule review', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Revise selection', exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Confirm schedule", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
     const commits = f.calls.filter((c) => c.path.endsWith("/registration-plan/commit/"));
     expect(commits).toHaveLength(2);
     expect(commits[0]).toEqual(commits[1]);
     expect(commits[0].csrf).toBe("fictional-test-token");
+    expect(commits[0].data.assignment_id).toBe(id(7));
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(f.errors).toEqual([]);
 });
@@ -251,7 +277,108 @@ test('student chooses different exact quantities per planned section and edits i
     expect((await new AxeBuilder({ page }).include('#campus-dialog-body').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     await page.screenshot({ path: '/tmp/etsis-student-credits-phone.png', fullPage: true });
     await page.getByRole('button', { name: 'Confirm schedule', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
     expect(f.calls.find(call => call.path.endsWith('/commit/')).data.credit_choices).toEqual({ [a]: 1500, [b]: 4500 });
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('multiple active schedule pursuits require an explicit choice and ignore a detached earlier denial', async ({ page }) => {
+    let release;
+    const reviewGate = new Promise(resolve => { release = resolve; });
+    const f = await mock(page, { reviewGate, pursuits: [
+        { id: id(7), program_code: 'FIRST', program_title: 'Fictional first program', term_code: '26/FA', status: 'active' },
+        { id: id(8), program_code: 'SECOND', program_title: 'Fictional second program', term_code: '26/FA', status: 'active' },
+        { id: id(10), program_code: 'CLOSED', program_title: 'Fictional closed program', term_code: '26/FA', status: 'closed' },
+    ] });
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Add to schedule', exact: true }).first().click();
+    const selector = page.getByLabel('Program pursuit for this schedule', { exact: true });
+    await expect(selector.locator('option')).toHaveCount(3);
+    const review = page.getByRole('button', { name: 'Review schedule', exact: true });
+    await expect(review).toBeDisabled();
+    await selector.selectOption(id(7));
+    const first = page.waitForRequest(request => request.url().includes('/registration-plan/review/'));
+    await review.click(); await first;
+    await page.getByRole('button', { name: 'Revise selection', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await selector.selectOption(id(8));
+    // The fixture returns two reviewed sections, matching the two selected sections.
+    await page.getByRole('button', { name: 'Add to schedule', exact: true }).nth(1).click();
+    await review.click();
+    const confirm = page.getByRole('button', { name: 'Confirm schedule', exact: true });
+    await expect(confirm).toBeEnabled();
+    release();
+    await expect(page.locator('#campus-dialog-body')).toContainText('SECOND · Fictional second program');
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    expect(f.calls.find(call => call.path.endsWith('/registration-plan/commit/')).data.assignment_id).toBe(id(8));
+    expect(f.errors).toEqual([]);
+});
+
+test('denied schedule pursuit choices leave no private selector or confirmation', async ({ page }) => {
+    const f = await mock(page, { deniedPursuits: true });
+    await page.goto('/portal/student/registration/');
+    await expect(page.getByRole('alert').filter({ hasText: 'Program choices could not load.' })).toBeFocused();
+    await page.getByRole('button', { name: 'Add to schedule', exact: true }).first().click();
+    await expect(page.getByLabel('Program pursuit for this schedule', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Review schedule', exact: true })).toBeDisabled();
+    expect(f.calls.some(call => call.path.includes('/registration-plan/'))).toBe(false);
+    expect(f.errors).toEqual([]);
+});
+
+for (const status of [403, 409]) test(`schedule confirmation ${status} clears denied detail or requires fresh review`, async ({ page }) => {
+    const f = await mock(page, { commitFailure: status });
+    await page.goto('/portal/student/registration/');
+    for (const add of await page.getByRole('button', { name: 'Add to schedule', exact: true }).all()) await add.click();
+    await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm schedule', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm schedule', exact: true })).toBeHidden();
+    if (status === 403) {
+        await expect(page.getByRole('alert').filter({ hasText: 'Access changed. Private schedule details have been cleared.' }).last()).toBeFocused();
+        await expect(page.locator('#campus-dialog-body table')).toHaveCount(0);
+        await expect(page.getByLabel('Program pursuit for this schedule', { exact: true })).toBeDisabled();
+    } else {
+        await expect(page.getByRole('alert').filter({ hasText: 'This schedule review is no longer valid.' })).toBeFocused();
+        await page.getByRole('button', { name: 'Refresh schedule review', exact: true }).click();
+        await expect(page.getByRole('button', { name: 'Confirm schedule', exact: true })).toBeEnabled();
+    }
+    expect(f.calls.filter(call => call.path.endsWith('/commit/'))).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+});
+
+test('a schedule review for another pursuit cannot enable confirmation', async ({ page }) => {
+    const f = await mock(page, { wrongPursuit: true });
+    await page.goto('/portal/student/registration/');
+    for (const add of await page.getByRole('button', { name: 'Add to schedule', exact: true }).all()) await add.click();
+    await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Review the selected program pursuit before confirming registration.');
+    await expect(page.getByRole('button', { name: 'Confirm schedule', exact: true })).toHaveCount(0);
+    expect(f.calls.some(call => call.path.endsWith('/commit/'))).toBe(false);
+    expect(f.errors).toEqual([]);
+});
+
+test('a pursuit beyond the first page remains selectable without assuming the first active choice', async ({ page }) => {
+    const f = await mock(page, { pagedPursuits: true });
+    await page.goto('/portal/student/registration/');
+    await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(2);
+    for (const add of await page.getByRole('button', { name: 'Add to schedule', exact: true }).all()) await add.click();
+    const choices = page.getByLabel('Program pursuit for this schedule', { exact: true });
+    await expect(choices).toBeEnabled();
+    await expect(choices).toHaveValue('');
+    await expect(page.getByRole('button', { name: 'Review schedule', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Load more program pursuits', exact: true }).click();
+    await expect(choices.locator('option')).toHaveCount(3);
+    await choices.selectOption(id(8));
+    await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
+    await expect(page.locator('#campus-dialog-body')).toContainText('LATER · Fictional later program');
+    await page.getByRole('button', { name: 'Refresh schedule review', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm schedule', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    expect(f.calls.filter(call => call.path.endsWith('/registration-plan/review/')).map(call => call.data.assignment_id))
+        .toEqual([id(8), id(8)]);
+    expect(f.calls.find(call => call.path.endsWith('/commit/')).data.assignment_id).toBe(id(8));
+    expect(f.calls.filter(call => call.path.endsWith('/degree-programs/')).map(call => call.data.after)).toEqual([null, id(7)]);
     expect(f.errors).toEqual([]);
 });

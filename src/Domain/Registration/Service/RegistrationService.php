@@ -504,8 +504,8 @@ final readonly class RegistrationService
                 'The accepted enrollment or available section changed before completion. Review registration again.',
             ));
         }
-        $this->enrollments->verifyExisting($current, $section, $budget);
-        $this->credits->verifyOpenEnrollment($current, $budget);
+        $accepted = $this->enrollments->verifyExisting($current, $section, $budget);
+        $this->credits->verifyOpenEnrollment($current, $budget, $accepted->acceptedPursuit());
     }
 
     /** Authorized, selected-student preview. The registration command repeats the assessment under its own locks.
@@ -658,10 +658,13 @@ final readonly class RegistrationService
             \Domain\Registration\ValueObject\CourseAuditing::requireAllowed($section, $byStaff);
             $this->enrollments->verifyOffering($section, $course);
         }
-        $this->credits->verifyOpenEnrollment($enrollment, $budget);
+        $this->credits->verifyOpenEnrollment($enrollment, $budget, $accepted->acceptedPursuit());
         $campusProof = $accepted->campusEvidence();
-        $selection = $this->pursuits->activeSelection($studentId, $campusProof === null
-            ? null : new EntityId($campusProof->data['pursuit_id']));
+        $selection = $this->pursuits->activeSelection(
+            $studentId,
+            $accepted->acceptedPursuit() ?? ($campusProof === null
+                ? null : new EntityId($campusProof->data['pursuit_id'])),
+        );
         $assignment = $selection->id;
         $this->requireProgram($section, $selection->programId);
         if (

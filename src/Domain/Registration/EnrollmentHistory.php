@@ -12,6 +12,7 @@ use Domain\Registration\Event\EnrollmentWasClosed;
 use Domain\Registration\ValueObject\EnrollmentEventSchema;
 use Domain\Registration\ValueObject\EnrollmentFacts;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\ValueObject\EntityId;
 
 final class EnrollmentHistory extends EventSourcedAggregate
 {
@@ -411,6 +412,12 @@ final class EnrollmentHistory extends EventSourcedAggregate
     {
         return $this->provenance;
     }
+
+    public function acceptedPursuit(): ?EntityId
+    {
+        return $this->prerequisites?->assignment;
+    }
+
     /** @return array{
      * status:string,required_course_count:?int,supporting_record_count:?int,requirement_group_count?:int
      * } */

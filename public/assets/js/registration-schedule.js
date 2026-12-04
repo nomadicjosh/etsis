@@ -431,25 +431,80 @@ window.createRegistrationPlanReview = function (ui) {
         onComplete,
         onRevise,
         creditChoices = {},
+        assignment = null,
+        assignmentLabel = '',
+        onDenied = () => {},
     }) {
-        const command = { student_id: student, section_ids: [...sections], credit_choices: creditChoices };
-        const body = open("Review schedule");
+        const labels = window.degreeEligibilityLabels;
+        const command = { student_id: student, section_ids: [...sections], credit_choices: creditChoices,
+            ...(assignment ? { assignment_id: assignment } : {}) };
+        const body = open(labels.plan_review);
         body.append(
-            node("p", { role: "status" }, "Checking eligibility, meetings and charges…"),
-            button("Revise selection", onRevise),
+            node("p", { role: "status" }, labels.plan_checking),
+            button(labels.plan_revise, onRevise),
         );
-        const review = await request(reviewUrl, "POST", command);
+        let review;
+        try {
+            review = await request(reviewUrl, "POST", command);
+        } catch (error) {
+            if (!body.isConnected || !isCurrent()) return;
+            if ([401, 403, 404].includes(error.status)) {
+                const message = node('p', { role: 'alert', tabindex: '-1' }, labels.plan_denied);
+                body.replaceChildren(message, button(labels.plan_revise, onRevise));
+                onDenied(); message.focus();
+                return;
+            }
+            throw error;
+        }
         if (!body.isConnected || !isCurrent()) return;
+        if (assignment && (review.student_id !== student || review.sections?.length !== sections.length
+            || review.sections.some(row => row.student?.assignment_id !== assignment
+                || !sections.includes(row.section.id))
+            || new Set(review.sections.map(row => row.section.id)).size !== sections.length))
+            throw new Error(labels.pursuit_review);
         body.replaceChildren(presenter.plan(review, money));
+        if (assignment) body.prepend(node('p', { class: 'form-text' },
+            `${labels.plan_pursuit}: ${assignmentLabel}`));
+        let state = 'ready';
+        const locked = new Map();
+        const recovery = node('p', { role: 'status', tabindex: '-1', class: 'form-text' });
         const confirm = button(
-            "Confirm schedule",
+            labels.plan_confirm,
             async () => {
-                const result = await request(commitUrl, "POST", {
-                    ...command,
-                    operation_id: review.operation_id,
-                    revision: review.revision,
-                    review_token: review.review_token,
-                });
+                if (!body.isConnected || !isCurrent() || !['ready', 'uncertain'].includes(state)) return;
+                state = 'confirming';
+                for (const control of body.querySelectorAll('input, select, textarea, button')) {
+                    if (control === confirm) continue;
+                    if (!locked.has(control)) locked.set(control, control.disabled);
+                    control.disabled = true;
+                }
+                let result;
+                try {
+                    result = await request(commitUrl, "POST", {
+                        ...command,
+                        operation_id: review.operation_id,
+                        revision: review.revision,
+                        review_token: review.review_token,
+                    });
+                } catch (error) {
+                    if (!body.isConnected || !isCurrent()) return;
+                    if ([401, 403, 404].includes(error.status)) {
+                        state = 'denied';
+                        recovery.textContent = labels.plan_denied; recovery.setAttribute('role', 'alert');
+                        body.replaceChildren(recovery, button(labels.plan_revise, onRevise));
+                        onDenied(); recovery.focus();
+                        return;
+                    }
+                    state = [400, 409, 422].includes(error.status) ? 'stale' : 'uncertain';
+                    if (state === 'stale') {
+                        confirm.hidden = true;
+                        for (const [control, disabled] of locked) control.disabled = disabled;
+                    }
+                    recovery.textContent = state === 'stale' ? labels.plan_stale : labels.plan_uncertain;
+                    recovery.setAttribute('role', 'alert'); recovery.focus();
+                    return;
+                }
+                state = 'complete';
                 if (body.isConnected && isCurrent()) await onComplete(result);
             },
             true,
@@ -467,15 +522,18 @@ window.createRegistrationPlanReview = function (ui) {
                 "div",
                 { class: "d-flex flex-wrap gap-2 my-3" },
                 confirm,
-                button("Refresh schedule review", () =>
-                    reviewPlan({ student, sections, reviewUrl, commitUrl, onComplete, onRevise, creditChoices: choices() }),
-                ),
-                button("Revise selection", onRevise),
+                button(labels.plan_refresh, () => {
+                    if (!body.isConnected || !isCurrent() || ['confirming', 'uncertain', 'complete'].includes(state)) return;
+                    return reviewPlan({ student, sections, reviewUrl, commitUrl, onComplete, onRevise,
+                        creditChoices: choices(), assignment, assignmentLabel, onDenied });
+                }),
+                button(labels.plan_revise, onRevise),
             ),
+            recovery,
             node(
                 "p",
                 { class: "form-text" },
-                "If confirmation is interrupted, retry Confirm schedule to check the same request. Previously accepted requests cannot add duplicate registrations or charges.",
+                labels.plan_retry,
             ),
         );
     };

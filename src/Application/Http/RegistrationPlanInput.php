@@ -24,7 +24,8 @@ final class RegistrationPlanInput
             $ids[] = new EntityId($id);
         }
         return new RegistrationPlanSelection($input->id("student_id"), ...$ids)
-            ->withCreditChoices(self::credits($request));
+            ->withCreditChoices(self::credits($request))
+            ->withPursuit($input->optionalId('assignment_id'));
     }
     public static function credits(ServerRequest $request): array
     {

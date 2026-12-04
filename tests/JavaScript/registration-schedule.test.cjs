@@ -4,6 +4,7 @@ const test = require("node:test"),
 const fs = require("node:fs"),
     vm = require("node:vm");
 const { node, walk } = require("./support/elements.cjs");
+const document = { getElementById: () => null, querySelector: () => null };
 const presentation = fs.readFileSync("public/assets/js/review-guidance.js", "utf8") + "\n"
     + fs.readFileSync("public/assets/js/registration-schedule.js", "utf8");
 const conflict = (blocked) => ({
@@ -59,7 +60,7 @@ const registrationReview = (schedule) => ({
 });
 function presenter() {
     const window = {};
-    vm.runInNewContext(presentation, { window });
+    vm.runInNewContext(presentation, { window, document });
     return window.createRegistrationSchedule({ node });
 }
 test("shared text distinguishes blocking, warnings, unpublished schedules and earlier unknown history", () => {
@@ -81,8 +82,8 @@ async function staff(blocked, group = false) {
     const window = {},
         sent = [];
     let body, pending;
-    vm.runInNewContext(presentation, { window });
-    vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-registration.js", "utf8"), { window });
+    vm.runInNewContext(presentation, { window, document });
+    vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-registration.js", "utf8"), { window, document });
     const component = window.createWorkspaceRegistration({
         node,
         table: (headers, rows) => node("table", {}, rows.flat()),
@@ -153,14 +154,18 @@ async function portal({ result = conflict(true), gate = null } = {}) {
     const source = fs.readFileSync("public/assets/js/portal.js", "utf8");
     const code = source.slice(
         source.indexOf("    function confirmRegistration("),
-        source.indexOf("    function transcripts(container) {"),
+        source.indexOf("    const transcriptCopies ="),
     );
-    const window = {},
+    const window = { degreeEligibilityLabels: { pursuit: 'Program pursuit', pursuit_more: 'More programs',
+        pursuit_choose: 'Choose a pursuit', pursuit_loading: 'Loading pursuits', pursuit_failed: 'Pursuits unavailable' } },
         sent = [];
     let form, pending;
-    vm.runInNewContext(presentation, { window });
+    vm.runInNewContext(presentation, { window, document });
     const context = {
         window,
+        document,
+        config: { course_auditing_labels: {} },
+        graduateRegistration: null,
         el: node,
         me: { students: [{ id: "student", primary_program_id: "program" }] },
         feedbackText: (key, fallback) => fallback,
@@ -168,12 +173,16 @@ async function portal({ result = conflict(true), gate = null } = {}) {
         portalDialogGeneration: 0,
         programName: () => "Fictional Program",
         amount: () => "10.00 USD",
-        control: (f, name, label) => {
-            const e = node("select", { name });
+        button: (label, run) => node('button', { onclick: run }, label),
+        control: (f, name, label, type, options = {}) => {
+            const e = node(type === 'select' ? 'select' : 'input', { name, ...options });
             f.append(e);
             return e;
         },
-        selectOptions: () => {},
+        selectOptions: (element, options) => {
+            element.value = '';
+            element.replaceChildren(...options.map(item => node('option', { value: item.id }, item.label)));
+        },
         dialog: (title, value) => {
             form = value;
         },
@@ -181,14 +190,21 @@ async function portal({ result = conflict(true), gate = null } = {}) {
             pending = Promise.resolve().then(run);
             return pending;
         },
-        one: (selector, value) => (value ? walk(value).find((e) => e.attributes.type === "submit") : {}),
+        one: (selector, value) => (value ? walk(value).find((e) => e.attributes.type === "submit") : node('div')),
         bootstrap: { Modal: { getInstance: () => ({ hide() {} }) } },
         notice() {},
         renderService: async () => {},
         request: async (path, method, data) => {
             sent.push({ path, method, data });
+            if (path.endsWith('/degree-programs/')) return { items: [{ id: 'pursuit', status: 'active',
+                program_code: 'TEST', program_title: 'Fictional program', term_code: '26/FA' }], next_after: null };
             if (gate) await gate;
-            return path.endsWith("/review/") ? registrationReview(result) : {};
+            if (path.endsWith('/review/')) {
+                const review = registrationReview(result);
+                review.students[0].assignment_id = data.assignment_id;
+                return review;
+            }
+            return {};
         },
     };
     vm.createContext(context);
@@ -219,8 +235,8 @@ test("student registration waits for the owner-specific review before enabling c
     assert.equal(walk(f.form).find((e) => e.attributes.type === "submit").disabled, true);
     await f.ready();
     assert.equal(walk(f.form).find((e) => e.attributes.type === "submit").disabled, true);
-    assert.equal(f.sent.length, 1);
-    assert.equal(f.sent[0].data.student_id, "student");
+    assert.equal(f.sent.filter(row => row.path.endsWith('/review/')).length, 1);
+    assert.equal(f.sent.find(row => row.path.endsWith('/review/')).data.student_id, "student");
     assert.match(f.form.textContent, /registration blocked/);
     const warn = await portal({ result: conflict(false) });
     await warn.ready();

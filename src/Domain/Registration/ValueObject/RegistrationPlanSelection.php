@@ -14,6 +14,7 @@ final class RegistrationPlanSelection
     /** @var list<EntityId> */
     public readonly array $sections;
     private array $creditChoices = [];
+    private ?EntityId $pursuit = null;
 
     public function __construct(public readonly EntityId $student, EntityId ...$sections)
     {
@@ -48,6 +49,18 @@ final class RegistrationPlanSelection
         return $this->creditChoices[$id->value] ?? null;
     }
 
+    public function withPursuit(?EntityId $pursuit): self
+    {
+        $copy = clone $this;
+        $copy->pursuit = $pursuit;
+        return $copy;
+    }
+
+    public function pursuit(): ?EntityId
+    {
+        return $this->pursuit;
+    }
+
     public function requestHash(string $revision, bool $byStaff): string
     {
         if (preg_match('/^[a-f0-9]{64}$/D', $revision) !== 1) {
@@ -63,6 +76,7 @@ final class RegistrationPlanSelection
                     $revision,
                     $byStaff,
                     ...($this->creditChoices === [] ? [] : [$this->creditChoices]),
+                    ...($this->pursuit === null ? [] : [['pursuit' => $this->pursuit->value]]),
                 ],
                 JSON_THROW_ON_ERROR,
             ),

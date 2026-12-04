@@ -2113,6 +2113,47 @@
             me.students.map((item) => ({ id: item.id, label: programName(item.primary_program_id) })),
         );
         if (me.students.length === 1) studentChoice.value = me.students[0].id;
+        const planLabels = window.degreeEligibilityLabels;
+        const pursuitChoice = control(cart, 'plan_pursuit', planLabels.plan_pursuit, 'select',
+            { required: true, disabled: true });
+        const pursuitStatus = el('p', { role: 'status', tabindex: '-1', class: 'form-text' });
+        const pursuitMore = button(planLabels.pursuit_more, () => loadPlanPursuits(true));
+        pursuitMore.hidden = true;
+        cart.append(el('p', { class: 'form-text' }, planLabels.plan_pursuit_help), pursuitStatus, pursuitMore);
+        let pursuitTurn = 0, pursuitAfter = null, pursuitRows = [];
+        async function loadPlanPursuits(append = false) {
+            const turn = ++pursuitTurn, student = studentChoice.value, previous = append ? pursuitChoice.value : '';
+            pursuitChoice.disabled = true; pursuitMore.disabled = true;
+            if (!append) { pursuitRows = []; pursuitAfter = null; selectOptions(pursuitChoice, []); pursuitMore.hidden = true; }
+            drawSelection();
+            pursuitStatus.textContent = planLabels.pursuit_loading;
+            pursuitStatus.setAttribute('role', 'status');
+            const current = () => cart.isConnected && !pageLeaving && turn === pursuitTurn
+                && studentChoice.value === student;
+            if (!student) { pursuitStatus.textContent = planLabels.pursuit_choose; return; }
+            try {
+                const result = await request(`/portal/api/students/${encodeURIComponent(student)}/degree-programs/`,
+                    'POST', { after: pursuitAfter });
+                if (!current()) return;
+                if (!Array.isArray(result.items) || result.items.length > 20
+                    || (result.next_after && result.next_after === pursuitAfter)) throw new Error(planLabels.pursuit_review);
+                pursuitRows.push(...result.items.filter(item => item.status === 'active'));
+                pursuitAfter = result.next_after || null;
+                selectOptions(pursuitChoice, pursuitRows.map(item => ({ id: item.id,
+                    label: `${item.program_code} · ${item.program_title} · ${item.term_code}` })));
+                if (pursuitRows.some(item => item.id === previous)) pursuitChoice.value = previous;
+                else if (pursuitRows.length === 1 && !pursuitAfter) pursuitChoice.value = pursuitRows[0].id;
+                pursuitChoice.disabled = !pursuitRows.length;
+                pursuitMore.hidden = !pursuitAfter; pursuitMore.disabled = false;
+                pursuitStatus.textContent = pursuitRows.length || pursuitAfter ? planLabels.pursuit_choose : planLabels.pursuit_empty;
+            } catch (error) {
+                if (!current()) return;
+                selectOptions(pursuitChoice, []); pursuitRows = []; pursuitChoice.disabled = true; pursuitMore.hidden = true;
+                pursuitStatus.setAttribute('role', 'alert'); pursuitStatus.textContent = planLabels.pursuit_failed;
+                pursuitStatus.focus();
+            }
+            drawSelection();
+        }
         const selectedList = el('div', { 'aria-live': 'polite' });
         function drawSelection() {
             selectedList.replaceChildren(
@@ -2132,10 +2173,13 @@
                         'Your selected course sections',
                     ),
                 );
-            reviewScheduleButton.disabled = !selected.size || !studentChoice.value;
+            reviewScheduleButton.disabled = !selected.size || !studentChoice.value || !pursuitChoice.value
+                || pursuitChoice.disabled;
         }
-        studentChoice.addEventListener('change', drawSelection);
+        studentChoice.addEventListener('change', () => task(() => loadPlanPursuits()));
+        pursuitChoice.addEventListener('change', drawSelection);
         let generation = 0;
+        let planContext = null;
         const reviewSchedule = window.createRegistrationPlanReview({
             node: el,
             request,
@@ -2147,13 +2191,25 @@
                 generation = portalDialogGeneration;
                 return body;
             },
-            isCurrent: () => !pageLeaving && generation === portalDialogGeneration,
+            isCurrent: () => !pageLeaving && cart.isConnected && generation === portalDialogGeneration
+                && planContext?.student === studentChoice.value && planContext?.assignment === pursuitChoice.value
+                && !pursuitChoice.disabled && planContext.sections === JSON.stringify([...selected.keys()]),
         });
         const reviewScheduleButton = button(
             'Review schedule',
-            () =>
-                reviewSchedule({
+            () => {
+                if (!selected.size || pursuitChoice.disabled || !pursuitChoice.value) throw new Error(planLabels.pursuit_review);
+                planContext = { student: studentChoice.value, assignment: pursuitChoice.value,
+                    sections: JSON.stringify([...selected.keys()]) };
+                return reviewSchedule({
                     student: studentChoice.value,
+                    assignment: pursuitChoice.value,
+                    assignmentLabel: pursuitChoice.selectedOptions[0].textContent,
+                    onDenied: () => {
+                        selectOptions(pursuitChoice, []); pursuitRows = []; pursuitChoice.disabled = true;
+                        pursuitMore.hidden = true; pursuitStatus.setAttribute('role', 'alert');
+                        pursuitStatus.textContent = planLabels.plan_denied; drawSelection();
+                    },
                     sections: [...selected.keys()],
                     reviewUrl: '/portal/api/registration-plan/review/',
                     commitUrl: '/portal/api/registration-plan/commit/',
@@ -2166,7 +2222,8 @@
                         notice(feedbackText('sections_registered', '{count} course sections registered together.').replace('{count}', result.created));
                         await renderService();
                     },
-                }),
+                });
+            },
             true,
         );
         addToRegistrationPlan = (course) => {
@@ -2242,6 +2299,9 @@
             more,
         );
         await load();
+        requestAnimationFrame(() => {
+            if (cart.isConnected && !pageLeaving) task(() => loadPlanPursuits());
+        });
     }
 
     function waitlistUi() {
