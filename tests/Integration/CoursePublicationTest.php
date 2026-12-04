@@ -551,7 +551,8 @@ final class CoursePublicationTest extends TestCase
             "equivalencies",
             $catalog->get("equivalencies", $equivalency->id),
         );
-        $transfer->award(
+        $transfer->award(new \Domain\Transfer\ValueObject\TransferAwardRequest(
+            \Domain\Shared\ValueObject\EntityId::generate(),
             $student->id,
             $equivalency->id,
             $institution,
@@ -560,7 +561,8 @@ final class CoursePublicationTest extends TestCase
             2,
             $revision,
             new EntityId($published["operation_id"]),
-        );
+            null,
+        ));
         $before = $transfer->transcript($student->id);
         self::assertSame("Transfer Algebra", $before[0]["course_title"]);
         $this->saveText("Later title", null);

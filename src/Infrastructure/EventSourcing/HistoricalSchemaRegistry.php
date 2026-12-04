@@ -98,6 +98,11 @@ final readonly class HistoricalSchemaRegistry
                 'type' => 'sap_assessment', 'root' => \Domain\Aid\SapAssessment::class,
                 'fields' => \Domain\Aid\SapAssessment::FIELDS,
             ],
+            \Domain\Transcript\Event\TranscriptCalculationPolicyWasPublished::class => [
+                'type' => 'transcript_calculation',
+                'root' => \Domain\Transcript\TranscriptCalculationPublication::class,
+                'fields' => \Domain\Transcript\TranscriptCalculationPublication::FIELDS,
+            ],
             \Domain\Transcript\Event\TranscriptDesignWasPublished::class => [
                 'type' => 'transcript_design', 'root' => \Domain\Transcript\TranscriptDesignPublication::class,
                 'fields' => \Domain\Transcript\TranscriptDesignPublication::FIELDS,
@@ -854,6 +859,8 @@ final readonly class HistoricalSchemaRegistry
                 \Domain\Aid\SapOutcome::validate($payload),
                 \Domain\Aid\Event\SapAssessmentWasRecorded::class =>
                 \Domain\Aid\SapAssessment::validate($payload),
+                \Domain\Transcript\Event\TranscriptCalculationPolicyWasPublished::class =>
+                \Domain\Transcript\TranscriptCalculationPublication::validate($payload),
                 \Domain\Transcript\Event\TranscriptDesignWasPublished::class =>
                 \Domain\Transcript\TranscriptDesignPublication::validate($payload),
                 \Domain\Aid\Event\EligibilityReviewWasRecorded::class =>
@@ -1520,6 +1527,7 @@ final readonly class HistoricalSchemaRegistry
                     in_array($class, [
                     \Domain\Aid\Event\SapOutcomeWasRecorded::class,
                     \Domain\Aid\Event\SapAssessmentWasRecorded::class,
+                    \Domain\Transcript\Event\TranscriptCalculationPolicyWasPublished::class,
                     \Domain\Transcript\Event\TranscriptDesignWasPublished::class,
                     \Domain\Aid\Event\AttendanceBudgetWasRecorded::class,
                     \Domain\Aid\Event\AidFundWasPublished::class,
@@ -2289,6 +2297,36 @@ final readonly class HistoricalSchemaRegistry
                     }
                     continue;
                 }
+                if ($name === 'opening_request') {
+                    if (
+                        $class !== \Domain\Transfer\Event\TransferCreditWasEstablished::class
+                        || $payload['provenance'] !== 'award' || !is_string($value)
+                        || preg_match('/^[a-f0-9]{64}$/D', $value) !== 1
+                        || !is_string($metadata['receiving_assignment_id'] ?? null)
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    $operation = new \Domain\Shared\ValueObject\EntityId($payload['decision_id']);
+                    if (
+                        \Domain\Shared\ValueObject\DerivedIdentity::from($operation, 'transfer.award')->value
+                            !== $payload['source']['award_id']
+                        || \Domain\Shared\ValueObject\DerivedIdentity::from($operation, 'transfer.credit')->value
+                            !== $payload['credit']['id']
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    continue;
+                }
+                if ($name === 'receiving_assignment_id') {
+                    if (
+                        $class !== \Domain\Transfer\Event\TransferCreditWasEstablished::class
+                        || $payload['provenance'] !== 'award' || !is_string($value)
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    new \Domain\Shared\ValueObject\EntityId($value);
+                    continue;
+                }
                 if ($name === 'specialization_id') {
                     if (
                         $class !== \Domain\DegreeAudit\Event\RequirementsWerePublished::class || $version !== 4 ||
@@ -2461,6 +2499,7 @@ final readonly class HistoricalSchemaRegistry
             \Domain\Graduation\GraduationCase::class => 'graduation',
             \Domain\Aid\SapOutcome::class => 'sap_outcome',
             \Domain\Aid\SapAssessment::class => 'sap_assessment',
+            \Domain\Transcript\TranscriptCalculationPublication::class => 'transcript_calculation',
             \Domain\Transcript\TranscriptDesignPublication::class => 'transcript_design',
             \Domain\Aid\AttendanceBudget::class => 'attendance_budget',
             \Domain\Aid\EligibilityReview::class => 'aid_eligibility',
@@ -2555,6 +2594,7 @@ final readonly class HistoricalSchemaRegistry
         $aggregateId = match ($type) {
             'sap_outcome' => new \Domain\Aid\ValueObject\SapOutcomeId($id),
             'sap_assessment' => new \Domain\Aid\ValueObject\SapAssessmentId($id),
+            'transcript_calculation' => new \Domain\Transcript\ValueObject\TranscriptCalculationId($id),
             'transcript_design' => new \Domain\Transcript\ValueObject\TranscriptDesignId($id),
             'attendance_budget' => new \Domain\Aid\ValueObject\AttendanceBudgetId($id),
             'aid_eligibility' => new \Domain\Aid\ValueObject\EligibilityReviewId($id),

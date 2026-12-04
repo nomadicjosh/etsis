@@ -20981,3 +20981,324 @@ msgid ""
 "The award status no longer supports this action. Open the current award to "
 "choose its next task."
 msgstr ""
+
+#: src/Domain/Transfer/Service/TransferService.php:166
+msgid "The reviewed transfer setup changed during confirmation. Review the award again."
+msgstr ""
+
+#: src/Domain/Transfer/Service/TransferService.php:177
+msgid "This transfer award exceeds the bounded history limit and needs records-office review. No partial award was accepted."
+msgstr ""
+
+#: src/Domain/Transfer/Service/TransferCreditLedger.php:272
+msgid "The accepted transfer award or its academic setup changed. Review the award again."
+msgstr ""
+
+#: src/Domain/Transfer/Service/TransferCreditLedger.php:288
+msgid "Use an actual external course completion date no later than today."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:22
+msgid "Transfer award details"
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:23
+msgid "Refresh award setup"
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:24
+msgid "The transfer setup changed. Refresh it and review your entries before confirming."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:25
+msgid "Saving the reviewed transfer award…"
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:26
+msgid "Transfer award recorded. Existing decisions and later corrections retain their history."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:28
+msgid "The earlier publication is not in the loaded choices. Load more or choose a publication."
+msgstr ""
+
+#: src/Domain/Transfer/Service/TransferCreditLedger.php:86
+msgid "This award retains a different or unknown original receiving program. Review the existing award; a retry cannot change its receiving instruction."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:23
+msgid "Receiving program pursuit"
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:24
+msgid "Loading this student’s receiving programs…"
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:25
+msgid "Choose the active program pursuit that receives this award."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:26
+msgid "No active receiving programs are in this page. Load more when available."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:27
+msgid "Receiving programs could not be loaded. Refresh award setup to try again."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:29
+msgid "The earlier receiving program is not in the loaded active choices. Load more or choose again."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:31
+msgid "Load more receiving programs"
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:33
+msgid "Choose a student to load active receiving programs."
+msgstr ""
+
+#: src/Domain/Transfer/Service/TransferCreditLedger.php:79
+msgid "An existing transfer award reserves this completion. Review that award or retry its original confirmation."
+msgstr ""
+
+#: src/Domain/Transfer/Service/TransferCreditLedger.php:241
+msgid "This confirmation belongs to a different or unknown original transfer request. Retry the unchanged original confirmation or review the existing award."
+msgstr ""
+
+#: resources/views/shared/transfer-recovery-labels.php:23
+msgid "A transfer confirmation reference could not be prepared. Refresh the award setup before continuing."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:6
+msgid "Transcript calculation policies"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:8
+msgid "Publish explicit institutional calculation profiles. A publication does not change academic records or earlier documents."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:12
+msgid "Calculation profiles are setup only. Transcript calculations still use the posted-attempt summary."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:15
+msgid "Calculation profile"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:16
+msgid "Add calculation profile"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:17
+msgid "Remove this profile"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:18
+msgid "Profile code"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:19
+msgid "Profile name"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:20
+msgid "Available for new transcript reviews"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:21
+msgid "Allowed primary-program academic levels"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:22
+msgid "Every primary-program academic level"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:23
+msgid "Unavailable for new reviews"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:24
+msgid "Remove this level"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:25
+msgid "Narrow the search to load more academic levels."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:26
+msgid "Review the current rules and published version before trying again."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:27
+msgid "Published version reloaded. Your draft is preserved; review the complete proposal again."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:29
+msgid "No selected levels allows every primary-program level. This controls profile availability; it does not filter coursework."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:32
+msgid "Search academic levels"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:34
+msgid "Load more levels"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:35
+msgid "Unavailable academic-level reference"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:36
+msgid "Selected academic levels"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:37
+msgid "No calculation profiles have been published."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:38
+msgid "Earned credit for repeated courses"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:39
+msgid "All eligible earned awards"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:40
+msgid "Highest earned credit per course"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:41
+msgid "GPA for repeated courses"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:42
+msgid "All eligible attempts"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:43
+msgid "Highest grade per course"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:44
+msgid "Latest eligible attempt per course"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:45
+msgid "Transfer work in GPA"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:46
+msgid "Exclude transfer work from GPA"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:47
+msgid "Include eligible transfer work in GPA"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:48
+msgid "Ordering for latest attempts"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:49
+msgid "Retained academic period"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:50
+msgid "Actual completion date"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:51
+msgid "Reason for this publication"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:52
+msgid "Review calculation publication"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:53
+msgid "Current published profiles"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:54
+msgid "Proposed complete profiles"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:55
+msgid "I reviewed the complete proposed policy and its changes."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:56
+msgid "Publish calculation policy"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:57
+msgid "Calculation policy recorded. Review the current published version."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:58
+msgid "Reload published version and keep draft"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:60
+msgid "The published policy changed. Reload its version, keep your draft and review the complete proposal again."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:62
+msgid "The publication result is uncertain. Retry the unchanged original confirmation."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:63
+msgid "Retry original publication"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:64
+msgid "Policy setup is no longer available. Private review details have been cleared."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:65
+msgid "At most twenty calculation profiles can be published together."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:66
+msgid "Loading calculation-policy setup…"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:67
+msgid "Original publication reference"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:68
+msgid "Choose a distinct code for each calculation profile."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:69
+msgid "Choose explicitly"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:70
+msgid "Posted-attempt summary"
+msgstr ""
+
+#: src/Domain/Transcript/Service/TranscriptCalculationPolicyService.php:135
+msgid "Enter a reason of up to 10,000 characters."
+msgstr ""
+
+#: src/Domain/Transcript/Service/TranscriptCalculationPolicyService.php:145
+msgid "Keep the original code for an existing calculation profile. Create a new profile for a new identity."
+msgstr ""
+
+#: src/Domain/Transcript/Service/TranscriptCalculationPolicyService.php:164
+msgid "Choose available academic-level references for new calculation-policy publications."
+msgstr ""
+
+#: src/Domain/Transcript/ValueObject/TranscriptCalculationDefinition.php:81
+msgid "Use at most twenty distinct transcript calculation profiles with complete, supported choices."
+msgstr ""
+
+#: src/Application/Http/Controller/TranscriptCalculationPolicyController.php:46
+msgid "Supply the complete transcript calculation profiles."
+msgstr ""
+

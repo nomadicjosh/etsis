@@ -13,6 +13,9 @@ window.createWorkspaceTransfer = function (ui) {
     showAudit,
     recordSummary,
     badge,
+    buildForm,
+    formData,
+    recoveryLabels,
   } = ui;
   const button = (label, callback, style = "btn-outline-primary") =>
     node(
@@ -380,9 +383,9 @@ window.createWorkspaceTransfer = function (ui) {
         ),
       );
   }
-  async function award(id) {
-    const body = openDrawer("Prepare transfer award", "REGISTRAR REVIEW");
-    body.append(
+  async function award(id, preset = {}) {
+    const loading = openDrawer("Prepare transfer award", "REGISTRAR REVIEW");
+    loading.append(
       node(
         "p",
         { role: "status" },
@@ -390,23 +393,26 @@ window.createWorkspaceTransfer = function (ui) {
       ),
     );
     const reviewed = await request(`/sis/ui/transfer/equivalencies/${id}/`);
-    if (!body.isConnected) return;
+    if (!loading.isConnected) return;
     const publications = await request(
       `/sis/transfer-equivalencies/${id}/course-versions/`,
       "POST",
       {},
     );
-    if (!body.isConnected) return;
+    if (!loading.isConnected) return;
     if (!publications.items.length)
       throw new Error(
         "Catalog staff must publish the institutional course before transfer credit can be awarded.",
       );
+    if (typeof publications.operation_id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(publications.operation_id)) {
+      throw new Error(recoveryLabels.opening_reference_missing);
+    }
     const label = (item) =>
       `Version ${item.version} · ${item.code} · ${item.transcript_title} · ${item.credits_milli / 1000} catalog credits`;
-    const form = await flow(
-      "Confirm transfer award",
-      [
+    const body = openDrawer('Confirm transfer award', 'REGISTRAR REVIEW');
+    const fields = [
         ["student_id", "Student", "lookup", "transferstudents"],
+        ['assignment_id', recoveryLabels.receiving_program, 'choice', []],
         ["term_id", "Posting term", "lookup", "terms"],
         ["completed_on", "External course completion date", "date"],
         ["grade_rank", "External grade rank (0–10000)", "number"],
@@ -419,20 +425,75 @@ window.createWorkspaceTransfer = function (ui) {
             label: label(item),
           })),
         ],
-      ],
-      "/sis/transfer-awards/",
-      (data) => ({
-        ...data,
-        institution_id: reviewed.institution_id,
-        equivalency_id: id,
-        revision: reviewed.revision,
-      }),
-      () => record("equivalencies", id),
-      {},
-      "Review the recipient, completion date and numeric grade rank using your institution’s mapping. Credits and the grade come from the reviewed equivalency. Changes to that context require a fresh review.",
-      { layout: "transfer_award" },
-    );
-    if (!form.isConnected) return;
+      ];
+    const form = await buildForm(fields, preset, { layout: 'transfer_award' });
+    if (!body.isConnected) return;
+    const fieldset = node('fieldset', {}, node('legend', { class: 'visually-hidden' }, recoveryLabels.opening_fields));
+    fieldset.append(...form.childNodes);
+    form.append(fieldset);
+    const status = node('p', { role: 'status', 'aria-live': 'polite', tabindex: '-1' });
+    const reference = node('p', { class: 'form-text text-break', hidden: true }, `${recoveryLabels.reference}: ${publications.operation_id}`);
+    let busy = false, uncertain = false, changed = false, original = null, loadingPrograms = false;
+    const save = node('button', { type: 'submit', class: 'btn btn-primary' }, 'Confirm transfer award');
+    const refresh = node('button', { type: 'button', class: 'btn btn-outline-primary', onclick: () => {
+      if (!busy && !uncertain && !loadingPrograms && form.isConnected) task(() => award(id, formData(form, fields)));
+    } }, recoveryLabels.opening_refresh);
+    const update = () => {
+      fieldset.disabled = busy || uncertain;
+      save.disabled = busy || changed || loadingPrograms;
+      refresh.disabled = busy || uncertain || loadingPrograms;
+    };
+    const deny = () => {
+      original = null;
+      status.className = 'alert alert-danger';
+      body.replaceChildren(status);
+      status.textContent = recoveryLabels.denied;
+      status.focus();
+    };
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!form.isConnected || busy || changed || loadingPrograms || (!uncertain && !form.reportValidity())) return;
+      original ??= { ...formData(form, fields), operation_id: publications.operation_id, institution_id: reviewed.institution_id,
+        equivalency_id: id, revision: reviewed.revision };
+      busy = true;
+      update();
+      status.textContent = recoveryLabels.opening_saving;
+      try {
+        await request('/sis/transfer-awards/', 'POST', original);
+        if (!form.isConnected) return;
+        await task(async () => {
+          await ui.refreshDirectory();
+          if (form.isConnected) {
+            ui.notify(recoveryLabels.opening_saved);
+            await record('equivalencies', id);
+          }
+        });
+      } catch (error) {
+        if (!form.isConnected) return;
+        if ([401, 403, 404].includes(error.status)) {
+          deny();
+        } else if ([400, 409, 410, 422].includes(error.status)) {
+          changed = true;
+          reference.hidden = true;
+          uncertain = false;
+          original = null;
+          status.textContent = recoveryLabels.opening_changed;
+        } else {
+          uncertain = true;
+          reference.hidden = false;
+          save.textContent = recoveryLabels.retry;
+          status.textContent = recoveryLabels.uncertain;
+        }
+        status.focus();
+      } finally {
+        busy = false;
+        if (form.isConnected) update();
+      }
+    });
+    form.append(status, reference, node('div', { class: 'inline-actions' }, save, refresh));
+    body.append(button('Back to record', () => record('equivalencies', id), 'btn-link mb-3'),
+      node('p', { class: 'form-text' },
+        'Review the recipient, completion date and numeric grade rank using your institution’s mapping. Credits and the grade come from the reviewed equivalency. Changes to that context require a fresh review.'), form);
     form.prepend(summary(reviewed));
     form.prepend(
       node(
@@ -446,6 +507,9 @@ window.createWorkspaceTransfer = function (ui) {
       { role: "status", class: "form-text" },
       `${publications.items.length} publications loaded.`,
     );
+    if (preset.course_version_id && !form.elements.course_version_id.value) {
+      publicationStatus.textContent = recoveryLabels.opening_missing_choice;
+    }
     form.elements.course_version_id.parentElement.append(publicationStatus);
     let cursor = publications.next_cursor;
     if (cursor) {
@@ -463,6 +527,10 @@ window.createWorkspaceTransfer = function (ui) {
             node("option", { value: item.version_id }, label(item)),
           ),
         );
+        if (preset.course_version_id && !form.elements.course_version_id.value
+          && [...form.elements.course_version_id.options].some(option => option.value === preset.course_version_id)) {
+          form.elements.course_version_id.value = preset.course_version_id;
+        }
         cursor = next.next_cursor;
         publicationStatus.textContent = `${form.elements.course_version_id.options.length - 1} publications loaded.`;
         if (!cursor) {
@@ -473,8 +541,73 @@ window.createWorkspaceTransfer = function (ui) {
       form.elements.course_version_id.parentElement.append(more);
     }
     form.elements.completed_on.min = reviewed.starts_on;
-    if (reviewed.ends_on) form.elements.completed_on.max = reviewed.ends_on;
+    const lastCompletion = [reviewed.ends_on, publications.completed_through].filter(Boolean).sort()[0];
+    if (lastCompletion) form.elements.completed_on.max = lastCompletion;
     form.elements.grade_rank.min = reviewed.minimum_grade_rank;
+    const receiving = form.elements.assignment_id;
+    // A recipient change invalidates every earlier choice and in-flight page for that recipient.
+    let programSerial = 0, programCursor = null, wantedProgram = preset.assignment_id || null;
+    const programIds = new Set();
+    const programStatus = node('p', { role: 'status', class: 'form-text' }, recoveryLabels.programs_choose_student);
+    const morePrograms = button(recoveryLabels.programs_more, () => loadPrograms(true));
+    morePrograms.hidden = true;
+    receiving.parentElement.append(programStatus, morePrograms);
+    const loadPrograms = async (more = false) => {
+      if (!form.isConnected || busy || uncertain || (more && loadingPrograms)) return;
+      const student = form.elements.student_id.value;
+      const token = ++programSerial;
+      if (!more) {
+        programIds.clear();
+        programCursor = null;
+        receiving.replaceChildren(node('option', { value: '' }, '—'));
+        morePrograms.hidden = true;
+      }
+      if (!student) {
+        loadingPrograms = false;
+        programStatus.textContent = recoveryLabels.programs_choose_student;
+        update();
+        return;
+      }
+      loadingPrograms = true;
+      receiving.disabled = true;
+      morePrograms.disabled = true;
+      programStatus.textContent = recoveryLabels.programs_loading;
+      update();
+      const current = () => form.isConnected && token === programSerial && form.elements.student_id.value === student;
+      try {
+        const page = await request(`/sis/students/${student}/programs/`, 'POST', { after: more ? programCursor : null });
+        if (!current()) return;
+        page.items.filter(item => item.status === 'active').forEach(item => {
+          if (programIds.has(item.id)) return;
+          programIds.add(item.id);
+          const label = `${item.program_code} · ${item.program_title} · ${item.term_code}${item.is_primary ? ' · ' + recoveryLabels.program_primary : ''}`;
+          receiving.append(node('option', { value: item.id }, label));
+        });
+        if (!receiving.value && wantedProgram && programIds.has(wantedProgram)) receiving.value = wantedProgram;
+        programCursor = page.next_after;
+        morePrograms.hidden = !programCursor;
+        programStatus.textContent = wantedProgram && !programIds.has(wantedProgram)
+          ? recoveryLabels.programs_missing : programIds.size ? recoveryLabels.programs_ready : recoveryLabels.programs_empty;
+      } catch (error) {
+        if (!current()) return;
+        if ([401, 403, 404].includes(error.status)) deny();
+        else programStatus.textContent = recoveryLabels.programs_failed;
+      } finally {
+        if (current()) {
+          loadingPrograms = false;
+          receiving.disabled = false;
+          morePrograms.disabled = false;
+          update();
+        }
+      }
+    };
+    form.elements.student_id.addEventListener('change', () => {
+      wantedProgram = null;
+      task(() => loadPrograms());
+    });
+    receiving.addEventListener('change', () => { wantedProgram = receiving.value || null; });
+    if (form.elements.student_id.value) await loadPrograms();
+    if (!form.isConnected) return;
     if (can("sis:student:read")) {
       const academics = node("section", {
         class: "record-section",

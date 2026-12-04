@@ -47,10 +47,13 @@ final class FirstAdministratorCreationTest extends TestCase
         );
     }
 
-    private function command(SisFixture $f): CommandTester
+    private function command(SisFixture $f, ?string $encryptionKey = null): CommandTester
     {
         $app = new Application(['basePath' => dirname(__DIR__, 2)]);
         $app->configContainer->setConfigKey('auth', ['password_min_length' => 26]);
+        $app->configContainer->setConfigKey('app', [
+            'crypto_key' => $encryptionKey ?? \Defuse\Crypto\Key::createNewRandomKey()->saveToAsciiSafeString(),
+        ]);
         $service = $this->service($f);
         $app->delegate(CreateFirstAdministrator::class, static fn() => $service);
         $command = new BootstrapAccessCommand($app);
@@ -104,6 +107,24 @@ final class FirstAdministratorCreationTest extends TestCase
         ]);
         self::assertSame(1, $tester->execute(['--create' => true]));
         self::assertSame($before, $this->snapshot($f));
+    }
+
+    public function testMissingOrMalformedEncryptionKeyIsRefusedBeforeAnyPrivatePrompt(): void
+    {
+        foreach (['', 'FICTIONAL_PRIVATE_INVALID_KEY'] as $key) {
+            $f = $this->fixture();
+            $before = $this->snapshot($f);
+            $tester = $this->command($f, $key);
+            self::assertSame(2, $tester->execute(['--create' => true]));
+            self::assertStringContainsString(
+                'application encryption key is missing, unreadable or invalid',
+                $tester->getDisplay()
+            );
+            self::assertStringContainsString('generate:key:file', $tester->getDisplay());
+            self::assertStringNotContainsString('Given name (input hidden)', $tester->getDisplay());
+            self::assertStringNotContainsString('FICTIONAL_PRIVATE_INVALID_KEY', $tester->getDisplay());
+            self::assertSame($before, $this->snapshot($f));
+        }
     }
 
     public function testInvalidCancelledAndNoninteractiveCreationCannotWriteAccountsOrRoles(): void

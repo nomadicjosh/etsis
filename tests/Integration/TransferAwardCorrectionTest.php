@@ -332,24 +332,15 @@ final class TransferAwardCorrectionTest extends TestCase
         self::assertSame(0, $voided["grade_points_milli"]);
         self::assertNull($voided["grade_id"]);
         self::assertFalse($f->prerequisitesMet($t->student, $follow->courseId));
+        $beforeRetry = $f->sql->rows('sis_history_events');
+        self::assertSame($t->credit->value, $t->opening->award($t->openingRequest)->value);
+        self::assertSame($beforeRetry, $f->sql->rows('sis_history_events'));
+        self::assertSame('V', $t->service()->view($t->student, $t->award)['credit']['status']);
         try {
-            $reviewed = new \Infrastructure\Persistence\Repository\SqlTransferCatalogRepository(
-                $f->sql,
-                $f->gradeCatalog(),
-            )->get("equivalencies", $t->equivalency->id);
-            $f->transferCredits()->award(
-                $t->student,
-                $t->equivalency,
-                $f->term,
-                new DateTimeImmutable("2026-05-01"),
-                3,
-                $reviewed,
-                $f->access->actor,
-                $t->courseVersion,
-            );
-            self::fail("A voided award was silently resubmitted.");
-        } catch (DomainException) {
-            self::assertSame("V", $t->service()->view($t->student, $t->award)["credit"]["status"]);
+            $t->opening->award($t->request($t->courseVersion, operation: EntityId::generate()));
+            self::fail('A new confirmation silently reinstated an existing voided award.');
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertSame('V', $t->service()->view($t->student, $t->award)['credit']['status']);
         }
         self::assertTrue($f->registration->enrollment($t->student, $follow->id)->status->isEnrolled());
         $credits = new SqlTransferRepository($f->sql, $f->gradeCatalog())->transcript($t->student);

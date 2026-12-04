@@ -113,34 +113,20 @@ final class TransferPostingTermTest extends TestCase
         $events = $t->sis->sql->rows("sis_history_events");
         self::assertSame(
             $t->credit->value,
-            $t->sis
-                ->transferCredits()
-                ->award(
-                    $t->student,
-                    $t->equivalency,
-                    $t->sis->term,
-                    new DateTimeImmutable("2026-05-01"),
-                    3,
-                    [],
-                    $t->sis->access->actor,
-                    $t->courseVersion,
-                )->value,
+            $t->opening->award($t->request(
+                $t->courseVersion,
+                completed: (new DateTimeImmutable("2026-05-01"))->format('Y-m-d'),
+                term: $t->sis->term,
+            ))->value,
         );
         try {
-            $t->sis
-                ->transferCredits()
-                ->award(
-                    $t->student,
-                    $t->equivalency,
-                    $term,
-                    new DateTimeImmutable("2026-05-01"),
-                    3,
-                    [],
-                    $t->sis->access->actor,
-                    $t->courseVersion,
-                );
+            $t->opening->award($t->request(
+                $t->courseVersion,
+                completed: (new DateTimeImmutable("2026-05-01"))->format('Y-m-d'),
+                term: $term,
+            ));
             self::fail("A different original request replaced award placement.");
-        } catch (\DomainException) {
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
             self::assertSame($events, $t->sis->sql->rows("sis_history_events"));
         }
     }

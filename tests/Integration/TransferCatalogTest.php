@@ -100,7 +100,11 @@ final class TransferCatalogTest extends TestCase
 
     private function award(?string $revision = null, string $on = "2026-05-01", int $rank = 2): EntityId
     {
-        return $this->transfer->award(
+        static $operations = [];
+        $key = $this->student->id->value . ':' . $on;
+        $operations[$key] ??= EntityId::generate();
+        return $this->transfer->award(new \Domain\Transfer\ValueObject\TransferAwardRequest(
+            $operations[$key],
             $this->student->id,
             $this->equivalency->id,
             $this->institution,
@@ -109,7 +113,8 @@ final class TransferCatalogTest extends TestCase
             $rank,
             $revision ?? $this->reviewed()["revision"],
             $this->courseVersion,
-        );
+            null,
+        ));
     }
 
     public function testCatalogChangesPreserveExistingAwardSnapshotsAndApplyToFutureAwards(): void
@@ -213,7 +218,8 @@ final class TransferCatalogTest extends TestCase
                 $delegate->lock($kind, $id);
             });
         try {
-            $this->service($repository)->award(
+            $this->service($repository)->award(new \Domain\Transfer\ValueObject\TransferAwardRequest(
+                \Domain\Shared\ValueObject\EntityId::generate(),
                 $this->student->id,
                 $this->equivalency->id,
                 $this->institution,
@@ -222,7 +228,8 @@ final class TransferCatalogTest extends TestCase
                 2,
                 $reviewed["revision"],
                 $this->courseVersion,
-            );
+                null,
+            ));
             self::fail("An award used context read before the catalog locks.");
         } catch (ConcurrentModificationException) {
             self::assertSame(["institutions", "external", "equivalencies", "courses"], $locks);
@@ -295,7 +302,8 @@ final class TransferCatalogTest extends TestCase
             }
         }
         try {
-            $this->transfer->award(
+            $this->transfer->award(new \Domain\Transfer\ValueObject\TransferAwardRequest(
+                \Domain\Shared\ValueObject\EntityId::generate(),
                 $this->student->id,
                 $this->equivalency->id,
                 EntityId::generate(),
@@ -304,7 +312,8 @@ final class TransferCatalogTest extends TestCase
                 2,
                 $this->reviewed()["revision"],
                 $this->courseVersion,
-            );
+                null,
+            ));
             self::fail("Wrong sending institution accepted.");
         } catch (DomainException) {
             self::assertSame([], $this->f->sql->rows("sis_transfer_awards"));
@@ -331,7 +340,8 @@ final class TransferCatalogTest extends TestCase
             self::assertSame($record, $this->catalog->view("external", $this->external));
         }
         try {
-            $this->service($this->repository, $audit)->award(
+            $this->service($this->repository, $audit)->award(new \Domain\Transfer\ValueObject\TransferAwardRequest(
+                \Domain\Shared\ValueObject\EntityId::generate(),
                 $this->student->id,
                 $this->equivalency->id,
                 $this->institution,
@@ -340,7 +350,8 @@ final class TransferCatalogTest extends TestCase
                 2,
                 $this->reviewed()["revision"],
                 $this->courseVersion,
-            );
+                null,
+            ));
             self::fail("An unaudited award committed.");
         } catch (RuntimeException) {
             self::assertSame([], $this->f->sql->rows("sis_transfer_awards"));
@@ -376,9 +387,9 @@ final class TransferCatalogTest extends TestCase
                 new RandomInstitutionalIdGenerator(),
                 $f->decisionLedger(),
                 $f->submissionService(),
-            $f->profileLedger(),
-            new \Infrastructure\Persistence\Repository\SqlPersonProfileRepository($f->sql),
-        ),
+                $f->profileLedger(),
+                new \Infrastructure\Persistence\Repository\SqlPersonProfileRepository($f->sql),
+            ),
         );
         self::assertCount(1, $workspace->records("courses")["items"]);
         $recipient = $workspace->records("transferstudents")["items"][0];
@@ -411,7 +422,10 @@ final class TransferCatalogTest extends TestCase
         }
         $f->access->grants[] = "sis:student:read";
         self::assertCount(1, $this->transfer->transcript($this->student->id));
-        self::assertCount(1, $workspace->records("students", $f->admissions->person($this->student->personId)->institutionalId->value)["items"]);
+        self::assertCount(1, $workspace->records(
+            "students",
+            $f->admissions->person($this->student->personId)->institutionalId->value
+        )["items"]);
         self::assertNotContains("sis:catalog:manage", $workspace->capabilities());
         self::assertNotContains("sis:transcript:manage", $workspace->capabilities());
     }

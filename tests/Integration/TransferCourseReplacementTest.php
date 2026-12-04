@@ -144,18 +144,11 @@ final class TransferCourseReplacementTest extends TestCase
         self::assertSame($receipt, $t->courses()->commit($t->student, $t->award, $early["review_token"]));
         self::assertSame(
             $t->credit->value,
-            $t->sis
-                ->transferCredits()
-                ->award(
-                    $t->student,
-                    $t->equivalency,
-                    $t->sis->term,
-                    new DateTimeImmutable("2026-05-01"),
-                    3,
-                    [],
-                    $t->sis->access->actor,
-                    $t->courseVersion,
-                )->value,
+            $t->opening->award($t->request(
+                $t->courseVersion,
+                completed: (new DateTimeImmutable("2026-05-01"))->format('Y-m-d'),
+                term: $t->sis->term,
+            ))->value,
         );
         self::assertSame($before, $this->snapshot($t));
         self::assertSame($course->value, $t->service()->view($t->student, $t->award)["credit"]["course_id"]);

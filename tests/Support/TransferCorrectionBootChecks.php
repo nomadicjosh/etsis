@@ -88,3 +88,143 @@ $sis->access->grants = ["sis:transfer:manage"];
 if ($teachingPost($base . "preview/", $data)->getStatusCode() !== 403) {
     throw new RuntimeException("Transfer management bypassed the independent academic-read duty.");
 }
+
+// Initial awards use the same actual private/CSRF boundary and independent registrar/read duties.
+$sis->access->grants = ['sis:transfer:manage', 'sis:student:read'];
+$catalog = new \Infrastructure\Persistence\Repository\SqlTransferCatalogRepository($sis->sql, $sis->gradeCatalog());
+$receivingProgram = \Domain\Shared\ValueObject\EntityId::generate();
+$sis->sql->insert('sis_programs', [
+    'id' => $receivingProgram->value, 'code' => 'FICT.SECOND', 'title' => 'Fictional second receiving program',
+]);
+$receivingPursuit = new \Domain\Student\StudentProgram(
+    \Domain\Shared\ValueObject\EntityId::generate(),
+    $transfer->student,
+    $receivingProgram,
+    $sis->term
+);
+new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($sis->sql)->addAssignment($receivingPursuit);
+$programResponse = $teachingPost('/sis/students/' . $transfer->student->value . '/programs/', []);
+if (
+    $programResponse->getStatusCode() !== 200
+    || !str_contains($programResponse->getHeaderLine('Cache-Control'), 'no-store')
+    || !in_array($receivingPursuit->id->value, array_column($decode($programResponse)['items'], 'id'), true)
+) {
+    throw new RuntimeException('The existing student-read duty could not privately load the receiving pursuit.');
+}
+$opening = [
+    'operation_id' => \Domain\Shared\ValueObject\EntityId::generate()->value,
+    'student_id' => $transfer->student->value,
+    'assignment_id' => $receivingPursuit->id->value,
+    'equivalency_id' => $transfer->equivalency->id->value,
+    'institution_id' => $transfer->equivalency->externalInstitutionId->value,
+    'term_id' => $sis->term->value,
+    'completed_on' => '2026-05-02',
+    'grade_rank' => 3,
+    'course_version_id' => $transfer->courseVersion->value,
+    'revision' => \Domain\Transfer\ValueObject\TransferRevision::of(
+        'equivalencies',
+        $catalog->get('equivalencies', $transfer->equivalency->id),
+    ),
+];
+$openingBefore = [$sis->sql->rows('sis_history_events'), $sis->sql->rows('sis_academic_credits')];
+$withoutCsrf = $post->withUri(new \Laminas\Diactoros\Uri('https://campus.example.invalid/sis/transfer-awards/'))
+    ->withoutHeader('X-CSRF-Token');
+if ($app->router->match($withoutCsrf)->getStatusCode() !== 403) {
+    throw new RuntimeException('Initial transfer acceptance lost its browser CSRF boundary.');
+}
+$missingReference = $opening;
+unset($missingReference['operation_id']);
+if (
+    $teachingPost('/sis/transfer-awards/', $missingReference)->getStatusCode() !== 422
+    || $openingBefore !== [$sis->sql->rows('sis_history_events'), $sis->sql->rows('sis_academic_credits')]
+) {
+    throw new RuntimeException('An unreferenced initial transfer confirmation was accepted.');
+}
+$future = $opening;
+$future['completed_on'] = $sis->clock->now()->modify('+1 day')->format('Y-m-d');
+if (
+    $teachingPost('/sis/transfer-awards/', $future)->getStatusCode() !== 422
+    || $openingBefore !== [$sis->sql->rows('sis_history_events'), $sis->sql->rows('sis_academic_credits')]
+) {
+    throw new RuntimeException('The initial transfer route accepted future completion or changed rejected history.');
+}
+$choices = $teachingPost('/sis/transfer-equivalencies/' . $transfer->equivalency->id->value . '/course-versions/', []);
+if (
+    $choices->getStatusCode() !== 200
+    || !is_string($decode($choices)['operation_id'] ?? null)
+    || $decode($choices)['completed_through'] !== $sis->clock->now()->format('Y-m-d')
+) {
+    throw new RuntimeException('The initial transfer form did not receive the server completion-date boundary.');
+}
+$response = $teachingPost('/sis/transfer-awards/', $opening);
+if ($response->getStatusCode() !== 201 || !str_contains($response->getHeaderLine('Cache-Control'), 'no-store')) {
+    throw new RuntimeException('The actual initial transfer acceptance failed or returned public data.');
+}
+$credit = new \Domain\Shared\ValueObject\EntityId($decode($response)['credit_id']);
+$scope = $sis->workPursuitLedger()->load($credit)->projection();
+if ($scope['owner_assignment_id'] !== $receivingPursuit->id->value) {
+    throw new RuntimeException('The actual transfer route ignored the selected receiving pursuit.');
+}
+$wrongPursuit = $opening;
+$wrongPursuit['assignment_id'] = $sis->workPursuits()->activePursuit($transfer->student)->value;
+$beforeWrong = [$sis->sql->rows('sis_history_events'), $sis->sql->rows('sis_academic_credits')];
+if (
+    $teachingPost('/sis/transfer-awards/', $wrongPursuit)->getStatusCode() !== 409
+    || $beforeWrong !== [$sis->sql->rows('sis_history_events'), $sis->sql->rows('sis_academic_credits')]
+) {
+    throw new RuntimeException('The actual transfer route accepted a different opening pursuit on retry.');
+}
+
+$award = new \Domain\Shared\ValueObject\EntityId(
+    $sis->sql->one('sis_academic_credits', ['id' => $credit->value])['source_id'],
+);
+$change = new \Domain\Transfer\ValueObject\AwardChange(
+    'amend',
+    4000,
+    'B',
+    'Fictional later accepted award correction.'
+);
+$review = $transfer->service()->preview($transfer->student, $award, $change);
+$transfer->service()->confirm(
+    $transfer->student,
+    $award,
+    new \Domain\Shared\ValueObject\EntityId($review['operation_id']),
+    $change,
+    $review['revision'],
+    $review['review_token'],
+);
+$sis->sql->update('sis_external_institutions', ['name' => 'Fictional changed catalog after acceptance'], [
+    'id' => $transfer->equivalency->externalInstitutionId->value,
+]);
+$acceptedBeforeRetry = [$sis->sql->rows('sis_history_events'), $sis->sql->rows('sis_academic_credits')];
+$retried = $teachingPost('/sis/transfer-awards/', $opening);
+if (
+    $retried->getStatusCode() !== 201 || $decode($retried)['credit_id'] !== $credit->value
+    || $acceptedBeforeRetry !== [$sis->sql->rows('sis_history_events'), $sis->sql->rows('sis_academic_credits')]
+) {
+    throw new RuntimeException('An initial-award route retry replaced a later accepted correction.');
+}
+$differentDate = $opening;
+$differentDate['completed_on'] = '2026-05-03';
+if (
+    $teachingPost('/sis/transfer-awards/', $differentDate)->getStatusCode() !== 409
+    || $acceptedBeforeRetry !== [$sis->sql->rows('sis_history_events'), $sis->sql->rows('sis_academic_credits')]
+) {
+    throw new RuntimeException('The same initial operation created work for a changed completion date.');
+}
+$newConfirmation = $opening;
+$newConfirmation['operation_id'] = \Domain\Shared\ValueObject\EntityId::generate()->value;
+$newConfirmation['revision'] = \Domain\Transfer\ValueObject\TransferRevision::of(
+    'equivalencies',
+    $catalog->get('equivalencies', $transfer->equivalency->id)
+);
+if (
+    $teachingPost('/sis/transfer-awards/', $newConfirmation)->getStatusCode() !== 409
+    || $acceptedBeforeRetry !== [$sis->sql->rows('sis_history_events'), $sis->sql->rows('sis_academic_credits')]
+) {
+    throw new RuntimeException('A new initial operation duplicated an existing reserved transfer award.');
+}
+$sis->access->grants = ['sis:transfer:manage'];
+if ($teachingPost('/sis/transfer-awards/', $opening)->getStatusCode() !== 403) {
+    throw new RuntimeException('Initial transfer awards bypassed the independent student-read duty.');
+}

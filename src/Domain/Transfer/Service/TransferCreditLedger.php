@@ -28,6 +28,8 @@ use Domain\Transfer\ValueObject\AwardChange;
 use Domain\Transfer\ValueObject\TransferCreditId;
 use Domain\Transfer\ValueObject\InternalTransferSource;
 use Domain\Transfer\ValueObject\TransferCreditFacts;
+use Domain\Transfer\ValueObject\TransferAwardAcceptance;
+use Domain\Transfer\ValueObject\TransferAwardRequest;
 use Qubus\Exception\Data\TypeException;
 
 use function Codefy\Framework\Helpers\trans;
@@ -52,57 +54,31 @@ final readonly class TransferCreditLedger
     }
     /** @param array<string,mixed> $reviewed */
     public function award(
-        EntityId $student,
+        TransferAwardRequest $request,
         TransferEquivalency $rule,
-        EntityId $term,
-        DateTimeImmutable $completed,
-        int $rank,
         #[\SensitiveParameter] array $reviewed,
         EntityId $actor,
-        EntityId $courseVersion,
-        ?EntityId $assignment = null,
-    ): EntityId {
+        HistoryReadBudget $budget,
+    ): TransferAwardAcceptance {
         return $this->transactions->run(function () use (
-            $student,
+            $request,
             $rule,
-            $term,
-            $completed,
-            $rank,
             $reviewed,
             $actor,
-            $courseVersion,
-            $assignment,
-        ): EntityId {
+            $budget,
+        ): TransferAwardAcceptance {
+            $student = $request->student;
+            $term = $request->term;
+            $completed = $request->completedOn;
+            $rank = $request->gradeRank;
+            $courseVersion = $request->courseVersion;
+            $assignment = $request->assignment;
             $this->actor($actor);
-            $existing = $this->records->existing($student, $rule->id, $completed->format("Y-m-d"));
-            if ($existing !== null) {
-                $retained = $this->load(new EntityId($existing["id"]), new HistoryReadBudget());
-                if (
-                    $retained->originalCourseVersion() !== $courseVersion->value ||
-                    $retained->originalCourseId() !== $rule->institutionalCourseId->value
-                ) {
-                    throw new DomainException(
-                        "This award retains a different or unknown course publication. " .
-                            "Review the existing award; a retry cannot replace its history.",
-                    );
-                }
-                $credit = $this->records->credit(new EntityId($existing["credit_id"]));
-                if (
-                    $credit["source_id"] !== $existing["id"] ||
-                    $credit["student_id"] !== $student->value ||
-                    $credit["term_id"] !== $existing["term_id"]
-                ) {
-                    throw new CorruptHistoryException();
-                }
-                if ($retained->originalTermId() !== $term->value) {
-                    throw new DomainException("This transfer award already belongs to another term.");
-                }
-                if ($credit["status"] === "V") {
-                    throw new DomainException(
-                        "This award is voided. Use the reviewed reinstatement workflow.",
-                    );
-                }
-                return new EntityId($credit["id"]);
+            if ($this->records->existing($student, $rule->id, $completed->format('Y-m-d')) !== null) {
+                throw new \Domain\Shared\Exception\ConcurrentModificationException(trans(
+                    'An existing transfer award reserves this completion. '
+                    . 'Review that award or retry its original confirmation.'
+                ));
             }
             if ($this->records->corrected($student, $rule->id, $completed->format("Y-m-d")) !== null) {
                 throw new DomainException(
@@ -110,10 +86,11 @@ final readonly class TransferCreditLedger
                 );
             }
             // Resolve only genuine new awards; an accepted retry preserves its original pursuit.
-            $selection = $this->primary->current($this->admissions->student($student));
+            $this->completionDate($completed->format('Y-m-d'));
+            $selection = $this->primary->documentContext($this->admissions->student($student), $budget);
             $assignment ??= new EntityId($selection["assignment_id"]);
             $pursuit = $this->students->assignment($assignment);
-            $this->statuses->verify($pursuit);
+            $pursuitVersion = $this->statuses->verify($pursuit, $budget);
             if ($pursuit->studentId->value !== $student->value || $pursuit->status !== "active") {
                 throw new \Domain\Shared\Exception\ValidationException([
                     [
@@ -122,16 +99,21 @@ final readonly class TransferCreditLedger
                     ],
                 ]);
             }
-            $id = EntityId::generate();
-            $creditId = EntityId::generate();
+            $id = $request->awardId();
+            $creditId = $request->creditId();
             $publication = $this->courses->version(
                 $rule->institutionalCourseId,
                 $courseVersion,
-                new HistoryReadBudget(),
+                $budget,
             );
             $definition = $publication->definition;
-            $termRow = $this->records->term($term);
-            $grade = GradeSnapshot::fromRow($this->grades->byCode($rule->awardedGrade, $student))->facts;
+            $termRow = $this->records->term($term, lock: true);
+            $grade = GradeSnapshot::fromRow($this->grades->byCode(
+                $rule->awardedGrade,
+                $student,
+                assignment: $assignment,
+                budget: $budget,
+            ))->facts;
             if (!$grade["passes"]) {
                 throw new DomainException(
                     "The applicable grading policy does not award credit for this grade.",
@@ -185,22 +167,27 @@ final readonly class TransferCreditLedger
             $event = TransferCreditWasEstablished::occur(
                 new TransferCreditId($id->value),
                 [
-                    "decision_id" => $id->value,
+                    "decision_id" => $request->operation->value,
                     "provenance" => "award",
                     "source" => $source,
                     "credit" => $credit->facts,
                     "grade" => $grade,
                 ],
-                ["__aggregate_type" => "transfer_credit", "course_version_id" => $courseVersion->value],
+                [
+                    '__aggregate_type' => 'transfer_credit',
+                    'course_version_id' => $courseVersion->value,
+                    'receiving_assignment_id' => $assignment->value,
+                    'opening_request' => $request->fingerprint($actor),
+                ],
             )->withPlayhead(1);
             $this->history->append(
                 $this->stream($id),
-                $id,
+                $request->operation,
                 0,
                 new EventContext(
                     $actor,
                     $this->clock->now(),
-                    $id,
+                    $request->operation,
                     reason: "Transfer credit awarded from the reviewed equivalency.",
                 ),
                 [$event],
@@ -213,8 +200,118 @@ final readonly class TransferCreditLedger
                 $publication,
             );
             $this->pursuits->attributeNew($credit->facts, $assignment, $actor);
-            return $creditId;
+            return new TransferAwardAcceptance($creditId, $id, $request->operation, 0, $request->operation, [
+                'primary' => $selection, 'pursuit' => $pursuit, 'pursuit_version' => $pursuitVersion,
+                'term' => $termRow, 'grade' => $grade, 'course' => $publication,
+                'completed_on' => $completed->format('Y-m-d'),
+                'scope' => $this->pursuits->load($creditId, $budget)->projection(),
+            ]);
         });
+    }
+
+    /** Caller authorizes both registrar duties and locks the selected student before reading this receipt. */
+    public function openingReceipt(
+        TransferAwardRequest $request,
+        EntityId $actor,
+        HistoryReadBudget $budget,
+    ): ?TransferAwardAcceptance {
+        $this->actor($actor);
+        $award = $request->awardId();
+        $root = TransferCredit::root(new TransferCreditId($award->value));
+        $cursor = null;
+        do {
+            $page = $budget->page($this->history, $this->stream($award), $cursor);
+            foreach ($page->events as $stored) {
+                $root->acceptHistorical($stored->event);
+            }
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
+        if ($root->playhead() === 0) {
+            if ($this->records->mapping($award) !== null) {
+                throw new CorruptHistoryException();
+            }
+            return null;
+        }
+        $this->verify($award, $root);
+        if (
+            $root->originalOpeningRequest() === null
+            || !hash_equals($root->originalOpeningRequest(), $request->fingerprint($actor))
+        ) {
+            throw new \Domain\Shared\Exception\ConcurrentModificationException(trans(
+                'This confirmation belongs to a different or unknown original transfer request. '
+                . 'Retry the unchanged original confirmation or review the existing award.'
+            ));
+        }
+        if ($this->history->verifyOperation($request->operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+        $credit = $root->credit() ?? throw new CorruptHistoryException();
+        $budget->checkTime();
+        return new TransferAwardAcceptance(
+            new EntityId($credit['id']),
+            $award,
+            new EntityId($root->decision() ?? throw new CorruptHistoryException()),
+            $credit['version'],
+            $request->operation,
+            null,
+        );
+    }
+
+    /** Recheck the actual accepted state after the caller's mandatory audit, before committing its unit of work. */
+    public function assertAcceptance(
+        EntityId $student,
+        #[\SensitiveParameter] TransferAwardAcceptance $accepted,
+        HistoryReadBudget $budget,
+    ): void {
+        $this->assertCurrentDecision($student, $accepted->award, $accepted->decision, $accepted->version, $budget);
+        if ($this->history->verifyOperation($accepted->openingOperation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+        $budget->checkTime();
+        $sources = $accepted->newSources;
+        if ($sources === null) {
+            return;
+        }
+        $pursuit = $this->students->assignment($sources['pursuit']->id);
+        $primary = $this->primary->documentContext($this->admissions->student($student), $budget);
+        $version = $this->statuses->verify($pursuit, $budget);
+        $grade = GradeSnapshot::fromRow($this->grades->byCode(
+            $sources['grade']['code'],
+            $student,
+            assignment: $pursuit->id,
+            budget: $budget,
+        ))->facts;
+        $course = $sources['course'];
+        $publication = $this->courses->version($course->courseId, $course->versionId, $budget);
+        $scope = $this->pursuits->load($accepted->credit, $budget)->projection();
+        $this->completionDate($sources['completed_on']);
+        if (
+            $pursuit != $sources['pursuit'] || $version !== $sources['pursuit_version']
+            || $primary !== $sources['primary'] || $grade !== $sources['grade']
+            || $this->records->term(new EntityId($sources['term']['id']), lock: true) !== $sources['term']
+            || $publication->describe() !== $course->describe() || $scope !== $sources['scope']
+        ) {
+            throw new \Domain\Shared\Exception\ConcurrentModificationException(trans(
+                'The accepted transfer award or its academic setup changed. Review the award again.'
+            ));
+        }
+        $budget->checkTime();
+    }
+
+    public function completedThrough(): string
+    {
+        return $this->clock->now()->format('Y-m-d');
+    }
+
+    private function completionDate(string $completed): void
+    {
+        if ($completed > $this->completedThrough()) {
+            throw new \Domain\Shared\Exception\ValidationException([
+                ['field' => 'completed_on', 'message' => trans(
+                    'Use an actual external course completion date no later than today.'
+                )],
+            ]);
+        }
     }
     /** Authorized callers may use the retained source labels, never today's labels as earlier facts.
      * @param array<string,mixed> $record

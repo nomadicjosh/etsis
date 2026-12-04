@@ -726,6 +726,13 @@ return static function (Psr7Router $router): void {
             "publish",
         ])
         ->name("sis.catalog.offering.publish");
+    $calculations = \Application\Http\Controller\TranscriptCalculationPolicyController::class;
+    $router->get('/sis/transcript-calculations/', [$calculations, 'current']);
+    $router->get('/sis/transcript-calculations/editor/', [$calculations, 'editor']);
+    $router->get('/sis/transcript-calculations/profile-id/', [$calculations, 'profileId']);
+    $router->get('/sis/transcript-calculations/levels/', [$calculations, 'levels']);
+    $router->post('/sis/transcript-calculations/review/', [$calculations, 'review']);
+    $router->post('/sis/transcript-calculations/confirm/', [$calculations, 'confirm']);
     $designer = \Application\Http\Controller\TranscriptDesignController::class;
     $router->get('/sis/transcript-layouts/', [$designer, 'page']);
     $router->get('/sis/transcript-layouts/levels/', [$designer, 'levels']);

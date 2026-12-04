@@ -18,6 +18,7 @@ use Infrastructure\Persistence\Repository\SqlTransferAwardRepository;
 use Infrastructure\Persistence\Repository\SqlTransferCatalogRepository;
 use Infrastructure\Persistence\Repository\SqlTransferRepository;
 use Domain\Transfer\ValueObject\TransferRevision;
+use Domain\Transfer\ValueObject\TransferAwardRequest;
 
 final class TransferAwardFixture
 {
@@ -28,6 +29,10 @@ final class TransferAwardFixture
     public ?EntityId $courseVersion = null;
     public TransferEquivalency $equivalency;
     public SqlTransferAwardRepository $repository;
+    public TransferService $opening;
+    public ?TransferAwardRequest $openingRequest = null;
+    private array $openingInstructions = [];
+
 
     public function __construct(
         public SisFixture $sis,
@@ -57,6 +62,7 @@ final class TransferAwardFixture
             $catalog,
             $f->transferCredits(),
         );
+        $this->opening = $transfer;
         $institution = $transfer->addInstitution("FICTIONAL.EXT", "Fictional Sending College");
         $external = $transfer->addExternalCourse($institution, "MATH.101", "Fictional algebra");
         $this->equivalency = new TransferEquivalency(
@@ -101,21 +107,48 @@ final class TransferAwardFixture
             ]);
         } else {
             $this->courseVersion = $courseVersion ?? $f->publishCourse($this->course);
-            $this->credit = $transfer->award(
-                $this->student,
-                $this->equivalency->id,
-                $institution,
-                $f->term,
-                $completedOn ?? new DateTimeImmutable("2026-05-01"),
-                3,
-                TransferRevision::of("equivalencies", $catalog->get("equivalencies", $this->equivalency->id)),
+            $this->openingRequest = $this->request(
                 $this->courseVersion,
+                ($completedOn ?? new DateTimeImmutable('2026-05-01'))->format('Y-m-d')
             );
+            $this->credit = $transfer->award($this->openingRequest);
         }
         $this->award = new EntityId(
             $f->sql->one("sis_academic_credits", ["id" => $this->credit->value])["source_id"],
         );
         $this->repository = new SqlTransferAwardRepository($f->sql, $f->gradeCatalog());
+    }
+
+    /** Fictional request factory keeps each original confirmation identity/revision for deliberate retry tests. */
+    public function request(
+        EntityId $courseVersion,
+        string $completed = '2026-05-01',
+        ?EntityId $term = null,
+        ?EntityId $assignment = null,
+        ?string $revision = null,
+        int $gradeRank = 3,
+        ?EntityId $operation = null,
+    ): TransferAwardRequest {
+        if (!isset($this->openingInstructions[$completed])) {
+            $catalog = new SqlTransferCatalogRepository($this->sis->sql, $this->sis->gradeCatalog());
+            $this->openingInstructions[$completed] = [
+                EntityId::generate(),
+                TransferRevision::of('equivalencies', $catalog->get('equivalencies', $this->equivalency->id)),
+            ];
+        }
+        [$original, $originalRevision] = $this->openingInstructions[$completed];
+        return new TransferAwardRequest(
+            $operation ?? $original,
+            $this->student,
+            $this->equivalency->id,
+            $this->equivalency->externalInstitutionId,
+            $term ?? $this->sis->term,
+            new DateTimeImmutable($completed),
+            $gradeRank,
+            $revision ?? $originalRevision,
+            $courseVersion,
+            $assignment,
+        );
     }
 
     public function service(?AuditTrail $audit = null): TransferAwardService
@@ -137,14 +170,26 @@ final class TransferAwardFixture
     {
         $f = $this->sis;
         $history = new \Infrastructure\EventSourcing\SqlHistoricalEventStore(
-            $f->sql, $f->transactions, $f->clock,
-            new \Infrastructure\EventSourcing\ProtectedEventCodec(EventStoreFixture::config($f->connection->queryBuilder())),
+            $f->sql,
+            $f->transactions,
+            $f->clock,
+            new \Infrastructure\EventSourcing\ProtectedEventCodec(
+                EventStoreFixture::config($f->connection->queryBuilder())
+            ),
             new \Infrastructure\EventSourcing\HistoricalSchemaRegistry(),
         );
         return new \Domain\Transfer\Service\TransferCourseService(
-            $f->transferCredits(), new \Infrastructure\Persistence\Repository\SqlTransferCreditRepository($f->sql),
-            $this->repository, $f->registration, new \Domain\Catalog\Service\PublishedCourseReader($history),
-            $history, $f->transactions, $f->access, $this->cipher, $f->clock, $audit ?? $f->audit,
+            $f->transferCredits(),
+            new \Infrastructure\Persistence\Repository\SqlTransferCreditRepository($f->sql),
+            $this->repository,
+            $f->registration,
+            new \Domain\Catalog\Service\PublishedCourseReader($history),
+            $history,
+            $f->transactions,
+            $f->access,
+            $this->cipher,
+            $f->clock,
+            $audit ?? $f->audit,
             new \Infrastructure\Persistence\Repository\SqlCourseSearchRepository($f->sql),
         );
     }
@@ -152,13 +197,24 @@ final class TransferAwardFixture
     {
         $f = $this->sis;
         return new \Domain\Transfer\Service\TransferAcademicDetailsService(
-            $f->transferCredits(), new \Infrastructure\Persistence\Repository\SqlTransferCreditRepository($f->sql),
-            $this->repository, $f->registration,
+            $f->transferCredits(),
+            new \Infrastructure\Persistence\Repository\SqlTransferCreditRepository($f->sql),
+            $this->repository,
+            $f->registration,
             new \Infrastructure\EventSourcing\SqlHistoricalEventStore(
-                $f->sql, $f->transactions, $f->clock,
-                new \Infrastructure\EventSourcing\ProtectedEventCodec(EventStoreFixture::config($f->connection->queryBuilder())),
+                $f->sql,
+                $f->transactions,
+                $f->clock,
+                new \Infrastructure\EventSourcing\ProtectedEventCodec(
+                    EventStoreFixture::config($f->connection->queryBuilder())
+                ),
                 new \Infrastructure\EventSourcing\HistoricalSchemaRegistry(),
-            ), $f->transactions, $f->access, $this->cipher, $f->clock, $audit ?? $f->audit,
+            ),
+            $f->transactions,
+            $f->access,
+            $this->cipher,
+            $f->clock,
+            $audit ?? $f->audit,
         );
     }
 }

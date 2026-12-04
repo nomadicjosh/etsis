@@ -102,5 +102,6 @@ final class AlphaInstallTest extends TestCase
         $process->run();
         self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
         self::assertStringContainsString('initial administrator access passed', $process->getOutput());
+        self::assertStringContainsString('Missing-key bootstrap refusal before input passed', $process->getOutput());
     }
 }

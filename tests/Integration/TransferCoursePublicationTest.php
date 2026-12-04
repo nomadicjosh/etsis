@@ -46,20 +46,7 @@ final class TransferCoursePublicationTest extends TestCase
         string $on = "2026-05-02",
         ?\Domain\Audit\Repository\AuditTrail $audit = null,
     ): EntityId {
-        $catalog = new \Infrastructure\Persistence\Repository\SqlTransferCatalogRepository(
-            $t->sis->sql,
-            $t->sis->gradeCatalog(),
-        );
-        return $this->service($t, $audit)->award(
-            $t->student,
-            $t->equivalency->id,
-            $t->equivalency->externalInstitutionId,
-            $t->sis->term,
-            new DateTimeImmutable($on),
-            3,
-            TransferRevision::of("equivalencies", $catalog->get("equivalencies", $t->equivalency->id)),
-            $version,
-        );
+        return $this->service($t, $audit)->award($t->request($version, $on));
     }
     public function testExplicitOlderPublicationSuppliesLabelsAndReferenceWhileAwardedCreditsStayIndependent(): void
     {
@@ -128,7 +115,7 @@ final class TransferCoursePublicationTest extends TestCase
         try {
             $this->award($t, $later, "2026-05-01");
             self::fail("An original award retry replaced its publication.");
-        } catch (DomainException) {
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
             self::assertSame($events, $t->sis->sql->rows("sis_history_events"));
             self::assertSame(
                 $t->courseVersion->value,
@@ -140,13 +127,20 @@ final class TransferCoursePublicationTest extends TestCase
     {
         $t = $this->fixture();
         $later = $t->sis->publishCourse($t->course);
-        $review = $t->courses()->review($t->student, $t->award, $later, 0, "2026-08-01", "Fictional corrected acceptance.");
+        $review = $t->courses()->review(
+            $t->student,
+            $t->award,
+            $later,
+            0,
+            "2026-08-01",
+            "Fictional corrected acceptance."
+        );
         $t->courses()->commit($t->student, $t->award, $review["review_token"]);
         $events = $t->sis->sql->rows("sis_history_events");
         self::assertSame($t->credit->value, $this->award($t, $t->courseVersion, "2026-05-01")->value);
         self::assertSame($later->value, $t->service()->view($t->student, $t->award)["course_version_id"]);
         self::assertSame($events, $t->sis->sql->rows("sis_history_events"));
-        $this->expectException(DomainException::class);
+        $this->expectException(\Domain\Shared\Exception\ConcurrentModificationException::class);
         $this->award($t, $later, "2026-05-01");
     }
     public function testEarlierUnknownCourseVersionIsNeitherBackfilledNorTrustedFromAnInjectedIndex(): void
@@ -159,7 +153,7 @@ final class TransferCoursePublicationTest extends TestCase
         try {
             $this->award($t, $later, "2026-05-01");
             self::fail("A retry backfilled an earlier unknown definition.");
-        } catch (DomainException) {
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
             self::assertTrue(true);
         }
         new \Infrastructure\Persistence\Repository\SqlCourseVersionProjection($t->sis->sql)->retain(

@@ -478,16 +478,7 @@ final class TransferCreditHistoryTest extends TestCase
         }
         $row = $catalog->get("equivalencies", $t->equivalency->id);
         try {
-            $service->award(
-                $t->student,
-                $t->equivalency->id,
-                $t->equivalency->externalInstitutionId,
-                $f->term,
-                new DateTimeImmutable("2026-05-02"),
-                3,
-                \Domain\Transfer\ValueObject\TransferRevision::of("equivalencies", $row),
-                $t->courseVersion,
-            );
+            $service->award($t->request($t->courseVersion, '2026-05-02'));
             self::fail("Partial initial award committed.");
         } catch (RuntimeException $e) {
             self::assertSame("Fictional initial award failure.", $e->getMessage());

@@ -56,7 +56,8 @@ final readonly class SisTransferController
     public function award(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        $id = $this->service->award(
+        $id = $this->service->award(new \Domain\Transfer\ValueObject\TransferAwardRequest(
+            $f->id('operation_id'),
             $f->id('student_id'),
             $f->id('equivalency_id'),
             $f->id('institution_id'),
@@ -65,7 +66,8 @@ final readonly class SisTransferController
             $f->integer('grade_rank', 0, 10000),
             $f->text('revision', 64),
             $f->id('course_version_id'),
-        );
+            $f->optionalId('assignment_id'),
+        ));
 
         return new JsonResponse(['credit_id' => $id->value], 201);
     }

@@ -252,7 +252,8 @@ final class PrerequisiteCompletionWindowTest extends TestCase
             $catalog,
             $s->transferCredits()
         );
-        $recent = $awards->award(
+        $recent = $awards->award(new \Domain\Transfer\ValueObject\TransferAwardRequest(
+            \Domain\Shared\ValueObject\EntityId::generate(),
             $student,
             $transfer->equivalency->id,
             $transfer->equivalency->externalInstitutionId,
@@ -263,8 +264,9 @@ final class PrerequisiteCompletionWindowTest extends TestCase
                 'equivalencies',
                 $catalog->get('equivalencies', $transfer->equivalency->id)
             ),
-            $transfer->courseVersion
-        );
+            $transfer->courseVersion,
+            null,
+        ));
         $editor = $this->editor($s);
         $groups = [[$required->courseId->value], [$required->courseId->value]];
         $windows = [['from' => '2024-01-01', 'through' => '2024-12-31'],

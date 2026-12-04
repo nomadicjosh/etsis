@@ -74,14 +74,18 @@ final readonly class GradingScaleService
     /** Internal immutable read; the academic workflow must authorize student access first.
      * @return array<string,mixed>
      */
-    public function publication(?EntityId $program, EntityId $version): array
-    {
+    public function publication(
+        ?EntityId $program,
+        EntityId $version,
+        ?HistoryReadBudget $budget = null,
+    ): array {
+        $budget ??= new HistoryReadBudget(maximumBytes: 4194304, maximumMilliseconds: 5000);
         $stream = $this->stream($program);
         $root = GradingScale::root($stream->aggregateId);
         $cursor = null;
         $found = null;
         do {
-            $page = $this->history->page($stream, $cursor, 20);
+            $page = $budget->page($this->history, $stream, $cursor);
             foreach ($page->events as $stored) {
                 $root->acceptHistorical($stored->event);
                 $p = $stored->event->payload();

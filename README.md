@@ -96,6 +96,8 @@ After migrations, run this command from an interactive terminal:
 ddev codex sis:access:bootstrap --create
 ```
 
+The command checks the application encryption key before asking for private details. Migrations can succeed without `.enc.key`, but administrator creation cannot. If the key has not been generated on a new installation, run `ddev codex generate:key:file` once, then retry. If an existing key is unreadable or invalid, restore its access or original valid copy.
+
 Enter the administrator's given name, family name, email and password, repeat the password, then confirm. All identity and password inputs are hidden. The password uses `auth.password_min_length`, which defaults to **26 characters**. The system generates the internal username and atomically creates one canonical person, linked sign-in account and first `super` assignment. It creates no prospect application or password-setup email. Public **Apply** can remain disabled; it is for prospective applicants, not staff onboarding.
 
 If the intended administrator already has an account, run `ddev codex sis:access:bootstrap` without `--create`, enter the existing email at the hidden prompt and confirm the first role assignment. Creation never adopts an existing email or resets its password. Both modes refuse further first-administrator grants once a super administrator exists; use **Roles & access** for later access changes and [private staff account setup](docs/person-identity-and-accounts.md) for subsequent staff.

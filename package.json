@@ -4,7 +4,8 @@
   "scripts": {
     "build:assets": "node tools/build-assets.mjs",
     "test:forms": "node --max-old-space-size=32 --test --test-concurrency=1 tests/JavaScript/application-form-layout.test.cjs tests/JavaScript/form-collapse-preferences.test.cjs",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "test:student-workflows": "playwright test -c tests/Browser/student-workflows.config.cjs"
   },
   "dependencies": {
     "@tiptap/core": "3.35.0",

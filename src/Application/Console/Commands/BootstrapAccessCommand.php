@@ -6,6 +6,8 @@ namespace Application\Console\Commands;
 
 use Codefy\Framework\Application;
 use Codefy\Framework\Console\ConsoleCommand;
+use Defuse\Crypto\Exception\BadFormatException;
+use Defuse\Crypto\Key;
 use Domain\Access\Service\BootstrapAccess;
 use Domain\Access\Service\CreateFirstAdministrator;
 use Domain\Shared\ValueObject\EntityId;
@@ -84,6 +86,20 @@ final class BootstrapAccessCommand extends ConsoleCommand
 
     private function createAccount(): bool
     {
+        $key = $this->codefy->configContainer->getConfigKey('app.crypto_key');
+        try {
+            if (!is_string($key) || trim($key) === '') {
+                throw new BadFormatException();
+            }
+            Key::loadFromAsciiSafeString($key);
+        } catch (BadFormatException) {
+            $this->terminalError(
+                'Creation refused: the application encryption key is missing, unreadable or invalid. '
+                . 'For a new installation without a key, run php codex generate:key:file, then retry. '
+                . 'If a key already exists, restore its readability or valid original copy instead of replacing it.'
+            );
+            return false;
+        }
         $minimum = $this->codefy->configContainer->integer('auth.password_min_length', 26);
         $this->terminalRaw(
             'Create the first administrator directly. Prospect Apply and demonstration seeding are not required.'

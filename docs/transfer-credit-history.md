@@ -8,7 +8,7 @@ New transfer awards, reasoned credit/grade amendments, voids and reinstatements 
 
 Posted awards keep correction and course/academic-details review actions above the current award values. **More** groups **Correction history**, **Course definition history**, **Academic history** and **Void this award**. A void still requires its reason, proposed-outcome review and explicit confirmation. A voided award offers **Reinstate this award** directly. These controls use the retained award context and do not change catalog equivalencies.
 
-Use **Transfers → Equivalencies → Review award** or the connected award action on a student's transcript. Initial award entry reviews the equivalency, sending institution, completion date, received grade rank and posting term, and requires an explicitly selected [accepted course publication](transfer-course-publications.md). A repeat submission for the same student, equivalency and completion date returns the same active credit; a different posting term or original opening publication conflicts. Later acceptance corrections do not change the original retry contract. A voided award requires explicit reinstatement.
+Use **Transfers → Equivalencies → Review award** or the connected award action on a student's transcript. Initial award entry reviews the equivalency, sending institution, completion date, received grade rank and posting term, and requires an explicitly selected [accepted course publication](transfer-course-publications.md). Preparation supplies a confirmation reference. An exact accepted retry by its original actor returns the original credit reference, preserving later changes and voids. A new confirmation cannot duplicate a reserved original or corrected completion identity. Changing a voided award still requires explicit reinstatement.
 
 New awards and corrections require both `sis:transfer:manage` and `sis:student:read`. Catalog management, ordinary staff membership and teaching authority do not imply these registrar duties. Review credits/grade or a void/reinstatement, supply the reason and effective date, then confirm. The effective date defaults to today and must be between the external course's completion date and today. It expresses when the correction applies; it does not claim that the institution knew the decision before its recorded timestamp.
 
@@ -27,6 +27,38 @@ The confirmation screens distinguish three outcomes:
 - **Access lost or record unavailable:** private review details are cleared. Late replies cannot reopen a closed drawer or replace another review.
 
 These checks cover the seven selected correction actions. They do not add a transfer-award policy, alter repeat calculations, restore removed institutional attempts or certify initial-award/native/institutional acceptance. Institutional repeat, transfer-conversion and academic-career policy work remains separate from this correction-completion increment.
+
+## Initial award completion and recovery
+
+A new award uses an actual completion date no later than the server's current date. The form receives that boundary with the published-course choices; browser validation supports the server check. The receiving pursuit must be active and belong to the student. Its grading policy determines the accepted grade, even when another active program uses a different scale. The staff screen requires a deliberate receiving-program pursuit choice; no program is chosen automatically.
+
+After its mandatory audit, a new award rechecks the exact protected decision/version, award/credit routing and projections, selected course publication, primary-program context, receiving pursuit/status, posting term, accepted grade, attribution and reviewed transfer catalog. A changed source or accepted state rolls back all coupled effects. The shared initial-award replay allowance is 400 pages, 2,000 events, four MiB and five checked seconds, including the selected grading publication; exhaustion returns a private records-office review notice without a partial award. These are bounded application checks, not native concurrency or institutional acceptance certification.
+
+**Refresh award setup** reloads changed equivalency/publication choices while preserving the entered recipient, term, completion date, rank and deliberately selected publication when available. An unavailable earlier publication remains unselected until loaded or explicitly replaced. An uncertain reply freezes the original request and offers **Retry original confirmation**; editing and refresh stay locked. Access loss clears private fields and late replies cannot reopen a closed drawer. Accepted operation-bound retries retain the same credit after later catalog and academic changes. A changed request or actor cannot reuse the reference.
+
+No event format, migration or earlier fact is rewritten. Institution-selected transcript repeat/transfer/career policies, native concurrency/recovery and independent institutional/security/accessibility acceptance remain open.
+
+## Select the receiving program
+
+Choose the student, then **Receiving program pursuit**. The form loads one verified private page of up to 50 program pursuits under the existing student-read duty, shows active choices with program and entry-term labels and marks the primary program. **Load more receiving programs** continues when available, including when the current page contains only closed pursuits. A new student clears earlier choices; late pages for a previous student cannot replace the current selection. No academic-work attribution permission is needed to create the award.
+
+The selected pursuit determines the accepted grading policy and initial academic-work attribution. It must still be active and belong to this student at acceptance. Refresh preserves a deliberate choice only when it is in the loaded active choices; missing choices remain blank until loaded or chosen again. Uncertain confirmations lock the choice with the original payload. Denied reads clear private details, and closed forms ignore late pages.
+
+New external-award events retain the actual opening receiving-pursuit ULID as validated protected metadata. A current operation-bound retry must match its complete original instruction, including the requested pursuit, even after a genuine attribution correction or pursuit closure. The retry returns the original credit without undoing later facts. Earlier missing opening evidence stays unknown and cannot be adopted by a newly supplied confirmation reference. The current command requires an operation and an explicit nullable assignment input: null uses the current primary for a genuine new award; the staff form always sends its deliberate selection. No migration, historical rewrite or second event store is introduced.
+
+## Recover the original transfer confirmation
+
+An uncertain initial-award reply keeps **Retry original confirmation** tied to its original reference and complete normalized instruction. Editing and refresh remain locked. Retry uses the same signed-in actor and current independent transfer/student-read duties. The saved acknowledgement returns the original credit reference after catalog, grade, date, term, course-acceptance, attribution or program changes, including a later void; it never restores earlier academic values. The current award card remains the place to review its present state.
+
+The server checks the protected opening request and the existing journal operation receipt before current catalog setup. The reference is bound to student, equivalency, sending institution, requested posting term, completion date, grade rank, reviewed revision, course publication and nullable receiving pursuit, together with its actor. Reusing it for different inputs is refused. A new reference cannot duplicate an already reserved original/corrected award identity. Older records without this evidence require existing-award review rather than an invented acknowledgement.
+
+Both new completion and original recovery verify the accepted current award and its opening operation receipt again after the required audit. Corrupt receipts, routing or academic projections cannot return a false success. Academic state replay uses the shared finite history budget; operation-receipt verification retains its separate existing one-to-fifty-event ceiling and requires exactly one event for this initial command. The command checks elapsed time after these reads. Failure rolls back the current transaction and leaves any previously committed award intact.
+
+### Current initial-award command
+
+`POST /sis/transfer-awards/` requires `operation_id` with its existing fields. The private course-publication preparation response supplies a fresh reference. The browser retains it only in the open form; an uncertain result sends the exact original payload. Framework CSRF, private/no-store responses, debug suppression and current authorization remain required. The reference grants no access and does not establish browser-click ordering.
+
+`TransferAwardRequest` is the current command model. Its operation derives the actual new award and credit ULIDs; its actor-bound fingerprint is validated protected metadata on the genuine establishment event. Opening decision/context use the operation identity. Existing event rows and earlier contracts are preserved without backfill, compatibility overloads or a parallel receipt/history table. Broader institutional policy, native concurrency/recovery and independent release acceptance remain open.
 
 ## Check a selected award's integrity
 

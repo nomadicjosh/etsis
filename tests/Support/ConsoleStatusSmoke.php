@@ -160,6 +160,7 @@ try {
                 'check-prerequisite-groups',
                 'check-degree-trials',
                 'check-transfer-corrections',
+                'check-transcript-calculations',
                 'check-report-exports',
                 'check-transfer-completion-report',
                 'check-institutional-dates',
@@ -1078,6 +1079,11 @@ try {
             $kernel->bootstrap();
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/SectionClassificationBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-transcript-calculations') {
+            $kernel->bootstrap();
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/TranscriptCalculationBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-transfer-corrections') {
             $kernel->bootstrap();

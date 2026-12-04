@@ -97,6 +97,14 @@ try {
     if ($before !== hash_file("sha256", $fixture . "/.env")) {
         throw new RuntimeException("Environment setup overwrote an existing configured path.");
     }
+    if (($argv[2] ?? '') === 'create-first') {
+        // Reproduce the real fresh-install omission: migrations succeed with no encryption key file.
+        $run([$root . '/codex', 'migrate', '--no-interaction'], 'fresh migration without encryption key');
+        $run(
+            [$root . '/tests/Support/AlphaInstallWebChecks.php', $fixture, 'missing-key'],
+            'bootstrap refusal before private prompts without encryption key'
+        );
+    }
     $run([$root . "/codex", "generate:key:file", "--no-interaction"], "private key generation");
     $key = file_get_contents($fixture . "/.enc.key");
     \Defuse\Crypto\Key::loadFromAsciiSafeString($key);
@@ -108,6 +116,9 @@ try {
     );
     if (!hash_equals($key, file_get_contents($fixture . '/.enc.key'))) {
         throw new RuntimeException('The installation workflow replaced its existing encryption key.');
+    }
+    if (($argv[2] ?? '') === 'create-first') {
+        echo "Missing-key bootstrap refusal before input passed.\n";
     }
     echo "Fresh alpha installation, registration and initial administrator access passed.\n";
 } finally {

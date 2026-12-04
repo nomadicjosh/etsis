@@ -80,32 +80,18 @@ final class TransferAcademicDatesTest extends TestCase
         $r = $this->review($t);
         $t->periods()->commit($t->student, $t->award, $r["review_token"]);
         $events = $t->sis->sql->rows("sis_history_events");
-        $retry = $t->sis
-            ->transferCredits()
-            ->award(
-                $t->student,
-                $t->equivalency,
-                $t->sis->term,
-                new DateTimeImmutable("2026-05-01"),
-                3,
-                [],
-                $t->sis->access->actor,
-                $t->courseVersion,
-            );
+        $retry = $t->opening->award($t->request(
+            $t->courseVersion,
+            completed: (new DateTimeImmutable("2026-05-01"))->format('Y-m-d'),
+            term: $t->sis->term,
+        ));
         self::assertSame($t->credit->value, $retry->value);
         try {
-            $t->sis
-                ->transferCredits()
-                ->award(
-                    $t->student,
-                    $t->equivalency,
-                    $t->sis->term,
-                    new DateTimeImmutable("2026-05-12"),
-                    3,
-                    [],
-                    $t->sis->access->actor,
-                    $t->courseVersion,
-                );
+            $t->opening->award($t->request(
+                $t->courseVersion,
+                completed: (new DateTimeImmutable("2026-05-12"))->format('Y-m-d'),
+                term: $t->sis->term,
+            ));
             self::fail("A corrected date created another award.");
         } catch (\DomainException) {
             self::assertSame($events, $t->sis->sql->rows("sis_history_events"));
@@ -120,18 +106,11 @@ final class TransferAcademicDatesTest extends TestCase
             $t->sis->sql,
             $t->sis->gradeCatalog(),
         );
-        $credit = $t->sis
-            ->transferCredits()
-            ->award(
-                $t->student,
-                $t->equivalency,
-                $t->sis->term,
-                new DateTimeImmutable("2026-05-20"),
-                3,
-                $catalog->get("equivalencies", $t->equivalency->id),
-                $t->sis->access->actor,
-                $t->courseVersion,
-            );
+        $credit = $t->opening->award($t->request(
+            $t->courseVersion,
+            completed: (new DateTimeImmutable("2026-05-20"))->format('Y-m-d'),
+            term: $t->sis->term,
+        ));
         $other = new EntityId(
             $t->sis->sql->one("sis_academic_credits", ["id" => $credit->value])["source_id"],
         );
@@ -395,18 +374,11 @@ final class TransferAcademicDatesTest extends TestCase
             $t->sis->sql,
             $t->sis->gradeCatalog(),
         );
-        $t->sis
-            ->transferCredits()
-            ->award(
-                $t->student,
-                $t->equivalency,
-                $t->sis->term,
-                new DateTimeImmutable("2026-05-12"),
-                3,
-                $catalog->get("equivalencies", $t->equivalency->id),
-                $t->sis->access->actor,
-                $t->courseVersion,
-            );
+        $t->opening->award($t->request(
+            $t->courseVersion,
+            completed: (new DateTimeImmutable("2026-05-12"))->format('Y-m-d'),
+            term: $t->sis->term,
+        ));
         $tables = [
             "sis_history_events",
             "sis_history_operations",

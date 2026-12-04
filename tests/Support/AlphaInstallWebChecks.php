@@ -13,15 +13,17 @@ $_SERVER["HTTP_HOST"] = "campus.example.invalid";
 $_SERVER["HTTPS"] = "on";
 $app = \Codefy\Framework\Helpers\get_fresh_bootstrap();
 $app->make(\Application\Console\Kernel::class)->bootstrap();
-$app->router->baseMiddleware = [
-    "sis.privacy",
-    "csrf.protection",
-    "user.cookie.decrypt",
-    "auth.session.authority",
-    "bind.request",
-    "php.debugbar",
-];
-$app->make(\Codefy\Framework\Http\Middleware\Csrf\CsrfTokenMiddleware::class);
+$prepareBrowser = static function () use ($app): void {
+    $app->router->baseMiddleware = [
+        "sis.privacy",
+        "csrf.protection",
+        "user.cookie.decrypt",
+        "auth.session.authority",
+        "bind.request",
+        "php.debugbar",
+    ];
+    $app->make(\Codefy\Framework\Http\Middleware\Csrf\CsrfTokenMiddleware::class);
+};
 $request = static function (
     string $path,
     string $method = "GET",
@@ -37,6 +39,24 @@ $request = static function (
 };
 $password = bin2hex(random_bytes(32));
 $sql = $app->make(\Infrastructure\Persistence\SqlRecords::class);
+if (($argv[2] ?? '') === 'missing-key') {
+    $command = $app->make(\Application\Console\Commands\BootstrapAccessCommand::class);
+    new \Symfony\Component\Console\Application()->add($command);
+    $tester = new \Symfony\Component\Console\Tester\CommandTester($command);
+    if (
+        is_file($fixture . '/.enc.key') || $tester->execute(['--create' => true]) !== 2
+        || !str_contains($tester->getDisplay(), 'generate:key:file')
+        || str_contains($tester->getDisplay(), 'Given name (input hidden)')
+    ) {
+        throw new RuntimeException('Missing encryption setup was not refused before private input.');
+    }
+    foreach (['users', 'sis_persons', 'sis_history_events', 'sis_access_user_roles', 'sis_audit'] as $table) {
+        if ($sql->rows($table, limit: 1) !== []) {
+            throw new RuntimeException('Missing-key bootstrap changed fresh account or history facts.');
+        }
+    }
+    return;
+}
 if (($argv[2] ?? '') === 'create-first') {
     $app->configContainer->setConfigKey('registration', ['enabled' => false]);
     $command = $app->make(\Application\Console\Commands\BootstrapAccessCommand::class);
@@ -60,6 +80,7 @@ if (($argv[2] ?? '') === 'create-first') {
     ) {
         throw new RuntimeException('Fresh console creation lost canonical identity, role or private input protection.');
     }
+    $prepareBrowser();
     $login = $app->router->match($request('/auth/', 'POST', ['email' => $email, 'password' => $password]));
     $cookie = null;
     foreach ($login->getHeader('Set-Cookie') as $header) {
@@ -75,16 +96,20 @@ if (($argv[2] ?? '') === 'create-first') {
     if ($admin->getStatusCode() !== 200 || !str_contains($admin->getHeaderLine('Cache-Control'), 'no-store')) {
         throw new RuntimeException('The console-created administrator could not open the private workspace.');
     }
-    $before = array_map($sql->rows(...), ['users', 'sis_persons', 'sis_history_events', 'sis_access_user_roles']);
+    $identityTables = ['users', 'sis_persons', 'sis_history_events', 'sis_access_user_roles'];
+    $before = array_map($sql->rows(...), $identityTables);
     $tester->setInputs(['Another', 'Administrator', 'second@example.invalid', $password, $password, 'yes']);
     if (
         $tester->execute(['--create' => true]) !== 1
-        || $before !== array_map($sql->rows(...), ['users', 'sis_persons', 'sis_history_events', 'sis_access_user_roles'])
+        || $before !== array_map($sql->rows(...), $identityTables)
     ) {
-        throw new RuntimeException('A later first-administrator creation changed the installed identity or role.');
+        throw new RuntimeException(
+            'A later first-administrator creation changed the installed identity or role.'
+        );
     }
     return;
 }
+$prepareBrowser();
 $missingCsrf = $app->router->match(
     $request('/create/', 'POST', ['email' => 'rejected@example.invalid'])
         ->withoutHeader('X-CSRF-Token'),
@@ -213,8 +238,10 @@ if (
 ) {
     throw new RuntimeException('Returning-person application changed existing facts or disclosed a different outcome.');
 }
-foreach ([['first_name' => []], ['first_name' => '   '], ['last_name' => "Invalid\0name"],
-    ['password' => []], ['password' => str_repeat('x', 4097)]] as $invalid) {
+foreach (
+    [['first_name' => []], ['first_name' => '   '], ['last_name' => "Invalid\0name"],
+    ['password' => []], ['password' => str_repeat('x', 4097)]] as $invalid
+) {
     $rejected = $app->router->match($request('/create/', 'POST', array_replace([
         'first_name' => 'Fictional', 'last_name' => 'Applicant', 'email' => 'another@example.invalid',
         'password' => $password,

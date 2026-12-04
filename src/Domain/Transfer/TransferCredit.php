@@ -35,6 +35,8 @@ final class TransferCredit extends EventSourcedAggregate
     private ?string $originalCourseId = null;
     private ?string $originalCompletedOn = null;
     private ?string $originalTermId = null;
+    private ?string $originalAssignmentId = null;
+    private ?string $originalOpeningRequest = null;
     public function acceptHistorical(DomainEvent $event): void
     {
         if (
@@ -64,6 +66,33 @@ final class TransferCredit extends EventSourcedAggregate
             throw new CorruptHistoryException();
         }
         $this->originalCourseVersion = $this->courseVersion;
+        $assignment = $event->metaParam('receiving_assignment_id', null);
+        if ($assignment !== null) {
+            if (!is_string($assignment) || $p['provenance'] !== 'award') {
+                throw new CorruptHistoryException();
+            }
+            try {
+                new \Domain\Shared\ValueObject\EntityId($assignment);
+            } catch (\InvalidArgumentException) {
+                throw new CorruptHistoryException();
+            }
+        }
+        $this->originalAssignmentId = $assignment;
+        $request = $event->metaParam('opening_request', null);
+        if ($request !== null) {
+            $operation = new \Domain\Shared\ValueObject\EntityId($p['decision_id']);
+            if (
+                !is_string($request) || preg_match('/^[a-f0-9]{64}$/D', $request) !== 1
+                || $p['provenance'] !== 'award' || $assignment === null
+                || \Domain\Shared\ValueObject\DerivedIdentity::from($operation, 'transfer.award')->value
+                    !== $p['source']['award_id']
+                || \Domain\Shared\ValueObject\DerivedIdentity::from($operation, 'transfer.credit')->value
+                    !== $p['credit']['id']
+            ) {
+                throw new CorruptHistoryException();
+            }
+        }
+        $this->originalOpeningRequest = $request;
         $this->credit = $p["credit"];
         $this->retainedQuantity = $p["credit"]["status"] === "A" ? $p["credit"]["completed_milli"] : null;
         $this->source = $p["source"];
@@ -166,6 +195,16 @@ final class TransferCredit extends EventSourcedAggregate
     public function originalCourseId(): ?string
     {
         return $this->originalCourseId;
+    }
+
+    public function originalAssignmentId(): ?string
+    {
+        return $this->originalAssignmentId;
+    }
+
+    public function originalOpeningRequest(): ?string
+    {
+        return $this->originalOpeningRequest;
     }
 
     /** @param array<string,mixed> $p */

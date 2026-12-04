@@ -6,6 +6,7 @@ namespace Domain\Gradebook\Service;
 
 use Domain\Gradebook\Repository\AcademicGradeRepository;
 use Domain\Shared\Exception\ValidationException;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\ValueObject\EntityId;
 
 /** Internal grade policy selection. Call only after authorizing the student/office workflow. */
@@ -21,11 +22,13 @@ final readonly class AcademicGradeCatalog
         ?EntityId $student = null,
         ?EntityId $retainedGrade = null,
         ?EntityId $assignment = null,
+        ?HistoryReadBudget $budget = null,
     ): array {
+        $budget ??= new HistoryReadBudget(maximumBytes: 4194304, maximumMilliseconds: 5000);
         if ($retainedGrade !== null) {
             $grade = $this->repository->grade($retainedGrade);
             if ($grade["scale_version_id"] !== null) {
-                return $this->publicationGrades($grade);
+                return $this->publicationGrades($grade, $budget);
             }
             // An older recorded grade keeps its original, explicitly unknown policy provenance.
             return $this->legacy();
@@ -47,7 +50,7 @@ final readonly class AcademicGradeCatalog
                 if ($assignment !== null && $p["id"] !== $assignment->value) {
                     continue;
                 }
-                $scale = $this->scales->resolve(new EntityId($p["program_id"]));
+                $scale = $this->scales->resolve(new EntityId($p["program_id"]), $budget);
                 $key = $scale["source"] . ":" . ($scale["version_id"] ?? "unconfigured");
                 $unique[$key] = new EntityId($p["program_id"]);
             }
@@ -61,13 +64,14 @@ final readonly class AcademicGradeCatalog
             }
             $program = $unique === [] ? null : array_values($unique)[0];
         }
-        $scale = $this->scales->resolve($program);
+        $scale = $this->scales->resolve($program, $budget);
         if ($scale["version_id"] === null) {
             return $this->legacy();
         }
         return $this->scales->publication(
             $scale["program_id"] === null ? null : new EntityId($scale["program_id"]),
             new EntityId($scale["version_id"]),
+            $budget,
         )["grades"];
     }
     /** @return array<string,mixed> */
@@ -76,9 +80,10 @@ final readonly class AcademicGradeCatalog
         ?EntityId $student = null,
         ?EntityId $retainedGrade = null,
         ?EntityId $assignment = null,
+        ?HistoryReadBudget $budget = null,
     ): array {
         $found = [];
-        foreach ($this->choices($student, $retainedGrade, $assignment) as $r) {
+        foreach ($this->choices($student, $retainedGrade, $assignment, $budget) as $r) {
             if ($r["code"] === $code) {
                 $found[] = $r;
             }
@@ -173,13 +178,14 @@ final readonly class AcademicGradeCatalog
         return $this->scales->publication($program, new EntityId($p["scale_version_id"]))["grades"];
     }
     /** @return array<string,mixed> */
-    public function snapshot(EntityId $grade): array
+    public function snapshot(EntityId $grade, ?HistoryReadBudget $budget = null): array
     {
         $r = $this->repository->grade($grade);
         if ($r["scale_version_id"] === null) {
             return $r;
         }
-        foreach ($this->publicationGrades($r) as $item) {
+        $budget ??= new HistoryReadBudget(maximumBytes: 4194304, maximumMilliseconds: 5000);
+        foreach ($this->publicationGrades($r, $budget) as $item) {
             if ($item["id"] === $grade->value) {
                 return $item;
             }
@@ -194,11 +200,11 @@ final readonly class AcademicGradeCatalog
     /** @param array<string,mixed> $grade
      * @return list<array<string,mixed>>
      */
-    private function publicationGrades(array $grade): array
+    private function publicationGrades(array $grade, HistoryReadBudget $budget): array
     {
         $program =
         $grade["scale_id"] === GradingScaleService::GLOBAL_ID ? null : new EntityId($grade["scale_id"]);
-        return $this->scales->publication($program, new EntityId($grade["scale_version_id"]))["grades"];
+        return $this->scales->publication($program, new EntityId($grade["scale_version_id"]), $budget)["grades"];
     }
     /** @return list<array<string,mixed>> */
     private function legacy(): array

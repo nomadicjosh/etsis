@@ -6,6 +6,7 @@ const quotedInterpreter = `'${interpreter.replaceAll("'", "'\\''")}'`;
 
 module.exports = defineConfig({
     testDir: './tests/Browser',
+    testIgnore: 'student-workflows.spec.cjs',
     workers: 1,
     fullyParallel: false,
     retries: 0,

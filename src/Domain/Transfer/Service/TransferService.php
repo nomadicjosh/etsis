@@ -19,6 +19,12 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Transfer\Repository\TransferCatalogRepository;
 use Domain\Transfer\ValueObject\TransferLabel;
 use Domain\Transfer\ValueObject\TransferRevision;
+use Domain\Transfer\ValueObject\TransferAwardRequest;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\HistoryReadLimitException;
+use Domain\Shared\Exception\ValidationException;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class TransferService
 {
@@ -73,77 +79,82 @@ final readonly class TransferService
         });
     }
 
-    public function award(
-        EntityId $student,
-        EntityId $equivalencyId,
-        EntityId $institution,
-        EntityId $term,
-        DateTimeImmutable $completedOn,
-        int $gradeRank,
-        string $revision,
-        EntityId $courseVersion,
-        ?EntityId $assignment = null,
-    ): EntityId {
-        $actor = $this->access->requirePermission("sis:transfer:manage");
-        $initial = $this->catalog->get("equivalencies", $equivalencyId);
-        $this->access->requirePermission("sis:student:read");
+    public function award(TransferAwardRequest $request): EntityId
+    {
+        $actor = $this->access->requirePermission('sis:transfer:manage');
+        $this->access->requirePermission('sis:student:read');
 
-        return $this->transactions->run(function () use (
-            $student,
-            $equivalencyId,
-            $institution,
-            $term,
-            $completedOn,
-            $gradeRank,
-            $actor,
-            $revision,
-            $initial,
-            $courseVersion,
-            $assignment,
-        ): EntityId {
-            $this->registration->lockStudent($student);
-            TransferCatalogLock::acquire($this->catalog, "equivalencies", $initial);
-            $this->admissions->student($student);
-            $reviewed = $this->catalog->get("equivalencies", $equivalencyId);
-            if (!hash_equals(TransferRevision::of("equivalencies", $reviewed), $revision)) {
-                throw new ConcurrentModificationException(
-                    "The reviewed equivalency changed. Reload before awarding credit.",
-                );
-            }
-            if (!(bool) $reviewed["passes"]) {
-                throw new DomainException("A transfer award requires a passing grade.");
-            }
-            $equivalency = new TransferEquivalency(
-                $equivalencyId,
-                new EntityId($reviewed["institution_id"]),
-                new EntityId($reviewed["external_course_id"]),
-                new EntityId($reviewed["course_id"]),
-                new DateRange(
-                    new DateTimeImmutable($reviewed["starts_on"]),
-                    $reviewed["ends_on"] === null ? null : new DateTimeImmutable($reviewed["ends_on"]),
-                ),
-                $reviewed["minimum_grade_rank"],
-                $reviewed["credits_milli"],
-                $reviewed["awarded_grade"],
-            );
-            $equivalency->assertEligible($institution, $completedOn, $gradeRank);
-            $this->awardActor($actor);
-            $credit = $this->credits->award(
-                $student,
-                $equivalency,
-                $term,
-                $completedOn,
-                $gradeRank,
-                $reviewed,
-                $actor,
-                $courseVersion,
-                $assignment,
-            );
-            $this->audit->record($actor, "transfer.awarded", $credit);
-            $this->awardActor($actor);
+        try {
+            return $this->transactions->run(function () use ($request, $actor): EntityId {
+                $this->registration->lockStudent($request->student);
+                $this->admissions->student($request->student);
+                $this->awardActor($actor);
+                $budget = new HistoryReadBudget(maximumBytes: 4194304, maximumMilliseconds: 5000);
+                $accepted = $this->credits->openingReceipt($request, $actor, $budget);
+                if ($accepted === null) {
+                    $initial = $this->catalog->get('equivalencies', $request->equivalencyId);
+                    TransferCatalogLock::acquire($this->catalog, "equivalencies", $initial);
+                    $reviewed = $this->catalog->get("equivalencies", $request->equivalencyId);
+                    if (
+                        !hash_equals(TransferRevision::of('equivalencies', $reviewed), $request->revision)
+                        || array_any(
+                            ['institution_id', 'external_course_id', 'course_id'],
+                            static fn(string $field): bool => $reviewed[$field] !== $initial[$field]
+                        )
+                    ) {
+                        throw new ConcurrentModificationException(
+                            "The reviewed equivalency changed. Reload before awarding credit.",
+                        );
+                    }
+                    if (!(bool) $reviewed["passes"]) {
+                        throw new DomainException("A transfer award requires a passing grade.");
+                    }
+                    $equivalency = new TransferEquivalency(
+                        $request->equivalencyId,
+                        new EntityId($reviewed["institution_id"]),
+                        new EntityId($reviewed["external_course_id"]),
+                        new EntityId($reviewed["course_id"]),
+                        new DateRange(
+                            new DateTimeImmutable($reviewed["starts_on"]),
+                            $reviewed["ends_on"] === null ? null : new DateTimeImmutable($reviewed["ends_on"]),
+                        ),
+                        $reviewed["minimum_grade_rank"],
+                        $reviewed["credits_milli"],
+                        $reviewed["awarded_grade"],
+                    );
+                    $equivalency->assertEligible($request->institution, $request->completedOn, $request->gradeRank);
+                    $this->awardActor($actor);
+                    $accepted = $this->credits->award($request, $equivalency, $reviewed, $actor, $budget);
+                }
+                $this->audit->record($actor, "transfer.awarded", $accepted->credit);
+                $this->awardActor($actor);
+                $this->credits->assertAcceptance($request->student, $accepted, $budget);
+                if (
+                    $accepted->newSources !== null && !hash_equals(
+                        TransferRevision::of('equivalencies', $this->catalog->get(
+                            'equivalencies',
+                            $request->equivalencyId
+                        )),
+                        $request->revision,
+                    )
+                ) {
+                    throw new ConcurrentModificationException(trans(
+                        'The reviewed transfer setup changed during confirmation. Review the award again.'
+                    ));
+                }
+                $this->awardActor($actor);
 
-            return $credit;
-        });
+                return $accepted->credit;
+            });
+        } catch (HistoryReadLimitException) {
+            $this->awardActor($actor);
+            throw new ValidationException([
+                ['field' => 'academic_history', 'message' => trans(
+                    'This transfer award exceeds the bounded history limit and needs records-office review. '
+                    . 'No partial award was accepted.'
+                )],
+            ]);
+        }
     }
 
     /** @return list<array<string, mixed>> */
@@ -175,13 +186,19 @@ final readonly class TransferService
         $row = $this->catalog->get("equivalencies", $equivalency);
         $page = $this->credits->courseChoices(new EntityId($row["course_id"]), $cursor);
         $this->awardActor($actor);
-        return $page;
+        return $page + [
+            'completed_through' => $this->credits->completedThrough(),
+            'operation_id' => EntityId::generate()->value,
+        ];
     }
     private function awardActor(EntityId $actor): void
     {
         $current = $this->access->requirePermission("sis:transfer:manage");
-        $this->access->requirePermission("sis:student:read");
-        if ($current->value !== $actor->value) {
+        if (
+            $current->value !== $actor->value
+            || $this->access->requirePermission('sis:student:read')->value !== $actor->value
+            || $this->access->authenticatedUserId()->value !== $actor->value
+        ) {
             throw new \Domain\Shared\Exception\AccessDeniedException("The transfer decision actor changed.");
         }
     }

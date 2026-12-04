@@ -1,0 +1,220 @@
+<?php
+
+declare(strict_types=1);
+
+// Dedicated loopback test entry point. Never included by the application or the view-only browser router.
+$fixtureRoot = getenv('ETSIS_STUDENT_BROWSER_ROOT');
+if (
+    PHP_SAPI !== 'cli-server' || !is_string($fixtureRoot)
+    || !is_dir($fixtureRoot) || ($_SERVER['REMOTE_ADDR'] ?? '') !== '127.0.0.1'
+) {
+    http_response_code(404);
+    return;
+}
+$path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+if ($path === '/fixture/health/') {
+    echo 'ready';
+    return;
+}
+if (is_string($path) && str_starts_with($path, '/assets/')) {
+    return false;
+}
+
+$root = dirname(__DIR__, 2);
+require $root . '/vendor/autoload.php';
+require_once $root . '/tests/Support/SisFixture.php';
+
+use Codefy\Framework\Auth\Gate;
+use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\Communications\DefuseMessageCipher;
+use Qubus\Config\Collection;
+use Qubus\Expressive\Connection\Pdo\Sqlite;
+
+try {
+    if ($path === '/fixture/start/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $session = bin2hex(random_bytes(16));
+        $directory = $fixtureRoot . '/' . $session;
+        mkdir($directory, 0700);
+        mkdir($directory . '/config', 0700);
+        foreach (glob($root . '/config/*.php') as $file) {
+            copy($file, $directory . '/config/' . basename($file));
+        }
+        foreach (['bootstrap', 'database', 'resources', 'public'] as $name) {
+            symlink($root . '/' . $name, $directory . '/' . $name);
+        }
+        foreach (
+            [
+            'APP_BASE_PATH' => $directory, 'APP_ENV' => 'testing',
+            'DB_CONNECTION' => 'sqlite', 'DB_DSN' => 'sqlite::memory:',
+            ] as $name => $value
+        ) {
+            $_ENV[$name] = $_SERVER[$name] = $value;
+        }
+        $connection = new Sqlite(['driver' => 'pdo_sqlite', 'dsn' => 'sqlite:' . $directory . '/student.sqlite']);
+        $sis = new SisFixture($connection);
+        $staff = $sis->access->actor;
+        $owner = $sis->user();
+        $person = $sis->admissionsService()->createPerson($owner, 'Fictional', 'Browser Student');
+        $student = null;
+        if (($_GET['applicant'] ?? '') === '1') {
+            $forms = new Domain\Admissions\Service\ApplicationFormService(
+                new Infrastructure\Persistence\Repository\SqlApplicationFormRepository($sis->sql),
+                $sis->admissionsService(),
+                $sis->access,
+                $sis->transactions,
+                $sis->audit,
+                $sis->submissionService()
+            );
+            $form = $forms->save(null, $sis->program, 'Fictional browser application', [
+                ['key' => 'statement', 'label' => 'Your study plans', 'type' => 'textarea', 'required' => true],
+            ], null);
+            $forms->publish($form->id, 0);
+            $policy = $sis->admissionPolicy()->offers();
+            $sis->admissionPolicyService()->save('offers', true, $policy['revision']);
+        } else {
+            $application = $sis->admissionsService()->apply(
+                $person->id,
+                $sis->program,
+                $sis->term,
+                EntityId::generate()
+            );
+            $decision = $sis->decisionService()->review($application->id, true, 'Fictional admission approval.');
+            $sis->decisionService()->commit($application->id, $decision['review_token']);
+            $student = $sis->matriculate($application->id);
+        }
+        $section = $sis->section(fee: 10000);
+        $config = EventStoreFixture::config($connection->queryBuilder());
+        $key = $config->getConfigKey('event_history.keys.v1');
+        // Both protected fixtures use the same generated fictional key across HTTP requests.
+        $appKey = Defuse\Crypto\Key::createNewRandomKey()->saveToAsciiSafeString();
+        $state = [
+            'owner' => $owner->value, 'staff' => $staff->value, 'outsider' => $sis->user()->value,
+            'student' => $student?->id->value, 'section' => $section->id->value,
+            'program' => $sis->program->value, 'term' => $sis->term->value,
+            'course_code' => $sis->registration->course($section->courseId)->code,
+            'history_key' => $key, 'app_key' => $appKey,
+        ];
+        file_put_contents($directory . '/state.json', json_encode($state, JSON_THROW_ON_ERROR));
+        chmod($directory . '/state.json', 0600);
+        setcookie('etsis_student_fixture', $session, ['path' => '/', 'httponly' => true, 'samesite' => 'Strict']);
+        header('Content-Type: application/json');
+        header('Cache-Control: private, no-store');
+        echo json_encode(
+            array_intersect_key($state, array_flip(['student', 'section', 'course_code', 'program', 'term'])),
+            JSON_THROW_ON_ERROR
+        );
+        return;
+    }
+    $session = $_COOKIE['etsis_student_fixture'] ?? '';
+    if (!is_string($session) || preg_match('/^[a-f0-9]{32}$/D', $session) !== 1) {
+        http_response_code(404);
+        return;
+    }
+    $directory = $fixtureRoot . '/' . $session;
+    $state = json_decode(file_get_contents($directory . '/state.json'), true, 16, JSON_THROW_ON_ERROR);
+    foreach (
+        [
+        'APP_BASE_PATH' => $directory, 'APP_ENV' => 'testing', 'APP_TIMEZONE' => 'UTC',
+        'DB_CONNECTION' => 'sqlite', 'DB_DSN' => 'sqlite::memory:',
+        'APP_BASE_URL' => 'http://127.0.0.1:8128',
+        ] as $name => $value
+    ) {
+        $_ENV[$name] = $_SERVER[$name] = $value;
+    }
+    ini_set('session.save_path', $directory);
+    $_SERVER['DOCUMENT_ROOT'] = $directory . '/public';
+    $_SERVER['SCRIPT_NAME'] = '/index.php';
+    $_SERVER['PHP_SELF'] = '/index.php';
+    $connection = new Sqlite(['driver' => 'pdo_sqlite', 'dsn' => 'sqlite:' . $directory . '/student.sqlite']);
+    $config = Collection::factory([]);
+    $config->setConfigKey('event_history', ['active_key_id' => 'v1', 'keys' => ['v1' => $state['history_key']]]);
+    $config->setConfigKey('app', ['crypto_key' => $state['app_key']]);
+    EventStoreFixture::shareConfig($connection->queryBuilder(), $config);
+    $staffRequest = ($_SERVER['HTTP_X_FICTIONAL_STAFF'] ?? '') === '1';
+    $actor = $staffRequest ? $state['staff'] : $state['owner'];
+    if (($_SERVER['HTTP_X_FICTIONAL_OUTSIDER'] ?? '') === '1') {
+        $actor = $state['outsider'];
+        $staffRequest = false;
+    }
+    $httpSis = new SisFixture(
+        $connection,
+        initialize: false,
+        actor: new EntityId($actor),
+        cipher: new DefuseMessageCipher($config),
+    );
+    $httpSis->access->staff = $staffRequest;
+    if ($path === '/fixture/facts/' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+        $student = $httpSis->sql->rows('sis_students', [], 1)[0]['id'] ?? null;
+        $account = $student === null ? null : (
+            $httpSis->sql->rows('sis_student_accounts', ['student_id' => $student], 1)[0] ?? null
+        );
+        $enrollment = $student === null ? null : $httpSis->registration->enrollment(
+            new EntityId($student),
+            new EntityId($state['section'])
+        );
+        header('Cache-Control: private, no-store');
+        header('Content-Type: application/json');
+        echo json_encode([
+            'enrollment_id' => $enrollment?->id->value,
+            'credits' => count($httpSis->sql->rows('sis_academic_credits')),
+            'persons' => count($httpSis->sql->rows('sis_persons')),
+            'students' => count($httpSis->sql->rows('sis_students')),
+            'events' => count($httpSis->sql->rows('sis_history_events')),
+            'history_digest' => EventStoreFixture::historyDigest($httpSis->sql),
+            'account_id' => $account['id'] ?? null,
+            'balance_minor' => $account === null ? null : $httpSis->accounts->get(
+                new Domain\Finance\ValueObject\AccountId($account['id'])
+            )->balance()->minor,
+        ], JSON_THROW_ON_ERROR);
+        return;
+    }
+    $app = Codefy\Framework\Helpers\get_fresh_bootstrap();
+    $app->make(Application\Console\Kernel::class)->bootstrap();
+    $app->configContainer->setConfigKey('app', ['crypto_key' => $state['app_key']]);
+    require $root . '/tests/Support/SisHttpFixture.php';
+    $app->router->baseMiddleware = [
+        'sis.privacy', 'sis.json', 'firewall', 'csrf.token', 'csrf.protection', 'bind.request', 'php.debugbar',
+    ];
+    $app->delegate(Gate::class, static fn() => new class ($sis) implements Gate {
+        public function __construct(private SisFixture $sis)
+        {
+        }
+        public function can(string $permissionName, array $ruleParams = []): bool
+        {
+            return false;
+        }
+        public function current(): object|bool|null
+        {
+            return (object) ['user_id' => $this->sis->access->actor->value];
+        }
+        public function guest(): bool
+        {
+            return false;
+        }
+        public function isLoggedIn(): bool
+        {
+            return true;
+        }
+    });
+    $request = new Qubus\Http\ServerRequest(
+        $_SERVER,
+        [],
+        'http://127.0.0.1:8128' . $_SERVER['REQUEST_URI'],
+        $_SERVER['REQUEST_METHOD'],
+        'php://input',
+        getallheaders(),
+    )->withQueryParams($_GET)->withParsedBody($_POST)->withCookieParams($_COOKIE);
+    $response = $app->router->match($request);
+    http_response_code($response->getStatusCode());
+    foreach ($response->getHeaders() as $name => $values) {
+        foreach ($values as $value) {
+            header($name . ': ' . $value, false);
+        }
+    }
+    echo $response->getBody();
+} catch (Throwable) {
+    // A fixture error must fail the test without dumping keys, requests or student payloads.
+    http_response_code(500);
+    header('Content-Type: application/json');
+    echo '{"error":"The isolated student fixture failed."}';
+}

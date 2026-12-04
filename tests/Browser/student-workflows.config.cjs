@@ -1,0 +1,37 @@
+const { defineConfig } = require('@playwright/test');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+
+const interpreter = process.env.ETSIS_TEST_PHP;
+if (!interpreter) throw new Error('Set ETSIS_TEST_PHP to the configured project interpreter.');
+const ownsFixture = !process.env.ETSIS_STUDENT_BROWSER_ROOT;
+const fixture = process.env.ETSIS_STUDENT_BROWSER_ROOT || mkdtempSync(join(tmpdir(), 'etsis-student-browser-'));
+process.env.ETSIS_STUDENT_BROWSER_ROOT = fixture;
+if (ownsFixture) process.on('exit', () => rmSync(fixture, { recursive: true, force: true }));
+const quotedInterpreter = `'${interpreter.replaceAll("'", "'\\''")}'`;
+
+module.exports = defineConfig({
+    testDir: '.',
+    testMatch: 'student-workflows.spec.cjs',
+    workers: 1,
+    fullyParallel: false,
+    retries: 0,
+    timeout: 60000,
+    reporter: 'line',
+    use: {
+        baseURL: 'http://127.0.0.1:8128', headless: true,
+        actionTimeout: 10000, viewport: { width: 1280, height: 900 },
+        reducedMotion: 'reduce', trace: 'off', video: 'off',
+        launchOptions: { args: ['--disable-dev-shm-usage', '--renderer-process-limit=1'] },
+    },
+    webServer: {
+        cwd: join(__dirname, '../..'),
+        command: `${quotedInterpreter} -d xdebug.mode=off -d memory_limit=128M -d zend.exception_ignore_args=1 -S 127.0.0.1:8128 -t public tests/Browser/student-workflows-router.php`,
+        env: { ETSIS_STUDENT_BROWSER_ROOT: fixture },
+        url: 'http://127.0.0.1:8128/fixture/health/',
+        reuseExistingServer: false,
+        stderr: 'ignore',
+        timeout: 15000,
+    },
+});

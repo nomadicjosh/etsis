@@ -33,6 +33,7 @@ final class EventClassMap
             \Domain\Aid\Event\SapOutcomeWasRecorded::class,
             \Domain\Aid\Event\EligibilityReviewWasRecorded::class,
             \Domain\Aid\Event\SapAssessmentWasRecorded::class,
+            \Domain\Transcript\Event\TranscriptCalculationPolicyWasPublished::class,
             \Domain\Transcript\Event\TranscriptDesignWasPublished::class,
             \Domain\Aid\Event\AttendanceBudgetWasRecorded::class,
             \Domain\Aid\Event\AidFundWasPublished::class,

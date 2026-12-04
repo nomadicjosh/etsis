@@ -213,10 +213,22 @@ final class ModuleWorkflowTest extends TestCase
         );
         $on = new DateTimeImmutable("2026-05-01");
         $courseVersion = $f->publishCourse($equivalency->institutionalCourseId);
-        $credit = $service->award($student->id, $equivalency->id, $institution, $f->term, $on, 2, $revision, $courseVersion);
+        $request = new \Domain\Transfer\ValueObject\TransferAwardRequest(
+            EntityId::generate(),
+            $student->id,
+            $equivalency->id,
+            $institution,
+            $f->term,
+            $on,
+            2,
+            $revision,
+            $courseVersion,
+            null
+        );
+        $credit = $service->award($request);
         self::assertSame(
             $credit->value,
-            $service->award($student->id, $equivalency->id, $institution, $f->term, $on, 2, $revision, $courseVersion)->value,
+            $service->award($request)->value,
         );
         self::assertCount(1, $f->sql->rows("sis_transfer_awards"));
         self::assertSame("N", $f->service->register($student->id, $advanced->id)->status->value);
@@ -251,7 +263,7 @@ final class ModuleWorkflowTest extends TestCase
                 [
                 new LedgerLine($receivable, new Money(1000, "USD")),
                 new LedgerLine($revenue, new Money(-900, "USD")),
-            ],
+                ],
                 'Fictional authorized financial decision.',
             );
             self::fail("An unbalanced journal was accepted.");
@@ -265,7 +277,7 @@ final class ModuleWorkflowTest extends TestCase
             [
             new LedgerLine($receivable, new Money(1000, "USD")),
             new LedgerLine($revenue, new Money(-1000, "USD")),
-        ],
+            ],
             'Fictional authorized financial decision.',
         );
         self::assertSame(2, count($service->get($journal->aggregateId())->lines()));
@@ -327,7 +339,8 @@ final class ModuleWorkflowTest extends TestCase
         $f->bill($f->term, [$third->id]);
         $batchAccount = $f->sql->one('sis_student_accounts', ['student_id' => $third->id->value]);
         $batchContext = EventStoreFixture::history($db)->page(new \Domain\Shared\EventSourcing\StreamReference(
-            new AccountId($batchAccount['id']), 'student_account'
+            new AccountId($batchAccount['id']),
+            'student_account'
         ))->events[0]->context;
         self::assertSame('command', $batchContext->origin);
         self::assertSame($f->term->value, $batchContext->causation->value);
