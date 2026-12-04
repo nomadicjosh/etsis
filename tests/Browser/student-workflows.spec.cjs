@@ -1,30 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 
-async function start(page, query = '') {
-    const response = await page.request.post(`/fixture/start/${query}`);
-    expect(response.status()).toBe(200);
-    return response.json();
-}
-
-async function facts(page) {
-    const response = await page.request.get('/fixture/facts/');
-    expect(response.status()).toBe(200);
-    return response.json();
-}
-
-async function post(page, path, data, headers = {}) {
-    const token = await page.locator('#campus-csrf input').inputValue();
-    return page.request.post(path, { form: { _workspace_json: JSON.stringify(data) },
-        headers: { Accept: 'application/json', 'X-CSRF-Token': token, ...headers } });
-}
-
-async function register(page) {
-    await page.goto('/portal/student/registration/');
-    await page.getByRole('button', { name: 'Review & register', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Confirm registration', exact: true }).click();
-    await expect(page.getByRole('dialog')).toBeHidden();
-}
+const { start, facts, post, register, admit } = require('./student-workflows-helpers.cjs');
 
 test('owner registration, billing, early drop and re-registration share actual protected decisions', async ({ page }) => {
     const ids = await start(page);
@@ -71,50 +48,7 @@ test('owner registration, billing, early drop and re-registration share actual p
 
 test('an applicant submits, accepts the required offer and becomes the same student before registration', async ({ page }) => {
     const ids = await start(page, '?applicant=1');
-    await page.goto('/portal/apply/');
-    const before = await facts(page);
-    expect(before).toMatchObject({ persons: 1, students: 0, credits: 0 });
-    await page.getByLabel('Choose your academic program').selectOption(ids.program);
-    await page.getByLabel('When would you like to begin?').selectOption(ids.term);
-    await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Your study plans', exact: true }).fill('Fictional private browser study plans.');
-    await page.getByRole('button', { name: 'Review answers', exact: true }).click();
-    await page.getByRole('button', { name: 'Submit application', exact: true }).click();
-    await expect(page.getByRole('table', { name: 'Your admissions applications' })).toContainText('Submitted');
-    const applications = await page.request.get('/portal/api/applications/');
-    const application = (await applications.json()).items[0].id;
-    const staff = { 'X-Fictional-Staff': '1' };
-    const base = `/sis/applications/${application}`;
-    const accept = await post(page, `${base}/decision/review/`, {
-        decision: 'accept', reason: 'Fictional admission approval.', documents: [],
-    }, staff);
-    expect(accept.status()).toBe(200);
-    const accepted = await post(page, `${base}/decision/commit/`, { review_token: (await accept.json()).review_token }, staff);
-    expect(accepted.status()).toBe(200);
-    const offer = await post(page, `${base}/offer/review/`, {
-        action: 'issue', title: 'Fictional browser offer', message: 'Welcome to the fictional program.',
-        respond_by: '', reason: 'Fictional required admission offer.',
-    }, staff);
-    expect(offer.status()).toBe(200);
-    expect((await post(page, `${base}/offer/commit/`, { review_token: (await offer.json()).review_token }, staff)).status()).toBe(200);
-    const premature = await post(page, `${base}/matriculate/review/`, { reason: 'Fictional pending offer check.' }, staff);
-    expect(premature.status()).toBe(422);
-    expect((await facts(page)).students).toBe(0);
-    await page.reload();
-    await page.getByRole('button', { name: /^Admission offer for / }).click();
-    await page.getByRole('button', { name: 'Accept offer', exact: true }).click();
-    await page.getByRole('button', { name: 'Review', exact: true }).click();
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
-    await expect(page.getByText('Offer accepted', { exact: true })).toBeVisible();
-    const matriculate = await post(page, `${base}/matriculate/review/`, { reason: 'Fictional reviewed matriculation.' }, staff);
-    expect(matriculate.status()).toBe(200);
-    const command = { review_token: (await matriculate.json()).review_token };
-    const result = await post(page, `${base}/matriculate/commit/`, command, staff);
-    expect(result.status()).toBe(201);
-    const current = await facts(page);
-    expect(current).toMatchObject({ persons: 1, students: 1, credits: 0 });
-    expect((await post(page, `${base}/matriculate/commit/`, command, staff)).status()).toBe(201);
-    expect(await facts(page)).toEqual(current);
+    await admit(page, ids);
     await register(page);
     expect(await facts(page)).toMatchObject({ persons: 1, students: 1, credits: 1, balance_minor: 10000 });
 });
@@ -214,4 +148,185 @@ test('a paid early drop leaves account credit until a separately authorized reco
     expect(await facts(page)).toEqual(beforeRetry);
     await page.goto('/portal/student/accounts/');
     await expect(page.locator('main')).toContainText('$25.00');
+});
+
+test('the same applicant completes published requirements, graduates and receives a retained official transcript', async ({ page }) => {
+    test.setTimeout(90000);
+    const pageErrors = [], serverErrors = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+    page.on('response', response => {
+        const path = new URL(response.url()).pathname;
+        if (response.status() >= 500 && /^\/(?:portal|sis)\//.test(path)) serverErrors.push(path);
+    });
+    const ids = await start(page, '?applicant=1&academic=1');
+    const me = await admit(page, ids);
+    const student = me.students[0].id;
+    const staff = { 'X-Fictional-Staff': '1' };
+    const read = async (path, headers = staff) => {
+        const response = await page.request.get(path, { headers: { Accept: 'application/json', ...headers } });
+        expect(response.status(), path).toBe(200);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+        return response.json();
+    };
+    const command = async (path, body, status = 200, headers = staff) => {
+        const response = await post(page, path, body, headers);
+        expect(response.status(), path).toBe(status);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+        return response.json();
+    };
+    const pursuit = (await command(`/sis/students/${student}/programs/`, {})).items[0].id;
+    const base = `/sis/students/${student}/programs/${pursuit}`;
+    const requirement = await command(`${base}/degree-requirements/review/`, {
+        template_id: ids.degree, requirements_version_id: ids.requirements_version,
+        pursuit_started_on: '2027-08-10', reason: 'Fictional assigned published requirements.',
+    });
+    await command(`${base}/degree-requirements/assign/`, { review_token: requirement.review_token });
+    await register(page);
+    const registered = await facts(page);
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    await expect(page.locator('main')).toContainText('Fictional introductory requirement');
+    await page.request.post('/fixture/advance/');
+    const gradeBase = `/sis/sections/${ids.section}`;
+    const choices = await command(`${gradeBase}/students/${student}/grade-choices/`, {});
+    const grade = await command(`${gradeBase}/final-grades/review/`, {
+        student_id: student, enrollment_id: registered.enrollment_id, grade_id: choices.items.find(item => item.code === 'A').id,
+        version: 0, initial_only: true, reason: 'Fictional reviewed final grade.',
+    });
+    await command(`${gradeBase}/final-grades/commit/`, { student_id: student, review_token: grade.review_token });
+    const completion = await command(`${gradeBase}/students/${student}/completion-date/review/`, {
+        enrollment_id: registered.enrollment_id, completed_on: '2027-12-15', version: 1,
+        reason: 'Fictional verified actual completion.',
+    });
+    await command(`${gradeBase}/students/${student}/completion-date/commit/`, { review_token: completion.review_token });
+    await page.reload();
+    await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    await expect(page.locator('main')).toContainText('Recorded grade: A · 4 grade points');
+    const proposal = { title: 'Fictional introductory certificate', awarded_on: '2027-12-20', term_id: ids.term, honors: '' };
+    const eligibility = await command(`${base}/graduation/review/`, {
+        action: 'eligibility', request: { proposal, attested: true, history_acknowledged: true },
+        reason: 'Fictional reviewed completion evidence.',
+    });
+    expect(eligibility.summary.eligible).toBe(true);
+    await command(`${base}/graduation/confirm/`, eligibility);
+    const conferral = await command(`${base}/graduation/review/`, {
+        action: 'confer', request: [], reason: 'Fictional authorized conferral.',
+    });
+    await command(`${base}/graduation/confirm/`, conferral);
+    const graduated = await facts(page);
+    await command(`${base}/graduation/confirm/`, conferral);
+    expect(await facts(page)).toEqual(graduated);
+    expect((await command(`/sis/students/${student}/programs/`, {})).items[0].status).toBe('closed');
+    await page.reload();
+    await page.getByRole('button', { name: 'Graduation & credentials', exact: true }).click();
+    await expect(page.locator('main')).toContainText(proposal.title);
+    await page.goto('/portal/student/transcripts/');
+    await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
+    const feeList = await command('/portal/api/service-fees/page/', {}, 200, {});
+    const fee = feeList.items.find(item => item.purpose === 'transcript');
+    expect(fee).toBeTruthy();
+    expect((await read('/portal/api/me/', {})).transcript_requests).toHaveLength(0);
+    const payment = await command(`/sis/service-fees/${fee.fee_id}/review/`, {
+        action: 'payment', details: { minor: 2500, method: 'cash', reference: 'FICT-BROWSER-TRANSCRIPT' },
+        reason: 'Fictional transcript fee payment already received.',
+    });
+    await command(`/sis/service-fees/${fee.fee_id}/confirm/`, payment);
+    await page.getByRole('button', { name: 'Refresh payment status', exact: true }).first().click();
+    await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('pending');
+    const request = (await read('/portal/api/me/', {})).transcript_requests[0].id;
+    const transcriptBase = `/sis/transcript-requests/${request}`;
+    const review = await command(`${transcriptBase}/review/`, {});
+    const prepared = await command(`${transcriptBase}/prepare/`, { ...review, release_reviewed: true }, 201);
+    const document = review.operation_id;
+    const documentBase = `${transcriptBase}/documents/${document}`;
+    const original = await page.request.get(`${documentBase}/view/`, { headers: staff });
+    expect(original.status()).toBe(200);
+    const originalHtml = await original.text();
+    expect(originalHtml).toContain(proposal.title);
+    expect(originalHtml).toContain('4.000');
+    const pdf = await post(page, `${documentBase}/pdf/`, {}, staff);
+    expect(pdf.status()).toBe(200);
+    expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-');
+    const deliveryInput = { version: 1, delivered_at: '2027-12-20T17:59:00Z', evidence: 'Fictional verified pickup.' };
+    const delivery = await command(`${documentBase}/delivery-review/`, deliveryInput);
+    await command(`${documentBase}/deliver/`, { ...deliveryInput, ...delivery });
+    const fulfilled = await facts(page);
+    await command(`${transcriptBase}/prepare/`, { ...review, release_reviewed: true }, 201);
+    await command(`${documentBase}/deliver/`, { ...deliveryInput, ...delivery });
+    expect(await facts(page)).toEqual(fulfilled);
+    await page.reload();
+    await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('fulfilled');
+    expect(await facts(page)).toMatchObject({ persons: 1, students: 1, credits: 1, balance_minor: 10000 });
+
+    // A second request pays its own fee and retains a delivery review before the academic correction.
+    const secondFee = await command('/portal/api/service-fees/prepare/', {
+        purpose: 'transcript', student_id: student,
+    }, 200, {});
+    expect(secondFee.fee_id).not.toBe(fee.fee_id);
+    const secondPayment = await command(`/sis/service-fees/${secondFee.fee_id}/review/`, {
+        action: 'payment', details: { minor: 2500, method: 'cash', reference: 'FICT-BROWSER-SECOND-TRANSCRIPT' },
+        reason: 'Fictional second transcript fee payment already received.',
+    });
+    await command(`/sis/service-fees/${secondFee.fee_id}/confirm/`, secondPayment);
+    await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
+    await expect.poll(async () => (await read('/portal/api/me/', {})).transcript_requests.length).toBe(2);
+    const secondRequest = (await read('/portal/api/me/', {})).transcript_requests.find(item => item.id !== request).id;
+    const secondBase = `/sis/transcript-requests/${secondRequest}`;
+    const secondReview = await command(`${secondBase}/review/`, {});
+    await command(`${secondBase}/prepare/`, { ...secondReview, release_reviewed: true }, 201);
+    const secondDocument = `${secondBase}/documents/${secondReview.operation_id}`;
+    const pendingDelivery = await command(`${secondDocument}/delivery-review/`, deliveryInput);
+    const correction = await command(`${gradeBase}/final-grades/review/`, {
+        student_id: student, enrollment_id: registered.enrollment_id, grade_id: choices.items.find(item => item.code === 'B').id,
+        version: 2, reason: 'Fictional attributed correction after conferral.', effective_on: '2027-12-20',
+    });
+    await command(`${gradeBase}/final-grades/commit/`, { student_id: student, review_token: correction.review_token });
+    const corrected = await facts(page);
+    await command(`${secondDocument}/deliver/`, { ...deliveryInput, ...pendingDelivery }, 409);
+    expect(await facts(page)).toEqual(corrected);
+    const secondCurrent = await read(`${secondBase}/fulfillment/`);
+    expect(secondCurrent.status).toBe('ready');
+
+    // Issued originals and original accepted confirmations remain exact after the newer academic fact.
+    expect(await (await page.request.get(`${documentBase}/view/`, { headers: staff })).text()).toBe(originalHtml);
+    expect(await (await post(page, `${documentBase}/pdf/`, {}, staff)).body()).toEqual(await pdf.body());
+    expect(await command(`${transcriptBase}/prepare/`, { ...review, release_reviewed: true }, 201)).toEqual(prepared);
+    await command(`${documentBase}/deliver/`, { ...deliveryInput, ...delivery });
+    await command(`${base}/graduation/confirm/`, conferral);
+    expect(await facts(page)).toEqual(corrected);
+    const refreshedReview = await command(`${secondBase}/review/`, {});
+    await command(`${secondBase}/prepare/`, { ...refreshedReview, release_reviewed: true }, 201);
+    const refreshedDocument = `${secondBase}/documents/${refreshedReview.operation_id}`;
+    const refreshedHtml = await page.request.get(`${refreshedDocument}/view/`, { headers: staff });
+    expect(refreshedHtml.status()).toBe(200);
+    expect(await refreshedHtml.text()).toContain('3.000');
+    const refreshedDeliveryInput = { ...deliveryInput, version: 2 };
+    const refreshedDelivery = await command(`${refreshedDocument}/delivery-review/`, refreshedDeliveryInput);
+    await command(`${refreshedDocument}/deliver/`, { ...refreshedDeliveryInput, ...refreshedDelivery });
+    expect((await read(`${secondBase}/fulfillment/`)).status).toBe('fulfilled');
+    expect((await read(`${secondDocument}/`)).academic_changed).toBe(true);
+    const evaluation = await command(`/portal/api/students/${student}/programs/${pursuit}/graduation/evaluation/`, {
+        version: 1,
+    }, 200, {});
+    expect(evaluation.summary.components[0].gpa.cumulative.milli).toBe(4000);
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    await expect(page.locator('main')).toContainText('Recorded grade: B · 3 grade points');
+    await page.getByRole('button', { name: 'Graduation & credentials', exact: true }).click();
+    await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Retained academic evaluation', exact: true })).toContainText('Fictional introductory requirement');
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect((await new AxeBuilder({ page }).include('.campus-student-main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.locator('.campus-student-main').evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    const denied = await page.request.get(`${documentBase}/view/`, { headers: { 'X-Fictional-Outsider': '1' } });
+    expect(denied.status()).toBe(403);
+    expect(await denied.text()).not.toContain(proposal.title);
+    expect(prepared).toBeTruthy();
+    expect(pageErrors).toEqual([]);
+    expect(serverErrors).toEqual([]);
+    expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).toEqual({ local: 0, session: 0 });
 });

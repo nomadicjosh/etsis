@@ -1,0 +1,76 @@
+const { expect } = require('@playwright/test');
+
+async function start(page, query = '') {
+    const response = await page.request.post(`/fixture/start/${query}`);
+    expect(response.status()).toBe(200);
+    return response.json();
+}
+
+async function facts(page) {
+    const response = await page.request.get('/fixture/facts/');
+    expect(response.status()).toBe(200);
+    return response.json();
+}
+
+async function post(page, path, data, headers = {}) {
+    const token = await page.locator('#campus-csrf input').inputValue();
+    return page.request.post(path, { form: { _workspace_json: JSON.stringify(data) },
+        headers: { Accept: 'application/json', 'X-CSRF-Token': token, ...headers } });
+}
+
+async function register(page) {
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Review & register', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm registration', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+}
+
+async function admit(page, ids) {
+    await page.goto('/portal/apply/');
+    const before = await facts(page);
+    expect(before).toMatchObject({ persons: 1, students: 0, credits: 0 });
+    await page.getByLabel('Choose your academic program').selectOption(ids.program);
+    await page.getByLabel('When would you like to begin?').selectOption(ids.term);
+    await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Your study plans', exact: true }).fill('Fictional private browser study plans.');
+    await page.getByRole('button', { name: 'Review answers', exact: true }).click();
+    await page.getByRole('button', { name: 'Submit application', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Your admissions applications' })).toContainText('Submitted');
+    const applications = await page.request.get('/portal/api/applications/');
+    const application = (await applications.json()).items[0].id;
+    const staff = { 'X-Fictional-Staff': '1' };
+    const base = `/sis/applications/${application}`;
+    const accept = await post(page, `${base}/decision/review/`, {
+        decision: 'accept', reason: 'Fictional admission approval.', documents: [],
+    }, staff);
+    expect(accept.status()).toBe(200);
+    const accepted = await post(page, `${base}/decision/commit/`, { review_token: (await accept.json()).review_token }, staff);
+    expect(accepted.status()).toBe(200);
+    const offer = await post(page, `${base}/offer/review/`, {
+        action: 'issue', title: 'Fictional browser offer', message: 'Welcome to the fictional program.',
+        respond_by: '', reason: 'Fictional required admission offer.',
+    }, staff);
+    expect(offer.status()).toBe(200);
+    expect((await post(page, `${base}/offer/commit/`, { review_token: (await offer.json()).review_token }, staff)).status()).toBe(200);
+    const premature = await post(page, `${base}/matriculate/review/`, { reason: 'Fictional pending offer check.' }, staff);
+    expect(premature.status()).toBe(422);
+    expect((await facts(page)).students).toBe(0);
+    await page.reload();
+    await page.getByRole('button', { name: /^Admission offer for / }).click();
+    await page.getByRole('button', { name: 'Accept offer', exact: true }).click();
+    await page.getByRole('button', { name: 'Review', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(page.getByText('Offer accepted', { exact: true })).toBeVisible();
+    const matriculate = await post(page, `${base}/matriculate/review/`, { reason: 'Fictional reviewed matriculation.' }, staff);
+    expect(matriculate.status()).toBe(200);
+    const command = { review_token: (await matriculate.json()).review_token };
+    const result = await post(page, `${base}/matriculate/commit/`, command, staff);
+    expect(result.status()).toBe(201);
+    const current = await facts(page);
+    expect(current).toMatchObject({ persons: 1, students: 1, credits: 0 });
+    expect((await post(page, `${base}/matriculate/commit/`, command, staff)).status()).toBe(201);
+    expect(await facts(page)).toEqual(current);
+    return (await (await page.request.get('/portal/api/me/')).json());
+}
+
+module.exports = { start, facts, post, register, admit };

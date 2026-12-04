@@ -51,7 +51,17 @@ try {
             $_ENV[$name] = $_SERVER[$name] = $value;
         }
         $connection = new Sqlite(['driver' => 'pdo_sqlite', 'dsn' => 'sqlite:' . $directory . '/student.sqlite']);
-        $sis = new SisFixture($connection);
+        $appKey = Defuse\Crypto\Key::createNewRandomKey()->saveToAsciiSafeString();
+        $cipherConfig = Collection::factory([]);
+        $cipherConfig->setConfigKey('app', ['crypto_key' => $appKey]);
+        $sis = new SisFixture($connection, cipher: new DefuseMessageCipher($cipherConfig));
+        $academic = [];
+        if (($_GET['academic'] ?? '') === '1') {
+            require_once $root . '/tests/Support/ReusableGroupFixture.php';
+            require_once $root . '/tests/Support/ProgramPublicationFixture.php';
+            require_once $root . '/tests/Support/StudentJourneyAcademicSetup.php';
+            $academic = Tests\Support\StudentJourneyAcademicSetup::create($sis);
+        }
         $staff = $sis->access->actor;
         $owner = $sis->user();
         $person = $sis->admissionsService()->createPerson($owner, 'Fictional', 'Browser Student');
@@ -82,25 +92,28 @@ try {
             $sis->decisionService()->commit($application->id, $decision['review_token']);
             $student = $sis->matriculate($application->id);
         }
-        $section = $sis->section(fee: 10000);
+        $section = isset($academic['section'])
+        ? $sis->registration->section(new EntityId($academic['section'])) : $sis->section(fee: 10000);
         $config = EventStoreFixture::config($connection->queryBuilder());
         $key = $config->getConfigKey('event_history.keys.v1');
         // Both protected fixtures use the same generated fictional key across HTTP requests.
-        $appKey = Defuse\Crypto\Key::createNewRandomKey()->saveToAsciiSafeString();
         $state = [
             'owner' => $owner->value, 'staff' => $staff->value, 'outsider' => $sis->user()->value,
             'student' => $student?->id->value, 'section' => $section->id->value,
             'program' => $sis->program->value, 'term' => $sis->term->value,
             'course_code' => $sis->registration->course($section->courseId)->code,
             'history_key' => $key, 'app_key' => $appKey,
-        ];
+            'now' => $sis->clock->now()->format(DATE_ATOM),
+        ] + $academic;
         file_put_contents($directory . '/state.json', json_encode($state, JSON_THROW_ON_ERROR));
         chmod($directory . '/state.json', 0600);
         setcookie('etsis_student_fixture', $session, ['path' => '/', 'httponly' => true, 'samesite' => 'Strict']);
         header('Content-Type: application/json');
         header('Cache-Control: private, no-store');
         echo json_encode(
-            array_intersect_key($state, array_flip(['student', 'section', 'course_code', 'program', 'term'])),
+            array_intersect_key($state, array_flip([
+                'student', 'section', 'course_code', 'program', 'term', 'degree', 'requirements_version',
+            ])),
             JSON_THROW_ON_ERROR
         );
         return;
@@ -112,6 +125,13 @@ try {
     }
     $directory = $fixtureRoot . '/' . $session;
     $state = json_decode(file_get_contents($directory . '/state.json'), true, 16, JSON_THROW_ON_ERROR);
+    if ($path === '/fixture/advance/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $state['now'] = '2027-12-20T10:00:00-08:00';
+        file_put_contents($directory . '/state.json', json_encode($state, JSON_THROW_ON_ERROR));
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     foreach (
         [
         'APP_BASE_PATH' => $directory, 'APP_ENV' => 'testing', 'APP_TIMEZONE' => 'UTC',
@@ -142,6 +162,8 @@ try {
         actor: new EntityId($actor),
         cipher: new DefuseMessageCipher($config),
     );
+    $httpSis->clock->time = new DateTimeImmutable($state['now']);
+    $httpSis->term = new EntityId($state['term']);
     $httpSis->access->staff = $staffRequest;
     if ($path === '/fixture/facts/' && $_SERVER['REQUEST_METHOD'] === 'GET') {
         $student = $httpSis->sql->rows('sis_students', [], 1)[0]['id'] ?? null;
@@ -171,6 +193,9 @@ try {
     $app = Codefy\Framework\Helpers\get_fresh_bootstrap();
     $app->make(Application\Console\Kernel::class)->bootstrap();
     $app->configContainer->setConfigKey('app', ['crypto_key' => $state['app_key']]);
+    $app->configContainer->setConfigKey('transcript', [
+        'issuer_name' => 'Fictional University', 'issuer_address' => 'Fictional campus',
+    ]);
     require $root . '/tests/Support/SisHttpFixture.php';
     $app->router->baseMiddleware = [
         'sis.privacy', 'sis.json', 'firewall', 'csrf.token', 'csrf.protection', 'bind.request', 'php.debugbar',
