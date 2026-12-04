@@ -26,7 +26,7 @@ final readonly class SisTranscriptFulfillmentController
         return new JsonResponse($this->service->unofficialChoices(
             new EntityId($id),
             $this->ceu($request),
-            (new FormInput($request->getQueryParams()))->optionalId('assignment_id')
+            $this->assignments($request, true)
         ));
     }
 
@@ -54,7 +54,7 @@ final readonly class SisTranscriptFulfillmentController
             $f->optionalText('layout_code', 40),
             $format === 'pdf',
             $f->optionalId('calculation_profile_id'),
-            $f->optionalId('assignment_id')
+            $this->assignments($request, true)
         );
         if ($format === 'html') {
             return new HtmlResponse($bytes, 200, ['Content-Security-Policy' =>
@@ -80,7 +80,7 @@ final readonly class SisTranscriptFulfillmentController
             new EntityId($id),
             $f->optionalText('layout_code', 40),
             $f->optionalId('calculation_profile_id'),
-            $f->optionalId('assignment_id')
+            $this->assignments($request)
         ));
     }
 
@@ -94,7 +94,7 @@ final readonly class SisTranscriptFulfillmentController
             $f->text('review_token', 8192),
             $f->optionalText('layout_code', 40),
             $f->optionalId('calculation_profile_id'),
-            $f->optionalId('assignment_id')
+            $this->assignments($request)
         ), 200, [
                 'Cache-Control' => 'private, no-store',
                 'Content-Security-Policy' => "sandbox; default-src 'none'; style-src 'unsafe-inline'; "
@@ -118,7 +118,7 @@ final readonly class SisTranscriptFulfillmentController
                 $f->optionalText('layout_code', 40),
                 $this->confirmation($request),
                 $f->optionalId('calculation_profile_id'),
-                $f->optionalId('assignment_id'),
+                $this->assignments($request),
             ),
             201,
         );
@@ -201,6 +201,17 @@ final readonly class SisTranscriptFulfillmentController
             ),
         );
     }
+    private function assignments(ServerRequest $request, bool $query = false): array
+    {
+        $data = $query ? $request->getQueryParams() : $request->getParsedBody();
+        $ids = is_array($data) && array_key_exists('assignment_ids', $data) ? $data['assignment_ids'] : [];
+        if (!is_array($ids) || (is_array($data) && array_key_exists('assignment_id', $data))) {
+            throw new \Domain\Shared\Exception\ValidationException([['field' => 'assignment_ids', 'message' =>
+                \Codefy\Framework\Helpers\trans('Choose a list of program pursuits, or choose all academic work.')]]);
+        }
+        return \Domain\Transcript\ValueObject\TranscriptPursuitSelection::ids($ids);
+    }
+
     private function confirmation(#[\SensitiveParameter] ServerRequest $request): ?TranscriptReleaseConfirmation
     {
         $body = $request->getParsedBody();

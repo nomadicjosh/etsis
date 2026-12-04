@@ -115,8 +115,8 @@ final class TranscriptPursuitTest extends TestCase
         $whole = $service->review($request);
         self::assertArrayNotHasKey('work_scope', $whole['snapshot']);
         self::assertSame(6000, $whole['snapshot']['totals']['completed_milli']);
-        $prior = $service->review($request, assignment: $old)['snapshot'];
-        $current = $service->review($request, assignment: $next)['snapshot'];
+        $prior = $service->review($request, assignments: [$old->value])['snapshot'];
+        $current = $service->review($request, assignments: [$next->value])['snapshot'];
         self::assertSame([$oldCredit->value], array_column($prior['credits'], 'id'));
         self::assertSame([$newCredit->value], array_column($current['credits'], 'id'));
         self::assertSame('closed', $prior['program_verification']['status']);
@@ -133,7 +133,7 @@ final class TranscriptPursuitTest extends TestCase
     {
         [$t, $request, $student, $old] = $this->fixture();
         $service = $t->service();
-        $review = $service->review($request, assignment: $old);
+        $review = $service->review($request, assignments: [$old->value]);
         $document = new EntityId($review['operation_id']);
         try {
             $service->prepare($request, $document, $review['revision'], true, $review['review_token']);
@@ -147,7 +147,7 @@ final class TranscriptPursuitTest extends TestCase
             $review['revision'],
             true,
             $review['review_token'],
-            assignment: $old
+            assignments: [$old->value]
         );
         $pdf = $service->pdf($request, $document);
         $html = $service->html($request, $document);
@@ -163,7 +163,7 @@ final class TranscriptPursuitTest extends TestCase
             $review['revision'],
             true,
             $review['review_token'],
-            assignment: $old
+            assignments: [$old->value]
         ));
         self::assertSame($pdf, $service->pdf($request, $document));
         self::assertSame($html, $service->html($request, $document));
@@ -174,7 +174,7 @@ final class TranscriptPursuitTest extends TestCase
     {
         [$t, $request, $student, $old, $next, $credit] = $this->fixture();
         $service = $t->service();
-        $review = $service->review($request, assignment: $old);
+        $review = $service->review($request, assignments: [$old->value]);
         $document = new EntityId($review['operation_id']);
         $receipt = $service->prepare(
             $request,
@@ -182,15 +182,15 @@ final class TranscriptPursuitTest extends TestCase
             $review['revision'],
             true,
             $review['review_token'],
-            assignment: $old
+            assignments: [$old->value]
         );
         $html = $service->html($request, $document);
-        $stale = $service->review($request, assignment: $old);
+        $stale = $service->review($request, assignments: [$old->value]);
         $this->decision($t, $student, $credit, $next, 'correct_attribution');
         $before = $this->facts($t);
         self::assertTrue($service->view($request, $document)['academic_changed']);
-        self::assertSame([], $service->review($request, assignment: $old)['snapshot']['credits']);
-        self::assertCount(2, $service->review($request, assignment: $next)['snapshot']['credits']);
+        self::assertSame([], $service->review($request, assignments: [$old->value])['snapshot']['credits']);
+        self::assertCount(2, $service->review($request, assignments: [$next->value])['snapshot']['credits']);
         foreach (['prepare', 'delivery'] as $action) {
             try {
                 if ($action === 'prepare') {
@@ -200,7 +200,7 @@ final class TranscriptPursuitTest extends TestCase
                         $stale['revision'],
                         true,
                         $stale['review_token'],
-                        assignment: $old
+                        assignments: [$old->value]
                     );
                 } else {
                     $service->reviewDelivery($request, $document, 1, $t->sis->clock->now(), 'Fictional pickup.');
@@ -217,7 +217,7 @@ final class TranscriptPursuitTest extends TestCase
             $review['revision'],
             true,
             $review['review_token'],
-            assignment: $old
+            assignments: [$old->value]
         ));
     }
 
@@ -228,7 +228,7 @@ final class TranscriptPursuitTest extends TestCase
         $foreign = $t->sis->workPursuits()->activePursuit($other);
         $before = $this->facts($t);
         try {
-            $t->service()->review($request, assignment: $foreign);
+            $t->service()->review($request, assignments: [$foreign->value]);
             self::fail('Another student pursuit must be nondisclosing.');
         } catch (RecordNotFoundException) {
             self::assertSame($before, $this->facts($t));
@@ -237,18 +237,21 @@ final class TranscriptPursuitTest extends TestCase
         $t->sis->access->actor = $t->sis->admissions->person($person)->ownerUserId;
         $t->sis->access->staff = false;
         $t->sis->access->grants = [];
-        $choices = $t->service()->unofficialChoices($student, assignment: $old);
-        self::assertSame($old->value, $choices['assignment_id']);
+        $choices = $t->service()->unofficialChoices($student, assignments: [$old->value]);
+        self::assertSame($old->value, $choices['assignment_ids'][0]);
         self::assertNotContains($foreign->value, array_column($choices['pursuits'], 'id'));
-        self::assertStringContainsString('4.000', $t->service()->unofficial($student, false, assignment: $old));
+        self::assertStringContainsString(
+            '4.000',
+            $t->service()->unofficial($student, false, assignments: [$old->value])
+        );
         try {
-            $t->service()->review($request, assignment: $old);
+            $t->service()->review($request, assignments: [$old->value]);
             self::fail('Selection cannot grant transcript preparation.');
         } catch (AccessDeniedException) {
             self::assertSame($before, $this->facts($t));
         }
         $this->expectException(RecordNotFoundException::class);
-        $t->service()->unofficial($student, false, assignment: $foreign);
+        $t->service()->unofficial($student, false, assignments: [$foreign->value]);
     }
 
     public function testCeuCopiesRefuseAcademicPursuitFiltering(): void
@@ -256,7 +259,7 @@ final class TranscriptPursuitTest extends TestCase
         [$t, , $student, $old] = $this->fixture();
         $before = $this->facts($t);
         try {
-            $t->service()->unofficial($student, true, assignment: $old);
+            $t->service()->unofficial($student, true, assignments: [$old->value]);
             self::fail('A CEU copy cannot silently become an academic pursuit copy.');
         } catch (ValidationException) {
             self::assertSame($before, $this->facts($t));
@@ -270,7 +273,7 @@ final class TranscriptPursuitTest extends TestCase
         new \TransferAwardFixture($t->sis, $t->campus->cipher, $student, legacy: true);
         $before = $this->facts($t);
         try {
-            $t->service()->review($request, assignment: $old);
+            $t->service()->review($request, assignments: [$old->value]);
             self::fail('Unattributed work must not silently disappear.');
         } catch (ValidationException $error) {
             self::assertStringContainsString('pursuit attribution', json_encode($error->errors, JSON_THROW_ON_ERROR));
@@ -289,14 +292,14 @@ final class TranscriptPursuitTest extends TestCase
         );
         $inputs = $s->inputVerifier()->verify($student, new HistoryReadBudget());
         try {
-            $source->filter($inputs, $student, $old, new HistoryReadBudget(1, 1));
+            $source->filter($inputs, $student, [$old->value], new HistoryReadBudget(1, 1));
             self::fail('A shared exhausted allowance cannot return a subset.');
         } catch (HistoryReadLimitException) {
             self::assertCount(2, $inputs->items);
         }
         $s->sql->execute('DELETE FROM sis_work_pursuit_scopes WHERE id = ?', [$credit->value]);
         $this->expectException(CorruptHistoryException::class);
-        $source->filter($inputs, $student, $old, new HistoryReadBudget());
+        $source->filter($inputs, $student, [$old->value], new HistoryReadBudget());
     }
 
     public function testSelectedStandingComesFromTheClosedPursuitInsteadOfTodaysPrimary(): void
@@ -310,7 +313,7 @@ final class TranscriptPursuitTest extends TestCase
         $this->changeProgram($t, $student, 'STANDING.NEXT');
         $service = $t->service();
         self::assertSame([], $service->review($fixture->request)['snapshot']['standing']['periods']);
-        $selected = $service->review($fixture->request, assignment: $old)['snapshot'];
+        $selected = $service->review($fixture->request, assignments: [$old->value])['snapshot'];
         self::assertSame(['PREVIOUS', 'CURRENT'], array_column($selected['standing']['periods'], 'code'));
         self::assertSame('closed', $selected['program_verification']['status']);
     }
@@ -334,7 +337,7 @@ final class TranscriptPursuitTest extends TestCase
             }
         });
         try {
-            $t->service(audit: $audit)->unofficial($student, false, assignment: $old);
+            $t->service(audit: $audit)->unofficial($student, false, assignments: [$old->value]);
             self::fail('A printable copy cannot return the superseded ownership calculation.');
         } catch (ConcurrentModificationException) {
             self::assertSame($rows, $t->sis->sql->rows('sis_academic_credits'));
@@ -346,9 +349,16 @@ final class TranscriptPursuitTest extends TestCase
     {
         [$t, $request, , $old, $next] = $this->fixture();
         $service = $t->service();
-        $review = $service->review($request, assignment: $old);
+        $review = $service->review($request, assignments: [$old->value]);
         $document = new EntityId($review['operation_id']);
-        $service->prepare($request, $document, $review['revision'], true, $review['review_token'], assignment: $old);
+        $service->prepare(
+            $request,
+            $document,
+            $review['revision'],
+            true,
+            $review['review_token'],
+            assignments: [$old->value]
+        );
         $row = $t->sis->sql->one('sis_transcript_documents', ['id' => $document->value]);
         $cipher = $t->campus->cipher;
         $packet = json_decode($cipher->open($row['encrypted_content']), true, flags: JSON_THROW_ON_ERROR);
@@ -383,18 +393,18 @@ final class TranscriptPursuitTest extends TestCase
             });
             $service = $t->service(audit: $audit);
             $review = $action === 'transcript.preparation_reviewed' ? null
-            : $service->review($request, assignment: $old);
+            : $service->review($request, assignments: [$old->value]);
             $before = $this->facts($t);
             try {
                 if ($review === null) {
-                    $service->review($request, assignment: $old);
+                    $service->review($request, assignments: [$old->value]);
                 } elseif ($action === 'transcript.preparation_previewed') {
                     $service->preview(
                         $request,
                         new EntityId($review['operation_id']),
                         $review['revision'],
                         $review['review_token'],
-                        assignment: $old
+                        assignments: [$old->value]
                     );
                 } else {
                     $service->prepare(
@@ -403,7 +413,7 @@ final class TranscriptPursuitTest extends TestCase
                         $review['revision'],
                         true,
                         $review['review_token'],
-                        assignment: $old
+                        assignments: [$old->value]
                     );
                 }
                 self::fail('A final audit changed the reviewed ownership.');
@@ -411,5 +421,278 @@ final class TranscriptPursuitTest extends TestCase
                 self::assertSame($before, $this->facts($t));
             }
         }
+    }
+
+    public function testExplicitGroupIncludesTheUnionOnceAndDoesNotAdoptAnotherPursuit(): void
+    {
+        [$t, $request, $student, $old, $next, $oldCredit, $nextCredit] = $this->fixture();
+        $this->decision($t, $student, $oldCredit, $next, 'approve_reuse');
+        $this->changeProgram($t, $student, 'OUTSIDE');
+        $section = $t->sis->section(20, 0);
+        $t->sis->service->register($student, $section->id, true);
+        $this->grade($t, $student, $section->id, 'B');
+        $before = $this->facts($t);
+        $service = $t->service();
+        $ids = [$next->value, $old->value];
+        $review = $service->review($request, assignments: $ids);
+        $snapshot = $review['snapshot'];
+        self::assertArrayNotHasKey('program', $snapshot);
+        self::assertCount(2, $snapshot['programs']);
+        self::assertEqualsCanonicalizing(
+            [$oldCredit->value, $nextCredit->value],
+            array_column($snapshot['credits'], 'id')
+        );
+        self::assertEqualsCanonicalizing($ids, array_column($snapshot['credits'], 'pursuit_id'));
+        self::assertSame(6000, $snapshot['totals']['completed_milli']);
+        self::assertSame(3500, $snapshot['totals']['gpa_milli']);
+        self::assertCount(3, $service->review($request)['snapshot']['credits']);
+        self::assertSame($before, $this->facts($t));
+        $document = new EntityId($review['operation_id']);
+        $receipt = $service->prepare(
+            $request,
+            $document,
+            $review['revision'],
+            true,
+            $review['review_token'],
+            assignments: $ids
+        );
+        $html = $service->html($request, $document);
+        $pdf = $service->pdf($request, $document);
+        self::assertStringContainsString('Selected program pursuits', $html);
+        self::assertStringContainsString('Original program pursuit', $html);
+        self::assertStringNotContainsString('OUTSIDE', $html);
+        self::assertSame($receipt, $service->prepare(
+            $request,
+            $document,
+            $review['revision'],
+            true,
+            $review['review_token'],
+            assignments: array_reverse($ids)
+        ));
+        self::assertFalse($service->view($request, $document)['academic_changed']);
+        self::assertSame($pdf, $service->pdf($request, $document));
+        $service->reviewDelivery($request, $document, 1, $t->sis->clock->now(), 'Fictional grouped pickup.');
+        $this->expectException(ConcurrentModificationException::class);
+        $service->prepare(
+            $request,
+            $document,
+            $review['revision'],
+            true,
+            $review['review_token'],
+            assignments: [$old->value]
+        );
+    }
+
+    public function testGroupingKeepsStandingSeparateAndRetainsEachPresentationAtTheOriginalCutoff(): void
+    {
+        require_once dirname(__DIR__) . '/Support/TranscriptStandingFixture.php';
+        $fixture = new \Tests\Support\TranscriptStandingFixture();
+        $fixture->policy('effective_at_cutoff', false);
+        $t = $fixture->base;
+        $old = $fixture->pursuit;
+        $next = $this->changeProgram($t, $fixture->student, 'STANDING.NEXT');
+        $future = $fixture->rows[2];
+        $fixture->pursuit = $next;
+        $current = $fixture->rows[1];
+        $current['id'] = EntityId::generate()->value;
+        $fixture->rows = [$current];
+        $fixture->standing();
+        $service = $t->service();
+        $ids = [$next->value, $old->value];
+        $review = $service->review($fixture->request, assignments: $ids);
+        $standing = $review['snapshot']['standing'];
+        self::assertArrayNotHasKey('periods', $standing);
+        self::assertCount(2, $standing['pursuits']);
+        foreach ($standing['pursuits'] as $member) {
+            self::assertSame($member['assignment_id'], $member['standing']['pursuit_id']);
+            self::assertSame(['CURRENT'], array_column($member['standing']['periods'], 'code'));
+            self::assertFalse($member['standing']['presentation']['show_dates']);
+        }
+        $document = new EntityId($review['operation_id']);
+        $service->prepare(
+            $fixture->request,
+            $document,
+            $review['revision'],
+            true,
+            $review['review_token'],
+            assignments: $ids
+        );
+        $html = $service->html($fixture->request, $document);
+        self::assertSame(2, substr_count($html, 'class="academic-standing"'));
+        self::assertStringNotContainsString('2026-08-01', $html);
+        $future['id'] = EntityId::generate()->value;
+        $fixture->rows[] = $future;
+        $fixture->standing();
+        self::assertFalse($service->view($fixture->request, $document)['academic_changed']);
+        self::assertSame($html, $service->html($fixture->request, $document));
+        $service->reviewDelivery($fixture->request, $document, 1, $t->sis->clock->now(), 'Fictional cutoff pickup.');
+    }
+
+    public function testInvalidOrForeignGroupSelectionsNeverReturnAPartialCopy(): void
+    {
+        [$t, $request, , $old] = $this->fixture();
+        $before = $this->facts($t);
+        $service = $t->service();
+        foreach (
+            [[$old->value, $old->value], ['not-a-pursuit'], [null], ['named' => $old->value],
+            array_map(static fn(): string => EntityId::generate()->value, range(1, 21))] as $ids
+        ) {
+            try {
+                $service->review($request, assignments: $ids);
+                self::fail('An invalid explicit selection must be refused.');
+            } catch (\InvalidArgumentException) {
+                self::assertSame($before, $this->facts($t));
+            }
+        }
+        $other = $t->sis->student()->id;
+        $foreign = $t->sis->workPursuits()->activePursuit($other);
+        $this->expectException(RecordNotFoundException::class);
+        $service->review($request, assignments: [$old->value, $foreign->value]);
+    }
+
+    public function testMovingOwnershipWithinAGroupStillInvalidatesItsSourceProofWithoutChangingGrades(): void
+    {
+        [$t, $request, $student, $old, $next, $credit] = $this->fixture();
+        $service = $t->service();
+        $ids = [$old->value, $next->value];
+        $review = $service->review($request, assignments: $ids);
+        $document = new EntityId($review['operation_id']);
+        $service->prepare($request, $document, $review['revision'], true, $review['review_token'], assignments: $ids);
+        $html = $service->html($request, $document);
+        $before = $t->sis->sql->rows('sis_academic_credits');
+        $this->decision($t, $student, $credit, $next, 'correct_attribution');
+        self::assertSame($before, $t->sis->sql->rows('sis_academic_credits'));
+        self::assertTrue($service->view($request, $document)['academic_changed']);
+        $fresh = $service->review($request, assignments: $ids)['snapshot'];
+        self::assertSame($review['snapshot']['totals'], $fresh['totals']);
+        self::assertSame([$next->value], array_values(array_unique(array_column($fresh['credits'], 'pursuit_id'))));
+        self::assertSame($html, $service->html($request, $document));
+        $this->expectException(ConcurrentModificationException::class);
+        $service->reviewDelivery($request, $document, 1, $t->sis->clock->now(), 'Fictional stale grouped pickup.');
+    }
+
+    public function testOnlyACommonRetainedLevelCanQualifyAGroupedCopyForLevelRestrictedChoices(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ProgramPublicationFixture.php';
+        $t = new TranscriptFixture();
+        $s = $t->sis;
+        $publication = new \ProgramPublicationFixture($s);
+        $year = $publication->calendar->year(2024);
+        $levels = new \Infrastructure\Persistence\Repository\SqlClassificationRepository($s->sql);
+        $undergraduate = new \Domain\Catalog\ValueObject\ClassificationSnapshot(
+            EntityId::generate(),
+            'UG',
+            'Undergraduate'
+        );
+        $graduate = new \Domain\Catalog\ValueObject\ClassificationSnapshot(EntityId::generate(), 'GR', 'Graduate');
+        foreach ([$undergraduate, $graduate] as $level) {
+            $levels->save(\Domain\Catalog\Enum\ClassificationKind::AcademicLevel, $level, true, true);
+        }
+        $programs = [$s->program, EntityId::generate(), EntityId::generate()];
+        foreach ($programs as $i => $program) {
+            if ($i > 0) {
+                $s->sql->insert('sis_programs', ['id' => $program->value, 'code' => 'FICT' . $i,
+                    'title' => 'Fictional program ' . $i]);
+            }
+            $draft = $publication->service->draft($program);
+            $publication->service->save(
+                $program,
+                'FICT' . $i,
+                'Fictional program ' . $i,
+                'Fictional retained program definition.',
+                null,
+                $i === 2 ? $graduate->id : $undergraduate->id,
+                null,
+                $draft['revision']
+            );
+            $review = $publication->service->review($program, new EntityId($year['id']), 'Fictional reviewed program.');
+            $publication->service->publish($program, $review['review_token']);
+        }
+        $term = new EntityId($year['terms'][0]['id']);
+        $person = $s->legacyPerson($s->user(), 'Fictional', 'Grouped Student');
+        $application = $s->legacyApplication($person->id, $programs[0], $term);
+        $s->legacyAdmissionDecision($application->id, true);
+        $student = $s->matriculate($application->id);
+        $first = $s->workPursuits()->activePursuit($student->id);
+        $second = $s->assignProgram($student->id, $programs[1], $term);
+        $third = $s->assignProgram($student->id, $programs[2], $term);
+        $request = EntityId::generate();
+        $staff = $s->access->actor;
+        $s->access->actor = $person->ownerUserId;
+        $t->campus->service->requestTranscript($request, $student->id, 'pickup', '');
+        $s->access->actor = $staff;
+        $service = $t->service();
+        $same = $service->review($request, assignments: [$first->value, $second->value]);
+        self::assertSame($undergraduate->describe(), $same['layout_scope']['academic_level']);
+        $mixed = $service->review($request, assignments: [$first->value, $third->value]);
+        self::assertNull($mixed['layout_scope']['academic_level']);
+        $s->sql->update(
+            'sis_program_details',
+            ['academic_level_id' => $graduate->id->value],
+            ['id' => $programs[1]->value]
+        );
+        self::assertSame($same['snapshot'], $service->review(
+            $request,
+            assignments: [$first->value, $second->value]
+        )['snapshot']);
+        self::assertSame($undergraduate->describe(), $service->review(
+            $request,
+            assignments: [$first->value, $second->value]
+        )['layout_scope']['academic_level']);
+    }
+
+    public function testRetainedGroupsCannotSubstituteMembersOrStandingWithAnotherPursuit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/TranscriptStandingFixture.php';
+        $fixture = new \Tests\Support\TranscriptStandingFixture();
+        $fixture->policy();
+        $t = $fixture->base;
+        $next = $this->changeProgram($t, $fixture->student, 'GROUP.NEXT');
+        $service = $t->service();
+        $review = $service->review($fixture->request, assignments: [$fixture->pursuit->value, $next->value]);
+        $document = new EntityId($review['operation_id']);
+        $service->prepare(
+            $fixture->request,
+            $document,
+            $review['revision'],
+            true,
+            $review['review_token'],
+            assignments: [$fixture->pursuit->value, $next->value]
+        );
+        $row = $t->sis->sql->one('sis_transcript_documents', ['id' => $document->value]);
+        $cipher = $t->campus->cipher;
+        $original = json_decode($cipher->open($row['encrypted_content']), true, flags: JSON_THROW_ON_ERROR);
+        $refused = 0;
+        foreach (['member', 'standing', 'duplicate', 'ambiguous', 'unscoped'] as $change) {
+            $packet = $original;
+            if ($change === 'member') {
+                $packet['document']['programs'] = array_reverse($packet['document']['programs']);
+            } elseif ($change === 'standing') {
+                array_pop($packet['document']['standing']['pursuits']);
+            } elseif ($change === 'duplicate') {
+                $ids = &$packet['document']['work_scope']['assignment_ids'];
+                $ids[1] = $ids[0];
+                unset($ids);
+            } elseif ($change === 'ambiguous') {
+                $packet['document']['program'] = $packet['document']['programs'][0]['program'];
+            } else {
+                unset($packet['document']['work_scope'], $packet['document']['standing']);
+            }
+            $t->sis->sql->update('sis_transcript_documents', ['encrypted_content' =>
+                $cipher->seal(json_encode($packet, JSON_THROW_ON_ERROR))], ['id' => $document->value]);
+            try {
+                $service->html($fixture->request, $document);
+                self::fail('Inconsistent protected group metadata must refuse original output.');
+            } catch (CorruptHistoryException) {
+                ++$refused;
+            }
+        }
+        self::assertSame(5, $refused);
+        $t->sis->sql->update(
+            'sis_transcript_documents',
+            ['encrypted_content' => $row['encrypted_content']],
+            ['id' => $document->value]
+        );
+        self::assertSame($original['html'], $service->html($fixture->request, $document));
     }
 }

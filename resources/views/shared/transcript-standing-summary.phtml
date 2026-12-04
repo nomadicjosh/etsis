@@ -1,0 +1,76 @@
+<?php
+
+use function Codefy\Framework\Helpers\trans_html;
+
+$transcriptStandingGroups = $document['standing']['pursuits'] ?? [['standing' => $document['standing']]];
+?>
+<?php foreach ($transcriptStandingGroups as $transcriptStandingIndex => $transcriptStandingMember): ?>
+    <?php
+    $transcriptStanding = $transcriptStandingMember['standing'];
+    $transcriptStandingTitle = 'standing-title-' . $transcriptStandingIndex;
+    $transcriptStandingProgram = null;
+    if (isset($document['programs'])) {
+        foreach ($document['programs'] as $transcriptStandingCandidate) {
+            if (
+                $transcriptStandingCandidate['work_scope']['assignment_id']
+                    === $transcriptStandingMember['assignment_id']
+            ) {
+                $transcriptStandingProgram = $transcriptStandingCandidate;
+            }
+        }
+    }
+    ?>
+
+    <section class="academic-standing" aria-labelledby="<?= $escape($transcriptStandingTitle) ?>">
+        <h2 id="<?= $escape($transcriptStandingTitle) ?>"><?= trans_html('Recorded academic standing') ?></h2>
+        <?php if (isset($document['programs'])): ?>
+            <h3><?= $escape($transcriptStandingProgram['program']['code'] . ' · '
+                . $transcriptStandingProgram['program']['title'] . ' · '
+                . $transcriptStandingProgram['work_scope']['entry_term_code']) ?></h3>
+        <?php endif; ?>
+        <p>
+            <?= isset($document['work_scope']) ? $escape($transcriptPursuitLabels['standing'])
+                : trans_html('Standing under the primary program pursuit at preparation, '
+                    . 'with recorded periods starting on or before') ?>
+            <?= $escape($transcriptStanding['through']) ?>.
+            <?= trans_html('Earlier unrecorded standing is not inferred.') ?>
+        </p>
+        <?php $currentStanding = ($transcriptStanding['presentation']['periods'] ?? 'through_cutoff')
+            === 'effective_at_cutoff'; ?>
+        <?php if ($currentStanding): ?>
+            <p>
+                <?= trans_html(
+                    'Only the recorded standing effective at the preparation cutoff is included.'
+                ) ?>
+            </p>
+        <?php endif; ?>
+        <?php if (!empty($transcriptStanding['filtered'])): ?>
+            <p><?= trans_html('This document includes institution-selected standing definitions.') ?></p>
+        <?php endif; ?>
+        <?php if ($transcriptStanding['periods'] === []): ?>
+            <?php if ($currentStanding): ?>
+                <?php if (!empty($transcriptStanding['filtered'])): ?>
+                    <p><?= trans_html('No selected academic standing is included for this date.') ?></p>
+                <?php else: ?>
+                    <p><?= trans_html('No standing is recorded for this date.') ?></p>
+                <?php endif; ?>
+            <?php elseif (!empty($transcriptStanding['filtered'])): ?>
+                <p><?= trans_html('No selected academic standing is included through this date.') ?></p>
+            <?php else: ?>
+                <p><?= trans_html('No standing is recorded through this date.') ?></p>
+            <?php endif; ?>
+        <?php else: ?>
+            <ul>
+                <?php foreach ($transcriptStanding['periods'] as $period): ?>
+                    <li>
+                        <strong><?= $escape($period['code']) ?> · <?= $escape($period['title']) ?></strong>
+                        <?php if ($transcriptStanding['presentation']['show_dates'] ?? true): ?>
+                            — <?= $escape($period['starts_on']) ?> <?= trans_html('through') ?>
+                            <?= $escape($period['ends_on'] ?? \Codefy\Framework\Helpers\trans('No end recorded')) ?>.
+                        <?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+                        </ul>
+        <?php endif; ?>
+                </section>
+<?php endforeach; ?>

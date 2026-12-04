@@ -76,6 +76,7 @@ $transcriptPursuitLabels = require dirname(__DIR__) . '/shared/transcript-pursui
                 <dd><?= $escape(
                     $document["student"]["institutional_id"],
                 ) ?></dd>
+                <?php if (!isset($document['programs'])): ?>
                 <dt><?= isset($document['work_scope']) ? $escape($transcriptPursuitLabels['program'])
                     : trans_html('Primary program at preparation') ?></dt>
                 <dd><?= $escape($document["program"]["code"]) ?> — <?= $escape(
@@ -85,6 +86,7 @@ $transcriptPursuitLabels = require dirname(__DIR__) . '/shared/transcript-pursui
                 <dd><?= $escape(
                     $document["catalog"]["year_code"] ?? "Catalog needs review",
                 ) ?></dd>
+                <?php endif; ?>
             </dl>
             <?php require dirname(__DIR__) . '/shared/transcript-pursuit-summary.phtml'; ?>
             <?php if (
@@ -134,53 +136,7 @@ $transcriptPursuitLabels = require dirname(__DIR__) . '/shared/transcript-pursui
                 </section>
             <?php endif; ?>
             <?php if (isset($document['standing'])): ?>
-                <section class="academic-standing" aria-labelledby="standing-title">
-                    <h2 id="standing-title">Recorded academic standing</h2>
-                    <p>
-                        <?= isset($document['work_scope']) ? $escape($transcriptPursuitLabels['standing'])
-                            : trans_html('Standing under the primary program pursuit at preparation, '
-                                . 'with recorded periods starting on or before') ?>
-                        <?= $escape($document['standing']['through']) ?>.
-                        Earlier unrecorded standing is not inferred.
-                    </p>
-                    <?php $currentStanding = ($document['standing']['presentation']['periods'] ?? 'through_cutoff')
-                        === 'effective_at_cutoff'; ?>
-                    <?php if ($currentStanding): ?>
-                        <p>
-                            <?= trans_html(
-                                'Only the recorded standing effective at the preparation cutoff is included.'
-                            ) ?>
-                        </p>
-                    <?php endif; ?>
-                    <?php if (!empty($document['standing']['filtered'])): ?>
-                        <p><?= trans_html('This document includes institution-selected standing definitions.') ?></p>
-                    <?php endif; ?>
-                    <?php if ($document['standing']['periods'] === []): ?>
-                        <?php if ($currentStanding): ?>
-                            <?php if (!empty($document['standing']['filtered'])): ?>
-                                <p><?= trans_html('No selected academic standing is included for this date.') ?></p>
-                            <?php else: ?>
-                                <p><?= trans_html('No standing is recorded for this date.') ?></p>
-                            <?php endif; ?>
-                        <?php elseif (!empty($document['standing']['filtered'])): ?>
-                            <p><?= trans_html('No selected academic standing is included through this date.') ?></p>
-                        <?php else: ?>
-                            <p>No standing is recorded through this date.</p>
-                        <?php endif; ?>
-                    <?php else: ?>
-                        <ul>
-                            <?php foreach ($document['standing']['periods'] as $period): ?>
-                                <li>
-                                    <strong><?= $escape($period['code']) ?> · <?= $escape($period['title']) ?></strong>
-                                    <?php if ($document['standing']['presentation']['show_dates'] ?? true): ?>
-                                        — <?= $escape($period['starts_on']) ?> through
-                                        <?= $escape($period['ends_on'] ?? 'No end recorded') ?>.
-                                    <?php endif; ?>
-                                </li>
-                            <?php endforeach; ?>
-                        </ul>
-                    <?php endif; ?>
-                </section>
+                <?php require dirname(__DIR__) . '/shared/transcript-standing-summary.phtml'; ?>
             <?php endif; ?>
             <div class="scroll" tabindex="0" role="region" aria-label="Academic credit history">
                 <table>
@@ -202,7 +158,9 @@ $transcriptPursuitLabels = require dirname(__DIR__) . '/shared/transcript-pursui
                             <tr>
                                 <td><?= $escape($row["term_code"]) ?></td>
                                 <td><?= $escape($row["course_code"]) ?></td>
-                                <td><?= $escape($row["course_title"]) ?></td>
+                                <td><?= $escape($row["course_title"]) ?>
+                                    <?php require dirname(__DIR__) . '/shared/transcript-pursuit-work.phtml'; ?>
+                                </td>
                                 <td><?= $escape($row["credit_type"]) ?></td>
                                 <td><?= $credits(
                                     $row["attempted_milli"],

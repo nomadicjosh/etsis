@@ -26,11 +26,16 @@ final readonly class StudentStandingLedger implements TranscriptStandingSource
     ) {
     }
 
-    public function snapshot(EntityId $student, EntityId $pursuit, string $through, ?array $definitions = null): array
-    {
+    public function snapshot(
+        EntityId $student,
+        EntityId $pursuit,
+        string $through,
+        ?array $definitions = null,
+        ?HistoryReadBudget $budget = null,
+    ): array {
         StandingPeriods::date($through);
-        $head = $this->latest($student, $pursuit);
-        $rows = $head === null ? [] : new StandingPeriods($head->event->payload()["rows"])->rows;
+        $root = $this->load($student, $pursuit, $budget);
+        $rows = $root->rows();
         $rows = array_values(
             array_filter($rows, static fn(array $row): bool => $row["starts_on"] <= $through
                 && ($definitions === null || in_array($row['definition_id'], $definitions, true))),
@@ -39,7 +44,7 @@ final readonly class StudentStandingLedger implements TranscriptStandingSource
         return [
             "pursuit_id" => $pursuit->value,
             "through" => $through,
-            "stream_version" => $head?->event->playhead() ?? 0,
+            "stream_version" => $root->playhead(),
             "periods" => array_map(
                 static fn(array $row): array => array_intersect_key(
                     $row,

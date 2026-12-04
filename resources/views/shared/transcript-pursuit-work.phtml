@@ -1,0 +1,10 @@
+<?php if (isset($row['pursuit_id'])): ?>
+    <?php foreach ($document['programs'] as $transcriptWorkProgram): ?>
+        <?php if ($transcriptWorkProgram['work_scope']['assignment_id'] === $row['pursuit_id']): ?>
+            <br>
+            <small><?= $escape($transcriptPursuitLabels['work_pursuit']) ?>:
+                <?= $escape($transcriptWorkProgram['program']['code']) ?> ·
+                <?= $escape($transcriptWorkProgram['work_scope']['entry_term_code']) ?></small>
+        <?php endif; ?>
+    <?php endforeach; ?>
+<?php endif; ?>

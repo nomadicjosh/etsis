@@ -298,6 +298,42 @@ window.createWorkspaceTranscripts = function (ui) {
         update();
     }
 
+    function standingPanel(standing, programs = []) {
+        if (!standing) return null;
+        if (standing.pursuits) return node('div', {}, ...standing.pursuits.map(member => {
+            const program = programs.find(item => item.work_scope.assignment_id === member.assignment_id);
+            return node('section', { class: 'record-section' }, node('h4', {},
+                `${program.program.code} · ${program.program.title} · ${program.work_scope.entry_term_code}`),
+                standingPanel(member.standing));
+        }));
+        return node("section", { class: "record-section", "aria-label": "Transcript academic standing" },
+                node("h3", { class: "h5" }, "Recorded academic standing"),
+                standing.filtered ? node('p', { class: 'form-text' },
+                    text('document_selection_hint')) : null,
+                node("p", { class: "form-text" }, `Recorded periods through ${standing.through}. Earlier unrecorded standing is not inferred.`),
+                node('p', { class: 'form-text' },
+                    text(standing.presentation?.periods === 'effective_at_cutoff' ? 'current_hint' : 'all_hint')),
+                standing.periods.length ? node("ul", {}, ...standing.periods.map(row => node("li", { class: "text-break" },
+                    `${row.code} · ${row.title}${standing.presentation?.show_dates === false
+                        ? '' : ` · ${row.starts_on} through ${row.ends_on || "open"}`}`)))
+                    : node("p", {}, standing.presentation?.periods === 'effective_at_cutoff'
+                        ? text(standing.filtered ? 'current_selected_empty' : 'current_empty')
+                        : standing.filtered ? text('selected_standing_empty')
+                            : "No standing is recorded through this date."));
+    }
+
+    function programPanel(member, credits) {
+        return node('section', { class: 'record-section' }, node('h4', {},
+            `${member.program.code} · ${member.program.title}`), recordSummary([
+                [pursuitLabels.entry, member.work_scope.entry_term_code],
+                [pursuitLabels.catalog, member.catalog?.year_code || pursuitLabels.unknown_catalog],
+            ]), member.program_verification.status === 'closed' ? node('p', {}, pursuitLabels.closed) : null,
+            !member.program_verification.labels_retained ? node('p', {}, pursuitLabels.evidence_unknown) : null,
+            !member.work_scope.entry_term_label_retained ? node('p', {}, pursuitLabels.current_term) : null,
+            !credits.some(row => row.pursuit_id === member.work_scope.assignment_id)
+                ? node('p', {}, pursuitLabels.empty) : null);
+    }
+
     function academic(snapshot) {
         return node(
             "section",
@@ -308,10 +344,13 @@ window.createWorkspaceTranscripts = function (ui) {
             node("h3", {}, snapshot.student.name),
             recordSummary([
                 ["Institutional ID", snapshot.student.institutional_id],
-                [snapshot.work_scope ? pursuitLabels.program : "Program",
-                    `${snapshot.program.code} — ${snapshot.program.title}`],
+                ...snapshot.programs ? [] : [[snapshot.work_scope ? pursuitLabels.program : "Program",
+                    `${snapshot.program.code} — ${snapshot.program.title}`]],
             ]),
-            snapshot.work_scope ? node('div', {}, node('p', {}, pursuitLabels.included),
+            snapshot.programs ? node('section', {}, node('h3', {}, pursuitLabels.group),
+                node('p', {}, pursuitLabels.group_included),
+                ...snapshot.programs.map(member => programPanel(member, snapshot.credits))) : null,
+            snapshot.work_scope && !snapshot.programs ? node('div', {}, node('p', {}, pursuitLabels.included),
                 recordSummary([[pursuitLabels.entry, snapshot.work_scope.entry_term_code]]),
                 !snapshot.work_scope.entry_term_label_retained ? node('p', { class: 'form-text' },
                     pursuitLabels.current_term) : null,
@@ -348,20 +387,7 @@ window.createWorkspaceTranscripts = function (ui) {
                       ],
                   ])
                 : null,
-            snapshot.standing ? node("section", { class: "record-section", "aria-label": "Transcript academic standing" },
-                node("h3", { class: "h5" }, "Recorded academic standing"),
-                snapshot.standing.filtered ? node('p', { class: 'form-text' },
-                    text('document_selection_hint')) : null,
-                node("p", { class: "form-text" }, `Selected primary pursuit · Recorded periods through ${snapshot.standing.through}. Earlier unrecorded standing is not inferred.`),
-                node('p', { class: 'form-text' },
-                    text(snapshot.standing.presentation?.periods === 'effective_at_cutoff' ? 'current_hint' : 'all_hint')),
-                snapshot.standing.periods.length ? node("ul", {}, ...snapshot.standing.periods.map(row => node("li", { class: "text-break" },
-                    `${row.code} · ${row.title}${snapshot.standing.presentation?.show_dates === false
-                        ? '' : ` · ${row.starts_on} through ${row.ends_on || "open"}`}`)))
-                    : node("p", {}, snapshot.standing.presentation?.periods === 'effective_at_cutoff'
-                        ? text(snapshot.standing.filtered ? 'current_selected_empty' : 'current_empty')
-                        : snapshot.standing.filtered ? text('selected_standing_empty')
-                            : "No standing is recorded through this date.")) : null,
+            standingPanel(snapshot.standing, snapshot.programs),
             snapshot.purpose === 'continuing_education' ? grid(
                 [ui.ceuLabels?.record_term || 'Term', ui.ceuLabels?.record_course || 'Course',
                     ui.ceuLabels?.record_title || 'Title', ui.ceuLabels?.earned_completion || 'Verified actual completion',
@@ -374,7 +400,9 @@ window.createWorkspaceTranscripts = function (ui) {
                 snapshot.credits.map((row) => [
                     row.term_code,
                     row.course_code,
-                    row.course_title,
+                    row.pursuit_id ? node('span', {}, row.course_title, node('small', { class: 'd-block' },
+                        `${pursuitLabels.work_pursuit}: ${snapshot.programs.find(member =>
+                            member.work_scope.assignment_id === row.pursuit_id).program.code}`)) : row.course_title,
                     units(row.attempted_milli),
                     units(row.completed_milli),
                     node('span', {}, row.grade_code || 'In progress',
@@ -518,7 +546,8 @@ window.createWorkspaceTranscripts = function (ui) {
             ),
         );
     }
-    async function review(id, layoutCode = null, calculationProfile = null, assignment = null) {
+    async function review(id, layoutCode = null, calculationProfile = null, assignments = []) {
+        assignments = [...assignments].sort();
         const body = panel("Review transcript preparation", "ACADEMIC REVIEW → PREPARE PDF");
         const loading = node("p", { role: "status", class: "form-text" }, "Loading preparation review…");
         body.append(loading);
@@ -527,11 +556,13 @@ window.createWorkspaceTranscripts = function (ui) {
         const reviewed = await guarded(body, () => request(`/sis/transcript-requests/${id}/review/`, "POST",
             { ...layoutCode === null ? {} : { layout_code: layoutCode },
                 ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile },
-                ...assignment === null ? {} : { assignment_id: assignment } }));
+                ...assignments.length ? { assignment_ids: assignments } : {} }));
         if (!active(body)) return;
         if (reviewed?.request_id !== id || reviewed.student_id !== source.student_id) invalidContext(body);
         if ((reviewed.snapshot.calculation_policy?.profile.id || null) !== calculationProfile) invalidContext(body);
-        if ((reviewed.snapshot.work_scope?.assignment_id || null) !== assignment) invalidContext(body);
+        if (JSON.stringify(reviewed.snapshot.work_scope?.assignment_ids
+            || (reviewed.snapshot.work_scope?.assignment_id ? [reviewed.snapshot.work_scope.assignment_id] : []))
+            !== JSON.stringify(assignments)) invalidContext(body);
         loading.remove();
         const consent = node("input", {
             type: "checkbox",
@@ -552,7 +583,7 @@ window.createWorkspaceTranscripts = function (ui) {
                     review_token: reviewed.review_token,
                     layout_code: reviewed.layout.code,
                     ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile },
-                    ...assignment === null ? {} : { assignment_id: assignment },
+                    ...assignments.length ? { assignment_ids: assignments } : {},
                 }));
                 if (!active(body)) return;
                 await document(id, saved.id);
@@ -577,7 +608,7 @@ window.createWorkspaceTranscripts = function (ui) {
             choice.addEventListener("change", () => {
                 if (choice.checked && active(body)) task(() => review(id, layout.code,
                     layout.purpose === 'continuing_education' ? null : calculationProfile,
-                    layout.purpose === 'continuing_education' ? null : assignment), choice);
+                    layout.purpose === 'continuing_education' ? [] : assignments), choice);
             });
             choices.append(node("div", { class: "col-sm-6" }, node("label", {
                 for: choice.id, class: `d-flex align-items-center gap-2 border rounded p-3 h-100 ${selected ? "border-primary bg-primary-subtle" : "bg-body"}`,
@@ -591,25 +622,48 @@ window.createWorkspaceTranscripts = function (ui) {
                     `${profile.code} · ${profile.label}`)));
             select.value = calculationProfile || '';
             select.addEventListener('change', () => {
-                if (active(body)) task(() => review(id, reviewed.layout.code, select.value || null, assignment), select);
+                if (active(body)) task(() => review(id, reviewed.layout.code, select.value || null, assignments), select);
             });
             profileChoices.append(node('label', { for: select.id, class: 'form-label' }, calculationLabels.choose_profile),
                 select, node('p', { class: 'form-text' }, calculationLabels.selection_help));
         }
         const pursuitChoices = node('div', { class: 'record-section' });
         if (reviewed.pursuits?.length) {
+            const label = pursuit => `${pursuit.code} · ${pursuit.title} · ${pursuit.entry_term_code} · `
+                + (pursuit.status === 'closed' ? pursuitLabels.closed_status : pursuitLabels.active);
             const select = node('select', { id: 'transcript-pursuit', class: 'form-select' },
                 node('option', { value: '' }, pursuitLabels.all),
-                ...reviewed.pursuits.map(pursuit => node('option', { value: pursuit.id },
-                    `${pursuit.code} · ${pursuit.title} · ${pursuit.entry_term_code} · `
-                        + (pursuit.status === 'closed' ? pursuitLabels.closed_status : pursuitLabels.active))));
-            select.value = assignment || '';
+                ...assignments.length > 1 ? [node('option', { value: '__selected__' }, pursuitLabels.group)] : [],
+                ...reviewed.pursuits.map(pursuit => node('option', { value: pursuit.id }, label(pursuit))));
+            select.value = assignments.length > 1 ? '__selected__' : assignments[0] || '';
             select.addEventListener('change', () => {
-                if (active(body)) task(() => review(id, null, null, select.value || null), select);
+                if (active(body) && select.value !== '__selected__')
+                    task(() => review(id, null, null, select.value ? [select.value] : []), select);
             });
             pursuitChoices.append(node('label', { for: select.id, class: 'form-label' }, pursuitLabels.scope), select,
                 node('p', { class: 'form-text' }, pursuitLabels.help),
                 node('p', { class: 'form-text' }, pursuitLabels.current_choices));
+            if (assignments.length) {
+                const selected = node('ul', {});
+                for (const pursuit of reviewed.pursuits.filter(item => assignments.includes(item.id))) {
+                    const remove = button(pursuitLabels.remove, () => active(body) ? review(id, null, null,
+                        assignments.filter(value => value !== pursuit.id)) : undefined);
+                    remove.setAttribute('aria-label', `${pursuitLabels.remove}: ${label(pursuit)}`);
+                    remove.disabled = assignments.length === 1;
+                    selected.append(node('li', {}, node('span', {}, label(pursuit)), remove));
+                }
+                const additional = node('select', { id: 'transcript-additional-pursuit', class: 'form-select' },
+                    node('option', { value: '' }, pursuitLabels.choose),
+                    ...reviewed.pursuits.filter(item => !assignments.includes(item.id))
+                        .map(pursuit => node('option', { value: pursuit.id }, label(pursuit))));
+                const add = button(pursuitLabels.add, () => active(body) && additional.value && assignments.length < 20
+                    ? review(id, null, null, [...assignments, additional.value]) : undefined);
+                add.disabled = true;
+                additional.addEventListener('change', () => { add.disabled = !additional.value || assignments.length >= 20; });
+                pursuitChoices.append(selected, node('label', { for: additional.id, class: 'form-label' },
+                    pursuitLabels.additional), additional, add);
+                if (assignments.length >= 20) pursuitChoices.append(node('p', { role: 'status' }, pursuitLabels.maximum));
+            }
         }
         const preview = node("section", { class: "record-section", "aria-label": "Document layout preview", hidden: true });
         const previewButton = button("Preview layout", async () => {
@@ -617,7 +671,7 @@ window.createWorkspaceTranscripts = function (ui) {
                 operation_id: reviewed.operation_id, revision: reviewed.revision,
                 review_token: reviewed.review_token, layout_code: reviewed.layout.code,
                 ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile },
-                ...assignment === null ? {} : { assignment_id: assignment },
+                ...assignments.length ? { assignment_ids: assignments } : {},
             }));
             if (!active(body)) return;
             preview.hidden = false;
@@ -677,7 +731,7 @@ window.createWorkspaceTranscripts = function (ui) {
                 { class: "inline-actions" },
                 prepare,
                 button("Check prepared document", () => document(id, reviewed.operation_id)),
-                button("Refresh review", () => review(id, reviewed.layout.code, calculationProfile, assignment)),
+                button("Refresh review", () => review(id, reviewed.layout.code, calculationProfile, assignments)),
                 button("Back to request", () => record(id), "btn-link"),
             ),
         );

@@ -62,7 +62,7 @@ final readonly class TranscriptPursuitSource
     public function filter(
         AcademicInputSet $inputs,
         EntityId $student,
-        EntityId $assignment,
+        array $assignments,
         HistoryReadBudget $budget,
     ): AcademicInputSet {
         $included = [];
@@ -95,7 +95,7 @@ final readonly class TranscriptPursuitSource
             }
             // Include omitted ownership in the private digest, so a corrected attribution requires a new review.
             $references[] = $reference + ['owner_assignment_id' => $owner, 'pursuit_version' => $root->playhead()];
-            if ($owner === $assignment->value && !$reference['removed']) {
+            if (in_array($owner, $assignments, true) && !$reference['removed']) {
                 $included[$reference['credit_id']] = true;
             }
         }

@@ -54,7 +54,7 @@ final readonly class SqlStudentRecordRepository implements StudentRecordReposito
                 " FROM " . $q("sis_students") . " s" .
                 " JOIN " . $q("sis_student_programs") . " a" .
                 " ON a." . $q("student_id") . " = s." . $q("id") .
-                " AND a." . $q("program_id") . " = s." . $q("primary_program_id") .
+                ($assignment === null ? " AND a." . $q("program_id") . " = s." . $q("primary_program_id") : "") .
                 " JOIN " . $q("sis_student_catalogs") . " b" .
                 " ON b." . $q("assignment_id") . " = a." . $q("id") .
                 " JOIN " . $q("sis_program_catalogs") . " c" .

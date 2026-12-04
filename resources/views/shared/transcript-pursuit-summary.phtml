@@ -1,15 +1,50 @@
 <?php if (isset($document['work_scope'])): ?>
     <?php $transcriptPursuitLabels = require __DIR__ . '/transcript-pursuit-labels.php'; ?>
     <section aria-label="<?= $escape($transcriptPursuitLabels['scope']) ?>">
-        <p><?= $escape($transcriptPursuitLabels['included']) ?></p>
-        <p><?= $escape($transcriptPursuitLabels['entry']) ?>:
-            <?= $escape($document['work_scope']['entry_term_code']) ?>
-            <?php if (!$document['work_scope']['entry_term_label_retained']): ?>
-                (<?= $escape($transcriptPursuitLabels['current_term']) ?>)
-            <?php endif; ?>
-        </p>
+        <?php if (isset($document['programs'])): ?>
+            <h2><?= $escape($transcriptPursuitLabels['group']) ?></h2>
+            <p><?= $escape($transcriptPursuitLabels['group_included']) ?></p>
+            <ul>
+                <?php foreach ($document['programs'] as $transcriptProgram): ?>
+                    <li>
+                        <strong><?= $escape($transcriptProgram['program']['code'] . ' · '
+                            . $transcriptProgram['program']['title']) ?></strong>
+                        <dl>
+                            <dt><?= $escape($transcriptPursuitLabels['entry']) ?></dt>
+                            <dd><?= $escape($transcriptProgram['work_scope']['entry_term_code']) ?></dd>
+                            <dt><?= $escape($transcriptPursuitLabels['catalog']) ?></dt>
+                            <dd><?= $escape($transcriptProgram['catalog']['year_code']
+                                ?? $transcriptPursuitLabels['unknown_catalog']) ?></dd>
+                        </dl>
+                        <?php if (!$transcriptProgram['work_scope']['entry_term_label_retained']): ?>
+                            <p><?= $escape($transcriptPursuitLabels['current_term']) ?></p>
+                        <?php endif; ?>
+                        <?php if (!$transcriptProgram['program_verification']['labels_retained']): ?>
+                            <p><?= $escape($transcriptPursuitLabels['evidence_unknown']) ?></p>
+                        <?php endif; ?>
+                        <?php if ($transcriptProgram['program_verification']['status'] === 'closed'): ?>
+                            <p><?= $escape($transcriptPursuitLabels['closed']) ?></p>
+                        <?php endif; ?>
+                        <?php if (
+    !array_any($document['credits'], static fn(array $work): bool =>
+                            ($work['pursuit_id'] ?? null) === $transcriptProgram['work_scope']['assignment_id'])
+): ?>
+                            <p><?= $escape($transcriptPursuitLabels['empty']) ?></p>
+                        <?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        <?php else: ?>
+            <p><?= $escape($transcriptPursuitLabels['included']) ?></p>
+            <p><?= $escape($transcriptPursuitLabels['entry']) ?>:
+                <?= $escape($document['work_scope']['entry_term_code']) ?>
+                <?php if (!$document['work_scope']['entry_term_label_retained']): ?>
+                    (<?= $escape($transcriptPursuitLabels['current_term']) ?>)
+                <?php endif; ?>
+            </p>
+        <?php endif; ?>
         <?php if ($document['credits'] === []): ?>
-            <p><?= $escape($transcriptPursuitLabels['empty']) ?></p>
+            <p><?= $escape($transcriptPursuitLabels[isset($document['programs']) ? 'empty_group' : 'empty']) ?></p>
         <?php endif; ?>
     </section>
 <?php endif; ?>

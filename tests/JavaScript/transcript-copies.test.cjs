@@ -12,8 +12,9 @@ function deferred() {
     return { promise, resolve, reject };
 }
 
-function page(assignment = null) {
-    return { assignment_id: assignment, default: 'classic-letter',
+function page(assignments = null) {
+    return { assignment_ids: Array.isArray(assignments) ? [...assignments].sort() : assignments ? [assignments] : [],
+        default: 'classic-letter',
         items: [{ code: 'classic-letter', label: 'Classic' }],
         calculation_profiles: [{ id: 'profile', code: 'FICT', label: 'Fictional rules' }],
         pursuits: [{ id: 'prior', code: 'OLD', title: 'Fictional earlier program', entry_term_code: '2026', status: 'closed' },
@@ -28,7 +29,8 @@ function fixture(request) {
         view_copy: 'Printable copy', download_pdf: 'PDF', choose_copy: 'Layout', copy_hint: 'Private copy',
         choose_calculation: 'Calculation', calculation_hint: 'Included work',
         pursuit: { all: 'All work', scope: 'Pursuit', help: 'Original ownership', current_choices: 'Current labels',
-            active: 'Active', closed_status: 'Closed' },
+            active: 'Active', closed_status: 'Closed', group: 'Selected pursuits', choose: 'Choose',
+            additional: 'Additional pursuit', add: 'Add pursuit', remove: 'Remove pursuit' },
     } });
     const host = create('student');
     return { host, button: walk(host).find(item => item.tag === 'button'),
@@ -38,8 +40,8 @@ function fixture(request) {
 
 test('scope loading clears old links, resets calculations and ignores an older completed selection', async () => {
     const prior = deferred(), next = deferred();
-    const f = fixture(path => path.includes('assignment_id=prior') ? prior.promise
-        : path.includes('assignment_id=next') ? next.promise : Promise.resolve(page()));
+    const f = fixture(path => path.includes('assignment_ids[]=prior') ? prior.promise
+        : path.includes('assignment_ids[]=next') ? next.promise : Promise.resolve(page()));
     await f.button.events.click();
     assert.equal(f.links().length, 2);
     const choice = f.scope();
@@ -51,17 +53,17 @@ test('scope loading clears old links, resets calculations and ignores an older c
     const second = choice.events.change();
     next.resolve(page('next'));
     await second;
-    assert.match(f.links()[0].getAttribute('href'), /assignment_id=next/);
+    assert.match(f.links()[0].getAttribute('href'), /assignment_ids\[\]=next/);
     assert.doesNotMatch(f.links()[0].getAttribute('href'), /calculation_profile_id/);
     prior.resolve(page('prior'));
     await first;
     assert.equal(f.scope().value, 'next');
-    assert.match(f.links()[0].getAttribute('href'), /assignment_id=next/);
+    assert.match(f.links()[0].getAttribute('href'), /assignment_ids\[\]=next/);
 });
 
 test('failed or mismatched scope replies leave no private links or pursuit details', async () => {
     for (const reply of [() => Promise.reject(new Error('Denied')), () => Promise.resolve(page('next'))]) {
-        const f = fixture(path => path.includes('assignment_id=prior') ? reply() : Promise.resolve(page()));
+        const f = fixture(path => path.includes('assignment_ids[]=prior') ? reply() : Promise.resolve(page()));
         await f.button.events.click();
         f.scope().value = 'prior';
         await f.scope().events.change();
@@ -83,4 +85,29 @@ test('closing a private chooser discards a delayed response', async () => {
     assert.equal(f.links().length, 0);
     assert.equal(f.scope(), undefined);
     assert.doesNotMatch(f.host.textContent, /Fictional earlier program/);
+});
+
+test('adding and removing members retains an explicit set and never implicitly selects all work', async () => {
+    const f = fixture(path => Promise.resolve(page(new URL(path, 'https://fixture.invalid').searchParams
+        .getAll('assignment_ids[]'))));
+    await f.button.events.click();
+    f.scope().value = 'prior';
+    await f.scope().events.change();
+    const additional = walk(f.host).find(item => item.id === 'unofficial-additional-pursuit-student');
+    const add = walk(f.host).find(item => item.tag === 'button' && item.textContent === 'Add pursuit');
+    assert.equal(add.disabled, true);
+    additional.value = 'next';
+    additional.events.change();
+    assert.equal(add.disabled, false);
+    await add.events.click();
+    assert.equal(f.scope().value, '__selected__');
+    assert.match(f.links()[0].getAttribute('href'), /assignment_ids\[\]=next&assignment_ids\[\]=prior/);
+    const remove = walk(f.host).find(item => item.tag === 'button'
+        && item.getAttribute('aria-label')?.startsWith('Remove pursuit: OLD'));
+    await remove.events.click();
+    assert.equal(f.scope().value, 'next');
+    const last = walk(f.host).find(item => item.tag === 'button' && item.textContent === 'Remove pursuit');
+    assert.equal(last.disabled, true);
+    assert.match(f.links()[0].getAttribute('href'), /assignment_ids\[\]=next/);
+    assert.doesNotMatch(f.links()[0].getAttribute('href'), /assignment_ids\[\]=prior/);
 });

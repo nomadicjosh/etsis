@@ -11,6 +11,7 @@ use Domain\Transcript\ValueObject\TranscriptLayout;
 use Domain\Transcript\ValueObject\TranscriptReleaseConfirmation;
 use Domain\Transcript\ValueObject\TranscriptReleasePolicy;
 use Domain\Transcript\ValueObject\TranscriptStandingPresentation;
+use Domain\Transcript\ValueObject\TranscriptPursuitSelection;
 
 /** Reads retained originals only; no rendering, academic replay, access audit or delivery side effect. */
 final readonly class TranscriptArtifactReader
@@ -48,23 +49,7 @@ final readonly class TranscriptArtifactReader
                 throw new \RuntimeException('The prepared transcript has invalid integrity references.');
             }
         }
-        if (isset($p['document']['work_scope'])) {
-            $scope = $p['document']['work_scope'];
-            if (
-                !is_array($scope) || count($scope) !== 5
-                || ($scope['basis'] ?? null) !== 'recorded_ownership'
-                || ($scope['assignment_id'] ?? null) !==
-                    ($p['document']['program_verification']['assignment_id'] ?? null)
-                || !is_string($scope['assignment_id'] ?? null) || !is_string($scope['entry_term_id'] ?? null)
-                || !is_string($scope['entry_term_code'] ?? null)
-                || !is_bool($scope['entry_term_label_retained'] ?? null)
-                || ($p['document']['purpose'] ?? 'academic') !== 'academic'
-            ) {
-                throw new CorruptHistoryException();
-            }
-            new EntityId($scope['assignment_id']);
-            new EntityId($scope['entry_term_id']);
-        }
+        $this->workScope($p['document']);
         if ($hasReleaseReview) {
             TranscriptReleasePolicy::validateEvidence(
                 $p['release_review'],
@@ -74,22 +59,98 @@ final readonly class TranscriptArtifactReader
             );
         }
         if (isset($p['document']['standing'])) {
-            $choice = $p['release_review']['policy']['standing_presentation'] ?? null;
-            if ($choice !== ($p['document']['standing']['presentation'] ?? null)) {
-                throw new CorruptHistoryException();
-            }
-            if ($choice !== null) {
-                $presentation = TranscriptStandingPresentation::fromArray($choice);
-                if ($presentation->apply($p['document']['standing']) !== $p['document']['standing']) {
-                    throw new CorruptHistoryException();
-                }
-            }
+            $this->standing(
+                $p['document']['standing'],
+                $p['release_review']['policy']['standing_presentation'] ?? null,
+                TranscriptPursuitSelection::retained($p['document'])
+            );
         }
         TranscriptLayout::fromArray($p['document']['presentation']);
         if (!hash_equals($p['html_hash'], hash('sha256', $p['html']))) {
             throw new \RuntimeException('The stored accessible transcript failed verification.');
         }
         return $p + ['release_review' => null];
+    }
+
+    private function workScope(array $document): void
+    {
+        if (isset($document['programs']) && !isset($document['work_scope']['assignment_ids'])) {
+            throw new CorruptHistoryException();
+        }
+        if (isset($document['work_scope'])) {
+            $scope = $document['work_scope'];
+            if (
+                !is_array($scope) || ($scope['basis'] ?? null) !== 'recorded_ownership'
+                || ($document['purpose'] ?? 'academic') !== 'academic'
+            ) {
+                throw new CorruptHistoryException();
+            }
+            if (isset($scope['assignment_ids'])) {
+                $ids = TranscriptPursuitSelection::retained($document);
+                $members = $document['programs'] ?? null;
+                if (
+                    count($scope) !== 2 || count($ids) < 2 || $scope['assignment_ids'] !== $ids
+                    || !is_array($members) || !array_is_list($members) || count($members) !== count($ids)
+                    || array_column(array_column($members, 'work_scope'), 'assignment_id') !== $ids
+                    || array_intersect(['program', 'catalog', 'program_verification'], array_keys($document)) !== []
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                foreach ($members as $member) {
+                    if (
+                        !is_array($member) || count($member) !== 4 || isset($member['programs'])
+                        || !isset($member['work_scope']['assignment_id'])
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    $this->workScope($member);
+                }
+                return;
+            }
+            if (
+                !is_array($scope) || count($scope) !== 5
+                || ($scope['basis'] ?? null) !== 'recorded_ownership'
+                || ($scope['assignment_id'] ?? null) !==
+                    ($document['program_verification']['assignment_id'] ?? null)
+                || !is_string($scope['assignment_id'] ?? null) || !is_string($scope['entry_term_id'] ?? null)
+                || !is_string($scope['entry_term_code'] ?? null)
+                || !is_bool($scope['entry_term_label_retained'] ?? null)
+                || isset($document['programs'])
+            ) {
+                throw new CorruptHistoryException();
+            }
+            new EntityId($scope['assignment_id']);
+            new EntityId($scope['entry_term_id']);
+        }
+    }
+
+    private function standing(array $standing, ?array $choice, array $ids): void
+    {
+        if ($choice !== ($standing['presentation'] ?? null)) {
+            throw new CorruptHistoryException();
+        }
+        if (isset($standing['pursuits'])) {
+            if (
+                !is_array($standing['pursuits']) || !array_is_list($standing['pursuits'])
+                || count($ids) < 2 || array_column($standing['pursuits'], 'assignment_id') !== $ids
+            ) {
+                throw new CorruptHistoryException();
+            }
+            foreach ($standing['pursuits'] as $member) {
+                if (
+                    !is_array($member['standing'] ?? null) || isset($member['standing']['pursuits'])
+                    || ($member['standing']['pursuit_id'] ?? null) !== $member['assignment_id']
+                    || ($member['standing']['through'] ?? null) !== ($standing['through'] ?? null)
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $this->standing($member['standing'], $choice, []);
+            }
+        } elseif (
+            $choice !== null && TranscriptStandingPresentation::fromArray($choice)->apply($standing) !== $standing
+        ) {
+            throw new CorruptHistoryException();
+        }
     }
 
     /** @param array<string,mixed> $row
