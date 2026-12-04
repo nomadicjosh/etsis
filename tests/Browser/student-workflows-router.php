@@ -90,6 +90,7 @@ try {
             || ($_GET['progress_registration'] ?? '') === '1'
             || ($_GET['transfer'] ?? '') === '1'
             || ($_GET['standing'] ?? '') === '1'
+            || ($_GET['final_grading'] ?? '') === '1'
         ) {
             require_once $root . '/tests/Support/ReusableGroupFixture.php';
             require_once $root . '/tests/Support/ProgramPublicationFixture.php';
@@ -100,11 +101,18 @@ try {
             require_once $root . '/tests/Support/StudentLoadStandingJourneySetup.php';
             Tests\Support\StudentLoadStandingJourneySetup::references($sis);
         }
+        if (($_GET['final_grading'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentFinalGradeJourneySetup.php';
+            $sis->clock->time = new DateTimeImmutable('2027-08-20T10:00:00-07:00');
+        }
         $authentication = ($_GET['authentication'] ?? '') === '1';
         if ($authentication) {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentAuthenticationJourneySetup.php';
             $person = Tests\Support\StudentAuthenticationJourneySetup::create($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['final_grading'] ?? '') === '1') {
+            $person = Tests\Support\StudentFinalGradeJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['standing'] ?? '') === '1') {
             $person = Tests\Support\StudentLoadStandingJourneySetup::owner($sis);
@@ -207,6 +215,10 @@ try {
         if (($_GET['admission_evidence'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentAdmissionEvidenceJourneySetup::create($sis) + $academic;
+        }
+        if (($_GET['final_grading'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentFinalGradeJourneySetup::create($sis) + $academic;
         }
         if (($_GET['standing'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -315,6 +327,10 @@ try {
     EventStoreFixture::shareConfig($connection->queryBuilder(), $config);
     $staffRequest = ($_SERVER['HTTP_X_FICTIONAL_STAFF'] ?? '') === '1';
     $actor = $staffRequest ? $state['staff'] : $state['owner'];
+    if (($_SERVER['HTTP_X_FICTIONAL_GRADE_APPROVER'] ?? '') === '1' && isset($state['grade_approver'])) {
+        $actor = $state['grade_approver'];
+        $staffRequest = true;
+    }
     if (($_SERVER['HTTP_X_FICTIONAL_ADVISOR'] ?? '') === '1' && isset($state['advisor_user'])) {
         $actor = $state['advisor_user'];
         $staffRequest = false;
@@ -332,6 +348,18 @@ try {
     $httpSis->clock->time = new DateTimeImmutable($state['now']);
     $httpSis->term = new EntityId($state['term']);
     $httpSis->access->staff = $staffRequest;
+    if ($path === '/fixture/final-grade-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:gradebook:approve'], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['grade_approver']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     if ($path === '/fixture/standing-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $name = ($_GET['credits'] ?? '') === '1' ? 'sis:registration:credits:amend' : 'sis:load:determine';
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];

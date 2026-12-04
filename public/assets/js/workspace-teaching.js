@@ -96,7 +96,28 @@ window.createWorkspaceTeaching = function (ui) {
     let certification = null;
     const rosterFilters = new Map();
     let worksheet = null;
-    const canLeave = () => worksheet?.canLeave() ?? true;
+    const gradeLabels = ui.gradeDecisionLabels;
+    let gradeConfirmation = null;
+    const canLeave = () => !(gradeConfirmation?.controls.pending
+        && window.privateWorkflowActive(gradeConfirmation.root)) && (worksheet?.canLeave() ?? true);
+    const decisionControls = root => window.createPrivateDecisionControls({
+        node, task, root, status: node("p", { role: "status", tabindex: "-1", "aria-live": "polite" }),
+        onDenied: () => ui.studentPrivacy.invalidate(root),
+    });
+    function protectGradeConfirmation(root) {
+        const controls = decisionControls(root);
+        gradeConfirmation = { root, controls };
+        controls.protect();
+        return controls;
+    }
+    async function readAfterGrade(run) {
+        try { return await run(); }
+        catch (error) {
+            // Acceptance preceded this read; a read conflict cannot unlock a replacement command.
+            if (![401, 403, 404].includes(error.status)) error.status = 503;
+            throw error;
+        }
+    }
     const gradeAssignment = (id, row, back) => {
         worksheet ??= window.createTeachingWorksheet(ui);
         return worksheet.assignment(id, row, back);
@@ -619,6 +640,7 @@ window.createWorkspaceTeaching = function (ui) {
         assignment = null,
         draft = null,
         queue = null,
+        observedChoices = null,
     ) {
         const identity = () =>
             recordSummary([
@@ -650,12 +672,11 @@ window.createWorkspaceTeaching = function (ui) {
         const loading = openDrawer("Review final grade", "ACADEMIC RECORD");
         appendContext(loading);
         loading.append(node("p", { role: "status" }, "Loading grading context…"));
-        const choices = await request(
-            `/sis/sections/${sectionRow.id}/students/${student.student_id}/grade-choices/`,
-            "POST",
-            assignment ? { assignment_id: assignment } : {},
-        );
-        if (!loading.isConnected) return;
+        const choicesPath = `/sis/sections/${sectionRow.id}/students/${student.student_id}/grade-choices/`;
+        const choices = observedChoices ?? await decisionControls(loading).guard(() => request(
+            choicesPath, "POST", assignment ? { assignment_id: assignment } : {},
+        ));
+        if (!window.privateWorkflowActive(loading)) return;
         if (queue && choices.enrollment_id !== student.id) {
             loading.replaceChildren(
                 identity(),
@@ -887,6 +908,8 @@ window.createWorkspaceTeaching = function (ui) {
             },
             { layout: "final_grade" },
         );
+        if (!window.privateWorkflowActive(body)) return;
+        const controls = decisionControls(body);
         form.elements.reason.maxLength = 1000;
         form.elements.effective_on.max = choices.effective_on_default;
         if (choices.can_correct_credit_units) {
@@ -925,7 +948,9 @@ window.createWorkspaceTeaching = function (ui) {
             );
             form.append(quantityNotice);
         }
-        let courseworkRevision = null;
+        let courseworkRevision = !choices.posted && choices.coursework?.available
+            && draft?.coursework_revision === choices.coursework.revision
+            && draft?.grade_id === choices.coursework.grade_id ? draft.coursework_revision : null;
         if (!choices.posted && choices.coursework) {
             const suggestion = choices.coursework;
             const message = node(
@@ -1001,10 +1026,12 @@ window.createWorkspaceTeaching = function (ui) {
             form,
         );
         let reviewSequence = 0;
+        form.addEventListener("input", () => { reviewSequence++; });
+        form.addEventListener("change", () => { reviewSequence++; });
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             task(async () => {
-                if (!form.reportValidity()) return;
+                if (!window.privateWorkflowActive(body) || !form.reportValidity()) return;
                 const payload = {
                     ...formData(form, descriptors),
                     student_id: student.student_id,
@@ -1017,12 +1044,10 @@ window.createWorkspaceTeaching = function (ui) {
                 if (!form.elements.correct_credit_units?.checked) delete payload.attempted_milli;
                 delete payload.correct_credit_units;
                 const sequence = ++reviewSequence;
-                const review = await request(
-                    `/sis/sections/${sectionRow.id}/final-grades/review/`,
-                    "POST",
-                    payload,
-                );
-                if (!form.isConnected || sequence !== reviewSequence) return;
+                const review = await controls.guard(() => request(
+                    `/sis/sections/${sectionRow.id}/final-grades/review/`, "POST", payload,
+                ));
+                if (!window.privateWorkflowActive(body) || !form.isConnected || sequence !== reviewSequence) return;
                 const confirmation = openDrawer(
                     review.requires_approval ? "Submit grade correction" : "Confirm final grade",
                     "REVIEW ACADEMIC DECISION",
@@ -1083,26 +1108,40 @@ window.createWorkspaceTeaching = function (ui) {
                                   "Earlier academic facts are retained as an observation. Earlier decision dates and authors are unknown.",
                               )
                             : null,
-                        button("Change review", () => {
-                            const restored = openDrawer("Review final grade", "ACADEMIC RECORD");
-                            appendContext(restored);
-                            restored.append(form);
-                        }),
-                        button(
-                            review.requires_approval ? "Submit request" : "Confirm final grade",
-                            async () => {
-                                await request(`/sis/sections/${sectionRow.id}/final-grades/commit/`, "POST", {
-                                    student_id: student.student_id,
-                                    review_token: review.review_token,
-                                });
-                                if (!confirmation.isConnected) return;
-                                if (queue) await queue.next();
-                                else await back();
-                            },
-                            "btn-primary",
-                        ),
                     ].filter(Boolean),
                 );
+                const confirmationControls = protectGradeConfirmation(confirmation);
+                const revise = button(gradeLabels.change_review, async () => {
+                    if (confirmationControls.pending || !window.privateWorkflowActive(confirmation)) return;
+                    const current = await confirmationControls.guard(() => request(
+                        choicesPath, "POST", assignment ? { assignment_id: assignment } : {},
+                    ));
+                    if (!window.privateWorkflowActive(confirmation)) return;
+                    return recordFinalGrade(sectionRow, student, back, assignment, {
+                        ...formData(form, descriptors),
+                        ...(courseworkRevision ? { coursework_revision: courseworkRevision } : {}),
+                    }, queue, current);
+                });
+                confirmation.append(revise);
+                confirmationControls.mount(confirmation, {
+                    label: review.requires_approval ? gradeLabels.submit_request : gradeLabels.confirm_grade,
+                    revise: [revise],
+                    commit: () => confirmationControls.guard(async () => {
+                        const result = await request(`/sis/sections/${sectionRow.id}/final-grades/commit/`, "POST", {
+                            student_id: student.student_id, review_token: review.review_token,
+                        });
+                        if (!window.privateWorkflowActive(confirmation)) return null;
+                        await readAfterGrade(() => request(
+                            choicesPath, "POST", assignment ? { assignment_id: assignment } : {},
+                        ));
+                        return result;
+                    }),
+                    saved: async () => {
+                        if (!window.privateWorkflowActive(confirmation)) return;
+                        if (queue) await queue.next();
+                        else await back();
+                    },
+                });
             }, reviewButton);
         });
     }
@@ -1178,7 +1217,7 @@ window.createWorkspaceTeaching = function (ui) {
             }, save);
         });
     }
-    async function gradeChangeRecord(id, back = gradeChanges) {
+    async function gradeChangeRecord(id, back = gradeChanges, draft = null, observedRecord = null) {
         const active = body => ui.studentPrivacy.active(body);
         const panel = title => openDrawer(title, "REGISTRAR REVIEW", { pendingPrivacy: true });
         const invalid = (body, status) => {
@@ -1202,7 +1241,7 @@ window.createWorkspaceTeaching = function (ui) {
         const body = panel("Grade correction");
         let record;
         try {
-            record = await request(`/sis/grade-changes/${id}/`);
+            record = observedRecord ?? await request(`/sis/grade-changes/${id}/`);
         } catch (error) {
             if (!active(body)) return;
             invalid(body, error.status);
@@ -1274,7 +1313,7 @@ window.createWorkspaceTeaching = function (ui) {
             ["outcome", "Decision", "choice", options],
             ["reason", "Reason for decision", "textarea"],
         ];
-        const form = await buildForm(fields, { outcome: options[0].value });
+        const form = await buildForm(fields, { outcome: options[0].value, ...(draft || {}) });
         if (!active(editor)) return;
         form.elements.reason.maxLength = 1000;
         const review = node("button", { type: "submit", class: "btn btn-primary" }, "Review decision");
@@ -1288,13 +1327,13 @@ window.createWorkspaceTeaching = function (ui) {
             task(async () => {
                 if (!active(editor) || !form.reportValidity()) return;
                 const sequence = ++reviewSequence;
-                const result = await guarded(editor, () => request(
+                const resultReview = await guarded(editor, () => request(
                     `/sis/grade-changes/${id}/review/`,
                     "POST",
                     formData(form, fields),
                 ));
                 if (!active(editor) || !form.isConnected || sequence !== reviewSequence) return;
-                if (result?.request_id !== id || result.student_id !== student) invalid(editor);
+                if (resultReview?.request_id !== id || resultReview.student_id !== student) invalid(editor);
                 const confirmation = panel("Confirm grade decision");
                 if (!ui.studentPrivacy.bind(confirmation, student)) invalid(confirmation);
                 confirmation.append(
@@ -1302,42 +1341,45 @@ window.createWorkspaceTeaching = function (ui) {
                         ["Student ID", record.institutional_id || "Unavailable"],
                         ["Course", record.course_code || "Unavailable"],
                     ]),
-                    ...(record.withdrawal_quantity_reconciliation && result.outcome === "approved"
+                    ...(record.withdrawal_quantity_reconciliation && resultReview.outcome === "approved"
                         ? [quantityReview(record.withdrawal_quantities)]
                         : []),
-                    ...(record.credit_unit_summary && result.outcome === "approved"
+                    ...(record.credit_unit_summary && resultReview.outcome === "approved"
                         ? [unitReview(record.credit_unit_summary)]
                         : []),
                     node(
                         "p",
                         {},
-                        `${record.before?.code || "Unknown definition"} → ${record.grade.code} · ${result.outcome}`,
+                        `${record.before?.code || "Unknown definition"} → ${record.grade.code} · ${resultReview.outcome}`,
                     ),
-                    node("p", { class: "text-break" }, result.reason),
+                    node("p", { class: "text-break" }, resultReview.reason),
                     node(
                         "p",
                         { class: "form-text" },
-                        result.outcome === "approved"
+                        resultReview.outcome === "approved"
                             ? "Approval posts the requested correction and preserves the earlier grade. This review expires after 20 minutes."
                             : "The original grade remains in effect. This review expires after 20 minutes.",
                     ),
-                    button("Change review", () => {
-                        if (!active(confirmation)) return;
-                        editor = panel("Grade correction");
-                        if (!ui.studentPrivacy.bind(editor, student)) invalid(editor);
-                        editor.append(content);
-                    }),
-                    button(
-                        "Confirm decision",
-                        async () => {
-                            await guarded(confirmation, () => request(`/sis/grade-changes/${id}/commit/`, "POST", {
-                                review_token: result.review_token,
-                            }));
-                            if (active(confirmation)) await back();
-                        },
-                        "btn-primary",
-                    ),
                 );
+                const controls = protectGradeConfirmation(confirmation);
+                const revise = button(gradeLabels.change_review, async () => {
+                    if (!active(confirmation) || controls.pending) return;
+                    const current = await controls.guard(() => request(`/sis/grade-changes/${id}/`));
+                    if (active(confirmation)) return gradeChangeRecord(id, back, formData(form, fields), current);
+                });
+                confirmation.append(revise);
+                controls.mount(confirmation, {
+                    label: gradeLabels.confirm_decision, revise: [revise],
+                    commit: () => controls.guard(async () => {
+                        const result = await request(`/sis/grade-changes/${id}/commit/`, "POST", {
+                            review_token: resultReview.review_token,
+                        });
+                        if (!active(confirmation)) return null;
+                        await readAfterGrade(() => request(`/sis/grade-changes/${id}/`));
+                        return result;
+                    }),
+                    saved: async () => { if (active(confirmation)) await back(); },
+                });
             }, review);
         });
     }

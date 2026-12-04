@@ -7,10 +7,24 @@ const { Element, node, walk } = require("./support/elements.cjs");
 Element.prototype.removeAttribute = function (name) {
     delete this.attributes[name];
 };
+// Read the literal English label fixture without executing PHP or mocking production calculations.
+const categoryLabels = Object.fromEntries([...fs.readFileSync(
+    "resources/views/shared/coursework-category-labels.php", "utf8",
+).matchAll(/'([^']+)' => trans_html\(([\s\S]*?)\),/g)].map(([, key, expression]) => [
+    key, [...expression.matchAll(/'([^']*)'/g)].map(([, value]) => value).join(""),
+]));
+Object.defineProperty(Element.prototype, "classList", { get() {
+    return { toggle: (name, enabled) => {
+        const classes = new Set((this.getAttribute("class") || "").split(/\s+/).filter(Boolean));
+        if (enabled) classes.add(name); else classes.delete(name);
+        this.setAttribute("class", [...classes].join(" "));
+        return enabled;
+    } };
+} });
 function presenter() {
     const window = {};
     vm.runInNewContext(fs.readFileSync("public/assets/js/gradebook-calculation.js", "utf8"), { window });
-    return window.createGradebookCalculation({ node });
+    return window.createGradebookCalculation({ node, labels: categoryLabels });
 }
 test("feedback distinguishes zero from ungraded and explains official grade boundary", () => {
     const p = presenter();
@@ -48,6 +62,7 @@ async function editor(bonus = false) {
     };
     const teaching = window.createWorkspaceTeaching({
         can: () => false,
+        categoryRuleLabels: categoryLabels,
         node,
         table: () => node("table"),
         actionMenu: (label, entries) => node("div", {}, ...entries.filter(entry => entry.tag)),

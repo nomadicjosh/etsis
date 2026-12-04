@@ -100,10 +100,11 @@ test('independent grade review, revised decisions and exact retry retain the cor
     await expect(notice(page)).toContainText('Current Alpha');
     state.commitFailure = 503;
     await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'Fictional protected upstream detail' })).toBeVisible();
+    await expect(drawer(page)).toContainText('The result is uncertain');
+    await expect(page.getByRole('button', { name: 'Change review', exact: true })).toBeDisabled();
     await expect(notice(page)).toContainText('Current Alpha');
     state.commitFailure = null;
-    await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(page.locator('#drawer-title')).toHaveText('Grade corrections');
     await expect(notice(page)).toHaveCount(0);
     const commits = state.calls.filter(call => call.path.endsWith('/commit/'));
@@ -181,6 +182,13 @@ for (const stage of ['source', 'review', 'commit', 'privacy']) for (const failur
         } else if (stage === 'privacy') pending = `/sis/students/${studentId(1)}/directory-privacy/`;
         await expect.poll(() => state.calls.some(call => call.path === pending)).toBe(true);
         await page.getByRole('button', { name: 'Close record', exact: true }).click();
+        if (stage === 'commit') {
+            await expect(page.locator('#record-drawer')).toBeVisible();
+            // Independent task replacement must still discard delayed results.
+            await drawer(page).evaluate(element => element.replaceChildren());
+            await page.getByRole('button', { name: 'Close record', exact: true }).click();
+            await expect(page.locator('#record-drawer')).not.toBeVisible();
+        }
         await expect(drawer(page)).toBeEmpty();
         await page.getByRole('button', { name: 'Review requested grade corrections', exact: true }).click();
         await open(page, 2); await expect(notice(page)).toContainText('Current Beta');

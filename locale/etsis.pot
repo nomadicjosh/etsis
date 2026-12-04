@@ -21836,3 +21836,15 @@ msgstr ""
 #: resources/views/shared/enrollment-load-labels.php:54
 msgid "{code} · {title} · Registration term (current label) {term}"
 msgstr ""
+
+#: resources/views/shared/grade-decision-labels.php
+msgid "Change review"
+msgstr ""
+
+#: resources/views/shared/grade-decision-labels.php
+msgid "Submit request"
+msgstr ""
+
+#: resources/views/shared/grade-decision-labels.php
+msgid "Confirm final grade"
+msgstr ""

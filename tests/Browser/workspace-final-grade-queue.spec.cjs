@@ -192,9 +192,10 @@ test("ungraded queue retains recipient identity, retries the same confirmation a
     );
     await page.getByRole("button", { name: "Review final grade", exact: true }).click();
     await page.getByRole("button", { name: "Confirm final grade", exact: true }).click();
-    await expect(page.locator("#drawer-error")).toContainText("Fictional interrupted reply");
+    await expect(page.locator("#drawer-body")).toContainText("The result is uncertain");
+    await expect(page.getByRole("button", { name: "Change review", exact: true })).toBeDisabled();
     await expect(page.locator("#drawer-body")).toContainText("Alex Example");
-    await page.getByRole("button", { name: "Confirm final grade", exact: true }).click();
+    await page.getByRole("button", { name: "Retry original request", exact: true }).click();
     await expect(page.locator("#drawer-body")).toContainText("Jamie Example");
     await expect(page.locator("#drawer-body")).not.toContainText("Alex Example");
     await expect(page.getByRole("combobox", { name: "Institutional grade", exact: false })).toHaveValue("");
@@ -254,7 +255,7 @@ test("queue does not correct a newly posted grade and allows missing-scale recor
     expect(f.errors).toEqual([]);
 });
 
-test("accepted confirmation does not reopen a queue the instructor has closed", async ({ page }) => {
+test("pending close is protected and a late accepted confirmation cannot reopen a replaced queue", async ({ page }) => {
     const f = await fixture(page, { holdCommit: true });
     await review(page, f.grade);
     const response = page.waitForResponse((res) =>
@@ -263,10 +264,13 @@ test("accepted confirmation does not reopen a queue the instructor has closed", 
     await page.getByRole("button", { name: "Confirm final grade", exact: true }).click();
     await expect.poll(() => f.posted.size).toBe(1);
     await page.getByRole("button", { name: "Close record", exact: true }).click();
-    await expect(page.locator("#record-drawer")).not.toBeVisible();
-    await expect(page.locator("#drawer-body")).toBeEmpty();
+    await expect(page.locator("#record-drawer")).toBeVisible();
+    // Simulate replacement independently of the protected native close control.
+    await page.locator("#drawer-body").evaluate(element => element.replaceChildren());
     f.releaseCommit();
     await response;
+    await page.getByRole("button", { name: "Close record", exact: true }).click();
+    await expect(page.locator("#record-drawer")).not.toBeVisible();
     // A subsequent user action runs after the fulfilled response without reopening a detached task.
     await page.locator('.workspace-nav-link[data-workspace="teaching"]').click();
     await expect(page.getByRole("button", { name: "FIC.101.A", exact: true })).toBeVisible();

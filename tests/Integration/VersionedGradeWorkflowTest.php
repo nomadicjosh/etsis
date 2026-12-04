@@ -225,23 +225,29 @@ final class VersionedGradeWorkflowTest extends TestCase
         $program[1]["points_milli"] = 4000;
         $original = $f->gradeScale($program, $f->program);
         $student = $f->student();
-        $award = EntityId::generate();
         $reviewed = new \Infrastructure\Persistence\Repository\SqlTransferCatalogRepository(
             $f->sql,
             $f->gradeCatalog(),
         )->get("equivalencies", $t->equivalency->id);
-        $credit = $f
-            ->transferCredits()
-            ->award(
-                $student->id,
-                $t->equivalency,
-                $f->term,
-                new DateTimeImmutable("2026-05-02"),
-                3,
-                $reviewed,
-                $f->access->actor,
-                $t->courseVersion,
-            );
+        $accepted = $f->transferCredits()->award(
+            new \Domain\Transfer\ValueObject\TransferAwardRequest(
+                operation: EntityId::generate(),
+                student: $student->id,
+                equivalencyId: $t->equivalency->id,
+                institution: $t->equivalency->externalInstitutionId,
+                term: $f->term,
+                completedOn: new DateTimeImmutable("2026-05-02"),
+                gradeRank: 3,
+                revision: \Domain\Transfer\ValueObject\TransferRevision::of('equivalencies', $reviewed),
+                courseVersion: $t->courseVersion,
+                assignment: null,
+            ),
+            $t->equivalency,
+            $reviewed,
+            $f->access->actor,
+            new \Domain\Shared\EventSourcing\HistoryReadBudget(),
+        );
+        $credit = $accepted->credit;
         $award = new EntityId($f->sql->one("sis_academic_credits", ["id" => $credit->value])["source_id"]);
         self::assertSame(
             6000,

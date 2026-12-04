@@ -178,7 +178,8 @@ test("registrar reviews a correction, preserves entries after expiry and reads b
     expect(scan.violations.map((v) => v.id)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("button", { name: "Confirm final grade", exact: true }).click();
-    await expect(page.locator("#drawer-error")).toContainText("This record changed.");
+    await expect(page.locator("#drawer-body")).toContainText("This review is no longer current");
+    await expect(page.getByRole("button", { name: "Confirm final grade", exact: true })).toBeDisabled();
     await page.getByRole("button", { name: "Change review", exact: true }).click();
     await expect(
         page.getByRole("textbox", {

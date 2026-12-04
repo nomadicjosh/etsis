@@ -7,14 +7,20 @@ const { Element, node, walk } = require("./support/elements.cjs");
 Element.prototype.removeAttribute = function (key) {
     delete this.attributes[key];
 };
-function fixture(overrides = {}) {
+function gradingWindow() {
     const window = {};
+    require("./support/admission-recovery.cjs")(window);
     vm.runInNewContext(fs.readFileSync("public/assets/js/gradebook-calculation.js", "utf8"), { window });
     vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-teaching.js", "utf8"), { window });
+    return window;
+}
+function fixture(overrides = {}) {
+    const window = gradingWindow();
     let body, pending;
     const sent = [];
     const record = {
         id: "request",
+        student_id: "01K00000000000000000000002",
         status: "pending",
         institutional_id: "TEST100",
         course_code: "TEST.101",
@@ -30,12 +36,17 @@ function fixture(overrides = {}) {
     const ui = {
         node,
         can: () => false,
-        openDrawer: () => (body = node("div")),
+        gradeDecisionLabels: { change_review: "Change review", submit_request: "Submit request",
+            confirm_grade: "Confirm final grade", confirm_decision: "Confirm decision" },
+        studentPrivacy: { active: window.privateWorkflowActive, bind: () => true, invalidate: () => {} },
+        privacyLabels: { unavailable: "Private context unavailable." },
+        openDrawer: () => { if (body) body.isConnected = false; return (body = node("div")); },
         task: (run) => (pending = Promise.resolve().then(run)),
         request: async (path, method, data) => {
             sent.push({ path, method, data });
             if (path.endsWith("/review/"))
-                return { outcome: data.outcome, reason: data.reason, review_token: "private-proof" };
+                return { request_id: record.id, student_id: record.student_id,
+                    outcome: data.outcome, reason: data.reason, review_token: "private-proof" };
             if (path.endsWith("/commit/")) return {};
             if (path === "/sis/grade-change-policy/") return { mode: "direct", revision: 3 };
             return record;
@@ -74,7 +85,7 @@ function fixture(overrides = {}) {
     const click = async (label) => {
         const button = walk(body).find((e) => e.tag === "button" && e.textContent === label);
         assert.ok(button, label);
-        button.attributes.onclick({ currentTarget: button });
+        (button.attributes.onclick || button.events.click)({ currentTarget: button });
         await pending;
     };
     return { component, ui, sent, body: () => body, click, done: () => pending };
@@ -89,7 +100,7 @@ test("independent approval uses an explicit reviewed confirmation and preserves 
         walk(f.body()).some((e) => e.tag === "img"),
         false,
     );
-    const form = walk(f.body()).find((e) => e.tag === "form");
+    let form = walk(f.body()).find((e) => e.tag === "form");
     assert.deepEqual(
         JSON.parse(JSON.stringify(form.fields[0][3])).map((o) => o.value),
         ["approved", "rejected"],
@@ -100,22 +111,19 @@ test("independent approval uses an explicit reviewed confirmation and preserves 
     assert.equal(f.sent.filter((r) => r.path.endsWith("/commit/")).length, 0);
     await f.click("Change review");
     assert.match(f.body().textContent, /TEST100/);
-    assert.equal(
-        walk(f.body()).find((e) => e.tag === "form"),
-        form,
-    );
+    form = walk(f.body()).find((e) => e.tag === "form");
     assert.equal(form.elements.reason.value, "Fictional independent approval.");
     form.events.submit({ preventDefault() {} });
     await f.done();
     await f.click("Confirm decision");
     assert.equal(returned, true);
     assert.equal(f.sent.filter((r) => r.path.endsWith("/commit/")).length, 1);
-    assert.deepEqual(JSON.parse(JSON.stringify(f.sent.at(-1).data)), { review_token: "private-proof" });
+    assert.deepEqual(JSON.parse(JSON.stringify(f.sent.findLast(r => r.path.endsWith("/commit/")).data)), { review_token: "private-proof" });
 });
 test("the requesting registrar is offered cancellation rather than self approval", async () => {
     const f = fixture({ can_approve: false, can_reject: false, can_cancel: true });
     await f.component.gradeChangeRecord("request");
-    const form = walk(f.body()).find((e) => e.tag === "form");
+    let form = walk(f.body()).find((e) => e.tag === "form");
     assert.deepEqual(
         JSON.parse(JSON.stringify(form.fields[0][3])).map((o) => o.value),
         ["cancelled"],
@@ -125,7 +133,7 @@ test("changed academic facts remove approval while leaving rejection available",
     const f = fixture({ stale: true, can_approve: false });
     await f.component.gradeChangeRecord("request");
     assert.match(f.body().textContent, /academic record changed/);
-    const form = walk(f.body()).find((e) => e.tag === "form");
+    let form = walk(f.body()).find((e) => e.tag === "form");
     assert.deepEqual(
         JSON.parse(JSON.stringify(form.fields[0][3])).map((o) => o.value),
         ["rejected"],
@@ -139,7 +147,7 @@ test("withdrawn-grade cases explain the zero-credit boundary and distinct approv
         /does not reopen the enrollment, award earned credit or change charges/,
     );
     assert.match(f.body().textContent, /separate withdrawn-grade correction authority/);
-    const form = walk(f.body()).find((e) => e.tag === "form");
+    let form = walk(f.body()).find((e) => e.tag === "form");
     assert.deepEqual(
         JSON.parse(JSON.stringify(form.fields[0][3])).map((o) => o.value),
         ["rejected"],
@@ -153,9 +161,7 @@ test("late request reads cannot populate a closed private drawer", async () => {
             resolve = done;
         });
     // The factory captures its transport, so instantiate it with the delayed request.
-    const window = {};
-    vm.runInNewContext(fs.readFileSync("public/assets/js/gradebook-calculation.js", "utf8"), { window });
-    vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-teaching.js", "utf8"), { window });
+    const window = gradingWindow();
     const component = window.createWorkspaceTeaching(f.ui);
     const pending = component.gradeChangeRecord("request");
     f.body().isConnected = false;
@@ -166,7 +172,7 @@ test("late request reads cannot populate a closed private drawer", async () => {
 test("policy save carries its revision and uses the shared private transport", async () => {
     const f = fixture();
     await f.component.gradeChangePolicy();
-    const form = walk(f.body()).find((e) => e.tag === "form");
+    let form = walk(f.body()).find((e) => e.tag === "form");
     form.elements.mode.value = "approval";
     form.events.submit({ preventDefault() {} });
     await f.done();
@@ -196,9 +202,7 @@ test("missing withdrawn-grade editor requires evidence and explains limits witho
             items: [{ id: "grade-d", code: "D", points_milli: 1000 }],
         };
     };
-    const window = {};
-    vm.runInNewContext(fs.readFileSync("public/assets/js/gradebook-calculation.js", "utf8"), { window });
-    vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-teaching.js", "utf8"), { window });
+    const window = gradingWindow();
     const component = window.createWorkspaceTeaching(f.ui);
     await component.recordFinalGrade({ id: "section" }, { student_id: "student" }, () => {});
     assert.match(f.body().textContent, /earned credit stays zero and charges stay unchanged/);
@@ -208,7 +212,7 @@ test("missing withdrawn-grade editor requires evidence and explains limits witho
         walk(f.body()).some((e) => e.tag === "button" && /completion date/.test(e.textContent)),
         false,
     );
-    const form = walk(f.body()).find((e) => e.tag === "form");
+    let form = walk(f.body()).find((e) => e.tag === "form");
     form.elements.grade_id.value = "grade-d";
     form.elements.reason.value = "Fictional late-drop marking correction.";
     form.elements.grade_evidence.checked = true;
@@ -224,10 +228,7 @@ test("missing withdrawn-grade editor requires evidence and explains limits witho
         false,
     );
     await f.click("Change review");
-    assert.equal(
-        walk(f.body()).find((e) => e.tag === "form"),
-        form,
-    );
+    form = walk(f.body()).find((e) => e.tag === "form");
     assert.equal(form.elements.reason.value, "Fictional late-drop marking correction.");
     assert.equal(form.elements.grade_evidence.checked, true);
     assert.match(f.body().textContent, /Verify the grade against institutional records/);
@@ -237,7 +238,7 @@ test("missing-grade approval shows the unknown definition and preserves its evid
     await f.component.gradeChangeRecord("request");
     assert.match(f.body().textContent, /Unknown definition/);
     assert.match(f.body().textContent, /Review the requester's evidence/);
-    const form = walk(f.body()).find((e) => e.tag === "form");
+    let form = walk(f.body()).find((e) => e.tag === "form");
     form.elements.reason.value = "Fictional independent evidence review.";
     form.events.submit({ preventDefault() {} });
     await f.done();
@@ -281,16 +282,14 @@ async function courseworkFixture(overrides = {}) {
             };
         return {};
     };
-    const window = {};
-    vm.runInNewContext(fs.readFileSync("public/assets/js/gradebook-calculation.js", "utf8"), { window });
-    vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-teaching.js", "utf8"), { window });
+    const window = gradingWindow();
     const component = window.createWorkspaceTeaching(f.ui);
     await component.recordFinalGrade({ id: "section" }, { student_id: "student" }, () => {});
     return { ...f, choices, component };
 }
 test("a coursework suggestion requires explicit selection, review and confirmation", async () => {
     const f = await courseworkFixture();
-    const form = walk(f.body()).find((e) => e.tag === "form");
+    let form = walk(f.body()).find((e) => e.tag === "form");
     assert.match(f.body().textContent, /92% → B/);
     assert.match(f.body().textContent, /exact percentage, without rounding/);
     assert.equal(
@@ -308,23 +307,20 @@ test("a coursework suggestion requires explicit selection, review and confirmati
     assert.equal(f.sent.at(-1).data.initial_only, true);
     assert.match(f.body().textContent, /Its inputs will be retained with the grade decision/);
     await f.click("Change review");
-    assert.equal(
-        walk(f.body()).find((e) => e.tag === "form"),
-        form,
-    );
+    form = walk(f.body()).find((e) => e.tag === "form");
     assert.equal(form.elements.reason.value, "Fictional final assessment.");
     form.events.submit({ preventDefault() {} });
     await f.done();
     assert.equal(f.sent.at(-1).data.coursework_revision, "first");
     await f.click("Confirm final grade");
-    assert.deepEqual(JSON.parse(JSON.stringify(f.sent.at(-1).data)), {
+    assert.deepEqual(JSON.parse(JSON.stringify(f.sent.findLast(r => r.path.endsWith("/commit/")).data)), {
         student_id: "student",
         review_token: "protected-proof",
     });
 });
 test("manually selecting another grade removes the coursework claim", async () => {
     const f = await courseworkFixture();
-    const form = walk(f.body()).find((e) => e.tag === "form");
+    let form = walk(f.body()).find((e) => e.tag === "form");
     await f.click("Use suggested grade");
     form.elements.grade_id.value = "grade-a";
     form.elements.grade_id.events.change();
@@ -342,7 +338,7 @@ test("refresh preserves the entered note and date while requiring fresh selectio
     await f.click("Use suggested grade");
     f.choices.coursework.revision = "fresh";
     await f.click("Refresh suggestion");
-    const form = walk(f.body()).find((e) => e.tag === "form");
+    let form = walk(f.body()).find((e) => e.tag === "form");
     assert.equal(form.elements.reason.value, "Keep this fictional note.");
     assert.equal(form.elements.effective_on.value, "2026-09-01");
     form.events.submit({ preventDefault() {} });
@@ -361,7 +357,7 @@ test("an unavailable suggestion stays manual and renders its explanation as text
     );
     assert.match(f.body().textContent, /Review a grading gap <img>/);
     assert.ok(walk(f.body()).some((e) => e.attributes.role === "status"));
-    const form = walk(f.body()).find((e) => e.tag === "form");
+    let form = walk(f.body()).find((e) => e.tag === "form");
     form.elements.grade_id.value = "grade-b";
     form.events.submit({ preventDefault() {} });
     await f.done();
@@ -377,4 +373,26 @@ test("coursework selection explains both the raw and policy-adjusted percentage"
     assert.match(f.body().textContent, /nearest, ties up to 0 decimal places/);
     await f.click("Use suggested grade");
     assert.match(f.body().textContent, /Selected A from 92.5% raw · 93% for grade comparison/);
+});
+
+test("a changed coursework suggestion requires a new explicit choice after source refresh", async () => {
+    const f = await courseworkFixture();
+    await f.click("Use suggested grade");
+    let form = walk(f.body()).find(e => e.tag === "form");
+    form.elements.reason.value = "Fictional retained manual grade review.";
+    form.events.submit({ preventDefault() {} }); await f.done();
+    f.choices.coursework.revision = "later";
+    f.choices.coursework.grade_id = "grade-a";
+    f.choices.coursework.grade_code = "A";
+    await f.click("Change review");
+    form = walk(f.body()).find(e => e.tag === "form");
+    assert.equal(form.elements.reason.value, "Fictional retained manual grade review.");
+    assert.equal(form.elements.grade_id.value, "grade-b");
+    form.events.submit({ preventDefault() {} }); await f.done();
+    assert.equal("coursework_revision" in f.sent.at(-1).data, false);
+    await f.click("Change review"); await f.click("Use suggested grade");
+    form = walk(f.body()).find(e => e.tag === "form");
+    assert.equal(form.elements.grade_id.value, "grade-a");
+    form.events.submit({ preventDefault() {} }); await f.done();
+    assert.equal(f.sent.at(-1).data.coursework_revision, "later");
 });

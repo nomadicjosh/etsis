@@ -46,6 +46,7 @@ async function fixture(excused = false, bonusOnly = false) {
     const ui = {
         can: () => false,
         node,
+        actionMenu: (label, entries) => node("div", {}, entries.filter(entry => entry.tag)),
         openDrawer,
         task: (run) => (pending = Promise.resolve().then(run)),
         table: (headers, rows) => node("table", {}, rows.flat()),

@@ -64,14 +64,15 @@ test('an owner restriction follows independent registrar grade approval, uncerta
     });
     await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
     await expect.poll(() => accepted !== null).toBe(true);
-    await expect(page.getByRole('button', { name: 'Confirm decision', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Change review', exact: true })).toBeDisabled();
     await expect(notice(page)).toContainText('FERPA directory restriction recorded');
     const corrected = await facts(page);
     expect(corrected.events).toBeGreaterThan(restricted.events);
     expect(corrected).toMatchObject({ enrollment_id: before.enrollment_id, credit_id: before.credit_id,
         financial_digest: before.financial_digest, balance_minor: 10000, student_credits: 1 });
     await page.unroute(`**${base}commit/`);
-    await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(page.locator('#drawer-title')).toHaveText('Grade corrections');
     await expect(page.getByRole('button', { name: 'Review request', exact: true })).toHaveCount(0);
     expect(await facts(page)).toEqual(corrected);

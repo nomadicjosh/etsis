@@ -341,6 +341,16 @@ The migration adds the small CRUD policy table `sis_grade_change_policy` and the
 Closed-enrollment replacements, transfer-award identity changes, additional approval stages and external approval notifications are not implemented by this workflow. Once submitted, the pending request remains durable after the browser is closed and can be reviewed later.
 
 
+### Recover an individual grade confirmation
+
+Initial posting, direct corrections, combined grade/credit-unit corrections and independent request decisions use the shared private confirmation controls. **Submit request** leaves the posted grade and quantities in effect until a different authorized registrar approves; rejection and requester cancellation preserve that record. The student's private final-grade notice opens the current accepted record and excludes staff reasons and proposal evidence.
+
+**Change review** is locked while a confirmation is pending or its result is uncertain. Escape, close and workspace navigation cannot discard that unresolved confirmation. **Retry original request** sends the exact original proof; it never creates a replacement review or silently adopts another version. The confirmation remains recoverable until a real current grading-context/request read also succeeds. Even a conflict from that follow-up read leaves the accepted command uncertain to the browser and retains its original retry. Access denial clears the private task and named privacy context.
+
+A definite command refusal disables that obsolete confirmation. **Change review** explicitly reloads the actual current record and retains the chosen grade, effective date, reason, optional credit quantity/selection or independent decision. A failed explicit refresh keeps the existing comparison and draft available for another refresh; access denial still clears private details. A coursework suggestion is retained only when its revision and selected grade still match the freshly read suggestion; changed inputs require a deliberate new choice. Resolved requests show their current status without reviving decision controls. Edits during a pending review invalidate the earlier reply; inactive/replaced tasks ignore delayed results and start no follow-up private read.
+
+These controls reuse the existing academic writers, expiring proofs, independent duties and original receipts. They create no new event, schema, permission grant or automatic student-account adjustment. See the [connected grading qualification](student-browser-qualification.md#final-grading-correction-and-independent-approval-bundle) for the actual owner/officer continuations and remaining acceptance limits.
+
 ## Correct a withdrawn grade
 
 Authorized registrar staff use **Students → Student record → View transcript → Correct withdrawn grade**. This action is available for a withdrawn institutional enrollment. Inconsistent quantities require the explicit reconciliation review below. When its grading definition is missing, the action is **Resolve withdrawn grade**, with the evidence review described below. It reuses the final-grade editor, review and confirmation, and the institution's direct-correction or independent-approval policy. The editor and confirmation explain the withdrawal boundary before staff commit a change.

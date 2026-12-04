@@ -20,7 +20,7 @@ module.exports = defineConfig({
         'student-program-transition-journey.spec.cjs', 'student-advising-journey.spec.cjs',
         'student-hiatus-journey.spec.cjs', 'student-application-correction-journey.spec.cjs',
         'student-profile-journey.spec.cjs', 'student-education-journey.spec.cjs', 'student-identity-journey.spec.cjs',
-        'student-admission-return-journey.spec.cjs', 'student-target-intake-journey.spec.cjs', 'student-admission-evidence-journey.spec.cjs', 'student-load-standing-journey.spec.cjs'],
+        'student-admission-return-journey.spec.cjs', 'student-target-intake-journey.spec.cjs', 'student-admission-evidence-journey.spec.cjs', 'student-load-standing-journey.spec.cjs', 'student-final-grade-journey.spec.cjs'],
     workers: 1,
     fullyParallel: false,
     retries: 0,
