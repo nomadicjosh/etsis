@@ -7,16 +7,21 @@ $gpaReview = $document['gpa_review'] ?? null;
 ?>
 <?php if ($gpaReview !== null): ?>
     <section aria-label="<?= \Codefy\Framework\Helpers\trans_attr('GPA calculation context') ?>">
-        <p><?= trans_html(
-            'This summary includes all posted GPA-eligible attempts using their retained grading policies.'
-        ) ?></p>
+        <?php if (isset($document['calculation_policy'])): ?>
+            <?php require __DIR__ . '/transcript-calculation-summary.phtml'; ?>
+        <?php else: ?>
+            <p><?= trans_html(
+                'This summary includes all posted GPA-eligible attempts using their retained grading policies.'
+            ) ?></p>
+        <?php endif; ?>
         <?php if ($gpaReview['status'] === 'not_applicable'): ?>
             <p><?= trans_html('No posted GPA-eligible credits are available.') ?></p>
         <?php elseif ($gpaReview['status'] === 'undetermined'): ?>
-            <p><?= trans_html(
-                'A combined GPA is undetermined. '
-                . 'Separate grading contexts have not been converted or combined.'
-            ) ?></p>
+            <p><?= isset($document['calculation_policy'])
+                ? $escape($transcriptCalculationLabels['uncertain_gpa']) : trans_html(
+                    'A combined GPA is undetermined. '
+                    . 'Separate grading contexts have not been converted or combined.'
+                ) ?></p>
         <?php endif; ?>
         <?php if ($gpaReview['unknown_records'] > 0): ?>
             <p><?= trans_html(
@@ -42,8 +47,10 @@ $gpaReview = $document['gpa_review'] ?? null;
                             <th scope="row">
                                 <?= $escape(sprintf(trans('Grading context %d'), $gpaGroup['number'])) ?>
                             </th>
-                            <td><?= $credits($gpaGroup['gpa_credits_milli']) ?></td>
-                            <td><?= $credits($gpaGroup['gpa_milli']) ?></td>
+                            <td><?= $gpaGroup['gpa_credits_milli'] === null
+                                ? trans_html('Undetermined') : $credits($gpaGroup['gpa_credits_milli']) ?></td>
+                            <td><?= $gpaGroup['gpa_milli'] === null
+                                ? trans_html('Undetermined') : $credits($gpaGroup['gpa_milli']) ?></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>

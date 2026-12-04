@@ -48,7 +48,8 @@ final readonly class SisTranscriptFulfillmentController
             new EntityId($id),
             $this->ceu($request),
             $f->optionalText('layout_code', 40),
-            $format === 'pdf'
+            $format === 'pdf',
+            $f->optionalId('calculation_profile_id')
         );
         if ($format === 'html') {
             return new HtmlResponse($bytes, 200, ['Content-Security-Policy' =>
@@ -69,9 +70,11 @@ final readonly class SisTranscriptFulfillmentController
 
     public function review(#[\SensitiveParameter] ServerRequest $request, string $id): ResponseInterface
     {
+        $f = FormInput::from($request);
         return new JsonResponse($this->service->review(
             new EntityId($id),
-            FormInput::from($request)->optionalText('layout_code', 40)
+            $f->optionalText('layout_code', 40),
+            $f->optionalId('calculation_profile_id')
         ));
     }
 
@@ -83,7 +86,8 @@ final readonly class SisTranscriptFulfillmentController
             $f->id('operation_id'),
             $f->text('revision', 64),
             $f->text('review_token', 8192),
-            $f->optionalText('layout_code', 40)
+            $f->optionalText('layout_code', 40),
+            $f->optionalId('calculation_profile_id')
         ), 200, [
                 'Cache-Control' => 'private, no-store',
                 'Content-Security-Policy' => "sandbox; default-src 'none'; style-src 'unsafe-inline'; "
@@ -106,6 +110,7 @@ final readonly class SisTranscriptFulfillmentController
                 $f->optionalText("review_token", 8192) ?? "",
                 $f->optionalText('layout_code', 40),
                 $this->confirmation($request),
+                $f->optionalId('calculation_profile_id'),
             ),
             201,
         );

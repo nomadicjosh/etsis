@@ -82,7 +82,10 @@ final readonly class RegisteredTranscriptLayouts implements TranscriptLayoutCata
     {
         $root = dirname(__DIR__, 3) . '/resources/views/shared/';
         $hashes = [];
-        foreach (['transcript-gpa-context.phtml', 'transcript-gpa-summary.phtml'] as $file) {
+        foreach (
+            ['transcript-gpa-context.phtml', 'transcript-gpa-summary.phtml',
+                'transcript-calculation-summary.phtml', 'transcript-calculation-labels.php'] as $file
+        ) {
             $hash = hash_file('sha256', $root . $file);
             if ($hash === false) {
                 throw new \RuntimeException('Transcript layout resources are unavailable.');

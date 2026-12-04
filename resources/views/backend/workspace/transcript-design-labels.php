@@ -99,6 +99,12 @@ return [
     "view_copy" => trans("View printable copy"),
     "download_pdf" => trans("Download PDF"),
     "choose_copy" => trans("Choose an unofficial layout"),
+    'choose_calculation' => trans('Transcript calculation profile'),
+    'posted_calculation' => trans('Posted-attempt summary'),
+    'calculation_hint' => trans(
+        'This profile applies to all academic coursework in this copy. '
+        . 'Recorded grades and quantities stay unchanged.'
+    ),
     "copy_hint" => trans(
         "Unofficial copies are for personal reference. Request an official transcript through the registrar.",
     ),

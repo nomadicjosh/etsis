@@ -8,9 +8,25 @@ $gpaContextReview = $document['gpa_review'] ?? null;
 <?php if (
     $gpaContextReview !== null && $gpaContextReview['status'] === 'undetermined'
     && ($row['counts_gpa'] ?? false) && $row['attempted_milli'] > 0
+    && (!isset($row['calculation_treatment']) || isset($row['gpa_context']) || in_array(
+        $row['calculation_treatment']['gpa'] ?? null,
+        ['grading_policy_unknown', 'grade_unknown', 'undetermined'],
+        true
+    ))
 ): ?>
     <br>
     <small><?= ($row['gpa_context'] ?? null) === null
         ? trans_html('Grading history not recorded')
         : $escape(sprintf(trans('Grading context %d'), $row['gpa_context'])) ?></small>
+<?php endif; ?>
+<?php if (isset($row['calculation_treatment'])): ?>
+    <?php $transcriptCalculationLabels ??= require __DIR__ . '/transcript-calculation-labels.php'; ?>
+    <?php foreach (
+        ['credit' => 'credit_treatment', 'gpa' => 'gpa_treatment'] as $transcriptPart => $transcriptLabel
+    ): ?>
+        <br>
+        <small><?= $escape($transcriptCalculationLabels[$transcriptLabel]) ?>:
+            <?= $escape($transcriptCalculationLabels['reasons'][$row['calculation_treatment'][$transcriptPart] ?? '']
+                ?? $transcriptCalculationLabels['undetermined']) ?></small>
+    <?php endforeach; ?>
 <?php endif; ?>

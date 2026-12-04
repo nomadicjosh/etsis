@@ -17,6 +17,7 @@ final class EarnedCeuTranscriptTest extends TestCase
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/EarnedCeuFixture.php';
+        require_once dirname(__DIR__) . '/Support/TranscriptCalculationFixture.php';
     }
 
     public static function academicQuantities(): array
@@ -81,6 +82,12 @@ final class EarnedCeuTranscriptTest extends TestCase
             new \Domain\Transcript\Service\TranscriptGpaService(new \Domain\Gradebook\Service\RetainedGradingReader(
                 \EventStoreFixture::history($s->connection->queryBuilder())
             )),
+            new \Domain\Transcript\Service\TranscriptCalculationSource(
+                new \Domain\Transcript\Service\TranscriptCalculationLedger(
+                    \EventStoreFixture::history($s->connection->queryBuilder())
+                )
+            ),
+            \Tests\Support\TranscriptCalculationFixture::service($s),
         );
         $f->confirm($f->review());
         $unofficial = new \Domain\Transfer\Service\TransferService(

@@ -9,7 +9,8 @@ return [
             . 'A publication does not change academic records or earlier documents.'
     ),
     'setup_notice' => trans(
-        'Calculation profiles are setup only. Transcript calculations still use the posted-attempt summary.'
+        'New transcript reviews and printable unofficial copies can explicitly select a published profile. '
+        . 'Earlier documents retain their original calculation choices.'
     ),
     'version' => trans('Published policy version'),
     'profile' => trans('Calculation profile'),
@@ -68,4 +69,50 @@ return [
     'duplicate_code' => trans('Choose a distinct code for each calculation profile.'),
     'choose' => trans('Choose explicitly'),
     'posted' => trans('Posted-attempt summary'),
+    'choose_profile' => trans('Transcript calculation profile'),
+    'selection_help' => trans(
+        'The selected profile applies to all academic coursework in this copy. '
+        . 'Changing it starts a fresh review. Recorded grades and quantities stay unchanged.'
+    ),
+    'applied' => trans('Applied calculation profile'),
+    'earned' => trans('Earned credit under this profile'),
+    'recorded_earned' => trans('Recorded earned credits'),
+    'selected_gpa' => trans('GPA under this profile'),
+    'recorded_help' => trans(
+        'Recorded earned credits above sum the posted quantities. '
+        . 'The profile total below applies the selected repeat rule without changing those records.'
+    ),
+    'issues' => trans('Calculation needs review'),
+    'undetermined' => trans('Undetermined'),
+    'uncertain_gpa' => trans(
+        'GPA is undetermined. Review retained grading, repeat ties and attempt dates; '
+        . 'no missing history has been inferred.'
+    ),
+    'credit_treatment' => trans('Credit treatment'),
+    'gpa_treatment' => trans('GPA treatment'),
+    'reasons' => [
+        'included' => trans('Included'),
+        'repeat_not_selected' => trans('Repeat not selected'),
+        'equivalent_credit_alternative' => trans('Equivalent credit alternative; counted once'),
+        'equivalent_gpa_alternative' => trans('Equivalent GPA alternative; counted once'),
+        'no_earned_credit' => trans('No earned credit'),
+        'audit_excluded' => trans('Audit; no earned credit or GPA'),
+        'not_included' => trans('Not included'),
+        'in_progress' => trans('In progress'),
+        'grade_unknown' => trans('Grade evidence needs review'),
+        'grading_policy_unknown' => trans('Grading history not recorded'),
+        'grading_policy_differs' => trans('Grading policies differ'),
+        'chronology_unknown' => trans('Required attempt dates are unknown'),
+        'ordering_policy_unknown' => trans('Attempt ordering is not recorded'),
+        'ambiguous_repeat' => trans('Tied attempts have different GPA quantities'),
+        'arithmetic_limit' => trans('Calculation exceeds its supported quantity limit'),
+        'transfer_excluded' => trans('Transfer excluded from GPA'),
+        'grade_excludes_gpa' => trans('Grade excludes GPA'),
+        'no_gpa_credits' => trans('No GPA credits'),
+        'default_drop_marker' => trans('Withdrawal marker without a GPA grade'),
+        'late_drop' => trans('Withdrawn'),
+        'removed' => trans('Removed'),
+        'voided' => trans('Voided'),
+        'undetermined' => trans('Undetermined'),
+    ],
 ];

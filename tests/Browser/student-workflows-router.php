@@ -131,9 +131,15 @@ try {
             require_once $root . '/tests/Support/StudentGradeCorrectionJourneySetup.php';
             $academic = Tests\Support\StudentGradeCorrectionJourneySetup::create($sis, $student->id);
         }
+        if (($_GET['transcript_calculation'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            require_once $root . '/tests/Support/StudentTranscriptCalculationJourneySetup.php';
+            $academic = Tests\Support\StudentTranscriptCalculationJourneySetup::create($sis, $student->id);
+        }
         $section = isset($academic['section'])
         ? $sis->registration->section(new EntityId($academic['section'])) : $sis->section(fee: 10000);
         $config = EventStoreFixture::config($connection->queryBuilder());
+        $staff = $sis->access->actor;
         $key = $config->getConfigKey('event_history.keys.v1');
         // Both protected fixtures use the same generated fictional key across HTTP requests.
         $state = [
@@ -153,7 +159,7 @@ try {
         echo json_encode(
             array_intersect_key($state, array_flip([
                 'student', 'section', 'course_code', 'program', 'term', 'degree', 'requirements_version',
-                'occupant_student', 'later_student', 'grade_request', 'person',
+                'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
             ])),
             JSON_THROW_ON_ERROR
         );

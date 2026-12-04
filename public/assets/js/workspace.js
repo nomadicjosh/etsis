@@ -397,7 +397,8 @@
         changed: () => current === 'transcripts' ? task(() => loadDirectory()) : Promise.resolve() });
     const transcriptCalculations = window.createTranscriptCalculationPolicies({ node, request, task, openDrawer, notify, labels: config.transcript_calculation_labels });
     const transcriptDesigner = window.createTranscriptDesigner({ node, request, task, openDrawer, labels: config.transcript_design_labels });
-    const transcriptStudio = window.createWorkspaceTranscripts({ gpaLabels: config.transcript_gpa_labels, worklist: transcriptWorklist, ceuLabels: config.ceu_labels,
+    const transcriptStudio = window.createWorkspaceTranscripts({ gpaLabels: config.transcript_gpa_labels,
+        calculationLabels: config.transcript_calculation_labels, worklist: transcriptWorklist, ceuLabels: config.ceu_labels,
         standingLabels: config.transcript_standing_labels, privacyLabels: config.directory_privacy_labels,
         studentPrivacy: { bind: setStudentPrivacy, active: studentPrivacyActive, invalidate: invalidateStudentPrivacy,
             unavailable: content => setStudentPrivacy(content, null) },

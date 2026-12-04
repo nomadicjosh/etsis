@@ -1,0 +1,104 @@
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const { start, facts, post } = require('./student-workflows-helpers.cjs');
+const staff = { 'X-Fictional-Staff': '1' };
+test.use({ timezoneId: 'UTC' });
+
+test('an explicit profile connects owner printable copies to reviewed originals and survives later policy publication', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('response', response => {
+        if (response.status() >= 500) errors.push(`${response.status()} ${new URL(response.url()).pathname}`);
+    });
+    const ids = await start(page, '?transcript_calculation=1');
+    const before = await facts(page);
+    expect(before).toMatchObject({ student_credits: 2, balance_minor: 20000 });
+    await page.goto('/portal/student/transcripts/');
+    await page.getByRole('button', { name: /^View unofficial record ·/ }).click();
+    await page.getByRole('button', { name: 'Print or download', exact: true }).click();
+    await page.getByLabel('Transcript calculation profile', { exact: true }).selectOption(ids.calculation_profile);
+    const href = await page.getByRole('link', { name: 'View printable copy', exact: true }).getAttribute('href');
+    expect(href).toContain(`calculation_profile_id=${ids.calculation_profile}`);
+    const unofficial = await page.request.get(href);
+    expect(unofficial.status()).toBe(200);
+    expect(unofficial.headers()['cache-control']).toContain('no-store');
+    const unofficialHtml = await unofficial.text();
+    expect(unofficialHtml).toContain('Fictional repeat policy');
+    expect(unofficialHtml).toContain('4.000');
+    expect(unofficialHtml).toContain('Repeat not selected');
+    expect(await facts(page)).toEqual(before);
+    await page.goto('/portal/student/transcripts/');
+    await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('pending');
+    const me = await (await page.request.get('/portal/api/me/')).json();
+    const request = me.transcript_requests[0].id;
+    const base = `/sis/transcript-requests/${request}/`;
+    await page.setExtraHTTPHeaders(staff);
+    await page.goto('/admin/');
+    await page.locator('.workspace-nav-link[data-workspace="transcripts"]').click();
+    await page.getByRole('button', { name: `Open Record ${request.slice(-6)}`, exact: true }).click();
+    await page.getByRole('button', { name: 'Review preparation', exact: true }).click();
+    await page.getByLabel('Transcript calculation profile', { exact: true }).selectOption(ids.calculation_profile);
+    const reviewed = page.getByRole('region', { name: 'Reviewed academic transcript', exact: true });
+    await expect(reviewed).toContainText('Fictional repeat policy');
+    await expect(reviewed).toContainText('Recorded earned credits');
+    await expect(reviewed).toContainText('Earned credit under this profile');
+    await expect(reviewed).toContainText('Repeat not selected');
+    await page.getByRole('radio', { name: 'Modern · A4', exact: true }).check();
+    await expect(page.getByLabel('Transcript calculation profile', { exact: true })).toHaveValue(ids.calculation_profile);
+    await page.setViewportSize({ width: 320, height: 900 });
+    const scan = await new AxeBuilder({ page }).include('#record-drawer')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(scan.violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByLabel('I reviewed the academic record and institutional release requirements', { exact: true }).check();
+    const prepareRequest = page.waitForRequest(request => request.method() === 'POST'
+        && new URL(request.url()).pathname === `${base}prepare/`);
+    await page.getByRole('button', { name: 'Prepare transcript', exact: true }).click();
+    const prepareCommand = JSON.parse(new URLSearchParams((await prepareRequest).postData()).get('_workspace_json'));
+    await expect(page.locator('#drawer-title')).toHaveText('Prepared transcript');
+    const current = await (await page.request.get(`${base}fulfillment/`, { headers: staff })).json();
+    const document = current.document.id;
+    const documentBase = `${base}documents/${document}/`;
+    const pdf = await (await post(page, `${documentBase}pdf/`, {}, staff)).body();
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    const html = await (await page.request.get(`${documentBase}view/`, { headers: staff })).body();
+    expect(html.toString()).toContain('Fictional repeat policy');
+    const policyBase = '/sis/transcript-calculations/';
+    const published = await (await page.request.get(policyBase, { headers: staff })).json();
+    const definition = published.definition.map(profile => ({ ...profile,
+        repeat_gpa: 'all_eligible', repeat_credit: 'all_eligible' }));
+    const publication = await post(page, `${policyBase}review/`, { version: published.version,
+        definition, reason: 'Fictional later transcript rules.' }, staff);
+    expect(publication.status()).toBe(200);
+    const approval = await publication.json();
+    expect((await post(page, `${policyBase}confirm/`, approval, staff)).status()).toBe(201);
+    const original = await (await page.request.get(documentBase, { headers: staff })).json();
+    expect(original.academic_changed).toBe(false);
+    expect(original.snapshot.totals.gpa_milli).toBe(4000);
+    expect(original.snapshot.calculation_review.earned_milli).toBe(3000);
+    expect(await (await post(page, `${documentBase}pdf/`, {}, staff)).body()).toEqual(pdf);
+    expect(await (await page.request.get(`${documentBase}view/`, { headers: staff })).body()).toEqual(html);
+    const retained = await post(page, `${base}prepare/`, prepareCommand, staff);
+    expect(retained.status()).toBe(201);
+    expect((await retained.json()).id).toBe(document);
+    const fresh = await post(page, `${base}review/`, { calculation_profile_id: ids.calculation_profile }, staff);
+    expect(fresh.status()).toBe(200);
+    const snapshot = (await fresh.json()).snapshot;
+    expect(snapshot.totals.gpa_milli).toBe(3500);
+    expect(snapshot.calculation_review.earned_milli).toBe(6000);
+    await page.getByRole('button', { name: 'Record delivery', exact: true }).click();
+    await page.getByLabel('Actual delivery time').fill('2026-08-10T17:00');
+    await page.getByLabel('Delivery evidence / institutional reference').fill('Fictional separately authorized pickup.');
+    await page.getByRole('button', { name: 'Review delivery', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm delivery', exact: true }).click();
+    await expect.poll(async () => (await (await page.request.get(`${base}fulfillment/`, { headers: staff })).json()).status)
+        .toBe('fulfilled');
+    expect(await facts(page)).toMatchObject({ enrollment_id: before.enrollment_id, credit_id: before.credit_id,
+        student_credits: 2, balance_minor: 20000, financial_digest: before.financial_digest });
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    await page.setExtraHTTPHeaders({});
+    await page.goto('/portal/student/transcripts/');
+    await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('fulfilled');
+    expect(errors).toEqual([]);
+});

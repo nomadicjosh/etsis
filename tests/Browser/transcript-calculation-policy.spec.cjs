@@ -91,7 +91,7 @@ test('publish explicit profiles with paged level choices, escaped text and narro
     await review(page);
     await expect(page.locator('#drawer-body script')).toHaveCount(0);
     await accessible(page);
-    await expect(page.locator('#drawer-body')).toContainText('Calculation profiles are setup only.');
+    await expect(page.locator('#drawer-body')).toContainText('New transcript reviews and printable unofficial copies');
     await page.screenshot({ path: '/tmp/etsis-transcript-policy-review-phone.png' });
     await page.getByRole('button', { name: 'Publish calculation policy', exact: true }).focus();
     await page.keyboard.press('Enter');

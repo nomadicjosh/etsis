@@ -11,18 +11,37 @@ window.createWorkspaceTranscripts = function (ui) {
     };
     const text = key => ui.standingLabels?.[key] || fallbackLabels[key];
     const gpaLabels = ui.gpaLabels;
+    const calculationLabels = ui.calculationLabels;
+    const calculatedQuantity = value => value === null ? calculationLabels.undetermined : units(value);
+    function calculationPanel(snapshot) {
+        const selection = snapshot.calculation_policy, profile = selection?.profile;
+        if (!profile) return null;
+        const l = calculationLabels;
+        return ui.node('div', {}, ui.node('p', {}, l.recorded_help), ui.recordSummary([
+            [l.applied, `${profile.code} · ${profile.label}`], [l.version, selection.version],
+            [l.credit, profile.repeat_credit === 'highest_earned' ? l.credit_highest : l.credit_all],
+            [l.gpa, ({ highest_grade: l.gpa_highest, latest_eligible: l.gpa_latest })[profile.repeat_gpa] || l.gpa_all],
+            [l.transfer, profile.transfer_gpa === 'exclude' ? l.transfer_exclude : l.transfer_include],
+            [l.order, profile.attempt_order === 'academic_period' ? l.order_period : l.order_completion],
+            [l.earned, calculatedQuantity(snapshot.calculation_review.earned_milli)],
+        ]), ...snapshot.calculation_review.issues.map(issue => ui.node('p', { class: 'alert alert-warning' },
+            `${l.issues}: ${l.reasons[issue.split(':')[1]] || l.undetermined}`)));
+    }
     const gpaPanel = snapshot => {
         const review = snapshot.gpa_review;
         if (!review) return null;
         return ui.node('section', { 'aria-label': gpaLabels.title, class: 'mt-3' },
-            ui.node('h4', {}, gpaLabels.title), ui.node('p', {}, gpaLabels.basis),
-            review.status === 'undetermined' ? ui.node('p', { class: 'alert alert-warning' }, gpaLabels.separate) : null,
+            ui.node('h4', {}, gpaLabels.title), snapshot.calculation_policy ? calculationPanel(snapshot)
+                : ui.node('p', {}, gpaLabels.basis),
+            review.status === 'undetermined' ? ui.node('p', { class: 'alert alert-warning' },
+                snapshot.calculation_policy ? calculationLabels.uncertain_gpa : gpaLabels.separate) : null,
             review.status === 'not_applicable' ? ui.node('p', {}, gpaLabels.none) : null,
             review.unknown_records > 0 ? ui.node('p', { class: 'alert alert-warning' }, gpaLabels.unknown) : null,
             (review.groups.length > 1 || (review.unknown_records > 0 && review.groups.length))
                 ? ui.table([gpaLabels.context_column, gpaLabels.credits, gpaLabels.gpa],
                     review.groups.map(group => [gpaLabels.context.replace('{number}', group.number),
-                        units(group.gpa_credits_milli), units(group.gpa_milli)]), gpaLabels.contexts) : null);
+                        group.gpa_credits_milli === null ? gpaLabels.undetermined : units(group.gpa_credits_milli),
+                        group.gpa_milli === null ? gpaLabels.undetermined : units(group.gpa_milli)]), gpaLabels.contexts) : null);
     };
     const {
         node,
@@ -353,8 +372,13 @@ window.createWorkspaceTranscripts = function (ui) {
                     units(row.completed_milli),
                     node('span', {}, row.grade_code || 'In progress',
                         snapshot.gpa_review?.status === 'undetermined' && row.counts_gpa && row.attempted_milli > 0
+                            && (!row.calculation_treatment || row.gpa_context || ['grading_policy_unknown', 'grade_unknown',
+                                'undetermined'].includes(row.calculation_treatment.gpa))
                             ? node('small', { class: 'd-block' }, row.gpa_context
-                                ? gpaLabels.context.replace('{number}', row.gpa_context) : gpaLabels.unknown_context) : null),
+                                ? gpaLabels.context.replace('{number}', row.gpa_context) : gpaLabels.unknown_context) : null,
+                        ...row.calculation_treatment ? ['credit', 'gpa'].map(component => node('small', { class: 'd-block' },
+                            `${calculationLabels[`${component}_treatment`]}: ${calculationLabels.reasons[row.calculation_treatment[component]]
+                                || calculationLabels.undetermined}`)) : []),
                     node(
                         "details",
                         {},
@@ -388,9 +412,10 @@ window.createWorkspaceTranscripts = function (ui) {
                     [ui.ceuLabels?.earned_total || 'Total earned CEUs', units(snapshot.totals.earned_ceu_milli)],
                 ]) : recordSummary([
                     ["Attempted credits", units(snapshot.totals.attempted_milli)],
-                    ["Earned credits", units(snapshot.totals.completed_milli)],
+                    [snapshot.calculation_policy ? calculationLabels.recorded_earned : "Earned credits",
+                        units(snapshot.totals.completed_milli)],
                     [
-                        "GPA",
+                        snapshot.calculation_policy ? calculationLabels.selected_gpa : "GPA",
                         snapshot.totals.gpa_milli === null
                             ? (snapshot.gpa_review?.status === 'undetermined' ? gpaLabels.undetermined
                                 : snapshot.gpa_review?.status === 'not_applicable' ? gpaLabels.not_applicable
@@ -486,16 +511,18 @@ window.createWorkspaceTranscripts = function (ui) {
             ),
         );
     }
-    async function review(id, layoutCode = null) {
+    async function review(id, layoutCode = null, calculationProfile = null) {
         const body = panel("Review transcript preparation", "ACADEMIC REVIEW → PREPARE PDF");
         const loading = node("p", { role: "status", class: "form-text" }, "Loading preparation review…");
         body.append(loading);
         const source = await context(body, id, null);
         if (source === null) return;
         const reviewed = await guarded(body, () => request(`/sis/transcript-requests/${id}/review/`, "POST",
-            layoutCode === null ? {} : { layout_code: layoutCode }));
+            { ...layoutCode === null ? {} : { layout_code: layoutCode },
+                ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile } }));
         if (!active(body)) return;
         if (reviewed?.request_id !== id || reviewed.student_id !== source.student_id) invalidContext(body);
+        if ((reviewed.snapshot.calculation_policy?.profile.id || null) !== calculationProfile) invalidContext(body);
         loading.remove();
         const consent = node("input", {
             type: "checkbox",
@@ -515,6 +542,7 @@ window.createWorkspaceTranscripts = function (ui) {
                     release_confirmation: checklist.confirmation(),
                     review_token: reviewed.review_token,
                     layout_code: reviewed.layout.code,
+                    ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile },
                 }));
                 if (!active(body)) return;
                 await document(id, saved.id);
@@ -537,17 +565,32 @@ window.createWorkspaceTranscripts = function (ui) {
             const choice = node("input", { type: "radio", class: "form-check-input m-0", name: "transcript-layout",
                 id: `transcript-layout-${layout.code}`, value: layout.code, checked: layout.code === reviewed.layout.code });
             choice.addEventListener("change", () => {
-                if (choice.checked && active(body)) task(() => review(id, layout.code), choice);
+                if (choice.checked && active(body)) task(() => review(id, layout.code,
+                    layout.purpose === 'continuing_education' ? null : calculationProfile), choice);
             });
             choices.append(node("div", { class: "col-sm-6" }, node("label", {
                 for: choice.id, class: `d-flex align-items-center gap-2 border rounded p-3 h-100 ${selected ? "border-primary bg-primary-subtle" : "bg-body"}`,
             }, choice, node("span", {}, layout.label))));
+        }
+        const profileChoices = node('div', { class: 'record-section' });
+        if (reviewed.calculation_profiles?.length) {
+            const select = node('select', { id: 'transcript-calculation-profile', class: 'form-select' },
+                node('option', { value: '' }, calculationLabels.posted),
+                ...reviewed.calculation_profiles.map(profile => node('option', { value: profile.id },
+                    `${profile.code} · ${profile.label}`)));
+            select.value = calculationProfile || '';
+            select.addEventListener('change', () => {
+                if (active(body)) task(() => review(id, reviewed.layout.code, select.value || null), select);
+            });
+            profileChoices.append(node('label', { for: select.id, class: 'form-label' }, calculationLabels.choose_profile),
+                select, node('p', { class: 'form-text' }, calculationLabels.selection_help));
         }
         const preview = node("section", { class: "record-section", "aria-label": "Document layout preview", hidden: true });
         const previewButton = button("Preview layout", async () => {
             const html = await guarded(body, () => requestHtml(`/sis/transcript-requests/${id}/preview/`, {
                 operation_id: reviewed.operation_id, revision: reviewed.revision,
                 review_token: reviewed.review_token, layout_code: reviewed.layout.code,
+                ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile },
             }));
             if (!active(body)) return;
             preview.hidden = false;
@@ -565,6 +608,7 @@ window.createWorkspaceTranscripts = function (ui) {
                 `Issuer: ${reviewed.snapshot.issuer.name || "Not configured"}. Intended delivery: ${reviewed.delivery}.`,
             ),
             layouts,
+            profileChoices,
             node("div", { class: "inline-actions" }, previewButton),
             preview,
             academic(reviewed.snapshot),

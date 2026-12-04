@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . "/CampusFixture.php";
+require_once __DIR__ . "/TranscriptCalculationFixture.php";
 
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\ValueObject\EntityId;
@@ -100,6 +101,12 @@ final class TranscriptFixture
             new \Domain\Transcript\Service\TranscriptGpaService(new \Domain\Gradebook\Service\RetainedGradingReader(
                 EventStoreFixture::history($f->connection->queryBuilder())
             )),
+            new \Domain\Transcript\Service\TranscriptCalculationSource(
+                new \Domain\Transcript\Service\TranscriptCalculationLedger(
+                    \EventStoreFixture::history($f->connection->queryBuilder())
+                )
+            ),
+            \Tests\Support\TranscriptCalculationFixture::service($f),
         );
     }
 }

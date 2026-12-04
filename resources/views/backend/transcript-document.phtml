@@ -242,9 +242,11 @@ use function Codefy\Framework\Helpers\trans_html;
             <dl>
                 <dt>Total attempted credits</dt>
                 <dd><?= $credits($document["totals"]["attempted_milli"]) ?></dd>
-                <dt>Total earned credits</dt>
+                <dt><?= \Codefy\Framework\Helpers\trans_html(isset($document['calculation_policy'])
+                    ? 'Recorded earned credits' : 'Total earned credits') ?></dt>
                 <dd><?= $credits($document["totals"]["completed_milli"]) ?></dd>
-                <dt>Cumulative GPA</dt>
+                <dt><?= \Codefy\Framework\Helpers\trans_html(isset($document['calculation_policy'])
+                    ? 'GPA under this profile' : 'Cumulative GPA') ?></dt>
                 <dd><?= $document["totals"]["gpa_milli"] === null
                     ? match ($document['gpa_review']['status'] ?? null) {
                         'undetermined' => \Codefy\Framework\Helpers\trans('Undetermined'),

@@ -59,6 +59,8 @@ final readonly class TranscriptFulfillmentService
         private \Domain\Graduation\Service\GraduationReader $graduation,
         private \Domain\ServiceFee\Service\FeeClearance $fees,
         private TranscriptGpaService $gpa,
+        private TranscriptCalculationSource $calculationSources,
+        private TranscriptCalculationService $calculations,
     ) {
     }
 
@@ -75,19 +77,38 @@ final readonly class TranscriptFulfillmentService
     }
 
     /** @return array<string, mixed> */
-    public function review(EntityId $request, ?string $layoutCode = null): array
-    {
+    public function review(
+        EntityId $request,
+        ?string $layoutCode = null,
+        ?EntityId $calculationProfile = null,
+    ): array {
         $actor = $this->authorize();
         $routing = $this->routing($request);
-        return $this->transactions->run(function () use ($request, $routing, $actor, $layoutCode): array {
+        return $this->transactions->run(function () use (
+            $request,
+            $routing,
+            $actor,
+            $layoutCode,
+            $calculationProfile
+        ): array {
             $this->lock($request, $routing);
             $this->authorize($actor);
-            $context = $this->context($request, $layoutCode);
+            $budget = new HistoryReadBudget();
+            $context = $this->context($request, $layoutCode, $calculationProfile, $budget);
+            $profiles = $this->calculationSources->choices($context['layout_scope'], $budget);
             $this->audit->record($actor, "transcript.preparation_reviewed", $request);
             $this->authorize($actor);
+            if (
+                $calculationProfile !== null && $context['snapshot']['calculation_policy'] !==
+                $this->calculationSources->select($calculationProfile, $context['layout_scope'], $budget)
+            ) {
+                throw new ConcurrentModificationException();
+            }
             $revision = $this->revision($context);
             $operation = EntityId::generate();
             return $context + [
+                'calculation_profiles' => array_map(static fn(array $profile): array =>
+                    array_intersect_key($profile, array_flip(['id', 'code', 'label'])), $profiles),
                 'layouts' => array_map(
                     static fn(TranscriptLayout $layout): array => $layout->describe(),
                     (new TranscriptPresentation($this->layouts))->choices($context['layout_scope'], true, true)
@@ -113,6 +134,7 @@ final readonly class TranscriptFulfillmentService
         string $revision,
         #[\SensitiveParameter] string $reviewToken,
         ?string $layoutCode = null,
+        ?EntityId $calculationProfile = null,
     ): string {
         $actor = $this->authorize();
         $routing = $this->routing($request);
@@ -122,6 +144,7 @@ final readonly class TranscriptFulfillmentService
             $revision,
             $reviewToken,
             $layoutCode,
+            $calculationProfile,
             $actor,
             $routing
         ): array {
@@ -136,7 +159,7 @@ final readonly class TranscriptFulfillmentService
                 $operation,
                 $revision
             );
-            $context = $this->context($request, $layoutCode);
+            $context = $this->context($request, $layoutCode, $calculationProfile);
             $this->check($this->revision($context), $revision);
             return $context;
         });
@@ -147,11 +170,12 @@ final readonly class TranscriptFulfillmentService
             $revision,
             $reviewToken,
             $layoutCode,
+            $calculationProfile,
             $actor,
             $routing
         ): void {
             $this->lock($request, $routing);
-            $this->check($this->revision($this->context($request, $layoutCode)), $revision);
+            $this->check($this->revision($this->context($request, $layoutCode, $calculationProfile)), $revision);
             $this->reviews->validate(
                 $reviewToken,
                 'transcript.review',
@@ -163,6 +187,9 @@ final readonly class TranscriptFulfillmentService
             );
             $this->audit->record($actor, 'transcript.preparation_previewed', $request);
             $this->authorize($actor);
+            if ($calculationProfile !== null) {
+                $this->check($this->revision($this->context($request, $layoutCode, $calculationProfile)), $revision);
+            }
             $this->reviews->validate(
                 $reviewToken,
                 'transcript.review',
@@ -185,6 +212,7 @@ final readonly class TranscriptFulfillmentService
         #[\SensitiveParameter] string $reviewToken,
         ?string $layoutCode = null,
         ?TranscriptReleaseConfirmation $release = null,
+        ?EntityId $calculationProfile = null,
     ): array {
         $actor = $this->authorize();
         if (!$releaseReviewed) {
@@ -197,7 +225,7 @@ final readonly class TranscriptFulfillmentService
         }
         $existing = $this->records->document($operation);
         if ($existing !== null) {
-            return $this->replay($existing, $request, $actor, $revision, $layoutCode, $release);
+            return $this->replay($existing, $request, $actor, $revision, $layoutCode, $release, $calculationProfile);
         }
         $this->reviews->validate(
             $reviewToken,
@@ -217,6 +245,7 @@ final readonly class TranscriptFulfillmentService
             $reviewToken,
             $operation,
             $layoutCode,
+            $calculationProfile,
             $release,
         ): array {
             $this->lock($request, $routing);
@@ -224,10 +253,18 @@ final readonly class TranscriptFulfillmentService
             $existing = $this->records->document($operation);
             if ($existing !== null) {
                 return [
-                    "existing" => $this->replay($existing, $request, $actor, $revision, $layoutCode, $release),
+                    "existing" => $this->replay(
+                        $existing,
+                        $request,
+                        $actor,
+                        $revision,
+                        $layoutCode,
+                        $release,
+                        $calculationProfile
+                    ),
                 ];
             }
-            $context = $this->context($request, $layoutCode);
+            $context = $this->context($request, $layoutCode, $calculationProfile);
             $this->check($this->revision($context), $revision);
             $this->policy($context)->confirm("preparation", $release);
             $this->reviews->validate(
@@ -306,15 +343,24 @@ final readonly class TranscriptFulfillmentService
             $routing,
             $reviewToken,
             $layoutCode,
+            $calculationProfile,
             $release,
         ): array {
             $this->lock($request, $routing);
             $this->authorize($actor);
             $existing = $this->records->document($operation);
             if ($existing !== null) {
-                return $this->replay($existing, $request, $actor, $revision, $layoutCode, $release);
+                return $this->replay(
+                    $existing,
+                    $request,
+                    $actor,
+                    $revision,
+                    $layoutCode,
+                    $release,
+                    $calculationProfile
+                );
             }
-            $current = $this->context($request, $layoutCode);
+            $current = $this->context($request, $layoutCode, $calculationProfile);
             $this->check($this->revision($current), $revision);
             $this->reviews->validate(
                 $reviewToken,
@@ -339,7 +385,7 @@ final readonly class TranscriptFulfillmentService
             $this->records->status($request, "ready", $version);
             $notification = $this->notifications->record($request, $operation, $operation, "ready");
             $this->audit->record($actor, "transcript.document_prepared", $operation);
-            $after = $this->context($request, $layoutCode);
+            $after = $this->context($request, $layoutCode, $calculationProfile);
             if (
                 $after["request_version"] !== $version + 1 ||
                 $this->records->request($request)["status"] !== "ready"
@@ -416,6 +462,7 @@ final readonly class TranscriptFulfillmentService
                             ? TranscriptStandingPresentation::fromArray(
                                 $payload['document']['standing']['presentation']
                             ) : null,
+                        retainedCalculation: $payload['document']['calculation_policy'] ?? null,
                     );
                 } catch (ValidationException $error) {
                     $verificationFailed = true;
@@ -679,6 +726,7 @@ final readonly class TranscriptFulfillmentService
             continuingEducation: ($retained['document']['purpose'] ?? 'academic') === 'continuing_education',
             standingPresentation: isset($retained['document']['standing']['presentation'])
                 ? TranscriptStandingPresentation::fromArray($retained['document']['standing']['presentation']) : null,
+            retainedCalculation: $retained['document']['calculation_policy'] ?? null,
         );
         $academic = $this->academicRevision($snapshot);
         if (
@@ -746,19 +794,36 @@ final readonly class TranscriptFulfillmentService
     public function unofficialChoices(EntityId $student, bool $ceu = false): array
     {
         $actor = $this->unofficialActor($student);
-        $snapshot = $this->snapshot($student, continuingEducation: $ceu, includeLevel: true);
+        $budget = new HistoryReadBudget();
+        $snapshot = $this->snapshot($student, continuingEducation: $ceu, includeLevel: true, budget: $budget);
         $presentations = new TranscriptPresentation($this->layouts);
         $items = $presentations->choices($snapshot, false);
         $default = $presentations->select($snapshot, false)->code;
+        $profiles = $this->calculationSources->choices($snapshot, $budget);
         $this->unofficialActor($student, $actor);
-        return ['default' => $default, 'items' => array_map(static fn (TranscriptLayout $l): array =>
-            ['code' => $l->code, 'label' => $l->label, 'paper' => $l->paper], $items)];
+        return [
+            'calculation_profiles' => array_map(static fn(array $profile): array =>
+                array_intersect_key($profile, array_flip(['id', 'code', 'label'])), $profiles),
+            'default' => $default,
+            'items' => array_map(static fn(TranscriptLayout $l): array =>
+                ['code' => $l->code, 'label' => $l->label, 'paper' => $l->paper], $items),
+        ];
     }
 
-    public function unofficial(EntityId $student, bool $ceu, ?string $code = null, bool $pdf = false): string
-    {
+    public function unofficial(
+        EntityId $student,
+        bool $ceu,
+        ?string $code = null,
+        bool $pdf = false,
+        ?EntityId $calculationProfile = null,
+    ): string {
         $actor = $this->unofficialActor($student);
-        $snapshot = $this->snapshot($student, continuingEducation: $ceu, includeLevel: true);
+        $snapshot = $this->snapshot(
+            $student,
+            continuingEducation: $ceu,
+            includeLevel: true,
+            calculationProfile: $calculationProfile
+        );
         $layout = (new TranscriptPresentation($this->layouts))->select($snapshot, false, $code);
         unset($snapshot['academic_level']);
         $document = $snapshot + ['copy' => 'unofficial', 'preview' => false,
@@ -771,7 +836,12 @@ final readonly class TranscriptFulfillmentService
         }
         $this->audit->record($actor, 'transcript.unofficial_viewed', $student);
         $this->unofficialActor($student, $actor);
-        $now = $this->snapshot($student, continuingEducation: $ceu, includeLevel: true);
+        $now = $this->snapshot(
+            $student,
+            continuingEducation: $ceu,
+            includeLevel: true,
+            calculationProfile: $calculationProfile
+        );
         $fresh = (new TranscriptPresentation($this->layouts))->select($now, false, $code);
         unset($now['academic_level']);
         if ($snapshot !== $now || $layout->describe() !== $fresh->describe()) {
@@ -782,8 +852,12 @@ final readonly class TranscriptFulfillmentService
     }
 
     /** @return array<string, mixed> */
-    private function context(EntityId $request, ?string $layoutCode = null): array
-    {
+    private function context(
+        EntityId $request,
+        ?string $layoutCode = null,
+        ?EntityId $calculationProfile = null,
+        ?HistoryReadBudget $budget = null,
+    ): array {
         $record = $this->records->request($request);
         $this->fees->verifyTranscript($record);
         if (!in_array($record["status"], ["pending", "ready"], true)) {
@@ -797,7 +871,9 @@ final readonly class TranscriptFulfillmentService
         $snapshot = $this->snapshot(
             new EntityId($record['student_id']),
             continuingEducation: $this->layouts->get($layoutCode)->purpose === 'continuing_education',
-            includeLevel: true
+            includeLevel: true,
+            calculationProfile: $calculationProfile,
+            budget: $budget
         );
         $scope = ['purpose' => $snapshot['purpose'] ?? 'academic', 'academic_level' => $snapshot['academic_level']];
         unset($snapshot['academic_level']);
@@ -825,6 +901,9 @@ final readonly class TranscriptFulfillmentService
         bool $continuingEducation = false,
         ?TranscriptStandingPresentation $standingPresentation = null,
         bool $includeLevel = false,
+        ?EntityId $calculationProfile = null,
+        ?array $retainedCalculation = null,
+        ?HistoryReadBudget $budget = null,
     ): array {
         if ($continuingEducation) {
             $includeStanding = false;
@@ -843,7 +922,7 @@ final readonly class TranscriptFulfillmentService
             ]);
         }
         try {
-            $budget = new HistoryReadBudget();
+            $budget ??= new HistoryReadBudget();
             $identity = $this->profiles->coreReference($person, $budget);
             $primary = $this->primaryPrograms->documentContext($s, $budget);
             $catalog = $this->students->primaryCatalog($student, new EntityId($primary["assignment_id"]));
@@ -893,7 +972,19 @@ final readonly class TranscriptFulfillmentService
             }
             $credentials = $continuingEducation ? [] : $this->graduation->credentials($student, $budget);
             $verified = $this->academicInputs->verify($student, $budget);
-            $gpa = $continuingEducation ? null : $this->gpa->summarize($verified->items, $budget);
+            $scope = ['purpose' => $continuingEducation ? 'continuing_education' : 'academic',
+                'academic_level' => $label['classifications']['academic_level'] ?? null];
+            $selection = $calculationProfile === null ? null
+            : $this->calculationSources->select($calculationProfile, $scope, $budget);
+            if ($retainedCalculation !== null) {
+                if ($continuingEducation || $selection !== null) {
+                    throw new CorruptHistoryException();
+                }
+                $selection = $this->calculationSources->retained($retainedCalculation, $budget);
+            }
+            $gpa = $continuingEducation ? null : ($selection === null
+                ? $this->gpa->summarize($verified->items, $budget)
+                : $this->calculations->calculate($verified, $selection['profile'], $budget));
             if ($includeStanding === null) {
                 $standingPolicy = $this->releasePolicies->current();
                 $includeStanding = $standingPolicy->includeStanding;
@@ -996,6 +1087,10 @@ final readonly class TranscriptFulfillmentService
                     : ($work["status"] === "V" ? "Voided" : $work["grade"]["code"] ?? null),
                 "counts_gpa" => $work["grade"]["counts_gpa"] ?? false,
                 ...$continuingEducation ? [] : ['gpa_context' => $gpa['contexts'][$work['id']] ?? null],
+                ...$selection === null ? [] : ['calculation_treatment' => array_intersect_key(
+                    $gpa['calculation']['records'][$work['id']] ?? [],
+                    array_flip(['credit', 'gpa', 'ordering_on'])
+                )],
                 "academic_on" => $work["academic_on"],
                 "completed_on" => $work["completed_on"],
                 "history_recorded" => $work["history_recorded"],
@@ -1068,6 +1163,11 @@ final readonly class TranscriptFulfillmentService
                 "gpa_milli" => $gpa['review']['value_milli'],
             ],
             ...$continuingEducation ? [] : ['gpa_review' => $gpa['review']],
+            ...$selection === null ? [] : ['calculation_policy' => $selection,
+                'calculation_review' => array_intersect_key(
+                    $gpa['calculation'],
+                    array_flip(['earned_milli', 'issues'])
+                )],
         ] + ($includeLevel ? ['academic_level' => $label['classifications']['academic_level'] ?? null] : [])
         + ($standing === null ? [] : ['standing' => $standing])
         + ($credentials === [] ? [] : ['credentials' => $credentials]);
@@ -1093,13 +1193,15 @@ final readonly class TranscriptFulfillmentService
         string $revision,
         ?string $layoutCode = null,
         ?TranscriptReleaseConfirmation $release = null,
+        ?EntityId $calculationProfile = null,
     ): array {
         $payload = $this->preparedPayload($row);
         if (
             $row["request_id"] !== $request->value ||
             $row["actor_id"] !== $actor->value ||
             $payload["revision"] !== $revision ||
-            ($layoutCode !== null && $payload['document']['presentation']['code'] !== $layoutCode)
+            ($layoutCode !== null && $payload['document']['presentation']['code'] !== $layoutCode) ||
+            ($payload['document']['calculation_policy']['profile']['id'] ?? null) !== $calculationProfile?->value
         ) {
             throw new ConcurrentModificationException(
                 "The preparation operation belongs to another request.",

@@ -1,0 +1,37 @@
+<?php
+
+$transcriptCalculationLabels ??= require __DIR__ . '/transcript-calculation-labels.php';
+$transcriptProfile = $document['calculation_policy']['profile'];
+?>
+<p><?= $escape($transcriptCalculationLabels['recorded_help']) ?></p>
+<dl>
+    <dt><?= $escape($transcriptCalculationLabels['applied']) ?></dt>
+    <dd><?= $escape($transcriptProfile['code'] . ' · ' . $transcriptProfile['label']) ?></dd>
+    <dt><?= $escape($transcriptCalculationLabels['version']) ?></dt>
+    <dd><?= (int) $document['calculation_policy']['version'] ?></dd>
+    <dt><?= $escape($transcriptCalculationLabels['credit']) ?></dt>
+    <dd><?= $escape($transcriptCalculationLabels[
+        $transcriptProfile['repeat_credit'] === 'highest_earned' ? 'credit_highest' : 'credit_all'
+    ]) ?></dd>
+    <dt><?= $escape($transcriptCalculationLabels['gpa']) ?></dt>
+    <dd><?= $escape($transcriptCalculationLabels[match ($transcriptProfile['repeat_gpa']) {
+        'highest_grade' => 'gpa_highest', 'latest_eligible' => 'gpa_latest', default => 'gpa_all',
+        }]) ?></dd>
+    <dt><?= $escape($transcriptCalculationLabels['transfer']) ?></dt>
+    <dd><?= $escape($transcriptCalculationLabels[
+        $transcriptProfile['transfer_gpa'] === 'exclude' ? 'transfer_exclude' : 'transfer_include'
+    ]) ?></dd>
+    <dt><?= $escape($transcriptCalculationLabels['order']) ?></dt>
+    <dd><?= $escape($transcriptCalculationLabels[
+        $transcriptProfile['attempt_order'] === 'academic_period' ? 'order_period' : 'order_completion'
+    ]) ?></dd>
+    <dt><?= $escape($transcriptCalculationLabels['earned']) ?></dt>
+    <dd><?= $document['calculation_review']['earned_milli'] === null
+        ? $escape($transcriptCalculationLabels['undetermined'])
+        : $credits($document['calculation_review']['earned_milli']) ?></dd>
+</dl>
+<?php foreach ($document['calculation_review']['issues'] as $transcriptCalculationIssue): ?>
+    <p><?= $escape($transcriptCalculationLabels['issues']) ?>:
+        <?= $escape($transcriptCalculationLabels['reasons'][explode(':', $transcriptCalculationIssue)[1]]
+            ?? $transcriptCalculationLabels['undetermined']) ?></p>
+<?php endforeach; ?>

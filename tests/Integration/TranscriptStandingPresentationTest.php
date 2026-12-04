@@ -246,8 +246,13 @@ final class TranscriptStandingPresentationTest extends TestCase
             $snapshot['issued_at'],
             $snapshot['preview'],
             $snapshot['presentation'],
+            $snapshot['gpa_review'],
             $snapshot['standing']['stream_version']
         );
+        foreach ($snapshot['credits'] as &$credit) {
+            unset($credit['gpa_context']);
+        }
+        unset($credit);
         $packet['academic_revision'] = hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR));
         $sql->update('sis_transcript_documents', ['encrypted_content' => $cipher->seal(json_encode(
             $packet,

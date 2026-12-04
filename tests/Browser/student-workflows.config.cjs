@@ -14,7 +14,8 @@ const quotedInterpreter = `'${interpreter.replaceAll("'", "'\\''")}'`;
 module.exports = defineConfig({
     testDir: '.',
     testMatch: ['student-workflows.spec.cjs', 'student-registration-journeys.spec.cjs',
-        'student-privacy-grade-journey.spec.cjs', 'student-authentication-journeys.spec.cjs'],
+        'student-privacy-grade-journey.spec.cjs', 'student-authentication-journeys.spec.cjs',
+        'student-transcript-calculation-journey.spec.cjs'],
     workers: 1,
     fullyParallel: false,
     retries: 0,

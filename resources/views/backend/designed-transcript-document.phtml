@@ -380,9 +380,11 @@ $ceu = $layout->purpose === "continuing_education";
             <dl>
                 <dt><?= trans_html("Total attempted credits") ?></dt>
                 <dd><?= $credits($document["totals"]["attempted_milli"]) ?></dd>
-                <dt><?= trans_html("Total earned credits") ?></dt>
+                <dt><?= trans_html(isset($document['calculation_policy'])
+                    ? 'Recorded earned credits' : 'Total earned credits') ?></dt>
                 <dd><?= $credits($document["totals"]["completed_milli"]) ?></dd>
-                <dt><?= trans_html("Cumulative GPA") ?></dt>
+                <dt><?= trans_html(isset($document['calculation_policy'])
+                    ? 'GPA under this profile' : 'Cumulative GPA') ?></dt>
                 <dd><?= $document["totals"]["gpa_milli"] === null
                     ? match ($document['gpa_review']['status'] ?? null) {
                         'undetermined' => trans('Undetermined'),
