@@ -16,12 +16,15 @@ window.createEnrollmentLoadReview = function (ui) {
         const root = node("section", { class: "surface border rounded p-3 my-3", "aria-label": "Enrollment load" });
         container.append(root);
         let serial = 0;
-        const alive = token => root.isConnected && token === serial;
+        const status = node('p', { role: 'status', 'aria-live': 'polite' });
+        const decisions = window.createPrivateDecisionControls({ node, task, root, status, onDenied: () => { serial++; } });
+        decisions.protect();
+        const alive = token => window.privateWorkflowActive(root) && token === serial;
         const button = (label, run) => node("button", { type: "button", class: "btn btn-outline-primary campus-button secondary",
-            onclick: event => task(run, event.currentTarget) }, label);
+            onclick: event => { if (!decisions.pending) task(run, event.currentTarget); } }, label);
         async function choose(search = "", after = null, stack = [], records = false) {
             const token = ++serial;
-            const data = await request(`${base}terms/`, "POST", { search, after, ...(records ? { for_records: true } : {}) });
+            const data = await decisions.guard(() => request(`${base}terms/`, "POST", { search, after, ...(records ? { for_records: true } : {}) }));
             if (!alive(token)) return;
             const id = `load-term-${++sequence}`;
             const input = node("input", { id, type: "search", maxlength: "80", class: "form-control", value: search });
@@ -36,7 +39,7 @@ window.createEnrollmentLoadReview = function (ui) {
         }
         async function review(term) {
             const token = ++serial;
-            const data = await request(`${base}review/`, "POST", { term_id: term.id });
+            const data = await decisions.guard(() => request(`${base}review/`, "POST", { term_id: term.id }));
             if (!alive(token)) return;
             const message = data.status === "limited" ? "This review needs a larger historical review by the registrar. No partial total is shown." :
                 data.status === "needs_review" ? "Some registration records could not be verified. Ask the registrar to review them before relying on a total." :
@@ -57,9 +60,9 @@ window.createEnrollmentLoadReview = function (ui) {
             if (canReadDeterminations) root.append(button("Recorded determinations for this term", () => history(term)));
             if (canDetermine && data.term_timing === 'current' && ['ready', 'not_registered'].includes(data.status)) determinationForm(term);
         }
-        async function history(term, after = null, stack = []) {
+        async function history(term, after = null, stack = [], observed = null) {
             const token = ++serial;
-            const data = await request(`${base}determinations/`, "POST", { term_id: term.id, after });
+            const data = observed || await decisions.guard(() => request(`${base}determinations/`, "POST", { term_id: term.id, after }));
             if (!alive(token)) return;
             root.replaceChildren(node("h2", { class: "h5" }, `Recorded enrollment load · ${term.code}`),
                 node("p", { class: "form-text campus-muted" }, "These are separate retained determinations. Later registration and policy changes do not replace them. They do not reconstruct an earlier census or determine financial-aid eligibility."));
@@ -111,7 +114,7 @@ window.createEnrollmentLoadReview = function (ui) {
                 chooser.replaceChildren(node('p', { role: 'status' }, policyLabels.loading), button(policyLabels.close, close));
                 let data;
                 try {
-                    data = await request(`${base}policy-choices/`, 'POST', { source, cursor });
+                    data = await decisions.guard(() => request(`${base}policy-choices/`, 'POST', { source, cursor }));
                 } catch (error) {
                     if (alive(rootToken) && pageToken === selectionPage) {
                         chooser.replaceChildren(node('p', { role: 'alert' }, policyLabels.failed),
@@ -162,7 +165,7 @@ window.createEnrollmentLoadReview = function (ui) {
             currentPolicy();
             form.addEventListener("submit", event => {
                 event.preventDefault();
-                if (controls.disabled || !chooser.hidden) return;
+                if (controls.disabled || !chooser.hidden || decisions.pending) return;
                 task(async () => {
                     if (!form.reportValidity()) return;
                     const token = ++serial;
@@ -171,31 +174,36 @@ window.createEnrollmentLoadReview = function (ui) {
                     controls.disabled = true;
                     let review;
                     try {
-                        review = await request(`${base}record-review/`, "POST", { term_id: term.id, reason: input.value, policy_selection: reviewedSelection });
+                        review = await decisions.guard(() => request(`${base}record-review/`, "POST", { term_id: term.id, reason: input.value, policy_selection: reviewedSelection }));
                     } finally {
                         controls.disabled = false;
                     }
                     if (!alive(token)) return;
                     form.hidden = true;
                     const result = review.result;
-                    const confirmation = node("div", { class: "mt-3", role: "region", "aria-label": "Confirm enrollment load determination" },
-                        node("h3", { class: "h6" }, "Review this retained determination"),
-                        node("p", {}, `${result.term.code} · ${result.as_of_date} · ${credits(result.credits_milli)} registered credits · ${result.classification?.label || 'Not registered'}`),
-                        node("p", {}, `Policy: ${result.policy.source === 'program' ? 'Program' : 'Institution'} · ${result.enrollment_count} active registrations`),
+                    const format = (key, values) => policyLabels[key].replace(/\{([a-z_]+)\}/g, (_, name) => String(values[name] ?? ''));
+                    const confirmation = node("div", { class: "mt-3", role: "region", "aria-label": policyLabels.record_region },
+                        node("h3", { class: "h6" }, policyLabels.record_heading),
+                        node("p", {}, format('record_summary', { term: result.term.code, date: result.as_of_date,
+                            credits: credits(result.credits_milli), classification: result.classification?.label || policyLabels.not_registered })),
+                        node("p", {}, format('record_source', { scope: result.policy.source === 'program' ? policyLabels.program : policyLabels.global, count: result.enrollment_count })),
                         policyBasis(result.policy),
-                        node("details", {}, node("summary", {}, "Reviewed policy and registrations"),
-                            node("ul", {}, ...result.policy.definition.bands.map(band => node("li", {}, `${band.label}: from ${credits(band.min_credits_milli)} credits`))),
-                            node("ul", {}, ...result.items.map(item => node("li", {}, `${item.course_code} · ${item.course_title} · ${credits(item.credits_milli)} credits`)))),
-                        node("p", { style: "white-space: pre-wrap" }, review.reason),
-                        button("Confirm load determination", async () => {
+                        node("details", {}, node("summary", {}, policyLabels.record_details),
+                            node("ul", {}, ...result.policy.definition.bands.map(band => node("li", {}, threshold(band)))),
+                            node("ul", {}, ...result.items.map(item => node("li", {}, format('record_item', { code: item.course_code, title: item.course_title, credits: credits(item.credits_milli) }))))),
+                        node("p", { class: 'text-break', style: "white-space: pre-wrap" }, review.reason));
+                    const revise = button(policyLabels.record_revise, () => { ++serial; confirmation.remove(); form.hidden = false; input.focus(); });
+                    confirmation.append(revise); root.append(confirmation);
+                    const confirm = decisions.mount(confirmation, { label: policyLabels.record_confirm,
+                        revise: [...root.querySelectorAll('button')], commit: async () => {
                             await request(`${base}record-confirm/`, "POST", { term_id: term.id, operation_id: review.operation_id,
                                 revision: review.revision, reason: review.reason, review_token: review.review_token,
                                 policy_selection: reviewedSelection });
-                            if (alive(token)) await history(term);
-                        }),
-                        button("Back to determination editing", () => { ++serial; confirmation.remove(); form.hidden = false; input.focus(); }));
-                    root.append(confirmation);
-                    confirmation.querySelector('button').focus();
+                            if (!alive(token)) return null;
+                            return request(`${base}determinations/`, 'POST', { term_id: term.id, after: null });
+                        }, saved: observed => { if (alive(token)) return history(term, null, [], observed); },
+                    });
+                    confirm.focus();
                 }, submit);
             });
             root.append(form);
@@ -217,79 +225,92 @@ window.createWorkspaceEnrollmentLoad = function (ui) {
     const showBands = definition => definition === null ? "No separate credit bands" : definition.bands.map((b, i, all) =>
         `${b.label}: ${b.min_credits_milli / 1000}${all[i + 1] ? ` to under ${all[i + 1].min_credits_milli / 1000}` : " or more"} credits`).join("; ");
     async function registeredCredits(container, student, item, back, preset = null) {
-        const panel = node("section", { "aria-label": "Registered-credit correction" });
-        container.replaceChildren(panel);
-        panel.append(node("p", { role: "status" }, "Loading registered-credit evidence…"), button("Back to enrollment load", back));
+        const labels = JSON.parse(document.getElementById('enrollment-load-labels').textContent);
+        const t = (key, values = {}) => labels[key].replace(/\{([a-z_]+)\}/g, (_, name) => String(values[name] ?? ''));
+        const panel = node('section', { 'aria-label': t('credit_region') }); container.replaceChildren(panel);
+        const status = node('p', { role: 'status', 'aria-live': 'polite' }); panel.append(status);
+        let correctionSequence = 0, draft = null;
+        const decisions = window.createPrivateDecisionControls({ node, task, root: panel, status,
+            onDenied: () => { correctionSequence++; draft = null; } });
+        decisions.protect();
+        const current = token => window.privateWorkflowActive(panel) && token === correctionSequence;
+        const action = (key, run, style = 'btn-outline-primary') => button(t(key), () => !decisions.pending && run(), style);
+        status.textContent = t('credit_loading'); panel.append(action('credit_back', back));
         const base = `/sis/students/${student}/sections/${item.section_id}/enrollments/${item.enrollment_id}/registered-credits/`;
-        const data = await request(base + "view/", "POST", {});
-        if (!panel.isConnected) return;
-        const quantity = value => value === null ? "Not recorded" : (value / 1000).toLocaleString(undefined, { maximumFractionDigits: 3 });
-        const warning = "Correct the registered quantity using institutional evidence. Awarded attempted/completed credits, grades, GPA and original charges stay separate. Arrange any required academic or financial correction through its own review. This is not variable-credit registration or a backdated census.";
-        let correctionSequence = 0;
-        const current = token => panel.isConnected && token === correctionSequence;
-        const draft = preset || { credits: data.current_registered_milli === null ? "" : String(data.current_registered_milli / 1000), reason: "", acknowledged: false };
+        const data = await decisions.guard(() => request(base + 'view/', 'POST', {}));
+        if (!window.privateWorkflowActive(panel)) return;
+        const quantity = value => value === null ? t('credit_unknown') : (value / 1000).toLocaleString(undefined, { maximumFractionDigits: 3 });
+        draft = preset || { credits: data.current_registered_milli === null ? '' : String(data.current_registered_milli / 1000), reason: '', acknowledged: false };
         function edit() {
-            if (!panel.isConnected) return;
+            if (!window.privateWorkflowActive(panel)) return;
             ++correctionSequence;
-            panel.replaceChildren(node("h3", { class: "h5" }, "Correct registered credits"),
-                node("p", {}, `${data.course_code} · ${data.course_title} · Registration term (current label) ${data.term_code}`),
-                node("p", {}, `Original registered credits: ${quantity(data.original_registered_milli)}. Current accepted registered credits: ${quantity(data.current_registered_milli)}.`),
-                node("p", {}, `Awarded attempted credits: ${quantity(data.awarded_attempted_milli)}; completed credits: ${quantity(data.awarded_completed_milli)}.`),
-                node("p", { class: "form-text" }, warning));
+            panel.replaceChildren(node('h3', { class: 'h5' }, t('credit_title')),
+                node('p', {}, t('credit_course', { code: data.course_code, title: data.course_title, term: data.term_code })),
+                node('p', {}, t('credit_quantities', { original: quantity(data.original_registered_milli), current: quantity(data.current_registered_milli) })),
+                node('p', {}, t('credit_awards', { attempted: quantity(data.awarded_attempted_milli), completed: quantity(data.awarded_completed_milli) })),
+                node('p', { class: 'form-text' }, t('credit_warning')));
             if (!data.can_correct) {
-                panel.append(node("p", { role: "status" }, "This attempt needs separate registrar resolution. Only verified active registrations without a pending grade correction can be changed here."),
-                    button("Registered-credit history", () => history()), button("Back to enrollment load", back));
-                return;
+                panel.append(node('p', { role: 'status' }, t('credit_blocked')), action('credit_history', () => history()), action('credit_back', back)); return;
             }
-            const amount = node("input", { id: "registered-credit-amount", type: "number", min: "0", max: "999.999", step: "0.001", required: true, class: "form-control", value: draft.credits });
-            const reason = node("textarea", { id: "registered-credit-reason", rows: "3", maxlength: "1000", required: true, class: "form-control" });
-            reason.value = draft.reason;
-            const acknowledged = node("input", { id: "registered-credit-evidence", type: "checkbox", required: true, class: "form-check-input" });
-            acknowledged.checked = draft.acknowledged;
-            amount.addEventListener("input", () => { draft.credits = amount.value; amount.setCustomValidity(""); });
-            reason.addEventListener("input", () => { draft.reason = reason.value; });
-            acknowledged.addEventListener("change", () => { draft.acknowledged = acknowledged.checked; });
-            const submit = node("button", { type: "submit", class: "btn btn-primary" }, "Review registered-credit correction");
-            const form = node("form", {}, field("Corrected registered credits", amount), field("Reason and institutional evidence", reason),
-                node("div", { class: "form-check mb-3" }, acknowledged, node("label", { for: acknowledged.id, class: "form-check-label" }, "I verified the institutional registration evidence and understand that awards and charges need separate review.")),
-                node("div", { class: "inline-actions" }, submit, button("Registered-credit history", () => history()), button("Reload registered-credit evidence", () => registeredCredits(container, student, item, back, draft)), button("Back to enrollment load", back)));
-            form.addEventListener("submit", event => { event.preventDefault(); task(async () => {
-                if (!form.reportValidity()) return;
-                if (!/^(?:0|[1-9]\d{0,2})(?:\.\d{1,3})?$/.test(draft.credits)) { amount.setCustomValidity("Use zero to 999.999 credits with at most three decimals."); amount.reportValidity(); return; }
-                const [whole, fraction = ""] = draft.credits.split(".");
-                const token = ++correctionSequence;
-                const stamp = JSON.stringify(draft);
-                const result = await request(base + "review/", "POST", { expected_version: data.expected_version, expected_position: data.expected_position,
-                    registered_milli: Number(whole) * 1000 + Number(fraction.padEnd(3, "0")), reason: draft.reason, acknowledged: draft.acknowledged });
+            const amount = node('input', { id: 'registered-credit-amount', type: 'number', min: '0', max: '999.999', step: '0.001', required: true, class: 'form-control', value: draft.credits });
+            const reason = node('textarea', { id: 'registered-credit-reason', rows: '3', maxlength: '1000', required: true, class: 'form-control' }); reason.value = draft.reason;
+            const acknowledged = node('input', { id: 'registered-credit-evidence', type: 'checkbox', required: true, class: 'form-check-input' }); acknowledged.checked = draft.acknowledged;
+            amount.addEventListener('input', () => { draft.credits = amount.value; amount.setCustomValidity(''); });
+            reason.addEventListener('input', () => { draft.reason = reason.value; });
+            acknowledged.addEventListener('change', () => { draft.acknowledged = acknowledged.checked; });
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, t('credit_review'));
+            const controls = node('fieldset', { class: 'border-0 p-0 m-0' }, node('legend', { class: 'visually-hidden' }, t('credit_region')),
+                field(t('credit_amount'), amount), field(t('credit_reason'), reason),
+                node('div', { class: 'form-check mb-3' }, acknowledged, node('label', { for: acknowledged.id, class: 'form-check-label' }, t('credit_acknowledge'))),
+                node('div', { class: 'inline-actions' }, submit, action('credit_history', () => history()),
+                    action('credit_reload', () => registeredCredits(container, student, item, back, draft)), action('credit_back', back)));
+            const form = node('form', {}, controls);
+            form.addEventListener('submit', event => { event.preventDefault(); task(async () => {
+                if (controls.disabled || decisions.pending || !form.reportValidity()) return;
+                if (!/^(?:0|[1-9]\d{0,2})(?:\.\d{1,3})?$/.test(draft.credits)) { amount.setCustomValidity(t('credit_invalid')); amount.reportValidity(); return; }
+                const [whole, fraction = ''] = draft.credits.split('.');
+                const token = ++correctionSequence, stamp = JSON.stringify(draft); controls.disabled = true;
+                let result;
+                try {
+                    result = await decisions.guard(() => request(base + 'review/', 'POST', { expected_version: data.expected_version, expected_position: data.expected_position,
+                        registered_milli: Number(whole) * 1000 + Number(fraction.padEnd(3, '0')), reason: draft.reason, acknowledged: draft.acknowledged }));
+                } finally { if (current(token)) controls.disabled = false; }
                 if (!current(token)) return;
-                if (JSON.stringify(draft) !== stamp) { edit(); panel.prepend(node("p", { role: "status" }, "Your draft changed while reviewing. Review it again.")); return; }
-                panel.replaceChildren(node("h3", { class: "h5" }, "Review registered-credit correction"),
-                    node("p", {}, `${data.course_code} · ${quantity(result.previous_registered_milli)} → ${quantity(result.registered_milli)} registered credits`),
-                    node("p", {}, result.reason), node("p", {}, warning), node("p", { class: "form-text" }, "This correction takes effect when confirmed. The review expires after twenty minutes. Earlier load determinations remain unchanged."),
-                    button("Confirm registered-credit correction", async () => {
-                        const confirmation = ++correctionSequence;
-                        await request(base + "confirm/", "POST", { operation_id: result.operation_id, expected_version: result.expected_version, expected_position: result.expected_position,
+                if (JSON.stringify(draft) !== stamp) { edit(); panel.prepend(node('p', { role: 'status' }, t('credit_changed'))); return; }
+                panel.replaceChildren(node('h3', { class: 'h5' }, t('credit_review')),
+                    node('p', {}, t('credit_comparison', { code: data.course_code, before: quantity(result.previous_registered_milli), after: quantity(result.registered_milli) })),
+                    node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, result.reason), node('p', {}, t('credit_warning')),
+                    node('p', { class: 'form-text' }, t('credit_effect')),
+                    action('credit_revise', edit), action('credit_reload', () => registeredCredits(container, student, item, back, draft)), action('credit_back', back));
+                const confirm = decisions.mount(panel, { label: t('credit_confirm'), revise: [...panel.querySelectorAll('button')],
+                    commit: async () => {
+                        await request(base + 'confirm/', 'POST', { operation_id: result.operation_id, expected_version: result.expected_version, expected_position: result.expected_position,
                             previous_registered_milli: result.previous_registered_milli, registered_milli: result.registered_milli,
                             reason: result.reason, acknowledged: result.acknowledged, review_token: result.review_token });
-                        if (!current(confirmation)) return;
-                        panel.replaceChildren(node("p", { role: "status" }, "Registered credits corrected. Earlier registration, award and charge facts remain retained."),
-                            button("Refresh enrollment load", back), button("Review current registered credits", () => registeredCredits(container, student, item, back)));
-                    }, "btn-primary"), button("Revise correction", edit),
-                    button("Reload registered-credit evidence", () => registeredCredits(container, student, item, back, draft)), button("Back to enrollment load", back));
+                        if (!current(token)) return null;
+                        return request(base + 'view/', 'POST', {});
+                    }, saved: () => {
+                        if (!current(token)) return;
+                        panel.replaceChildren(node('p', { role: 'status' }, t('credit_saved')), action('credit_refresh', back),
+                            action('credit_current', () => registeredCredits(container, student, item, back)));
+                    },
+                });
+                confirm.focus();
             }, submit); });
             panel.append(form);
         }
         async function history(cursor = null, previous = []) {
             const token = ++correctionSequence;
-            const page = await request(base + "history/", "POST", { cursor });
+            const page = await decisions.guard(() => request(base + 'history/', 'POST', { cursor }));
             if (!current(token)) return;
-            panel.replaceChildren(node("h3", { class: "h5" }, "Registered-credit history"), node("p", { class: "form-text" }, "Current corrections retain the original quantity. Staff reasons and raw history are excluded here."));
-            for (const entry of page.items) panel.append(node("article", { class: "surface border p-3 my-2" },
-                node("h4", { class: "h6" }, `${quantity(entry.previous_registered_milli)} → ${quantity(entry.registered_milli)} registered credits`), node("p", {}, `Recorded ${entry.recorded_at}`)));
-            if (!page.items.length) panel.append(node("p", { role: "status" }, "No registered-credit corrections on this history page."));
-            if (previous.length) panel.append(button("Previous credit history page", () => history(previous.at(-1), previous.slice(0, -1))));
-            if (page.next_cursor) panel.append(button("More credit history", () => history(page.next_cursor, [...previous, cursor])));
-            panel.append(button("Back to correction", edit), button("Back to enrollment load", back));
+            panel.replaceChildren(node('h3', { class: 'h5' }, t('credit_history')), node('p', { class: 'form-text' }, t('credit_history_help')));
+            for (const entry of page.items) panel.append(node('article', { class: 'surface border p-3 my-2' },
+                node('h4', { class: 'h6' }, t('credit_history_comparison', { before: quantity(entry.previous_registered_milli), after: quantity(entry.registered_milli) })),
+                node('p', {}, t('credit_recorded', { date: entry.recorded_at }))));
+            if (!page.items.length) panel.append(node('p', { role: 'status' }, t('credit_empty')));
+            if (previous.length) panel.append(action('credit_previous', () => history(previous.at(-1), previous.slice(0, -1))));
+            if (page.next_cursor) panel.append(action('credit_more', () => history(page.next_cursor, [...previous, cursor])));
+            panel.append(action('credit_back_correction', edit), action('credit_back', back));
         }
         edit();
     }

@@ -23,6 +23,14 @@ A fresh correction requires an active staff/self-registered attempt (`A` or `N`)
 
 The correction does not change the student's enrollment/status, seat, original registration time, academic pursuit, course/offering publication, awarded quantities, grade/GPA or original billing postings. Arrange any necessary academic or financial correction through its separately authorized review. Previously prepared/issued documents remain unchanged; a source-version change may require fresh transcript preparation even when displayed award quantities are identical.
 
+## Recover a registered-credit confirmation
+
+The editor locks quantity, reason and evidence acknowledgement while preparing the review. Revision keeps that draft. Confirmation retains the original reviewed instruction through saving and the current-evidence read. An uncertain result offers **Retry original request** with revision/reload/return controls locked; Escape and drawer close cannot abandon the pending confirmation. The retry uses the same operation and proof.
+
+A definite refusal disables the old confirmation and preserves the draft for revision or **Reload registered-credit evidence**. Reload explicitly to obtain current source versions before a new review; the editor never silently rebases the correction. Denied source/review/confirmation/current reads clear private details and controls. A late response cannot overwrite a replaced task. These paths reuse the same private-confirmation controls as [load determinations](enrollment-load.md#recover-a-load-determination) and [standing](academic-standing.md#recover-a-standing-confirmation).
+
+The [connected qualification](student-browser-qualification.md#registered-credits-load-and-standing-bundle) verifies that a registered-credit correction changes current load while original determinations, awarded credits, GPA, academic attempt identity and charge lineage retain their separate meanings. Earlier accepted correction receipts remain harmless after later load/standing work. This recovery adds no backdating, historical inference or financial correction.
+
 ## History and privacy
 
 **Registered-credit history** shows the prior/new accepted quantities with effective and recorded times. Pages scan at most twenty academic events and display the registered-credit corrections among them; a page can contain no corrections while still offering **More credit history**. Paging is frozen at the first page's committed head. **Back to correction** preserves the working draft. The ordinary academic history also labels these changes separately from awarded-credit corrections.

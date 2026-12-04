@@ -60,7 +60,8 @@ test('registered-credit review preserves drafts through history, revision and re
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole('button', { name: 'Review registered-credit correction', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm registered-credit correction', exact: true }).click();
-    await expect(page.getByText('Fictional registered-credit source conflict. Reload and review again.', { exact: true })).toBeVisible();
+    await expect(page.locator('#drawer-body')).toContainText('This review is no longer current');
+    await expect(page.getByRole('button', { name: 'Confirm registered-credit correction', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Reload registered-credit evidence', exact: true }).click();
     await expect(page.getByLabel('Corrected registered credits', { exact: true })).toHaveValue('4.5');
     await page.getByRole('button', { name: 'Review registered-credit correction', exact: true }).click();
@@ -86,37 +87,39 @@ test('student-read permission does not expose registered-credit correction contr
     expect(f.errors).toEqual([]);
 });
 
-test('editing while registered credits are being reviewed keeps the later draft and requires a fresh review', async ({ page }) => {
+test('registered-credit review locks input until the reviewed facts arrive and revision retains the draft', async ({ page }) => {
     const f = await fixture(page); await enter(page);
     let release, started;
     const waiting = new Promise(resolve => { release = resolve; }), pending = new Promise(resolve => { started = resolve; });
     await page.route(`**${f.base}review/`, async route => { started(); await waiting; await route.fallback(); });
     await page.getByRole('button', { name: 'Review registered-credit correction', exact: true }).click(); await pending;
-    await page.getByLabel('Reason and institutional evidence', { exact: true }).fill('My later fictional evidence.');
+    await expect(page.getByLabel('Reason and institutional evidence', { exact: true })).toBeDisabled();
+    await expect(page.getByLabel('Corrected registered credits', { exact: true })).toBeDisabled();
     const received = page.waitForResponse(response => new URL(response.url()).pathname === f.base + 'review/');
     release(); await received;
-    await expect(page.getByText('Your draft changed while reviewing. Review it again.', { exact: true })).toBeVisible();
-    await expect(page.getByLabel('Reason and institutional evidence', { exact: true })).toHaveValue('My later fictional evidence.');
-    await expect(page.getByRole('button', { name: 'Confirm registered-credit correction', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Confirm registered-credit correction', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Revise correction', exact: true }).click();
+    await expect(page.getByLabel('Reason and institutional evidence', { exact: true })).toHaveValue('Fictional documented registration evidence.');
     expect(f.calls.some(c => c.path === f.base + 'confirm/')).toBe(false);
     expect(f.errors).toEqual([]);
 });
 
-test('a late registered-credit confirmation cannot overwrite a revised draft', async ({ page }) => {
+test('a late registered-credit confirmation cannot replace a newer task', async ({ page }) => {
     const f = await fixture(page); await enter(page);
     await page.getByRole('button', { name: 'Review registered-credit correction', exact: true }).click();
     let release, started;
     const waiting = new Promise(resolve => { release = resolve; }), pending = new Promise(resolve => { started = resolve; });
     await page.route(`**${f.base}confirm/`, async route => { started(); await waiting; await route.fallback(); });
     await page.getByRole('button', { name: 'Confirm registered-credit correction', exact: true }).click(); await pending;
-    await page.getByRole('button', { name: 'Revise correction', exact: true }).click();
-    await page.getByLabel('Corrected registered credits', { exact: true }).fill('4.75');
+    await expect(page.getByRole('button', { name: 'Revise correction', exact: true })).toBeDisabled();
+    await page.locator('#drawer-body').evaluate(body => {
+        const replacement = document.createElement('p'); replacement.id = 'newer-academic-task';
+        replacement.textContent = 'Fictional newer task retained.'; body.replaceChildren(replacement);
+    });
     const received = page.waitForResponse(response => new URL(response.url()).pathname === f.base + 'confirm/');
     release(); await received;
-    await expect(page.getByLabel('Corrected registered credits', { exact: true })).toHaveValue('4.75');
+    await expect(page.locator('#newer-academic-task')).toHaveText('Fictional newer task retained.');
     await expect(page.getByRole('button', { name: 'Refresh enrollment load', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Reload registered-credit evidence', exact: true }).click();
-    await expect(page.locator('#drawer-body')).toContainText('Current accepted registered credits: 4.5');
-    await expect(page.getByLabel('Corrected registered credits', { exact: true })).toHaveValue('4.75');
+    expect(f.calls.filter(call => call.path === f.base + 'view/')).toHaveLength(1);
     expect(f.errors).toEqual([]);
 });

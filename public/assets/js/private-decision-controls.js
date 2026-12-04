@@ -1,5 +1,5 @@
-/* Admission confirmations retain one proof until acceptance is known and current private reads finish. */
-window.createAdmissionDecisionControls = function (options) {
+/* Private confirmations retain one proof until acceptance is known and current reads finish. */
+window.createPrivateDecisionControls = function (options) {
     'use strict';
     const { node, task, root, status, onDenied = () => {} } = options;
     const labels = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
@@ -17,6 +17,14 @@ window.createAdmissionDecisionControls = function (options) {
         labels,
         get pending() { return pending; },
         guard: run => decisions.guard(root, run),
+        protect(leave = () => !pending) {
+            const drawer = root.closest?.('.offcanvas');
+            const leaving = event => {
+                if (!root.isConnected) { drawer?.removeEventListener('hide.bs.offcanvas', leaving); return; }
+                if (!leave()) event.preventDefault();
+            };
+            drawer?.addEventListener('hide.bs.offcanvas', leaving);
+        },
         mount(preview, options) {
             return decisions.mount(preview, { ...options,
                 commit: async () => {

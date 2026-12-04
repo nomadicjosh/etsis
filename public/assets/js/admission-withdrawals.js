@@ -11,7 +11,7 @@
             const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', class: 'form-text' }), body = node('div');
             content.append(status, body); (toggleTarget || container).append(toggle); container.append(content);
             let expanded = false, busy = false, dirty = false, generation = 0, page = null;
-            const decisions = window.createAdmissionDecisionControls({ node, task, root: body, status,
+            const decisions = window.createPrivateDecisionControls({ node, task, root: body, status,
                 onDenied: () => { generation++; busy = false; dirty = false; toggle.disabled = false; } });
             const alive = ticket => ticket === generation && window.privateWorkflowActive(container);
             const leave = () => !busy && !decisions.pending && (!dirty || window.confirm('Leave the unfinished withdrawal form?'));

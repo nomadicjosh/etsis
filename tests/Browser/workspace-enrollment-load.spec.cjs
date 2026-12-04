@@ -115,13 +115,10 @@ test('load bands review, preserve a draft, publish and review selected student r
     await page.getByRole('button', { name: 'Review load determination', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm load determination', exact: true }).click();
     await expect.poll(() => typeof releaseConfirm).toBe('function');
-    await page.getByRole('button', { name: 'Back to determination editing', exact: true }).click();
-    await page.getByLabel('Reason for recording load', { exact: true }).fill('Fictional draft after pending confirmation.');
+    await expect(page.getByRole('button', { name: 'Back to determination editing', exact: true })).toBeDisabled();
     const lateResponse = page.waitForResponse(response => response.url().includes('/load/record-confirm/'));
     releaseConfirm();
     await lateResponse;
-    await expect(page.getByLabel('Reason for recording load', { exact: true })).toHaveValue('Fictional draft after pending confirmation.');
-    await page.getByRole('button', { name: 'Recorded determinations for this term', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Recorded enrollment load · 26/FA', exact: true })).toBeVisible();
     await expect(page.locator('#drawer-body')).toContainText('2026-11-21 · 6.25 credits · Full time');
     await page.getByText('Recorded policy and basis', { exact: true }).click();

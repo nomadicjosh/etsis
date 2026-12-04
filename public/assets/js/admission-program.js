@@ -9,7 +9,7 @@
             const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', class: 'form-text' });
             const content = node('div'); container.append(status, content);
             let busy = false, dirty = false, generation = 0, selected = null, reasonText = '', record = null;
-            const decisions = window.createAdmissionDecisionControls({ node, task, root: content, status,
+            const decisions = window.createPrivateDecisionControls({ node, task, root: content, status,
                 onDenied: () => { generation++; selected = null; reasonText = ''; record = null; dirty = false; busy = false; } });
             const alive = ticket => ticket === generation && window.privateWorkflowActive(container) && content.isConnected;
             const button = (key, run, style = 'btn-outline-secondary') => {

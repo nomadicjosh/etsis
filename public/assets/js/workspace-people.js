@@ -636,7 +636,7 @@ window.createWorkspacePeople = function (ui) {
         const body = openDrawer(title, 'ADMISSIONS REVIEW');
         body.append(button('Back to application', () => application(row)), node('p', {}, description));
         const status = node('p', { role: 'status' }); body.append(status);
-        const decisions = window.createAdmissionDecisionControls({ node, task, root: body, status });
+        const decisions = window.createPrivateDecisionControls({ node, task, root: body, status });
         const fields = [['reason', 'Reason for this change', 'textarea']];
         const form = await buildForm(fields, preset, { layout: 'decision_reason' });
         if (!window.privateWorkflowActive(body)) return;
@@ -655,7 +655,7 @@ window.createWorkspacePeople = function (ui) {
                 const heading = node('h3', { tabindex: '-1' }, `${preview.person.given_name} ${preview.person.family_name}`);
                 const revise = button('Revise change', () => reviewState(row, withdraw, data));
                 const confirmationStatus = node('p', { role: 'status' }); confirmation.append(confirmationStatus);
-                const confirmationActions = window.createAdmissionDecisionControls({ node, task, root: confirmation, status: confirmationStatus });
+                const confirmationActions = window.createPrivateDecisionControls({ node, task, root: confirmation, status: confirmationStatus });
                 confirmation.append(revise, heading,
                     node('p', {}, `Institutional ID: ${preview.person.institutional_id}`),
                     node('p', {}, `${preview.source.program_code} · ${preview.source.program_title} · ${preview.source.entry_term_code}`),

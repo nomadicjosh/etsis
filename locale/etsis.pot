@@ -21656,3 +21656,183 @@ msgstr ""
 #: resources/views/backend/workspace/admission-decision-labels.php:34
 msgid "Confirm correction"
 msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:40
+msgid "Confirm enrollment load determination"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:41
+msgid "Review this retained determination"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:42
+msgid "{term} · {date} · {credits} registered credits · {classification}"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:43
+msgid "Policy: {scope} · {count} active registrations"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:44
+msgid "Reviewed policy and registrations"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:45
+msgid "{code} · {title} · {credits} credits"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:46
+msgid "Not registered"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:47
+msgid "Back to determination editing"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:48
+msgid "Confirm load determination"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:49
+msgid "Registered-credit correction"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:50
+msgid "Loading registered-credit evidence…"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:51
+msgid "Back to enrollment load"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:53
+msgid "Correct registered credits"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:55
+msgid "Original registered credits: {original}. Current accepted registered credits: {current}."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:58
+msgid "Awarded attempted credits: {attempted}; completed credits: {completed}."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:59
+msgid "Correct the registered quantity using institutional evidence. Awarded attempted/completed credits, grades, GPA and original charges stay separate. Arrange any required academic or financial correction through its own review. This is not variable-credit registration or a backdated census."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:64
+msgid "This attempt needs separate registrar resolution. Only verified active registrations without a pending grade correction can be changed here."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:68
+msgid "Registered-credit history"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:69
+msgid "Review registered-credit correction"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:70
+msgid "Corrected registered credits"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:71
+msgid "Reason and institutional evidence"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:72
+msgid "I verified the institutional registration evidence and understand that awards and charges need separate review."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:76
+msgid "Reload registered-credit evidence"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:77
+msgid "Use zero to 999.999 credits with at most three decimals."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:78
+msgid "Your draft changed while reviewing. Review it again."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:79
+msgid "{code} · {before} → {after} registered credits"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:80
+msgid "{before} → {after} registered credits"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:81
+msgid "This correction takes effect when confirmed. The review expires after twenty minutes. Earlier load determinations remain unchanged."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:85
+msgid "Confirm registered-credit correction"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:86
+msgid "Revise correction"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:87
+msgid "Registered credits corrected. Earlier registration, award and charge facts remain retained."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:90
+msgid "Refresh enrollment load"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:91
+msgid "Review current registered credits"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:92
+msgid "Current corrections retain the original quantity. Staff reasons and raw history are excluded here."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:95
+msgid "Recorded {date}"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:96
+msgid "No registered-credit corrections on this history page."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:97
+msgid "Previous credit history page"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:98
+msgid "More credit history"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:99
+msgid "Back to correction"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-proposal-labels.php:162
+msgid "Review academic standing"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-proposal-labels.php:163
+msgid "CONFIRM"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-proposal-labels.php:167
+msgid "Confirm changes"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-proposal-labels.php:168
+msgid "Historical correction: institutional evidence confirmed. The pursuit remains closed and earlier decisions stay retained."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-proposal-labels.php:172
+msgid "Students and current assigned advisors see the accepted label and dates. Staff reasons and policy references remain private."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php:54
+msgid "{code} · {title} · Registration term (current label) {term}"
+msgstr ""

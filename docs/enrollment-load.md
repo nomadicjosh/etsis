@@ -57,6 +57,14 @@ Students and assigned advisors use the same read-only history panel beside degre
 
 New records show whether the policy was current at determination or explicitly selected, with the publication number and date. Earlier records retain their original bands and policy reference; when selection basis/date were not separately recorded, the panel says so rather than inferring them. Students and advisors can read this explanation but cannot choose publications or record determinations. The chooser exposes no publication reasons or actors and does not require access to the separate audit timeline.
 
+## Recover a load determination
+
+Confirmation keeps the original reviewed term, reason, policy choice and proof while saving and fetching retained history. If either response is uncertain, use **Retry original request**. Editing, policy/term navigation and native drawer close stay locked until that original confirmation is resolved. The accepted server receipt prevents a second determination from being created by a retry.
+
+A definite refusal disables the obsolete confirmation and permits **Back to determination editing** with the reason and policy choice retained. Obtain a fresh review before confirming changed evidence. Denied reads or writes clear private load details and controls; closed or replaced tasks ignore late results. Drafts and proofs stay in memory. The shared private-confirmation controls also serve [registered-credit corrections](registered-credit-corrections.md#recover-a-registered-credit-confirmation) and [standing decisions](academic-standing.md#recover-a-standing-confirmation).
+
+The [connected load/standing qualification](student-browser-qualification.md#registered-credits-load-and-standing-bundle) exercises registration, grading, original determinations, explicit quantity corrections, later determinations and standing. An earlier determination retains its original total and classification after a later correction; it is never silently recalculated or designated an official census.
+
 ## Check a retained determination
 
 In **Recorded determinations**, choose a term and use **Check retained load history** on the particular determination. This staff-only support action requires `sis:history:verify`, `sis:audit:read`, `sis:student:read` and `sis:load:determine`. It opens the shared history-check drawer; **Back to record** restores the original term, ten-record page and newer/older navigation. The selected reference is available only in staff history responses. Student/advisor history continues to withhold internal determination/source/policy-version identities and private reasons.

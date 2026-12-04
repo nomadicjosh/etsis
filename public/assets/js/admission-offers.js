@@ -13,7 +13,7 @@
                 'aria-expanded': 'false', 'aria-controls': id, ...(label ? { 'aria-label': `Admission offer for ${label}` } : {}) }, 'Admission offer');
             (toggleTarget || container).append(toggle); container.append(content);
             let expanded = false, busy = false, dirty = false, generation = 0, policyPanel = null;
-            const decisions = window.createAdmissionDecisionControls({ node, task, root: body, status,
+            const decisions = window.createPrivateDecisionControls({ node, task, root: body, status,
                 onDenied: () => { generation++; busy = false; dirty = false; policyPanel = null; toggle.disabled = false; } });
             const alive = ticket => ticket === generation && window.privateWorkflowActive(container);
             const leave = () => !busy && !decisions.pending && (!dirty || window.confirm('Leave the unfinished admission offer form?')) && (policyPanel?.beforeLeave() ?? true);

@@ -89,17 +89,25 @@ try {
             ($_GET['academic'] ?? '') === '1' || ($_GET['graduation'] ?? '') === '1'
             || ($_GET['progress_registration'] ?? '') === '1'
             || ($_GET['transfer'] ?? '') === '1'
+            || ($_GET['standing'] ?? '') === '1'
         ) {
             require_once $root . '/tests/Support/ReusableGroupFixture.php';
             require_once $root . '/tests/Support/ProgramPublicationFixture.php';
             require_once $root . '/tests/Support/StudentJourneyAcademicSetup.php';
             $academic = Tests\Support\StudentJourneyAcademicSetup::create($sis);
         }
+        if (($_GET['standing'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentLoadStandingJourneySetup.php';
+            Tests\Support\StudentLoadStandingJourneySetup::references($sis);
+        }
         $authentication = ($_GET['authentication'] ?? '') === '1';
         if ($authentication) {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentAuthenticationJourneySetup.php';
             $person = Tests\Support\StudentAuthenticationJourneySetup::create($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['standing'] ?? '') === '1') {
+            $person = Tests\Support\StudentLoadStandingJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['admission_evidence'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentAdmissionEvidenceJourneySetup.php';
@@ -199,6 +207,10 @@ try {
         if (($_GET['admission_evidence'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentAdmissionEvidenceJourneySetup::create($sis) + $academic;
+        }
+        if (($_GET['standing'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentLoadStandingJourneySetup::create($sis) + $academic;
         }
         if (($_GET['admission_return'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -320,6 +332,19 @@ try {
     $httpSis->clock->time = new DateTimeImmutable($state['now']);
     $httpSis->term = new EntityId($state['term']);
     $httpSis->access->staff = $staffRequest;
+    if ($path === '/fixture/standing-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $name = ($_GET['credits'] ?? '') === '1' ? 'sis:registration:credits:amend' : 'sis:load:determine';
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     if ($path === '/fixture/admission-evidence-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $name = ($_GET['manage'] ?? '') === '1' ? 'sis:admissions:manage' : 'sis:admissions:correct';
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];

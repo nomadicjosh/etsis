@@ -11,7 +11,7 @@ module.exports = async page => {
             saved_refresh: 'The confirmation was saved. Reopen the application to refresh its status.' });
         document.body.append(script);
     });
-    for (const file of ['private-workflow-actions.js', 'academic-decision-controls.js', 'admission-decision-controls.js']) {
+    for (const file of ['private-workflow-actions.js', 'academic-decision-controls.js', 'private-decision-controls.js']) {
         await page.addScriptTag({ path: path.resolve('public/assets/js', file) });
     }
 };

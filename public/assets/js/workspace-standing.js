@@ -55,11 +55,13 @@ window.createWorkspaceStanding = function (ui) {
         body.append(form);
     }
 
-    async function open(student, pursuit, back) {
+    async function open(student, pursuit, back, observed = null) {
         const loading = openDrawer("Academic standing", "STUDENT PROGRAM");
         const base = `/sis/students/${student}/programs/${pursuit}/standing/`;
-        const saved = await request(base);
-        if (!loading.isConnected) return;
+        const loadingStatus = node('p', { role: 'status' }); loading.append(loadingStatus);
+        const loadingActions = window.createPrivateDecisionControls({ node, task, root: loading, status: loadingStatus });
+        const saved = observed || await loadingActions.guard(() => request(base));
+        if (!window.privateWorkflowActive(loading)) return;
         let rows = saved.rows.map(row => ({ ...row })), reason = "", historicalEvidence = false;
         let proposal = null, proposalInfo = null, proposalTerm = null, proposalLoad = null, proposalDraft = null, notice = '', revoked = false;
         const denySources = () => {
@@ -68,7 +70,7 @@ window.createWorkspaceStanding = function (ui) {
         async function guardedRequest(body, url, data) {
             try { return await request(url, 'POST', data); }
             catch (error) {
-                if (body.isConnected && [401, 403].includes(error.status)) { denySources(); render(); }
+                if (window.privateWorkflowActive(body) && [401, 403, 404].includes(error.status)) { denySources(); render(); }
                 throw error;
             }
         }
@@ -80,10 +82,10 @@ window.createWorkspaceStanding = function (ui) {
             try { result = await request(base + 'propose/', 'POST', { term_id: proposalTerm?.id || null,
                 ...(proposalLoad ? { load_id: proposalLoad.id } : {}) }); }
             catch (error) {
-                if (previous?.isConnected && [401, 403].includes(error.status)) { denySources(); render(); }
+                if (previous && window.privateWorkflowActive(previous) && [401, 403, 404].includes(error.status)) { denySources(); render(); }
                 throw error;
             }
-            if (!previous?.isConnected) return;
+            if (!previous || !window.privateWorkflowActive(previous)) return;
             if (source !== JSON.stringify([proposalTerm?.id, proposalLoad?.id])) return;
             const old = proposal ? rows.find(row => row.id === proposal.period_id) : proposalDraft;
             if (proposal) rows = rows.filter(row => row.id !== proposal.period_id);
@@ -189,7 +191,7 @@ window.createWorkspaceStanding = function (ui) {
                 if (!form.reportValidity()) return;
                 const draft = JSON.stringify([facts(rows), reason, historicalEvidence, proposal]);
                 const result = await guardedRequest(body, base + "review/", { rows: facts(rows), revision: saved.revision, reason, historical_evidence: historicalEvidence, proposal });
-                if (!body.isConnected) return;
+                if (!window.privateWorkflowActive(body)) return;
                 if (draft !== JSON.stringify([facts(rows), reason, historicalEvidence, proposal])) {
                     body.prepend(node("p", { class: "alert alert-info", role: "status" }, "Your draft changed. Review the current draft again.")); return;
                 }
@@ -204,16 +206,25 @@ window.createWorkspaceStanding = function (ui) {
         const list = values => values.length ? node("ul", {}, ...values.map(row => node("li", { class: "text-break" },
             describe(row), row.policy_reference ? ` · ${row.policy_reference}` : ""))) : node("p", {}, "No recorded standing periods.");
         function confirm(data) {
-            const body = openDrawer("Review academic standing", "CONFIRM");
+            const body = openDrawer(proposals.t('review_standing'), proposals.t('confirm_context'));
+            const status = node('p', { role: 'status', 'aria-live': 'polite' }); body.append(status);
+            const decisions = window.createPrivateDecisionControls({ node, task, root: body, status, onDenied: denySources });
+            decisions.protect();
             if (data.proposal && proposalInfo) body.append(proposals.summary(proposalInfo));
-            body.append(node("h3", { class: "h5" }, "Before"), list(data.before), node("h3", { class: "h5" }, "After"), list(data.after),
+            body.append(node("h3", { class: "h5" }, proposals.t('before')), list(data.before), node("h3", { class: "h5" }, proposals.t('after')), list(data.after),
                 node("p", { class: "text-break" }, data.reason),
-                data.historical_evidence ? node("p", { class: "alert alert-info" }, "Historical correction: institutional evidence confirmed. The pursuit remains closed and earlier decisions stay retained.") : null, node("p", { class: "form-text" }, "Students and current assigned advisors see the accepted label and dates. Staff reasons and policy references remain private."),
-                node("div", { class: "inline-actions" }, button("Confirm changes", async () => {
-                    await guardedRequest(body, base + "commit/", { rows: data.rows, revision: data.revision, reason: data.reason,
+                data.historical_evidence ? node("p", { class: "alert alert-info" }, proposals.t('historical_confirmation')) : null,
+                node("p", { class: "form-text" }, proposals.t('confirmation_privacy')));
+            const revise = button(proposals.t('keep_editing'), () => !decisions.pending && render(), 'btn-link'); body.append(revise);
+            const confirmation = decisions.mount(body, { label: proposals.t('confirm_changes'), revise: [revise],
+                commit: async () => {
+                    await request(base + "commit/", 'POST', { rows: data.rows, revision: data.revision, reason: data.reason,
                         operation_id: data.operation_id, review_token: data.review_token, historical_evidence: data.historical_evidence === true, proposal: data.proposal || null });
-                    if (body.isConnected) await open(student, pursuit, back);
-                }, "btn-primary"), button("Keep editing", render, "btn-link")));
+                    if (!window.privateWorkflowActive(body)) return null;
+                    return request(base);
+                }, saved: current => { if (window.privateWorkflowActive(body)) return open(student, pursuit, back, current); },
+            });
+            confirmation.focus();
         }
         async function history(cursor = null, stack = []) {
             const body = openDrawer("Standing history", "RETAINED DECISIONS");

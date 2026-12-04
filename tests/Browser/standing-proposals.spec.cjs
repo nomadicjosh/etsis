@@ -177,7 +177,7 @@ test('a rejected standing review retains its proposal and can explicitly switch 
     await expect(page.getByLabel('Reason for change', { exact: true })).toHaveValue('Fictional source review.');
     await expect(page.getByRole('heading', { name: 'Current institutional GPA proposal', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Use manual review instead', exact: true }).click();
-    await expect(page.locator('#drawer-body').getByRole('status')).toContainText('manual standing review');
+    await expect(page.locator('#drawer-body').getByRole('status').filter({ hasText: 'manual standing review' })).toBeVisible();
     state.failed = false;
     await page.getByRole('button', { name: 'Review changes', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm changes', exact: true }).click();

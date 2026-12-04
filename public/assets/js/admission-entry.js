@@ -81,7 +81,7 @@
             const text = key => labels[key] || defaults[key];
             const format = (key, values) => text(key).replace(/\{([a-z_]+)\}/g, (_, name) => String(values[name] ?? ''));
             let busy = true, searching = false, dirty = false, generation = 0;
-            const decisions = window.createAdmissionDecisionControls({ node, task, root: body, status,
+            const decisions = window.createPrivateDecisionControls({ node, task, root: body, status,
                 onDenied: () => { generation++; busy = false; searching = false; dirty = false; } });
             function failed(error, fallback) {
                 if ([401, 403].includes(error.status)) {

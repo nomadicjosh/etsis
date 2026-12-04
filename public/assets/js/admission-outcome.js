@@ -24,7 +24,7 @@ window.createAdmissionOutcome = function (ui) {
             text(correction ? 'correction_context' : 'decision_context'));
         const content = node('div'), status = node('p', { role: 'status', 'aria-live': 'polite' });
         let form = null, evidence = null, busy = true;
-        const decisions = window.createAdmissionDecisionControls({ node, task, root: content, status,
+        const decisions = window.createPrivateDecisionControls({ node, task, root: content, status,
             onDenied: () => { form = null; evidence = null; busy = false; } });
         const leave = () => !busy && (evidence?.beforeLeave() ?? true)
             && (!form || (!form.elements.reason.value.trim() && !evidence.hasSelection())
@@ -70,7 +70,7 @@ window.createAdmissionOutcome = function (ui) {
             text(correction ? 'correction_reviewed' : 'decision_reviewed'));
         const content = node('div'), status = node('p', { role: 'status', 'aria-live': 'polite' });
         let denied = false;
-        const decisions = window.createAdmissionDecisionControls({ node, task, root: content, status,
+        const decisions = window.createPrivateDecisionControls({ node, task, root: content, status,
             onDenied: () => { denied = true; data = null; } });
         const leave = () => !decisions.pending && (denied || window.confirm(text('leave')));
         body.append(button(text('back'), () => leave() && onReturn()), content);

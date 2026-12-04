@@ -159,4 +159,18 @@ return [
     'more_terms' => trans_html('More posting terms'),
     'previous_terms' => trans_html('Previous posting terms'),
     'back_standing' => trans_html('Back to academic standing'),
+    'review_standing' => trans_html('Review academic standing'),
+    'confirm_context' => trans_html('CONFIRM'),
+    'before' => trans_html('Before'),
+    'after' => trans_html('After'),
+    'keep_editing' => trans_html('Keep editing'),
+    'confirm_changes' => trans_html('Confirm changes'),
+    'historical_confirmation' => trans_html(
+        'Historical correction: institutional evidence confirmed. The pursuit remains closed '
+        . 'and earlier decisions stay retained.'
+    ),
+    'confirmation_privacy' => trans_html(
+        'Students and current assigned advisors see the accepted label and dates. '
+        . 'Staff reasons and policy references remain private.'
+    ),
 ];

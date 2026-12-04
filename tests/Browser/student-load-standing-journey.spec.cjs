@@ -1,0 +1,161 @@
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const { recordAction } = require('./support/workspace-actions.cjs');
+const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const staff = { 'X-Fictional-Staff': '1' };
+async function json(page, path, data, headers = staff, status = 200) {
+    const response = data === undefined ? await page.request.get(path, { headers: { Accept: 'application/json', ...headers } })
+        : await post(page, path, data, headers);
+    expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
+}
+const preserved = value => ({ enrollment: value.enrollment_id, credit: value.credit_id, status: value.enrollment_status,
+    balance: value.balance_minor, financial: value.financial_digest, persons: value.persons, students: value.students });
+async function officeView(page, action) {
+    await page.setExtraHTTPHeaders(staff); await page.goto('/admin/workspace/students/');
+    await page.locator('#directory-search').fill('Fictional'); await page.locator('#directory-search').press('Enter');
+    await page.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await recordAction(page, action);
+}
+async function setup(page) {
+    const ids = await start(page, '?standing=1'); await page.goto('/portal/student/');
+    const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await office.goto('/admin/workspace/students/');
+    const pursuit = (await json(office, `/sis/students/${ids.student}/programs/`, {})).items[0].id;
+    const base = `/sis/students/${ids.student}/programs/${pursuit}`;
+    const requirements = await json(office, base + '/degree-requirements/review/', { template_id: ids.degree,
+        requirements_version_id: ids.requirements_version, pursuit_started_on: '2027-08-20', reason: 'Fictional retained requirements assignment.' });
+    await json(office, base + '/degree-requirements/assign/', { review_token: requirements.review_token });
+    await register(page); const registered = await facts(page);
+    expect(registered).toMatchObject({ persons: 2, students: 1, credits: 1, balance_minor: 10000 });
+    const state = { ids, office, pursuit, base, registered };
+    await grade(state, 'A', 0); return state;
+}
+async function grade(state, code, version) {
+    const { ids, office, registered } = state, base = `/sis/sections/${ids.section}`;
+    const choices = await json(office, `${base}/students/${ids.student}/grade-choices/`, {});
+    const review = await json(office, base + '/final-grades/review/', { student_id: ids.student,
+        enrollment_id: registered.enrollment_id, grade_id: choices.items.find(item => item.code === code).id,
+        version, initial_only: version === 0, reason: 'Fictional separately verified marking.' });
+    await json(office, base + '/final-grades/commit/', { student_id: ids.student, review_token: review.review_token });
+}
+async function loadReview(office) {
+    await officeView(office, 'Enrollment load');
+    await office.getByRole('button', { name: 'Review enrollment load', exact: true }).click();
+    await office.getByRole('button', { name: /^27\/FA ·/ }).click();
+}
+async function loadProof(office) {
+    await office.getByLabel('Reason for recording load', { exact: true }).fill('Fictional dated load evidence for a separate standing decision.');
+    await office.getByRole('button', { name: 'Review load determination', exact: true }).click();
+}
+async function interrupted(office, path, label, revise) {
+    let original, attempts = 0;
+    await office.route(path, async route => {
+        const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++attempts === 1) {
+            original = data; const response = await route.fetch(); expect(response.status()).toBe(200); return route.abort('failed');
+        }
+        expect(data).toEqual(original); await route.continue();
+    });
+    await office.getByRole('button', { name: label, exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true });
+    await expect(retry).toBeEnabled(); await expect(office.getByRole('button', { name: revise, exact: true })).toBeDisabled();
+    await retry.click(); await expect(retry).toHaveCount(0); expect(attempts).toBe(2); await office.unroute(path); return original;
+}
+async function standingReview(office, record) {
+    await officeView(office, 'Academic standing');
+    await office.getByLabel('Reason for change', { exact: true }).fill('Fictional independently reviewed GPA and selected retained load.');
+    await office.getByRole('button', { name: 'Choose recorded load determination', exact: true }).click();
+    await office.locator('#drawer-body section').filter({ hasText: '27/FA' })
+        .filter({ has: office.getByRole('button', { name: 'Use this posting term', exact: true }) }).last()
+        .getByRole('button', { name: 'Use this posting term', exact: true }).click();
+    const card = office.locator('#drawer-body section').filter({ has: office.getByRole('button', { name: 'Use this determination', exact: true }) }).filter({ hasText: record }).last();
+    await card.getByRole('button', { name: 'Use this determination', exact: true }).click();
+    await expect(office.getByLabel('Reason for change', { exact: true })).toHaveValue('Fictional independently reviewed GPA and selected retained load.');
+    await office.getByRole('button', { name: 'Propose from current GPA', exact: true }).click();
+    await office.getByRole('button', { name: 'Review changes', exact: true }).click();
+}
+async function notice(page) {
+    await page.goto('/portal/student/progress/');
+    await page.locator('#campus-notifications-open').click();
+    await page.getByRole('button', { name: 'View academic standing', exact: true }).click();
+    const dialog = page.locator('.workspace-notification-dialog');
+    await expect(dialog).toContainText('Fictional good standing');
+    expect(await dialog.innerText()).not.toContain('Fictional independently reviewed GPA');
+}
+async function correctionReview(office, code) {
+    await loadReview(office); await office.getByRole('button', { name: `Registered credits · ${code}`, exact: true }).click();
+    await office.getByLabel('Corrected registered credits', { exact: true }).fill('1.5');
+    await office.getByLabel('Reason and institutional evidence', { exact: true }).fill('Fictional verified registered quantity; award and charge reviewed separately.');
+    await office.getByLabel('I verified the institutional registration evidence and understand that awards and charges need separate review.', { exact: true }).check();
+    await office.getByRole('button', { name: 'Review registered-credit correction', exact: true }).click();
+}
+
+test('recorded load and GPA standing survive registered-credit correction while owner history retains separate earlier evidence', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, base, ids } = state, before = await facts(page);
+    await loadReview(office); await expect(office.locator('#drawer-body')).toContainText('3 registered credits · Fictional full time');
+    await loadProof(office);
+    const first = await interrupted(office, '**/load/record-confirm/', 'Confirm load determination', 'Back to determination editing');
+    const loads = await json(office, base + '/load/determinations/', { term_id: ids.term });
+    expect(loads.items).toHaveLength(1); const originalLoad = loads.items[0];
+    await standingReview(office, originalLoad.id);
+    await office.setViewportSize({ width: 320, height: 1000 });
+    expect((await new AxeBuilder({ page: office }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    const standing = await interrupted(office, '**/standing/commit/', 'Confirm changes', 'Keep editing');
+    await notice(page); const afterStanding = await facts(page); expect(preserved(afterStanding)).toEqual(preserved(before));
+    await correctionReview(office, ids.course_code);
+    const credits = await interrupted(office, '**/registered-credits/confirm/', 'Confirm registered-credit correction', 'Revise correction');
+    await office.getByRole('button', { name: 'Refresh enrollment load', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('1.5 registered credits · Fictional part time');
+    const afterCredits = await facts(page); expect(preserved(afterCredits)).toEqual(preserved(before));
+    const progress = await json(office, base + '/standing/propose/', { load_id: originalLoad.id });
+    expect(progress).toMatchObject({ gpa_milli: 4000, gpa_credits_milli: 3000 });
+    await loadProof(office); const later = await interrupted(office, '**/load/record-confirm/', 'Confirm load determination', 'Back to determination editing');
+    const records = await json(office, base + '/load/determinations/', { term_id: ids.term });
+    expect(records.items).toHaveLength(2); expect(records.items.find(item => item.id === originalLoad.id)).toEqual(originalLoad);
+    expect(records.items[0]).toMatchObject({ credits_milli: 1500, classification: { code: 'PART' } });
+    const ownerLoads = await json(page, `/portal/api/students/${ids.student}/programs/${state.pursuit}/load/determinations/`, { term_id: ids.term }, {});
+    expect(ownerLoads.items).toHaveLength(2);
+    expect(ownerLoads.items.find(item => item.credits_milli === 3000)).toMatchObject({ classification: { code: 'FULL' } });
+    expect(ownerLoads.items.every(item => item.id === undefined)).toBe(true);
+    expect(JSON.stringify(ownerLoads)).not.toMatch(/Fictional dated load evidence|enrollment_id|review_token/);
+    const history = await json(office, base + '/standing/history/', {});
+    expect(history.items[0].proposal.load).toMatchObject({ record_id: originalLoad.id, credits_milli: 3000, classification: { code: 'FULL' } });
+    const current = await facts(page);
+    await json(office, base + '/load/record-confirm/', first); await json(office, base + '/load/record-confirm/', later);
+    await json(office, base + '/standing/commit/', standing);
+    await json(office, `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${current.enrollment_id}/registered-credits/confirm/`, credits);
+    expect(await facts(page)).toEqual(current);
+});
+
+test('stale GPA and revoked load authority refuse standing confirmation while fresh reviewed standing preserves later facts', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, base, ids } = state;
+    await loadReview(office); await loadProof(office);
+    await interrupted(office, '**/load/record-confirm/', 'Confirm load determination', 'Back to determination editing');
+    const load = (await json(office, base + '/load/determinations/', { term_id: ids.term })).items[0];
+    await standingReview(office, load.id); await grade(state, 'B', 1); const graded = await facts(page);
+    await office.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('This review is no longer current');
+    await expect(office.getByRole('button', { name: 'Confirm changes', exact: true })).toBeDisabled();
+    expect(await facts(page)).toEqual(graded);
+    await office.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect(office.getByLabel('Reason for change', { exact: true })).toHaveValue('Fictional independently reviewed GPA and selected retained load.');
+    await standingReview(office, load.id);
+    await page.request.post('/fixture/standing-authority/');
+    await office.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    expect(await office.locator('#drawer-body').innerText()).not.toContain('Fictional independently reviewed GPA'); expect(await facts(page)).toEqual(graded);
+    await page.request.post('/fixture/standing-authority/?restore=1');
+    await standingReview(office, load.id);
+    const accepted = await interrupted(office, '**/standing/commit/', 'Confirm changes', 'Keep editing');
+    const after = await facts(page); expect(preserved(after)).toEqual(preserved(graded));
+    const history = await json(office, base + '/standing/history/', {});
+    expect(history.items[0].proposal).toMatchObject({ gpa_milli: 3000, load: { record_id: load.id } });
+    const owner = await json(page, `/portal/api/students/${ids.student}/programs/${state.pursuit}/standing/`, {}, {});
+    expect(JSON.stringify(owner)).not.toMatch(/Fictional independently reviewed GPA|record_id|quality_points|policy_reference/);
+    await json(office, base + '/standing/commit/', accepted); expect(await facts(page)).toEqual(after);
+    expect((await post(office, base + '/standing/commit/', accepted, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, `/portal/api/students/${ids.student}/programs/${state.pursuit}/standing/`, {}, { 'X-Fictional-Outsider': '1' })).status()).toBe(403);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});

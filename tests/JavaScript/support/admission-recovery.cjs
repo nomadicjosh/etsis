@@ -9,7 +9,7 @@ module.exports = window => {
         return true;
     };
     const context = vm.createContext({ window, document: { getElementById: () => ({ textContent: JSON.stringify(labels) }) } });
-    for (const file of ['academic-decision-controls.js', 'admission-decision-controls.js']) {
+    for (const file of ['academic-decision-controls.js', 'private-decision-controls.js']) {
         vm.runInContext(fs.readFileSync(`public/assets/js/${file}`, 'utf8'), context, { timeout: 500 });
     }
 };
