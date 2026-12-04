@@ -22,7 +22,7 @@ use SisFixture;
 /** Fictional published reference setup only; student transitions run through the browser and actual HTTP commands. */
 final class StudentJourneyAcademicSetup
 {
-    public static function create(SisFixture $sis): array
+    public static function create(SisFixture $sis, bool $exceptionRequirements = false): array
     {
         $sis->clock->time = new DateTimeImmutable('2027-08-10T10:00:00-07:00');
         $sis->gradeScale([
@@ -43,11 +43,12 @@ final class StudentJourneyAcademicSetup
         $sis->windowPolicies()->publish($sis->term, $review['review_token']);
         $group = CourseGroupDefinitionV2::blank('Fictional introductory requirement')->definition;
         $course = $catalog->groupDefinition['courses'][0];
-        $group['courses'] = [$course];
+        $group['courses'] = $exceptionRequirements
+        ? array_slice($catalog->groupDefinition['courses'], 0, 2) : [$course];
         $group['min_credits_milli'] = 3000;
         $group['rules'] = [[
-            'id' => EntityId::generate()->value, 'mode' => 'all', 'minimum_courses' => 1,
-            'course_ids' => [$course['course_id']],
+            'id' => EntityId::generate()->value, 'mode' => 'all', 'minimum_courses' => count($group['courses']),
+            'course_ids' => array_column($group['courses'], 'course_id'),
         ]];
         $saved = $catalog->groups->view($catalog->group);
         $catalog->groups->save($catalog->group, $saved['revision'], new CourseGroupDefinitionV2($group));
@@ -55,7 +56,7 @@ final class StudentJourneyAcademicSetup
         $catalog->definition['groups'] = [[
             'group_id' => $catalog->group->value, 'version_id' => $groupVersion->value,
         ]];
-        $catalog->definition['min_credits_milli'] = 3000;
+        $catalog->definition['min_credits_milli'] = $exceptionRequirements ? 6000 : 3000;
         $catalog->definition['min_resident_milli'] = 3000;
         $program = new ProgramPublicationFixture($sis);
         $componentPolicy = new SpecializationPolicyService(
@@ -106,6 +107,7 @@ final class StudentJourneyAcademicSetup
         $offerings->select($section->id, $selection['review_token']);
         $sis->fees()->savePolicy('transcript', 0, 2500, 'USD', true);
         return [
+            'required_course' => $exceptionRequirements ? $group['courses'][1]['course_id'] : null,
             'section' => $section->id->value,
             'degree' => $catalog->degree->value,
             'requirements_version' => $requirements,

@@ -513,8 +513,9 @@ test("recorded progress keeps a revised reason and retries the same uncertain co
     await expect(page.getByLabel('Reason for recording this review',{exact:true})).toHaveValue('Fictional advising follow-up.');
     await page.getByRole('button',{name:'Review progress to record',exact:true}).click();
     await page.getByRole('button',{name:'Confirm recorded progress',exact:true}).click();
-    await expect(page.getByRole('status').filter({hasText:'Fictional connection interruption'})).toBeVisible();
-    await page.getByRole('button',{name:'Confirm recorded progress',exact:true}).click();
+    await expect(page.getByRole('alert').filter({hasText:'The result is uncertain'})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Revise recorded review',exact:true})).toBeDisabled();
+    await page.getByRole('button',{name:'Retry original request',exact:true}).click();
     await expect(page.getByRole('status').filter({hasText:'Progress review recorded.'})).toBeVisible();
     const commits=records.calls.filter(c=>c.path.endsWith('/confirm/'));
     expect(commits).toHaveLength(2);expect(commits[1].data).toEqual(commits[0].data);

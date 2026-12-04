@@ -5,6 +5,19 @@ window.createWorkspaceDegreeAudit = function (ui) {
     const workActive = body => dialog?.open === true && body.isConnected && body.closest('dialog') === dialog;
     const decisions = window.createAcademicDecisionControls({ node, task, active: workActive,
         labels: ui.academicWorkLabels });
+    const exceptionLabels = ui.exceptionLabels;
+    let exceptionDecision = null;
+    const decisionPending = () => exceptionDecision?.controls.pending && workActive(exceptionDecision.root);
+    function exceptionControls(root, purge = () => {}) {
+        return window.createPrivateDecisionControls({ node, task, root,
+            status: node("p", { role: "status", tabindex: "-1", "aria-live": "polite" }),
+            onDenied: () => {
+                purge();
+                const alert = dialog?.querySelector('[role="alert"]');
+                if (alert && !root.contains(alert)) { alert.textContent = ""; alert.hidden = true; }
+            },
+        });
+    }
     let dialog = null,
         opener = null,
         lastTrigger = null,
@@ -49,18 +62,22 @@ window.createWorkspaceDegreeAudit = function (ui) {
             },
             label,
         );
-    function close() {
+    function close(force = false) {
+        if (force !== true && decisionPending()) return;
         taskNavigation?.dispose();
         taskNavigation = null;
         dialog?.close();
         dialog?.remove();
         dialog = null;
+        exceptionDecision = null;
         [opener, ...document.querySelectorAll("#directory-results button, #directory-tabs a, #directory-tabs button")]
             .find((el) => el?.isConnected && !el.disabled && el.getClientRects().length)
             ?.focus({ preventScroll: true });
     }
     let taskNavigation = null;
     function screen(title, eyebrow = "ACADEMIC REQUIREMENTS") {
+        if (decisionPending()) throw new Error(exceptionDecision.controls.labels.uncertain);
+        exceptionDecision = null;
         taskNavigation?.dispose();
         opener = dialog ? opener : lastTrigger || document.activeElement;
         dialog?.close();
@@ -101,7 +118,10 @@ window.createWorkspaceDegreeAudit = function (ui) {
         dialog.showModal();
         return body;
     }
-    window.addEventListener("pagehide", close);
+    window.addEventListener("pagehide", () => close(true));
+    window.addEventListener("beforeunload", event => {
+        if (decisionPending()) { event.preventDefault(); event.returnValue = ""; }
+    });
     const text = (value) => (value == null ? "" : String(value / 1000));
     function milli(value, nullable = false) {
         if (nullable && value === "") return null;
@@ -2939,7 +2959,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
         const canCheck = ['sis:history:verify', 'sis:audit:read', 'sis:student:read', 'sis:degree-audit:record']
             .every(permission => ui.can?.(permission));
         const records = window.createRecordedDegreeProgress({
-            node, request, labels: ui.historyCheckLabels,
+            node, request, labels: ui.historyCheckLabels, decisionLabels: exceptionLabels,
+            onDecision: (root, controls) => { exceptionDecision = { root, controls }; },
             checkHistory: canCheck ? id => {
                 close();
                 return ui.historyChecks().open('progress', id, () => recordedProgress(base, back, id));
@@ -5170,13 +5191,13 @@ window.createWorkspaceDegreeAudit = function (ui) {
         }
         show(withApprovals);
     }
-    async function studentExceptions(studentId, assignmentId, back, componentBase = null, routing = false) {
+    async function studentExceptions(studentId, assignmentId, back, componentBase = null, routing = false, observed = null) {
         const pendingView = screen(routing ? "Course routing" : "Student exceptions", "ONE STUDENT · ONE PROGRAM PURSUIT");
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
         const base = componentBase || `/sis/students/${studentId}/programs/${assignmentId}/degree-adjustments/`,
-            data = await request(routing ? `${base}routing/` : base);
-        const restore = () => studentExceptions(studentId, assignmentId, back, componentBase, routing);
-        if (!pendingView.isConnected) return;
+            data = observed ?? await exceptionControls(pendingView).guard(() => request(routing ? `${base}routing/` : base));
+        const restore = current => studentExceptions(studentId, assignmentId, back, componentBase, routing, current);
+        if (!workActive(pendingView)) return;
         const body = screen(routing ? "Course routing" : "Student exceptions", "ONE STUDENT · ONE PROGRAM PURSUIT");
         if (data.component)
             body.append(node("h2", { class: "h4" }, `Specialization ${data.component.code} · ${data.component.title}`));
@@ -5322,11 +5343,36 @@ window.createWorkspaceDegreeAudit = function (ui) {
             supportingWork = null,
             workSerial = 0,
             replacementSerial = 0,
-            ruleSelectionSerial = 0;
-        const restore = () => {
+            ruleSelectionSerial = 0,
+            editRevision = 0,
+            denied = false;
+        const live = element => !denied && workActive(element);
+        const purge = () => {
+            denied = true; editRevision++; workSerial++; replacementSerial++; ruleSelectionSerial++;
+            selected = null; replacement = null; supportingWork = null; placementGroup = null;
+            value = ""; reason = "";
+        };
+        const post = (path, payload = {}) => exceptionControls(body, purge).guard(() => request(path, "POST", payload));
+        const watch = () => {
+            for (const event of ["input", "change", "click"]) body.addEventListener(event, () => { editRevision++; }, true);
+        };
+        watch();
+        const restore = current => {
+            data = current;
+            if (selected && kind !== "rule_placement") {
+                const choices = kind === "component_route" ? data.routing_components
+                    : kind === "minimum" ? data.targets : kind === "placement" ? data.placement_courses || data.courses : data.courses;
+                selected = choices.find(item => kind === "minimum"
+                    ? item.group_id === selected.group_id && item.minimum === selected.minimum
+                    : kind === "component_route" ? item.version_id === selected.version_id : item.course_id === selected.course_id
+                        && (kind !== "placement" || item.substitution_adjustment_id === selected.substitution_adjustment_id)) || null;
+            }
+            if (placementGroup && !selected?.placement_groups?.some(item => item.id === placementGroup)) placementGroup = null;
             const old = body;
             body = screen("Review a student exception", "REGISTRAR APPROVAL");
             body.append(...old.childNodes);
+            watch(); render();
+            if (selected) selectTarget(selected, true);
         };
         body.append(
             node(
@@ -5379,7 +5425,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 const course = selected.course_id,
                     serial = ++workSerial,
                     result = await post(`${base}placement-work/`, { course_id: course });
-                if (serial !== workSerial || selected?.course_id !== course || !workPanel.isConnected) return;
+                if (serial !== workSerial || selected?.course_id !== course || !live(workPanel)) return;
                 showWork(result.items);
             }),
             button("Use any eligible coursework", () => resetWork()),
@@ -5594,7 +5640,9 @@ window.createWorkspaceDegreeAudit = function (ui) {
                                             };
                         if (["placement", "rule_placement"].includes(kind) && supportingWork)
                             definition.work_id = supportingWork.id;
+                        const revision = ++editRevision;
                         const reviewed = await post(`${base}review/`, { definition, reason });
+                        if (!live(body) || revision !== editRevision) return;
                         exceptionConfirmation(base, reviewed, data, back, restore);
                     },
                     "btn-primary",
@@ -5602,6 +5650,44 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 button("Back to student exceptions", back),
             ),
         );
+        function selectTarget(t, preserve = false) {
+            selected = t;
+            if (!preserve) resetWork();
+            if (kind === "course_version" && !preserve) {
+                replacement = null;
+                replacementStatus.textContent = "No course publication selected.";
+                task(() => replacementVersions({ id: t.course_id }, replacementList), replacementPanel);
+            }
+            if (!preserve) placementGroup = null;
+            renderPlacementGroups();
+            description.textContent =
+                kind === "component_route"
+                    ? `Route eligible course work only to ${t.name}. This does not change earned credits, GPA or course eligibility.`
+                    : kind === "waiver"
+                      ? `Waive ${courseLabel(t)} for this program. Appears in: ${t.groups.join(", ")}.`
+                      : kind === "placement"
+                        ? `Choose which retained group may use eligible ${courseLabel(t)} work. Other groups will not use this course identity while the preference is active.`
+                        : kind === "course_version"
+                          ? `Accept an additional publication of ${courseLabel(t)} for this student's selected degree. The course record and earlier publications remain unchanged.`
+                          : kind === "substitution"
+                            ? `Replace required ${courseLabel(t)}. Appears in: ${t.groups.join(", ")}.`
+                            : `${t.label} · ${minimumLabels[t.minimum]}. Published minimum: ${text(t.original_milli)}.`;
+            valueField.hidden = kind !== "minimum";
+            if (kind === "minimum") {
+                if (!preserve) value = text(t.original_milli);
+                const input = valueField.querySelector("input");
+                input.type = "number";
+                input.min = "0";
+                input.step = t.minimum === "min_courses" ? "1" : "0.001";
+                input.max =
+                    t.minimum === "min_courses"
+                        ? String(t.original_milli / 1000 - 1)
+                        : text(t.original_milli);
+                input.inputMode = t.minimum === "min_courses" ? "numeric" : "decimal";
+                input.value = value;
+                input.focus();
+            }
+        }
         function render() {
             ruleSelectionSerial++;
             if (!selected) resetWork();
@@ -5658,44 +5744,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     node(
                         "article",
                         { class: "audit-source-card" },
-                        button(label, () => {
-                            selected = t;
-                            resetWork();
-                            if (kind === "course_version") {
-                                replacement = null;
-                                replacementStatus.textContent = "No course publication selected.";
-                                task(() => replacementVersions({ id: t.course_id }, replacementList), replacementPanel);
-                            }
-                            placementGroup = null;
-                            renderPlacementGroups();
-                            description.textContent =
-                                kind === "component_route"
-                                    ? `Route eligible course work only to ${t.name}. This does not change earned credits, GPA or course eligibility.`
-                                    : kind === "waiver"
-                                      ? `Waive ${courseLabel(t)} for this program. Appears in: ${t.groups.join(", ")}.`
-                                      : kind === "placement"
-                                        ? `Choose which retained group may use eligible ${courseLabel(t)} work. Other groups will not use this course identity while the preference is active.`
-                                        : kind === "course_version"
-                                          ? `Accept an additional publication of ${courseLabel(t)} for this student's selected degree. The course record and earlier publications remain unchanged.`
-                                          : kind === "substitution"
-                                            ? `Replace required ${courseLabel(t)}. Appears in: ${t.groups.join(", ")}.`
-                                            : `${t.label} · ${minimumLabels[t.minimum]}. Published minimum: ${text(t.original_milli)}.`;
-                            valueField.hidden = kind !== "minimum";
-                            if (kind === "minimum") {
-                                value = text(t.original_milli);
-                                const input = valueField.querySelector("input");
-                                input.type = "number";
-                                input.min = "0";
-                                input.step = t.minimum === "min_courses" ? "1" : "0.001";
-                                input.max =
-                                    t.minimum === "min_courses"
-                                        ? String(t.original_milli / 1000 - 1)
-                                        : text(t.original_milli);
-                                input.inputMode = t.minimum === "min_courses" ? "numeric" : "decimal";
-                                input.value = value;
-                                input.focus();
-                            }
-                        }),
+                        button(label, () => selectTarget(t)),
                     ),
                 );
             }
@@ -5724,7 +5773,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 ...(query ? { search: query } : {}),
                 ...(after ? { after } : {}),
             });
-            if (serial !== replacementSerial || !replacementPanel.isConnected) return;
+            if (serial !== replacementSerial || !live(replacementPanel)) return;
             replacementList.replaceChildren(
                 search(kind === "rule_placement" ? "Rule course search" : "Replacement course search", query, (q) =>
                     replacementCourses(q),
@@ -5767,7 +5816,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
             const expectedCourse = kind === "course_version" ? selected?.course_id : null;
             const result = await post(`${base}replacement-courses/${course.id}/versions/`, cursor ? { cursor } : {});
             if (
-                !target.isConnected ||
+                !live(target) ||
                 (expectedCourse !== null && (kind !== "course_version" || selected?.course_id !== expectedCourse))
             )
                 return;
@@ -5797,7 +5846,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                                         if (
                                             generation === ruleSelectionSerial &&
                                             kind === "rule_placement" &&
-                                            replacementPanel.isConnected
+                                            live(replacementPanel)
                                         )
                                             throw error;
                                         return;
@@ -5805,7 +5854,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                                     if (
                                         generation !== ruleSelectionSerial ||
                                         kind !== "rule_placement" ||
-                                        !replacementPanel.isConnected
+                                        !live(replacementPanel)
                                     )
                                         return;
                                     resetWork();
@@ -5953,13 +6002,13 @@ window.createWorkspaceDegreeAudit = function (ui) {
             ),
             ...[
                 groupMinimums(reviewed, "Group minimums after this decision"),
-                reviewed.adjustment.definition?.minimum === "min_courses"
+                p.definition?.minimum === "min_courses"
                     ? node(
                           "p",
                           { class: "form-text" },
                           "Required course lists and choose-count rules remain in force. This changes only the group's course-count minimum.",
                       )
-                    : reviewed.adjustment.definition?.minimum === "min_course_grade_points_milli"
+                    : p.definition?.minimum === "min_course_grade_points_milli"
                       ? node(
                             "p",
                             { class: "form-text" },
@@ -5967,24 +6016,40 @@ window.createWorkspaceDegreeAudit = function (ui) {
                         )
                       : null,
             ].filter(Boolean),
-            actions(
-                button(
-                    reviewed.action === "revoke" ? "Revoke reviewed exception" : "Approve reviewed exception",
-                    async () => {
-                        await post(`${base}commit/`, { review_token: reviewed.review_token });
-                        await back();
-                    },
-                    "btn-primary",
-                ),
-                button("Change review", change),
-                button("Back to student exceptions", back),
-            ),
         );
+        const controls = exceptionControls(body);
+        exceptionDecision = { root: body, controls };
+        const contextPath = data.routing_components ? `${base}routing/` : base;
+        const revise = button(exceptionLabels.change, async () => {
+            if (controls.pending || !workActive(body)) return;
+            const current = await controls.guard(() => request(contextPath));
+            if (workActive(body)) await change(current);
+        });
+        const cancel = button(exceptionLabels.back, () => { if (!controls.pending) return back(); });
+        body.append(actions(revise, cancel));
+        controls.mount(body, {
+            label: reviewed.action === "revoke" ? exceptionLabels.revoke : exceptionLabels.approve,
+            revise: [revise, cancel],
+            commit: () => controls.guard(async () => {
+                await post(`${base}commit/`, { review_token: reviewed.review_token });
+                if (!workActive(body)) return null;
+                try { return await request(contextPath); }
+                catch (error) {
+                    if (![401, 403, 404].includes(error.status)) error.status = 503;
+                    throw error;
+                }
+            }),
+            saved: current => { if (workActive(body)) return back(current); },
+        });
     }
     function exceptionRevoke(base, p, data, back) {
         let reason = "",
             body = screen("Review exception revocation");
-        const restore = () => {
+        let revision = 0;
+        const restore = current => {
+            const active = current.items.find(item => item.adjustment_id === p.adjustment_id);
+            if (!active) return back(current);
+            p = active; data = current;
             const old = body;
             body = screen("Review exception revocation");
             body.append(...old.childNodes);
@@ -5996,15 +6061,19 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 {},
                 "Revocation retains the approval and records a new decision. Published requirements and other student programs remain unchanged.",
             ),
-            field("Reason for revocation", "", (v) => (reason = v), { maxlength: 1000 }),
+            field("Reason for revocation", "", (v) => { reason = v; revision++; }, { maxlength: 1000 }),
             actions(
                 button(
                     "Prepare revocation",
                     async () => {
                         if (!reason.trim()) throw new Error("Enter a reason for revocation.");
+                        const current = ++revision;
+                        const reviewed = await exceptionControls(body).guard(() =>
+                            post(`${base}revoke-review/`, { adjustment_id: p.adjustment_id, reason }));
+                        if (!workActive(body) || current !== revision) return;
                         exceptionConfirmation(
                             base,
-                            await post(`${base}revoke-review/`, { adjustment_id: p.adjustment_id, reason }),
+                            reviewed,
                             data,
                             back,
                             restore,

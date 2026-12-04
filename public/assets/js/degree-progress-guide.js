@@ -1179,13 +1179,16 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
 };
 
 /* Shared private, summary-only recorded progress workflow. Drafts and proofs stay in page memory. */
-window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "btn-outline-primary", checkHistory = null, labels = {} }, base, allowRecording = false) {
+window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "btn-outline-primary", checkHistory = null, labels = {}, decisionLabels = {}, onDecision = () => {} }, base, allowRecording = false) {
     const element = node("section", { class: "record-section", "aria-label": "Recorded progress reviews" });
     const notice = node("p", { role: "status", "aria-live": "polite" });
     const content = node("div");
     element.append(notice, content);
     let generation = 0, reason = "", review = null;
-    const valid = current => current === generation && element.isConnected;
+    const controls = window.createPrivateDecisionControls({ node, root: element, status: notice,
+        task: action => run(action), onDenied: () => { generation++; reason = ""; review = null; },
+    });
+    const valid = current => current === generation && window.privateWorkflowActive(element);
     const button = (label, action) => {
         const b = node("button", { type: "button", class: `btn ${buttonClass} me-2 mb-2` }, label);
         b.addEventListener("click", () => run(action, b));
@@ -1195,8 +1198,8 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
         if (control) control.disabled = true;
         try { await action(); }
         catch (error) {
-            if (element.isConnected && (!control || control.isConnected)) {
-                if ([401, 403].includes(error.status)) {
+            if (window.privateWorkflowActive(element) && (!control || control.isConnected)) {
+                if ([401, 403, 404].includes(error.status)) {
                     ++generation;
                     reason = "";
                     review = null;
@@ -1223,9 +1226,9 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
         if (after) content.append(button("First page", () => page()));
         if (data.next_after) content.append(button("More recorded reviews", () => page(data.next_after)));
     }
-    async function show(id) {
+    async function show(id, observed = null) {
         const current = ++generation;
-        const data = await request(base + id + "/");
+        const data = observed ?? await request(base + id + "/");
         if (!valid(current)) return;
         notice.textContent = "";
         content.replaceChildren(node("p", {}, `Recorded ${data.recorded_at}`), summary(data.summary), button("Back to recorded reviews", () => page()));
@@ -1266,19 +1269,30 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
     }
     function confirmation() {
         ++generation;
-        content.replaceChildren(summary(review.summary), node("p", {}, `Staff reason: ${review.reason}`),
-            button("Revise recorded review", editor),
-            button("Confirm recorded progress", async () => {
-                const current = ++generation;
-                const accepted = await request(base + "confirm/", "POST", {
-                    operation_id: review.operation_id, revision: review.revision, reason: review.reason, review_token: review.review_token,
-                });
-                if (!valid(current)) return;
-                notice.textContent = "Progress review recorded.";
+        const original = { operation_id: review.operation_id, revision: review.revision,
+            reason: review.reason, review_token: review.review_token };
+        const revise = button(decisionLabels.revise_record, () => { if (!controls.pending) editor(); });
+        content.replaceChildren(summary(review.summary), node("p", {}, `Staff reason: ${review.reason}`), revise);
+        onDecision(element, controls);
+        controls.protect();
+        controls.mount(content, {
+            label: decisionLabels.record, revise: [revise],
+            commit: () => controls.guard(async () => {
+                const accepted = await request(base + "confirm/", "POST", original);
+                if (!window.privateWorkflowActive(element)) return null;
+                try { return { accepted, observed: await request(base + accepted.operation_id + "/") }; }
+                catch (error) {
+                    if (![401, 403, 404].includes(error.status)) error.status = 503;
+                    throw error;
+                }
+            }),
+            saved: async result => {
+                if (!window.privateWorkflowActive(element)) return;
                 review = null;
-                await show(accepted.operation_id);
-                notice.textContent = "Progress review recorded.";
-            }));
+                await show(result.accepted.operation_id, result.observed);
+                notice.textContent = decisionLabels.recorded;
+            },
+        });
     }
     return { element, start: (id = null) => run(() => id ? show(id) : page()) };
 };

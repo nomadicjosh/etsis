@@ -21848,3 +21848,27 @@ msgstr ""
 #: resources/views/shared/grade-decision-labels.php
 msgid "Confirm final grade"
 msgstr ""
+
+#: resources/views/shared/degree-exception-labels.php
+msgid "Approve reviewed exception"
+msgstr ""
+
+#: resources/views/shared/degree-exception-labels.php
+msgid "Revoke reviewed exception"
+msgstr ""
+
+#: resources/views/shared/degree-exception-labels.php
+msgid "Back to student exceptions"
+msgstr ""
+
+#: resources/views/shared/degree-exception-labels.php
+msgid "Confirm recorded progress"
+msgstr ""
+
+#: resources/views/shared/degree-exception-labels.php
+msgid "Revise recorded review"
+msgstr ""
+
+#: resources/views/shared/degree-exception-labels.php
+msgid "Progress review recorded."
+msgstr ""

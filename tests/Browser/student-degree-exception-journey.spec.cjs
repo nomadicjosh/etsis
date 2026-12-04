@@ -1,0 +1,179 @@
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const { recordAction } = require('./support/workspace-actions.cjs');
+const staff = { 'X-Fictional-Staff': '1' };
+const studio = page => page.locator('dialog.degree-audit-studio');
+const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
+const preserved = f => ({ persons: f.persons, students: f.students, enrollment: f.enrollment_id,
+    credit: f.credit_id, balance: f.balance_minor, financial: f.financial_digest });
+async function json(page, path, data, headers = staff, status = 200) {
+    const response = data === undefined ? await page.request.get(path, { headers: { Accept: 'application/json', ...headers } })
+        : await post(page, path, data, headers);
+    expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
+}
+async function setup(page) {
+    const ids = await start(page, '?degree_exceptions=1'); await page.clock.setFixedTime(new Date('2027-08-20T17:00:00Z'));
+    await page.goto('/portal/student/');
+    const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await office.goto('/admin/');
+    const pursuit = (await json(office, `/sis/students/${ids.student}/programs/`, {})).items[0].id;
+    const base = `/sis/students/${ids.student}/programs/${pursuit}/`, records = base + 'degree-requirements/records/';
+    const assigned = await json(office, base + 'degree-requirements/review/', { template_id: ids.degree,
+        requirements_version_id: ids.requirements_version, pursuit_started_on: '2027-08-20', reason: 'Fictional retained degree assignment.' });
+    await json(office, base + 'degree-requirements/assign/', { review_token: assigned.review_token });
+    await register(page); const registered = await facts(page), gradeBase = `/sis/sections/${ids.section}/`;
+    const choices = await json(office, gradeBase + `students/${ids.student}/grade-choices/`, {});
+    const graded = await json(office, gradeBase + 'final-grades/review/', { student_id: ids.student,
+        enrollment_id: registered.enrollment_id, grade_id: choices.items.find(item => item.code === 'A').id, version: 0, initial_only: true });
+    await json(office, gradeBase + 'final-grades/commit/', { student_id: ids.student, review_token: graded.review_token });
+    const completionBase = gradeBase + `students/${ids.student}/completion-date/`;
+    const completion = await json(office, completionBase + 'review/', { enrollment_id: registered.enrollment_id,
+        completed_on: '2027-08-20', version: 1, reason: 'Fictional verified independent actual completion.' });
+    await json(office, completionBase + 'commit/', { review_token: completion.review_token });
+    return { ids, office, pursuit, base, records, adjustments: base + 'degree-adjustments/', registered };
+}
+async function requirements(state) {
+    const { office } = state; await office.goto('/admin/workspace/students/');
+    await office.locator('#directory-search').fill('Fictional'); await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await recordAction(office, 'Degree requirements');
+}
+async function exceptions(state) {
+    await requirements(state); await studio(state.office).getByRole('button', { name: 'Student exceptions', exact: true }).click();
+}
+async function reviewWaiver(state) {
+    const { office, adjustments, ids } = state; await exceptions(state);
+    const data = await json(office, adjustments);
+    const course = data.courses.find(item => item.course_id === ids.required_course);
+    await studio(office).getByRole('button', { name: 'Approve an exception', exact: true }).click();
+    await studio(office).getByRole('button', { name: `${course.code} · ${course.title}`, exact: true }).click();
+    await studio(office).getByLabel('Reason for student exception', { exact: true }).fill('Fictional confidential waiver evidence; no earned work created.');
+    await studio(office).getByRole('button', { name: 'Review exception', exact: true }).click();
+}
+async function recover(page, path, label, loseRead = null) {
+    let original, attempts = 0, failRead = false;
+    if (loseRead) await page.route(loseRead, async route => {
+        if (failRead) { failRead = false; return route.fulfill({ status: 409, json: { error: 'Fictional interrupted current read.' } }); }
+        await route.continue();
+    });
+    await page.route(path, async route => {
+        const data = payload(route.request());
+        if (++attempts === 1) {
+            original = data; const response = await route.fetch(); expect(response.status()).toBe(200);
+            if (!loseRead) return route.abort('failed');
+            failRead = true; return route.fulfill({ response });
+        }
+        expect(data).toEqual(original); await route.continue();
+    });
+    await studio(page).getByRole('button', { name: label, exact: true }).click();
+    const retry = studio(page).getByRole('button', { name: 'Retry original request', exact: true });
+    await expect(retry).toBeEnabled();
+    await page.keyboard.press('Escape'); await expect(studio(page)).toBeVisible();
+    await studio(page).getByRole('button', { name: 'Close builder', exact: true }).click(); await expect(studio(page)).toBeVisible();
+    await retry.focus(); await page.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
+    expect(attempts).toBe(2); await page.unroute(path); if (loseRead) await page.unroute(loseRead); return original;
+}
+async function reduceMinimum(state) {
+    const { office } = state;
+    await studio(office).getByRole('button', { name: 'Approve an exception', exact: true }).click();
+    await studio(office).getByRole('button', { name: 'Requirement minimum', exact: true }).click();
+    await studio(office).getByRole('button', { name: /Required credits · 6$/ }).click();
+    await studio(office).getByLabel('New required minimum', { exact: true }).fill('3');
+    await studio(office).getByLabel('Reason for student exception', { exact: true }).fill('Fictional confidential independent total-credit minimum decision.');
+    await studio(office).getByRole('button', { name: 'Review exception', exact: true }).click();
+}
+async function recordProgress(state) {
+    await requirements(state); const { office } = state;
+    await studio(office).getByRole('button', { name: 'Recorded progress reviews', exact: true }).click();
+    await studio(office).getByRole('button', { name: 'Record a new progress review', exact: true }).click();
+    await studio(office).getByLabel('Reason for recording this review', { exact: true }).fill('Fictional confidential retained progress basis.');
+    await studio(office).getByRole('button', { name: 'Review progress to record', exact: true }).click();
+}
+async function ownerProgress(page, state) {
+    const data = await json(page, `/portal/api/students/${state.ids.student}/programs/${state.pursuit}/degree-progress/`, {}, {});
+    expect(JSON.stringify(data)).not.toMatch(/confidential|review_token|actor_id/); return data;
+}
+
+test('separate waiver and minimum decisions reach current progress and retained evaluation while later revocation preserves original observations', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, adjustments, records, base } = state;
+    const before = await facts(page), initial = await json(office, base + 'degree-requirements/combined/', {});
+    expect(initial.outcome).toBe('infeasible');
+    await reviewWaiver(state);
+    const waiver = await recover(office, '**/degree-adjustments/commit/', 'Approve reviewed exception');
+    const waived = await json(office, adjustments);
+    expect(waived.effective_minimums.degree.min_credits_milli).toBe(6000);
+    expect(waived.effective_minimums.waived_course_ids).toContain(state.ids.required_course);
+    const minimum = await json(office, base + 'degree-requirements/combined/', {});
+    expect(minimum.components[0].progress.minimums.find(item => item.key === 'min_credits_milli')).toMatchObject({ status: 'below_minimum' });
+    await reduceMinimum(state);
+    const reduced = await recover(office, '**/degree-adjustments/commit/', 'Approve reviewed exception', '**/degree-adjustments/');
+    const ready = await json(office, base + 'degree-requirements/combined/', {}); expect(ready.outcome).toBe('feasible');
+    expect(preserved(await facts(page))).toEqual(preserved(before)); await ownerProgress(page, state);
+    await recordProgress(state);
+    await office.setViewportSize({ width: 320, height: 950 }); await office.addStyleTag({ content: 'html { font-size: 200%; }' });
+    expect((await new AxeBuilder({ page: office }).include('dialog.degree-audit-studio').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    const recorded = await recover(office, '**/records/confirm/', 'Confirm recorded progress', '**/records/*/');
+    const saved = await json(office, records + recorded.operation_id + '/'); expect(saved.summary.outcome).toBe('feasible');
+    const proposal = { title: 'Fictional supported completion certificate', awarded_on: '2027-08-20', term_id: state.ids.term, honors: '' };
+    const eligibility = await json(office, base + 'graduation/review/', { action: 'eligibility', request: { proposal,
+        attested: true, history_acknowledged: true }, reason: 'Fictional confidential separate graduation clearances.' });
+    await json(office, base + 'graduation/confirm/', eligibility);
+    expect(eligibility.summary.eligible).toBe(true);
+    await exceptions(state);
+    const course = waived.items.find(item => item.definition.kind === 'waiver');
+    await studio(office).getByRole('article').filter({ hasText: 'Course waiver' }).getByRole('button', { name: 'Review revocation', exact: true }).click();
+    await studio(office).getByLabel('Reason for revocation', { exact: true }).fill('Fictional confidential withdrawal of the waiver approval.');
+    await studio(office).getByRole('button', { name: 'Prepare revocation', exact: true }).click();
+    await recover(office, '**/degree-adjustments/commit/', 'Revoke reviewed exception');
+    const current = await facts(page); expect(preserved(current)).toEqual(preserved(before));
+    expect((await json(office, base + 'degree-requirements/combined/', {})).outcome).toBe('infeasible');
+    expect(await json(office, records + recorded.operation_id + '/')).toEqual(saved);
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Recorded reviews ·/ }).click();
+    await page.getByRole('button', { name: /^Open review ·/ }).click();
+    await expect(page.getByRole('region', { name: 'Recorded progress summary', exact: true })).toContainText('A complete course-group placement was found.');
+    expect(await page.locator('main').innerText()).not.toContain('confidential');
+    const originalEvaluation = await json(page, `/portal/api/students/${state.ids.student}/programs/${state.pursuit}/graduation/evaluation/`, { version: 1 }, {});
+    expect(originalEvaluation.eligible).toBe(true);
+    expect(JSON.stringify(originalEvaluation)).not.toContain('confidential');
+    const refused = await post(office, base + 'graduation/review/', { action: 'confer', request: {},
+        reason: 'Fictional changed-source conferral must be refused.' }, staff);
+    expect(refused.status()).toBe(422);
+    expect(await refused.text()).toContain('Record a fresh eligibility decision');
+    await json(office, adjustments + 'commit/', waiver); await json(office, adjustments + 'commit/', reduced); await json(office, records + 'confirm/', recorded);
+    expect(await facts(page)).toEqual(current);
+    const history = await json(office, adjustments + 'history/', {});
+    expect(history.items.some(item => item.adjustment_id === course.adjustment_id)).toBe(true);
+    expect(JSON.stringify(history)).not.toContain('confidential');
+    expect((await post(page, adjustments + 'commit/', waiver)).status()).toBe(403);
+    expect((await post(office, adjustments + 'commit/', waiver, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('competing exceptions and revoked approval authority refuse unfinished confirmations while fresh revocation preserves original receipts', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, adjustments } = state;
+    await reviewWaiver(state);
+    const other = await json(office, adjustments + 'review/', { definition: { kind: 'minimum', group_id: null,
+        minimum: 'min_credits_milli', required_milli: 3000 }, reason: 'Fictional competing independent minimum approval.' });
+    await json(office, adjustments + 'commit/', { review_token: other.review_token }); const changed = await facts(page);
+    await studio(office).getByRole('button', { name: 'Approve reviewed exception', exact: true }).click();
+    await expect(studio(office)).toContainText('This review is no longer current'); expect(await facts(page)).toEqual(changed);
+    await studio(office).getByRole('button', { name: 'Change review', exact: true }).click();
+    await expect(studio(office).getByLabel('Reason for student exception', { exact: true })).toHaveValue('Fictional confidential waiver evidence; no earned work created.');
+    await studio(office).getByRole('button', { name: 'Review exception', exact: true }).click();
+    await page.request.post('/fixture/degree-exception-authority/');
+    await studio(office).getByRole('button', { name: 'Approve reviewed exception', exact: true }).click();
+    await expect(studio(office)).toContainText('Private workflow details have been cleared');
+    expect(await studio(office).innerText()).not.toContain('confidential'); expect(await facts(page)).toEqual(changed);
+    await page.request.post('/fixture/degree-exception-authority/?restore=1');
+    await reviewWaiver(state); const approved = await recover(office, '**/degree-adjustments/commit/', 'Approve reviewed exception');
+    await studio(office).getByRole('article').filter({ hasText: 'Course waiver' }).getByRole('button', { name: 'Review revocation', exact: true }).click();
+    await studio(office).getByLabel('Reason for revocation', { exact: true }).fill('Fictional confidential current revocation evidence.');
+    await studio(office).getByRole('button', { name: 'Prepare revocation', exact: true }).click();
+    await recover(office, '**/degree-adjustments/commit/', 'Revoke reviewed exception');
+    const after = await facts(page); await json(office, adjustments + 'commit/', approved); expect(await facts(page)).toEqual(after);
+    expect((await json(office, adjustments)).effective_minimums.waived_course_ids).toEqual([]);
+});

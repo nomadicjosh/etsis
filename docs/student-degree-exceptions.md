@@ -6,7 +6,7 @@ A **minimum exception** explicitly reduces a published credit/GPA threshold for 
 
 A **course-publication acceptance** allows a specific additional publication of a required course for one student-program pursuit and selected degree publication. It preserves the student's actual academic record. Use curriculum setup instead when the allowance should apply to everyone using a newly published course group.
 
-These controls retain approved inputs and show their effective thresholds. The [course-group placement review](student-course-placement.md) now applies approved waivers, substitutions and group minimum/grade-floor reductions. Approved general minimum reductions now also appear in the [combined degree-progress review](student-degree-progress.md), alongside their original published thresholds. Specialization-specific exceptions and component routing use these same controls; retained final degree evaluations remain a subsequent stage; these controls do not award credentials or manufacture academic facts.
+These controls retain approved inputs and show their effective thresholds. The [course-group placement review](student-course-placement.md) now applies approved waivers, substitutions and group minimum/grade-floor reductions. Approved general minimum reductions now also appear in the [combined degree-progress review](student-degree-progress.md), alongside their original published thresholds. Specialization-specific exceptions and component routing use these same controls. Recorded progress and supported graduation eligibility retain their approved inputs separately; approving an exception does not award a credential or manufacture academic facts.
 
 ## Setup and permissions
 
@@ -30,6 +30,16 @@ Owners and authorized student readers can inspect active approvals and curated h
 Resident-credit requirements cannot exceed total-credit requirements after applying exceptions. Reduce the resident minimum before approving a lower total that depends on it; restore the total before revoking a dependent resident exception. Published rules, unwaived course requirements and unrelated thresholds remain intact. Waivers never silently reduce credit-pool, choose-count or GPA requirements; the evaluator must apply the retained course-waiver policy explicitly when it is implemented.
 
 The **Degree requirements** screen identifies itself as the published baseline and links to **Student exceptions**, whose current minimums include approved reductions. This distinction prevents presenting an altered student requirement as an altered publication. Neither screen claims a completed student degree audit.
+
+## Recover an exception confirmation
+
+Approvals, replacements and revocations share the private original-proof recovery controls. While a confirmation is pending or its result is uncertain, **Change review**, return navigation, Escape and **Close builder** cannot discard it. **Retry original request** resends the exact reviewed proof. Acceptance is followed by a real current-exception read before the screen is replaced; a failed read, including a read conflict after acceptance, retains that same recovery instruction.
+
+A definite command refusal disables the obsolete confirmation. **Change review** first reads the current pursuit/component context, then restores the selected target, optional minimum value, reason and supported publication/placement choices. Targets are resolved against that fresh context; a removed target cannot remain selected, and a substitution-based placement keeps its exact approval identity. A failed explicit refresh leaves the existing comparison and draft available. Revocation refreshes the actual approval and shows the current exception list if that approval is already gone.
+
+Edits while a review is pending invalidate its reply. Denied reads/reviews/confirmations clear private draft values and comparisons; pending picker replies cannot restore them. Closed or replaced modals ignore delayed review/acceptance replies and start no further private read. The controls reuse the existing expected versions, expiring reviews, independent duties and single protected journal. No schema, production grant, historical event or academic/financial writer changes.
+
+The [connected exception and retained-review bundle](student-browser-qualification.md#degree-exceptions-progress-and-retained-evaluations-bundle) verifies a waiver independently of a credit minimum, a separate minimum reduction, recorded progress, retained graduation eligibility and later revocation. Fresh progress and conferral readiness use current approvals; original observations/evaluations remain their own facts. Wider requirement grammar, historical equivalence and institutional final-evaluation policy remain open.
 
 ## Group course-count and grade-point reductions
 

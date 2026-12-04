@@ -5,10 +5,10 @@ const {node,walk}=require('./support/elements.cjs');
 const wait=()=>new Promise(resolve=>setImmediate(resolve));
 const summary=()=>({as_of_date:'2026-08-10',outcome:'feasible',current_record_count:1,components:[{label:'Degree',context:{name:'Fictional degree',academic_year_code:'2026',version:1},minimums:[],gpa:{cumulative:{ready:true,milli:4000},overall:{ready:false,milli:null}},groups:[]}]});
 function fixture({owner=false,uncertain=false,deferred=false,groups=[]}={}) {
-    const window={};vm.runInNewContext(fs.readFileSync('public/assets/js/degree-progress-guide.js','utf8'),{window,document:{getElementById:()=>null}});
+    const window={};require('./support/admission-recovery.cjs')(window);vm.runInNewContext(fs.readFileSync('public/assets/js/degree-progress-guide.js','utf8'),{window,document:{getElementById:()=>null}});
     const sent=[];let release;
     const grant={operation_id:'record',revision:'revision',reason:'Fictional reason',review_token:'private-proof',summary:summary()};
-    const c=window.createRecordedDegreeProgress({node,request:async(path,method,data)=>{
+    const c=window.createRecordedDegreeProgress({node,decisionLabels:{record:'Confirm recorded progress',revise_record:'Revise recorded review',recorded:'Progress review recorded.'},request:async(path,method,data)=>{
         sent.push({path,method,data});
         if(path.endsWith('/page/'))return {items:[],can_record:true,next_after:null};
         if(path.endsWith('/review/')){
@@ -34,8 +34,9 @@ test('revise preserves the reason and an uncertain confirmation retries the orig
     f.input().value='Fictional reason';f.input().events.input();f.submit();await wait();
     await f.find('Revise recorded review').events.click();assert.equal(f.input().value,'Fictional reason');
     f.submit();await wait();await f.find('Confirm recorded progress').events.click();
-    assert.match(f.c.element.textContent,/Fictional interrupted confirmation/);
-    await f.find('Confirm recorded progress').events.click();
+    assert.match(f.c.element.textContent,/The result is uncertain/);
+    assert.equal(f.find('Revise recorded review').disabled,true);
+    await f.find('Retry original request').events.click();
     const confirmations=f.sent.filter(x=>x.path.endsWith('/confirm/'));
     assert.equal(confirmations.length,2);assert.deepEqual(confirmations[0].data,confirmations[1].data);
     assert.match(f.c.element.textContent,/Progress review recorded/);

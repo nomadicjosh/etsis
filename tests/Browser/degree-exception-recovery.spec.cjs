@@ -1,0 +1,120 @@
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const { fixture } = require('./support/student-degree-fixture.cjs');
+const { recordedFixture } = require('./support/recorded-progress-fixture.cjs');
+const studio = page => page.locator('dialog.degree-audit-studio');
+async function setup(page, mode) {
+    const f = await fixture(page, { assigned: true, activeWaiver: mode === 'revoke' });
+    const state = { calls: [], commitFailure: null, readFailure: null, reviewFailure: null,
+        reviewGate: null, commitGate: null, afterCommit: false };
+    const record = mode === 'record';
+    if (record) await recordedFixture(page, '**/degree-requirements/records/**', { canRecord: true, empty: true });
+    const base = record ? f.base + 'records/' : f.adjustmentBase;
+    const read = path => record ? path.startsWith(base) && !path.endsWith('/page/') && !path.endsWith('/review/') && !path.endsWith('/confirm/') : path === base;
+    await page.route('**/sis/**', async route => {
+        const req = route.request(), path = new URL(req.url()).pathname;
+        const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : null;
+        if (!path.startsWith(base)) return route.fallback();
+        state.calls.push({ path, data });
+        let failure;
+        if (path.endsWith(record ? '/confirm/' : '/commit/')) {
+            if (state.commitGate) await state.commitGate;
+            state.afterCommit = true; failure = state.commitFailure;
+        } else if (path.endsWith('/review/') || path.endsWith('/revoke-review/')) {
+            if (state.reviewGate) await state.reviewGate;
+            failure = state.reviewFailure;
+        } else if (read(path)) failure = state.readFailure;
+        if (failure) return route.fulfill({ status: failure, json: { error: 'Fictional unavailable private source.' } });
+        await route.fallback();
+    });
+    if (record) {
+        await studio(page).getByRole('button', { name: 'Recorded progress reviews', exact: true }).click();
+        await studio(page).getByRole('button', { name: 'Record a new progress review', exact: true }).click();
+    } else {
+        await studio(page).getByRole('button', { name: 'Student exceptions', exact: true }).click();
+        if (mode === 'revoke') await studio(page).getByRole('button', { name: 'Review revocation', exact: true }).click();
+        else {
+            await studio(page).getByRole('button', { name: 'Approve an exception', exact: true }).click();
+            if (mode === 'minimum') {
+                await studio(page).getByRole('button', { name: 'Requirement minimum', exact: true }).click();
+                await studio(page).getByRole('button', { name: /Degree.*Required credits · 120$/ }).click();
+                await studio(page).getByLabel('New required minimum', { exact: true }).fill('108');
+            } else await studio(page).getByRole('button', { name: 'MATH.101 · Algebra', exact: true }).click();
+        }
+    }
+    state.reason = record ? 'Reason for recording this review' : mode === 'revoke' ? 'Reason for revocation' : 'Reason for student exception';
+    state.review = record ? 'Review progress to record' : mode === 'revoke' ? 'Prepare revocation' : 'Review exception';
+    state.confirm = record ? 'Confirm recorded progress' : mode === 'revoke' ? 'Revoke reviewed exception' : 'Approve reviewed exception';
+    state.revise = record ? 'Revise recorded review' : 'Change review';
+    state.commit = base + (record ? 'confirm/' : 'commit/');
+    state.base = base; state.record = record; state.f = f;
+    await studio(page).getByLabel(state.reason, { exact: true }).fill('Fictional private retained exception draft.');
+    return state;
+}
+async function review(page, state) {
+    await studio(page).getByRole('button', { name: state.review, exact: true }).click();
+    await expect(studio(page).getByRole('button', { name: state.confirm, exact: true })).toBeVisible();
+}
+for (const mode of ['waiver', 'minimum', 'revoke', 'record']) {
+    for (const accepted of [false, true]) test(`${mode} recovers the original ${accepted ? 'accepted command after a current-read conflict' : 'uncertain command'} with protected close and keyboard retry`, async ({ page }) => {
+        const s = await setup(page, mode); await review(page, s);
+        if (accepted) s.readFailure = 409; else s.commitFailure = 503;
+        await studio(page).getByRole('button', { name: s.confirm, exact: true }).click();
+        const retry = studio(page).getByRole('button', { name: 'Retry original request', exact: true });
+        await expect(retry).toBeEnabled(); await expect(studio(page).getByRole('button', { name: s.revise, exact: true })).toBeDisabled();
+        await page.keyboard.press('Escape'); await expect(studio(page)).toBeVisible();
+        await studio(page).getByRole('button', { name: 'Close builder', exact: true }).click(); await expect(studio(page)).toBeVisible();
+        await page.setViewportSize({ width: 320, height: 950 }); await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+        const close = studio(page).getByRole('button', { name: 'Close builder', exact: true });
+        await close.scrollIntoViewIfNeeded();
+        const bounds = await close.boundingBox();
+        expect(bounds.x).toBeGreaterThanOrEqual(0); expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
+        expect(await studio(page).evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth + 1)).toBe(true);
+        expect((await new AxeBuilder({ page }).include('dialog.degree-audit-studio').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        if (mode === 'minimum' && accepted) {
+            await retry.scrollIntoViewIfNeeded(); await page.screenshot({ path: '/tmp/etsis-degree-exception-recovery-phone.png' });
+        }
+        s.readFailure = null; s.commitFailure = null;
+        await retry.focus(); await page.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
+        const commits = s.calls.filter(c => c.path === s.commit); expect(commits).toHaveLength(2);
+        expect(commits[1].data).toEqual(commits[0].data); expect(s.f.errors).toEqual([]);
+    });
+    test(`${mode} preserves the rejected draft through a failed explicit fresh review`, async ({ page }) => {
+        const s = await setup(page, mode); await review(page, s); s.commitFailure = 409;
+        await studio(page).getByRole('button', { name: s.confirm, exact: true }).click();
+        await expect(studio(page).getByRole('button', { name: s.confirm, exact: true })).toBeDisabled();
+        s.readFailure = 503; s.reviewFailure = s.record ? 503 : null;
+        await studio(page).getByRole('button', { name: s.revise, exact: true }).click();
+        if (s.record) await studio(page).getByRole('button', { name: s.review, exact: true }).click();
+        if (!s.record) await expect(studio(page)).toContainText('Fictional private retained exception draft.');
+        if (!s.record) {
+            await expect(studio(page).getByRole('button', { name: s.confirm, exact: true })).toBeDisabled();
+            s.readFailure = null;
+            await studio(page).getByRole('button', { name: s.revise, exact: true }).click();
+        }
+        await expect(studio(page).getByLabel(s.reason, { exact: true })).toHaveValue('Fictional private retained exception draft.');
+        if (mode === 'minimum') await expect(studio(page).getByLabel('New required minimum', { exact: true })).toHaveValue('108');
+    });
+    test(`${mode} clears private comparisons and drafts after a denied current read`, async ({ page }) => {
+        const s = await setup(page, mode); await review(page, s); s.readFailure = 403;
+        await studio(page).getByRole('button', { name: s.confirm, exact: true }).click();
+        await expect(studio(page)).toContainText('Private workflow details have been cleared');
+        await expect(studio(page)).not.toContainText('Fictional private retained');
+        await expect(studio(page).getByRole('button', { name: s.confirm, exact: true })).toHaveCount(0);
+    });
+    for (const stage of ['review', 'commit']) test(`${mode} ignores a delayed ${stage} after task replacement`, async ({ page }) => {
+        const s = await setup(page, mode); let release;
+        const gate = new Promise(resolve => { release = resolve; });
+        if (stage === 'commit') { await review(page, s); s.commitGate = gate; }
+        else s.reviewGate = gate;
+        const path = stage === 'commit' ? s.commit : s.base + (mode === 'revoke' ? 'revoke-review/' : 'review/');
+        await studio(page).getByRole('button', { name: stage === 'commit' ? s.confirm : s.review, exact: true }).click();
+        await expect.poll(() => s.calls.some(c => c.path === path)).toBe(true);
+        await studio(page).evaluate(dialog => dialog.remove());
+        const finished = page.waitForResponse(r => new URL(r.url()).pathname === path); release(); await finished;
+        await page.waitForLoadState('networkidle'); await expect(studio(page)).toHaveCount(0);
+        expect(s.calls.filter(c => c.path !== path && c.path.startsWith(s.base) && !c.path.endsWith('/review/') && !c.path.endsWith('/revoke-review/')).length).toBeLessThanOrEqual(1);
+        expect(s.f.errors).toEqual([]);
+    });
+}
