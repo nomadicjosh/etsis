@@ -92,6 +92,10 @@ try {
             $sis->decisionService()->commit($application->id, $decision['review_token']);
             $student = $sis->matriculate($application->id);
         }
+        if (in_array($_GET['registration'] ?? '', ['waitlist', 'withdrawal'], true)) {
+            require_once $root . '/tests/Support/StudentRegistrationJourneySetup.php';
+            $academic = Tests\Support\StudentRegistrationJourneySetup::create($sis, $_GET['registration']);
+        }
         $section = isset($academic['section'])
         ? $sis->registration->section(new EntityId($academic['section'])) : $sis->section(fee: 10000);
         $config = EventStoreFixture::config($connection->queryBuilder());
@@ -113,6 +117,7 @@ try {
         echo json_encode(
             array_intersect_key($state, array_flip([
                 'student', 'section', 'course_code', 'program', 'term', 'degree', 'requirements_version',
+                'occupant_student', 'later_student',
             ])),
             JSON_THROW_ON_ERROR
         );
@@ -126,7 +131,8 @@ try {
     $directory = $fixtureRoot . '/' . $session;
     $state = json_decode(file_get_contents($directory . '/state.json'), true, 16, JSON_THROW_ON_ERROR);
     if ($path === '/fixture/advance/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-        $state['now'] = '2027-12-20T10:00:00-08:00';
+        $state['now'] = ($_GET['phase'] ?? '') === 'withdrawal'
+        ? '2026-08-20T10:00:00-07:00' : '2027-12-20T10:00:00-08:00';
         file_put_contents($directory . '/state.json', json_encode($state, JSON_THROW_ON_ERROR));
         header('Cache-Control: private, no-store');
         echo '{}';
@@ -165,8 +171,20 @@ try {
     $httpSis->clock->time = new DateTimeImmutable($state['now']);
     $httpSis->term = new EntityId($state['term']);
     $httpSis->access->staff = $staffRequest;
+    if ($path === '/fixture/reinstatement-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:registration:reinstate'], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     if ($path === '/fixture/facts/' && $_SERVER['REQUEST_METHOD'] === 'GET') {
-        $student = $httpSis->sql->rows('sis_students', [], 1)[0]['id'] ?? null;
+        $student = $state['student'] ?? ($httpSis->sql->rows('sis_students', [], 1)[0]['id'] ?? null);
         $account = $student === null ? null : (
             $httpSis->sql->rows('sis_student_accounts', ['student_id' => $student], 1)[0] ?? null
         );
@@ -174,19 +192,32 @@ try {
             new EntityId($student),
             new EntityId($state['section'])
         );
+        $credit = $enrollment === null ? null : (
+            $httpSis->sql->rows('sis_academic_credits', ['source_id' => $enrollment->id->value], 1)[0] ?? null
+        );
+        $accountState = $account === null ? null : $httpSis->accounts->get(
+            new Domain\Finance\ValueObject\AccountId($account['id'])
+        );
         header('Cache-Control: private, no-store');
         header('Content-Type: application/json');
         echo json_encode([
             'enrollment_id' => $enrollment?->id->value,
+            'enrollment_status' => $enrollment?->status->value,
+            'credit_id' => $credit['id'] ?? null,
+            'student_credits' => $student === null ? 0 : count(
+                $httpSis->sql->rows('sis_academic_credits', ['student_id' => $student])
+            ),
             'credits' => count($httpSis->sql->rows('sis_academic_credits')),
             'persons' => count($httpSis->sql->rows('sis_persons')),
             'students' => count($httpSis->sql->rows('sis_students')),
             'events' => count($httpSis->sql->rows('sis_history_events')),
             'history_digest' => EventStoreFixture::historyDigest($httpSis->sql),
             'account_id' => $account['id'] ?? null,
-            'balance_minor' => $account === null ? null : $httpSis->accounts->get(
-                new Domain\Finance\ValueObject\AccountId($account['id'])
-            )->balance()->minor,
+            'balance_minor' => $accountState?->balance()->minor,
+            'financial_digest' => $accountState === null ? null : hash(
+                'sha256',
+                json_encode([$accountState->playhead(), $accountState->entries()], JSON_THROW_ON_ERROR)
+            ),
         ], JSON_THROW_ON_ERROR);
         return;
     }
@@ -206,7 +237,10 @@ try {
         }
         public function can(string $permissionName, array $ruleParams = []): bool
         {
-            return false;
+            return new Infrastructure\Persistence\Repository\SqlAccessRepository($this->sis->sql)->allows(
+                $this->sis->access->actor->value,
+                $permissionName
+            );
         }
         public function current(): object|bool|null
         {
@@ -221,6 +255,10 @@ try {
             return true;
         }
     });
+    if ($state['checked_authority'] ?? false) {
+        $app->delegate(Domain\Shared\Security\StudentAccess::class, static fn() =>
+            new Infrastructure\Security\GateStudentAccess($app->make(Gate::class)));
+    }
     $request = new Qubus\Http\ServerRequest(
         $_SERVER,
         [],

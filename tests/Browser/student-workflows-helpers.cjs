@@ -13,7 +13,7 @@ async function facts(page) {
 }
 
 async function post(page, path, data, headers = {}) {
-    const token = await page.locator('#campus-csrf input').inputValue();
+    const token = await page.locator('#campus-csrf input, #csrf-store input').inputValue();
     return page.request.post(path, { form: { _workspace_json: JSON.stringify(data) },
         headers: { Accept: 'application/json', 'X-CSRF-Token': token, ...headers } });
 }
