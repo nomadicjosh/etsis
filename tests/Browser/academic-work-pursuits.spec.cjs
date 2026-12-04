@@ -134,8 +134,9 @@ test('selected earlier coursework survives paging and revision, then confirms to
     await accessible(page);
     expect(attempts).toBe(0);
     await studio.getByRole('button', { name: 'Confirm selected reuse approvals', exact: true }).click();
-    await expect(studio.getByRole('alert')).toContainText('The request could not be completed.');
-    await studio.getByRole('button', { name: 'Confirm selected reuse approvals', exact: true }).click();
+    await expect(studio.getByRole('alert')).toContainText('The result is uncertain.');
+    await expect(studio.getByRole('button', { name: 'Change work selection', exact: true })).toBeDisabled();
+    await studio.getByRole('button', { name: 'Retry original academic decision', exact: true }).click();
     await expect(studio).toContainText('2 reuse approvals recorded.');
     await expect(studio.getByRole('region', { name: 'Selected earlier coursework' })).toContainText('0 of 20');
     await accessible(page);

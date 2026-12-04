@@ -31,6 +31,14 @@ Reviews expire after 20 minutes and are bound to their staff member, student, se
 
 If a confirmation is interrupted, retrying that same accepted review returns its original results without reapplying approvals. This remains true after a later revocation, pursuit closure or review expiry. A new selection requires a fresh review. Selections and reasons live only in the open workspace's memory, not browser storage. Reads never create attribution or approve reuse.
 
+### Recover coursework decisions
+
+Individual attribution/reuse decisions and grouped reuse share the student-decision recovery control. An uncertain confirmation locks **Change review**, **Revise reason**, **Change work selection** and other revision controls until an exact **Retry original academic decision** resolves the original proof. A definite changed or invalid decision disables that confirmation and leaves revision available for a fresh review. Grouped selections and evidence remain in memory; no proof or private reason is written to browser storage.
+
+The review captures the submitted evidence text before reading the server. Editing while that read is pending makes the reply obsolete. Closing or replacing the work selector suppresses late reads, comparisons and accepted replies. Denied review/confirmation clears private work and reason details. An accepted retry can return its original receipt after a genuine later revocation; it does not restore applicability or replace current work history.
+
+The [connected program-change bundle](student-browser-qualification.md#program-change-coursework-reuse-and-registration-bundle) verifies the handoff from program replacement to two explicit reuse approvals and a newly billed owner registration. It retains both original credits under the closed former pursuit. A separate continuation revokes one approval after registration review, verifies that confirmation posts no enrollment or charge, and proves that retrying the earlier accepted approval preserves the revocation. Reuse remains separate from credit awards, completed-degree transfer decisions and retained curriculum selection.
+
 ### Attribution and reuse history
 
 Each work card now offers **Attribution & reuse history**. It shows original attribution, corrections, reuse approvals and revocations in recorded decision order, with effective and recorded times. An empty history says that no pursuit decisions were recorded; opening it never assigns older work or invents missing decisions. Closed pursuits remain identifiable, and revoked approvals remain visible.

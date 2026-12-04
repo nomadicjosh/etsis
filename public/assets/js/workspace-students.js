@@ -18,6 +18,8 @@ window.createWorkspaceStudents = function (ui) {
         recordSummary,
         disposeActionMenus,
     } = ui;
+    const decisions = window.createAcademicDecisionControls({ node, task, active: ui.active,
+        labels: ui.academicWorkLabels, onDenied: ui.invalidate });
     const button = (label, callback, style = "btn-outline-primary") =>
         node(
             "button",
@@ -617,6 +619,7 @@ window.createWorkspaceStudents = function (ui) {
             ["reason", changing ? "Reason for this program change" : "Reason for this assignment", "textarea"],
         ];
         const form = await ui.buildForm(descriptors, preset, { layout: 'student_program' });
+        if (!ui.active(body)) return;
         form.elements.reason.required = true;
         form.elements.reason.maxLength = 10000;
         const review = node(
@@ -625,29 +628,38 @@ window.createWorkspaceStudents = function (ui) {
             changing ? "Review program change" : "Review program assignment",
         );
         form.append(review);
+        let reviewVersion = 0;
+        form.addEventListener('input', () => { reviewVersion++; });
+        form.addEventListener('change', () => { reviewVersion++; });
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             task(async () => {
-                if (!form.reportValidity()) return;
+                if (!ui.active(body) || !form.reportValidity()) return;
+                const selectedVersion = ++reviewVersion;
                 const data = ui.formData(form, descriptors);
-                const preview = await request(
+                const preview = await decisions.guard(body, () => request(
                     `/sis/students/${record.id}/programs/${changing ? "change" : "assign"}/review/`,
                     "POST",
                     {
                         ...data,
                         revision: record.revision,
                     },
-                );
+                ));
+                if (!ui.active(body) || selectedVersion !== reviewVersion) return;
                 const source = preview.source;
                 const cohort = source.cohort;
                 const confirmation = openDrawer(
                     changing ? "Confirm program change" : "Confirm program assignment",
                     "REVIEWED DECISION",
                 );
+                const revise = button(changing ? "Revise program change" : "Revise assignment", async () => {
+                    const loading = openDrawer(ui.academicWorkLabels.program_refresh);
+                    loading.append(node('p', { role: 'status' }, ui.academicWorkLabels.loading));
+                    const current = await decisions.guard(loading, () => request(`/sis/students/${record.id}/record/`));
+                    if (ui.active(loading)) await assignProgram(current, back, data, changing);
+                });
                 confirmation.append(
-                    button(changing ? "Revise program change" : "Revise assignment", () =>
-                        assignProgram(record, back, data, changing),
-                    ),
+                    revise,
                     node(
                         "h3",
                         {},
@@ -699,29 +711,27 @@ window.createWorkspaceStudents = function (ui) {
                             ? "This is a program change, not institutional withdrawal or graduation. Existing enrollments, grades, charges, institutional entry term and earlier curriculum stay recorded under their original pursuit. Reusing earlier coursework requires a separate registrar approval. Degree requirements for the new pursuit are selected through their own review."
                             : "This preserves the student's existing programs, earned credits, charges and original entry term. Choose Make primary separately if needed. Degree requirements are selected through their own review.",
                     ),
-                    button(
-                        changing ? "Confirm program change" : "Confirm program assignment",
-                        async () => {
-                            const result = await request(
-                                `/sis/students/${record.id}/programs/${changing ? "change" : "assign"}/commit/`,
-                                "POST",
-                                {
-                                    review_token: preview.review_token,
-                                },
-                            );
-                            if (changing && can("sis:academic-work:scope") && can("sis:student:read")) {
-                                const completed = openDrawer("Program changed", "REGISTRAR DECISION RECORDED");
-                                completed.append(node("h3", {}, `${source.program_code} · ${source.program_title}`),
-                                    node("p", { role: "status" }, "The new pursuit is current and the former pursuit is closed. Student activity and existing academic and financial records remain intact."),
-                                    node("p", {}, "Review earlier coursework to choose records that may support the new pursuit. Each selected record requires an explicit reuse approval."),
-                                    button("Review earlier coursework", () => ui.degreeAudit().reviewEarlierWork(
-                                        record.id, result.assignment_id, back), "btn-primary"),
-                                    button("Back to student", back));
-                            } else await back();
-                        },
-                        "btn-primary",
-                    ),
                 );
+                decisions.mount(confirmation, {
+                    label: changing ? "Confirm program change" : "Confirm program assignment",
+                    revise: [revise],
+                    commit: () => request(
+                        `/sis/students/${record.id}/programs/${changing ? "change" : "assign"}/commit/`,
+                        "POST",
+                        { review_token: preview.review_token },
+                    ),
+                    saved: async result => {
+                        if (changing && can("sis:academic-work:scope") && can("sis:student:read")) {
+                            const completed = openDrawer("Program changed", "REGISTRAR DECISION RECORDED");
+                            completed.append(node("h3", {}, `${source.program_code} · ${source.program_title}`),
+                                node("p", { role: "status" }, "The new pursuit is current and the former pursuit is closed. Student activity and existing academic and financial records remain intact."),
+                                node("p", {}, "Review earlier coursework to choose records that may support the new pursuit. Each selected record requires an explicit reuse approval."),
+                                button("Review earlier coursework", () => ui.degreeAudit().reviewEarlierWork(
+                                    record.id, result.assignment_id, back), "btn-primary"),
+                                button("Back to student", back));
+                        } else await back();
+                    },
+                });
                 const heading = confirmation.querySelector("h3");
                 heading.tabIndex = -1;
                 heading.focus();

@@ -163,6 +163,11 @@ try {
             require_once $root . '/tests/Support/StudentPaymentPlanJourneySetup.php';
             $academic = Tests\Support\StudentPaymentPlanJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['program_transition'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            require_once $root . '/tests/Support/StudentProgramTransitionJourneySetup.php';
+            $academic = Tests\Support\StudentProgramTransitionJourneySetup::create($sis, $student->id) + $academic;
+        }
         $section = isset($academic['section'])
         ? $sis->registration->section(new EntityId($academic['section'])) : $sis->section(fee: 10000);
         $config = EventStoreFixture::config($connection->queryBuilder());
@@ -189,7 +194,7 @@ try {
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
                 'planning_section',
-                'equivalency', 'institution', 'course_version',
+                'equivalency', 'institution', 'course_version', 'next_program', 'prior_credits',
             ])),
             JSON_THROW_ON_ERROR
         );

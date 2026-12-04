@@ -14,6 +14,14 @@ The review is staff-bound, expires after 20 minutes, and checks the original pur
 
 A combined dual-degree program, majors/minors and specializations can be organized within one pursuit; an additional independent pursuit is not required merely to describe those components. The existing additional-assignment and status tools remain available for exceptional administrative cases. [Major/minor curriculum roles and per-type limits](program-publication.md#majors-minors-and-curriculum-component-types) now use the shared component-selection and requirements workflow; a component is not another awarded degree.
 
+## Recover a program decision
+
+Additional assignments and program changes share the same confirmation recovery controls. While confirmation is pending, **Revise assignment** or **Revise program change** is disabled. A lost or unreadable result retains the original reviewed proof and offers **Retry original academic decision**; revising cannot turn that proof into another decision. A definite changed/invalid result disables confirmation and requires revision and a new review.
+
+Revision opens a fresh private record read before restoring the supported program, entry-term and reason draft. The old confirmation becomes inactive immediately. Editing a pending review also invalidates its reply. Lost access clears private decision details with a focused status; closing or replacing the task suppresses late reads, reviews and accepted replies rather than reopening a completed task.
+
+The [connected transition bundle](student-browser-qualification.md#program-change-coursework-reuse-and-registration-bundle) follows actual program replacement into a separate grouped earlier-work approval and owner registration. Changing the primary pursuit never grants reuse, moves original work or changes an existing charge. Earlier-work approvals and their later revocations remain separate protected decisions; a revoked prerequisite approval invalidates an unaccepted registration review. Curriculum selection, backdated corrections and completed-degree receiving transfers retain their separate workflows.
+
 ## Staff workflow
 
 Open **Students → a student → Assign an additional program**. Select the academic program and its entry term, enter a reason, then choose **Review program assignment**. The review shows the program, entry term and cohort derived from the academic year linked to that term. There is no separate catalog-year field to enter.

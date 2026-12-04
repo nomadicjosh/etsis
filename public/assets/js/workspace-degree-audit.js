@@ -2,6 +2,9 @@
 window.createWorkspaceDegreeAudit = function (ui) {
     "use strict";
     const { node, request, task } = ui;
+    const workActive = body => dialog?.open === true && body.isConnected && body.closest('dialog') === dialog;
+    const decisions = window.createAcademicDecisionControls({ node, task, active: workActive,
+        labels: ui.academicWorkLabels });
     let dialog = null,
         opener = null,
         lastTrigger = null,
@@ -2724,8 +2727,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
         state ||= { selected: new Map(), reason: "", backLabel: "Back to requirements" };
         const base = `/sis/students/${student}/academic-work-pursuits/`;
-        const data = await post(base, { assignment_id: receiving, ...(after ? { after } : {}) });
-        if (!pendingView.isConnected) return;
+        const data = await decisions.guard(pendingView, () => post(base, { assignment_id: receiving, ...(after ? { after } : {}) }));
+        if (!workActive(pendingView)) return;
         const body = screen("Work attribution & reuse", "REGISTRAR REVIEW");
         body.append(node("p", {}, "Each academic record belongs to one program pursuit. Earlier coursework can support another pursuit only after a separate reuse approval. Attribution and reuse do not change grades, earned credits, bills or the original record."));
         const canApprove = data.receiving?.status === "active";
@@ -2799,6 +2802,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         renderSelection();
         pager(body, data, after, stack, (a, st) => workPursuits(student, receiving, back, a, st, state), "next_after");
         body.append(button(state.backLabel, back));
+        return body;
     }
 
     async function scopeHistory(base, work, back, cursor = null, stack = []) {
@@ -2834,7 +2838,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
         const body = screen("Review selected coursework", "REGISTRAR REUSE APPROVAL");
         const reason = node("textarea", { id: "reuse-selection-reason", class: "form-control", required: true, maxlength: "1000", rows: "4" });
         reason.value = state.reason;
-        reason.addEventListener("input", () => { state.reason = reason.value; });
+        let reviewVersion = 0;
+        reason.addEventListener("input", () => { state.reason = reason.value; reviewVersion++; });
         const form = node("form", {},
             node("p", {}, `${state.selected.size} selected records. These approvals allow the records to be considered for this pursuit. Published requirements and grade rules still determine what counts.`),
             ...[...state.selected.values()].map(work => node("p", {}, `${work.course_code} · ${work.course_title}`)),
@@ -2845,29 +2850,34 @@ window.createWorkspaceDegreeAudit = function (ui) {
             event.preventDefault();
             task(async () => {
                 try {
-                    if (!form.reportValidity()) return;
-                    state.reason = reason.value;
-                    const reviewed = await post(`${base}reuse/review/`, { assignment_id: receiving,
-                        credit_ids: [...state.selected.keys()], reason: reason.value });
+                    if (!workActive(body) || !form.reportValidity()) return;
+                    const entered = reason.value, selectedVersion = ++reviewVersion;
+                    state.reason = entered;
+                    const reviewed = await decisions.guard(body, () => post(`${base}reuse/review/`, { assignment_id: receiving,
+                        credit_ids: [...state.selected.keys()], reason: entered }));
+                    if (!workActive(body) || selectedVersion !== reviewVersion) return;
                     const reviewBody = screen("Confirm selected coursework", "REVIEWED REUSE APPROVALS");
                     reviewBody.append(node("h2", {}, `Receiving pursuit: ${pursuitLabel(reviewed.target)}`),
-                        node("p", {}, state.reason),
+                        node("p", {}, entered),
                         node("p", { class: "form-text" }, "Confirmation records all selected approvals together. The original pursuits, grades, credits and charges remain intact. If any reviewed record changed, the whole selection needs another review."));
                     for (const item of reviewed.items) reviewBody.append(node("section", { class: "record-section" },
                         node("h3", {}, `${item.course_code} · ${item.course_title}`),
                         node("p", {}, `${item.credit_type} · ${item.term_code || "Term not recorded"}`),
                         node("p", {}, `Original pursuit: ${pursuitLabel(item.owner)}`)));
-                    reviewBody.append(actions(
-                        button("Confirm selected reuse approvals", async () => {
-                            const result = await post(`${base}reuse/commit/`, { review_token: reviewed.review_token });
+                    const revise = button("Revise reason", () => reuseReason(base, receiving, state, back));
+                    const selection = button("Change work selection", back);
+                    reviewBody.append(actions(revise, selection));
+                    decisions.mount(reviewBody, {
+                        label: "Confirm selected reuse approvals", revise: [revise, selection],
+                        commit: () => post(`${base}reuse/commit/`, { review_token: reviewed.review_token }),
+                        saved: async result => {
                             state.selected.clear();
                             state.reason = "";
-                            await back();
-                            dialog?.querySelector(".report-workbench-body")?.prepend(
+                            const restored = await back();
+                            if (restored && workActive(restored)) restored.prepend(
                                 node("p", { class: "alert alert-success", role: "status" }, `${result.approved} reuse approvals recorded.`));
-                        }, "btn-primary"),
-                        button("Revise reason", () => reuseReason(base, receiving, state, back)),
-                        button("Change work selection", back)));
+                        },
+                    });
                 } catch (error) { fail(error); }
             }, submit);
         });
@@ -2876,8 +2886,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
     async function scopeTarget(base, work, action, back, after = null, stack = []) {
         const pendingView = screen(action === "attribute" ? "Choose the original pursuit" : "Correct the original pursuit", "WORK ATTRIBUTION");
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
-        const data = await post(`${base}pursuits/`, after ? { after } : {});
-        if (!pendingView.isConnected) return;
+        const data = await decisions.guard(pendingView, () => post(`${base}pursuits/`, after ? { after } : {}));
+        if (!workActive(pendingView)) return;
         const body = screen(action === "attribute" ? "Choose the original pursuit" : "Correct the original pursuit", "WORK ATTRIBUTION");
         body.append(node("p", {}, `${work.course_code} · ${work.course_title}`),
             node("p", {}, "Use the student's academic evidence to choose the pursuit this record belongs to. Closed and completed pursuits remain available. Today's primary program is not evidence of earlier ownership."));
@@ -2894,6 +2904,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
         const body = screen(labels[action], "REASONED ACADEMIC DECISION");
         const reason = node("textarea", { id: "work-pursuit-reason", class: "form-control", required: true, maxlength: "1000", rows: "4" });
         reason.value = savedReason;
+        let reviewVersion = 0;
+        reason.addEventListener('input', () => { reviewVersion++; });
         const form = node("form", {}, node("p", {}, `${work.course_code} · ${work.course_title}`),
             node("label", { for: "work-pursuit-reason", class: "form-label" }, "Reason and supporting evidence"), reason);
         const submit = node("button", { type: "submit", class: "btn btn-primary mt-3" }, "Review decision");
@@ -2902,19 +2914,21 @@ window.createWorkspaceDegreeAudit = function (ui) {
             event.preventDefault();
             task(async () => {
                 try {
-                    if (!form.reportValidity()) return;
-                    const review = await post(`${base}${work.id}/review/`, { action, assignment_id: assignment, reason: reason.value });
-                    const entered = reason.value;
+                    if (!workActive(body) || !form.reportValidity()) return;
+                    const entered = reason.value, selectedVersion = ++reviewVersion;
+                    const review = await decisions.guard(body, () => post(`${base}${work.id}/review/`, { action, assignment_id: assignment, reason: entered }));
+                    if (!workActive(body) || selectedVersion !== reviewVersion) return;
                     const reviewBody = screen("Review academic-work decision", "CONFIRM PURSUIT APPLICABILITY");
                     reviewBody.append(node("h2", {}, `${review.course_code} · ${review.course_title}`),
                         node("p", {}, `${labels[action]}: ${pursuitLabel(review.target)}`),
                         node("p", {}, entered),
-                        node("p", { class: "form-text" }, "This records a new decision and retains earlier facts. Reuse affects future prerequisite checks and audits; it does not register, charge, or award the course again."),
-                        actions(button("Confirm reviewed decision", async () => {
-                            await post(`${base}${work.id}/commit/`, { review_token: review.review_token });
-                            await back();
-                        }, "btn-primary"), button("Change review", () => scopeReason(base, work, action, assignment, back, entered)),
-                        button("Cancel", back)));
+                        node("p", { class: "form-text" }, "This records a new decision and retains earlier facts. Reuse affects future prerequisite checks and audits; it does not register, charge, or award the course again."));
+                    const revise = button("Change review", () => scopeReason(base, work, action, assignment, back, entered));
+                    const cancel = button("Cancel", back);
+                    reviewBody.append(actions(revise, cancel));
+                    decisions.mount(reviewBody, { label: "Confirm reviewed decision", revise: [revise, cancel],
+                        commit: () => post(`${base}${work.id}/commit/`, { review_token: review.review_token }),
+                        saved: back });
                 } catch (error) { fail(error); }
             }, submit);
         });
