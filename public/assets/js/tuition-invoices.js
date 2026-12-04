@@ -36,7 +36,7 @@ window.createTuitionInvoices = function (ui) {
         body.append(button(ui.refundLabels.view_bill, () => window.createTuitionRefunds({ node, request, task,
             staff: false, labels: ui.refundLabels, open: ui.open }).list(() => term(id, back, after), id), "cash-stack"));
         body.append(button(ui.planLabels.title, () => window.createPaymentPlans({ node, request, task,
-            staff: false, labels: ui.planLabels, open: ui.open,
+            staff: false, active: ui.active, labels: ui.planLabels, open: ui.open,
             openInvoice: (invoiceId, goBack) => invoice(invoiceId, goBack, ui.planLabels.back_plan) }).show(id, () => term(id, back, after)), "calendar-range"));
         body.append(node("h3", { class: "h5" }, L.invoices));
         for (const row of data.invoices) body.append(card(row.reference,

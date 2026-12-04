@@ -34,12 +34,16 @@ async function fixture(page) {
             issued_at: '2026-08-10T12:00:00Z', due_on: '2026-08-31', total_minor: 30000, lines: [{ name: 'Fictional tuition', minor: 30000 }] };
         else if (path.includes('/tuition/plans/') && path.endsWith('/review/')) {
             state.review = { path, data }; if (state.hold) await state.hold;
+            if (state.reviewUnavailable) return route.fulfill({ status: 503, json: { error: 'Fictional current review unavailable.' } });
             result = { definition: path.endsWith('/template/review/') ? { name: data.name, currency: data.currency, periods: data.periods, sources: ['term_tuition'] }
                 : { ...definition(), installments: data.installments || installments }, reason: data.reason, review_token: 'fictional-proof' };
         } else if (path.endsWith('/decline/')) { state.review = { path, data }; result = { definition: { decision_note: data.reason }, reason: data.reason, review_token: 'fictional-proof' }; }
         else if (path === '/sis/tuition/plans/confirm/') {
+            if (state.confirmHold) await state.confirmHold;
             if (state.stale) { state.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional source changed.' } }); }
+            if (state.confirmDenied) return route.fulfill({ status: 403, json: { error: 'Fictional lost duty.' } });
             if (state.review.path.includes('/bills/')) { state.status = state.review.path.endsWith('/decline/') ? 'declined' : 'accepted'; state.active = state.status === 'accepted'; }
+            if (state.confirmUncertain) return route.fulfill({ status: 503, json: { error: 'Fictional unknown reply.' } });
             result = { id: id(6), kind: 'plans', bill_id: id(2) };
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
@@ -54,7 +58,7 @@ async function openRequest(page) {
 async function arrangement(page) {
     await drawer(page).getByRole('button', { name: 'Review an arrangement for this request', exact: true }).click();
     await drawer(page).getByRole('button', { name: 'Load current eligible charges', exact: true }).click();
-    await expect(drawer(page).locator('fieldset')).toHaveCount(2);
+    await expect(drawer(page).getByRole('group', { name: 'Installment', exact: true })).toHaveCount(2);
     await page.getByLabel('Reason for this payment plan decision').fill('Fictional reviewed acceptance.');
 }
 test('staff accepts a request with an adjusted schedule and connected original invoice return', async ({ page }) => {
@@ -152,4 +156,80 @@ test('three-decimal currencies retain precise individual installment amounts', a
     await drawer(page).getByRole('button', { name: 'Review payment plan decision', exact: true }).click();
     await expect(drawer(page).getByRole('button', { name: 'Confirm payment plan decision', exact: true })).toBeVisible();
     expect(state.review.data.installments.map(r => r.minor)).toEqual([10001, 19999]); expect(state.errors).toEqual([]);
+});
+
+test('uncertain staff acceptance freezes the draft and retries its exact original proof', async ({ page }) => {
+    const state = await fixture(page); await openRequest(page); await arrangement(page);
+    await drawer(page).getByRole('button', { name: 'Review payment plan decision', exact: true }).click();
+    state.confirmUncertain = true;
+    await drawer(page).getByRole('button', { name: 'Confirm payment plan decision', exact: true }).click();
+    await expect(drawer(page).getByRole('alert')).toBeFocused();
+    await expect(page.getByLabel('Reason for this payment plan decision')).toBeDisabled();
+    await expect(drawer(page).getByRole('button', { name: 'Review payment plan decision', exact: true })).toBeDisabled();
+    state.confirmUncertain = false;
+    await drawer(page).getByRole('button', { name: 'Retry original payment plan decision', exact: true }).click();
+    await expect(drawer(page)).toContainText('Accepted');
+    const confirmations = state.calls.filter(call => call.path.endsWith('/confirm/'));
+    expect(confirmations).toHaveLength(2);
+    expect(confirmations[0].data).toEqual(confirmations[1].data);
+    expect(confirmations.every(call => call.csrf === 'fictional-test-token')).toBe(true);
+    expect(state.errors).toEqual([]);
+});
+
+test('denied staff confirmation clears private installment inputs and focuses its status', async ({ page }) => {
+    const state = await fixture(page); await openRequest(page); await arrangement(page);
+    await drawer(page).getByRole('button', { name: 'Review payment plan decision', exact: true }).click();
+    state.confirmDenied = true;
+    await drawer(page).getByRole('button', { name: 'Confirm payment plan decision', exact: true }).click();
+    await expect(drawer(page).getByRole('alert')).toBeFocused();
+    await expect(drawer(page).locator('input, select, textarea')).toHaveCount(0);
+    await expect(drawer(page)).not.toContainText('Fictional reviewed acceptance.');
+    await expect(drawer(page).getByRole('button', { name: /Retry original/ })).toHaveCount(0);
+    expect(state.active).toBe(false);
+    expect(state.errors).toEqual([]);
+});
+
+test('a delayed payment plan review cannot restore confirmation after closing begins', async ({ page }) => {
+    const state = await fixture(page); await openRequest(page); await arrangement(page);
+    let release; state.hold = new Promise(resolve => { release = resolve; });
+    const response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/review/'));
+    await drawer(page).getByRole('button', { name: 'Review payment plan decision', exact: true }).click();
+    await expect.poll(() => state.review).not.toBeNull();
+    await page.addStyleTag({ content: '#record-drawer { transition-duration: 1s !important; }' });
+    await page.getByRole('button', { name: 'Close record', exact: true }).click();
+    release(); await (await response).finished();
+    await expect(page.locator('#record-drawer')).not.toHaveClass(/show/);
+    await expect(drawer(page).getByRole('button', { name: 'Confirm payment plan decision', exact: true })).toHaveCount(0);
+    expect(state.calls.filter(call => call.path.endsWith('/confirm/'))).toHaveLength(0);
+    expect(state.errors).toEqual([]);
+});
+
+test('a delayed accepted payment plan cannot reopen the drawer after closing begins', async ({ page }) => {
+    const state = await fixture(page); await openRequest(page); await arrangement(page);
+    await drawer(page).getByRole('button', { name: 'Review payment plan decision', exact: true }).click();
+    let release; state.confirmHold = new Promise(resolve => { release = resolve; });
+    const response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/confirm/'));
+    await drawer(page).getByRole('button', { name: 'Confirm payment plan decision', exact: true }).click();
+    await page.addStyleTag({ content: '#record-drawer { transition-duration: 1s !important; }' });
+    await page.getByRole('button', { name: 'Close record', exact: true }).click();
+    release(); await (await response).finished();
+    await expect(page.locator('#record-drawer')).not.toHaveClass(/show/);
+    expect(state.calls.filter(call => call.path.endsWith(`/bills/${id(2)}/`))).toHaveLength(1);
+    expect(state.errors).toEqual([]);
+});
+
+test('starting a fresh review removes the earlier proof even when that new review fails', async ({ page }) => {
+    const state = await fixture(page); await openRequest(page); await arrangement(page);
+    await drawer(page).getByRole('button', { name: 'Review payment plan decision', exact: true }).click();
+    await expect(drawer(page).getByRole('button', { name: 'Confirm payment plan decision', exact: true })).toBeVisible();
+    let release; state.hold = new Promise(resolve => { release = resolve; }); state.reviewUnavailable = true;
+    const response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/review/'));
+    await drawer(page).getByRole('button', { name: 'Review payment plan decision', exact: true }).click();
+    await expect(drawer(page).getByRole('button', { name: 'Confirm payment plan decision', exact: true })).toHaveCount(0);
+    release(); await (await response).finished();
+    await expect(drawer(page).getByRole('button', { name: 'Review payment plan decision', exact: true })).toBeEnabled();
+    await expect(drawer(page).getByRole('button', { name: 'Confirm payment plan decision', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Reason for this payment plan decision')).toHaveValue('Fictional reviewed acceptance.');
+    expect(state.calls.filter(call => call.path.endsWith('/confirm/'))).toHaveLength(0);
+    expect(state.errors).toEqual([]);
 });

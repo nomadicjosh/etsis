@@ -42,6 +42,16 @@ return [
     "confirm" => trans("Confirm payment plan decision"),
     "review_title" => trans("Review before confirming"),
     "saved" => trans("Payment plan decision recorded."),
+    "saving" => trans("Saving the original payment plan instruction…"),
+    "uncertain" => trans(
+        "The result is uncertain. Your original instruction is locked. Retry it to check or complete the same action.",
+    ),
+    "retry_decision" => trans("Retry original payment plan decision"),
+    "retry_request" => trans("Retry original payment plan request"),
+    "changed" => trans("The payment plan context changed. Review the retained draft again before confirming."),
+    "request_changed" => trans(
+        "The request could not be accepted. Go back to reload the current payment plan before sending another request.",
+    ),
     "denied" => trans(
         "Payment plan information is unavailable with your current access.",
     ),

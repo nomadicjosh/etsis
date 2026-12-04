@@ -2680,6 +2680,7 @@
         requestAnimationFrame(() => { if (!pageLeaving && invoices.isConnected) void window.createTuitionInvoices({
             node: el, request, task, labels: config.tuition_labels, refundLabels: config.tuition_refund_labels, planLabels: config.payment_plan_labels,
             close: () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
+            active: body => !pageLeaving && body.isConnected && one('#campus-dialog').classList.contains('show'),
             open: title => { const body = el('div'); dialog(title, body); return body; }
         }).mount(invoices); });
         if (!me.accounts.length) {

@@ -158,6 +158,11 @@ try {
             require_once $root . '/tests/Support/StudentTransferJourneySetup.php';
             $academic = Tests\Support\StudentTransferJourneySetup::create($sis, $academic);
         }
+        if (($_GET['payment_plan'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            require_once $root . '/tests/Support/StudentPaymentPlanJourneySetup.php';
+            $academic = Tests\Support\StudentPaymentPlanJourneySetup::create($sis) + $academic;
+        }
         $section = isset($academic['section'])
         ? $sis->registration->section(new EntityId($academic['section'])) : $sis->section(fee: 10000);
         $config = EventStoreFixture::config($connection->queryBuilder());

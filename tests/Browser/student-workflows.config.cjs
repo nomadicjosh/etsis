@@ -16,7 +16,7 @@ module.exports = defineConfig({
     testMatch: ['student-workflows.spec.cjs', 'student-registration-journeys.spec.cjs',
         'student-privacy-grade-journey.spec.cjs', 'student-authentication-journeys.spec.cjs',
         'student-transcript-calculation-journey.spec.cjs', 'student-graduation-journey.spec.cjs',
-        'student-transfer-journey.spec.cjs'],
+        'student-transfer-journey.spec.cjs', 'student-payment-plan-journey.spec.cjs'],
     workers: 1,
     fullyParallel: false,
     retries: 0,

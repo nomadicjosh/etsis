@@ -44,6 +44,16 @@ Students return to **Student accounts → Pay bill** and enter the desired outst
 
 Subsequent payment reversals or additional account activity can reopen estimated installment coverage. A zero remaining amount displays **Covered in full** without manufacturing another financial decision. This is current account information, not a historical cash-allocation reconstruction or an external settlement statement.
 
+## Recover an interrupted request or decision
+
+Sending a student request captures its original operation, request version, installment preferences and note. The fields stay locked while sending. If the reply is lost or unreadable, **Retry original payment plan request** sends that same instruction; editing cannot turn its reference into another request. A definite refusal directs the student back to reload current context before sending another request. An accepted original retry preserves a later staff decision or newer student request.
+
+Staff confirmation similarly locks the reviewed fields and pauses new reviews. An uncertain result keeps the original proof and offers **Retry original payment plan decision**. A definite changed/invalid review removes confirmation, preserves the draft and requires another review. Successful recovery reads the original accepted outcome without issuing a second arrangement or replacing a later cancellation. This behavior covers template/default publications, arrangements, cancellations and declines through the shared review control.
+
+Lost access clears private fields and focuses the denied status. Closing a drawer or portal dialog makes its pending results inactive immediately; late reviews and accepted replies cannot restore controls or reopen the task. Proofs and drafts remain in memory, with no browser storage or new financial history format.
+
+The [connected payment-plan journeys](student-browser-qualification.md#payment-plan-requests-decisions-and-account-coverage) exercise actual registration, reviewed invoice issuance, owner requests, SQL-authorized staff acceptance/decline and deliberately lost successful replies. A separately reviewed fictional cash payment verifies conservative coverage: a 400.00 account contains 300.00 of plan tuition and 100.00 outside the plan; recording 150.00 leaves 250.00 of plan balance, covering only 50.00 of its first installment. The original invoice remains unchanged. Later cancellation preserves the payment and accepted original retries cannot reactivate the plan. These are isolated application checks; they do not qualify a live provider, external cash evidence, settlement or institution-selected policy.
+
 ## Adjust, recalculate or cancel
 
 Choose **Adjust or recalculate installments** on the account's payment-plan screen. **Use the retained plan template** preserves the original template publication. **Use schedule default** or **Choose another template** deliberately selects the current published alternative. Load current eligible charges, review the new dates/amounts and confirm with a reason.

@@ -331,7 +331,7 @@
     const institutionalAid = window.createInstitutionalAid({ node, request, task, can, staff: true,
         labels: config.aid_labels, open: title => openDrawer(title) });
     const paymentPlans = window.createPaymentPlans({ node, request, task, can, buildForm, formData, notify,
-        staff: true, labels: config.payment_plan_labels, open: title => openDrawer(title),
+        staff: true, active: studentPrivacyActive, labels: config.payment_plan_labels, open: title => openDrawer(title),
         openInvoice: (id, back) => tuition.invoice(id, back, config.payment_plan_labels.back_plan) });
     const tuitionRefunds = window.createTuitionRefunds({ node, request, task, can, buildForm, formData, notify,
         staff: true, labels: config.tuition_refund_labels, openBill: (id, back) => tuition.bill(id, back),
