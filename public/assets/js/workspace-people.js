@@ -244,7 +244,7 @@ window.createWorkspacePeople = function (ui) {
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading record details…"));
         const id = personId(person);
         let record = await request(`/sis/ui/people/${id}/contact/`);
-        if (!pendingView.isConnected) return;
+        if (!window.privateWorkflowActive(pendingView)) return;
         const body = openDrawer(
             "Contact information",
             `${person.givenName} ${person.familyName}`,
@@ -281,28 +281,24 @@ window.createWorkspacePeople = function (ui) {
             "Save contact information",
         );
         form.append(save);
-        form.addEventListener("submit", (event) => {
+        const contactWriter = window.createPrivateProfileAction({ root: form, request, task });
+        form.addEventListener("submit", event => {
             event.preventDefault();
-            task(async () => {
-                if (!form.reportValidity()) return;
-                const submitted = {
-                    preferred_name: "",
-                    phone: "",
-                    address: "",
-                    ...formData(form, fields),
-                    version: record.version,
-                };
-                await request(`/sis/ui/people/${id}/contact/`, "POST", submitted);
-                const saved = await request(`/sis/ui/people/${id}/contact/`);
-                if (!form.isConnected) return;
-                record = saved;
-                form.elements.address.readOnly = !!saved.mailing_managed;
-                addressHelp.hidden = !saved.mailing_managed;
-                for (const key of ["preferred_name", "phone", "address"]) {
-                    if (form.elements[key].value === submitted[key]) form.elements[key].value = saved[key];
-                }
-                notify("Contact information saved.");
-            }, save);
+            if (!form.reportValidity()) return;
+            contactWriter.submit({ preferred_name: "", phone: "", address: "", ...formData(form, fields), version: record.version },
+                save, async original => {
+                    await request(`/sis/ui/people/${id}/contact/`, "POST", original);
+                    return { submitted: original, saved: await request(`/sis/ui/people/${id}/contact/`) };
+                }, ({ submitted, saved }) => {
+                    if (!window.privateWorkflowActive(form)) return;
+                    record = saved;
+                    form.elements.address.readOnly = !!saved.mailing_managed;
+                    addressHelp.hidden = !saved.mailing_managed;
+                    for (const key of ["preferred_name", "phone", "address"]) {
+                        if (form.elements[key].value === submitted[key]) form.elements[key].value = saved[key];
+                    }
+                    notify("Contact information saved.");
+                });
         });
         const contactPanel = (title, description, glyph, content) => node(
             "section",
@@ -350,7 +346,13 @@ window.createWorkspacePeople = function (ui) {
                     });
                 }
                 if (area === 'contact') form.elements.preferred_name.focus();
-                else (area === 'addresses' ? addresses : emergency).querySelector('button')?.click();
+                else {
+                    const host = area === 'addresses' ? addresses : emergency;
+                    const editor = host.querySelector('form');
+                    if (editor) (editor.querySelector('input:enabled, textarea:enabled, select:enabled, button:enabled')
+                        || editor.querySelector('[role="status"]'))?.focus();
+                    else host.querySelector('button')?.click();
+                }
             } },
         );
 

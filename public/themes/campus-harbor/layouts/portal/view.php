@@ -132,6 +132,7 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
         ) ?></script>
         <script defer src="/assets/js/private-workflow-actions.js"></script>
+        <script defer src="/assets/js/private-profile-actions.js"></script>
         <script id="advising-appointment-labels" type="application/json"><?= json_encode(
             require dirname(__DIR__, 5) . '/resources/views/shared/advising-appointment-labels.php',
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,

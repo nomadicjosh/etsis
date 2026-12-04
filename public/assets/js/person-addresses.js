@@ -6,7 +6,7 @@
         async open(container, endpoint, afterSave = () => {}) {
             container.replaceChildren(node('p', { role: 'status' }, 'Loading addresses…'));
             let record = await request(endpoint);
-            if (!container.isConnected) return;
+            if (!window.privateWorkflowActive(container)) return;
             let addresses = record.addresses.map(address => ({ ...address }));
             let available = [...record.new_ids];
             const form = node('form', { class: 'record-form' });
@@ -14,6 +14,7 @@
             const status = node('p', { class: 'form-text', role: 'status' });
             const add = node('button', { type: 'button', class: 'btn btn-outline-primary' }, 'Add address');
             const save = node('button', { type: 'submit', class: 'btn btn-primary' }, 'Save addresses');
+            const writer = window.createPrivateProfileAction({ root: form, request, task, status });
             const keys = ['purpose', 'lines', 'locality', 'region', 'postal_code', 'country_code', 'valid_from', 'valid_until'];
             const read = () => [...list.querySelectorAll('fieldset')].map(card => ({ id: card.dataset.addressId,
                 ...Object.fromEntries(keys.map(key => [key, card.querySelector(`[data-field="${key}"]`).value])) }));
@@ -82,20 +83,20 @@
             });
             form.addEventListener('submit', event => {
                 event.preventDefault();
-                task(async () => {
-                    if (!form.reportValidity()) return;
-                    const submitted = read();
-                    await request(endpoint, 'POST', { addresses: submitted, version: record.version });
-                    const saved = await request(endpoint);
-                    if (!form.isConnected) return;
-                    const unchanged = JSON.stringify(read()) === JSON.stringify(submitted);
+                if (!form.reportValidity()) return;
+                const submitted = read();
+                writer.submit({ addresses: submitted, version: record.version }, save, async original => {
+                    await request(endpoint, 'POST', original);
+                    return request(endpoint);
+                }, async saved => {
+                    if (!window.privateWorkflowActive(form)) return;
                     record = saved;
                     available = [...saved.new_ids];
                     earlier.hidden = !saved.earlier_mailing_address;
-                    if (unchanged) { addresses = saved.addresses.map(address => ({ ...address })); draw(); }
+                    addresses = saved.addresses.map(address => ({ ...address })); draw();
                     await afterSave(saved);
                     notify('Addresses saved.');
-                }, save);
+                });
             });
             form.append(node('p', { class: 'form-text' },
                 'Removing an entry removes it from this address book. Earlier recorded facts remain in protected history.'), earlier, status, list, node('div', { class: 'd-flex flex-wrap gap-2' }, add, save));

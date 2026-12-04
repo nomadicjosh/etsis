@@ -12,6 +12,7 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
         instructions: 'Fictional <script>unsafe()</script> address correction', response: null, resolution: null,
         created_at: '2026-11-20T12:00:00Z' }] : [];
     let reads = 0;
+    let emergency = { contacts: [], version: 0 };
     let profileConflicts = profileFailure ? 1 : 0;
     let names = { givenName: 'Fictional', familyName: 'Person', directoryRestricted: true };
     let education = { version: 1, entries: [{key:'school_one',institution:'Fictional School',
@@ -48,11 +49,17 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
                 result = { status: 'saved' };
             } else result = { person: { ...names }, revision: 'a'.repeat(64) };
         }
-        else if (path.endsWith('/contact/')) result = contact;
+        else if (path.endsWith('/contact/')) {
+            if (data) { calls.push({ path, data, csrf: req.headers()['x-csrf-token'] }); Object.assign(contact, data, { version: contact.version + 1 }); }
+            result = contact;
+        }
         else if (path.endsWith('/addresses/')) result = { addresses: [], version: 0, mailing_managed: false,
             new_ids: Array.from({ length: 10 }, (_, n) => id(100 + n)), today: '2026-11-20',
             purposes: { mailing: 'Mailing' }, countries: { US: 'United States' }, earlier_mailing_address: '', mailing_address: '' };
-        else if (path.endsWith('/emergency-contacts/')) result = { contacts: [], version: 0 };
+        else if (path.endsWith('/emergency-contacts/')) {
+            if (data) { calls.push({ path, data, csrf: req.headers()['x-csrf-token'] }); emergency = { contacts: data.contacts, version: emergency.version + 1 }; }
+            result = emergency;
+        }
         else if (path.endsWith('/education/review/')) {
             calls.push({path,data,csrf:req.headers()['x-csrf-token']});
             education={version:education.version+1,entries:education.entries.map(entry=>({...entry,
@@ -234,17 +241,17 @@ test('admissions education review hands off to an explicit request without decid
 });
 
 
-test('late education reply cannot restore details after a denied refresh', async ({page}) => {
+test('pending education reply locks refresh and a denied saved-result read clears private details', async ({page}) => {
     let release;
     const pending=new Promise(resolve=>{release=resolve;});
     const f=await fixture(page,true,{area:'education',denyRefresh:true,delayed:()=>pending});
     await f.panel.getByLabel('Update for staff',{exact:true}).fill('Fictional pending reply');
     await f.panel.getByRole('button',{name:'Send update for review',exact:true}).click();
     await expect(f.panel.getByRole('button',{name:'Send update for review',exact:true})).toBeDisabled();
-    await f.panel.getByRole('button',{name:'Refresh requests',exact:true}).click();
-    await expect(f.panel).toContainText('Private request details cleared');
+    await expect(f.panel.getByRole('button',{name:'Refresh requests',exact:true})).toBeDisabled();
     const response=page.waitForResponse(response=>response.url().includes('/respond/')&&response.status()===200);
     release();await response;
+    await expect(f.panel).toContainText('Private request details cleared');
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     await expect(f.panel.getByRole('article')).toHaveCount(0);
     await expect(f.panel.getByRole('textbox')).toHaveCount(0);
@@ -367,4 +374,103 @@ for (const stage of ['read', 'write']) test(`denied staff identity ${stage} clea
     await expect(f.panel).not.toContainText('S-FICTIONAL');
     await expect(f.panel).not.toContainText('Fictional unfinished resolution');
     expect(f.errors).toEqual([]);
+});
+
+
+async function interruptProfileAction(page, pattern) {
+    const commands = [];
+    await page.route(pattern, async route => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        commands.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
+        if (commands.length === 1) return route.fulfill({ status: 503, json: { error: 'Fictional upstream private details.' } });
+        expect(commands[1]).toEqual(commands[0]); await route.fallback();
+    });
+    return commands;
+}
+
+for (const owner of [true, false]) for (const area of ['addresses', 'emergency_contacts']) {
+    test(`${owner ? 'owner' : 'staff'} returns to an existing ${area} draft without adding an entry`, async ({ page }) => {
+        const f = await fixture(page, owner, { area, identityRows: !owner });
+        const addresses = area === 'addresses';
+        const opener = f.panel.getByRole('button', { name: addresses ? 'Open dated addresses' : 'Open emergency contacts', exact: true });
+        await opener.click();
+        await page.getByRole('button', { name: addresses ? 'Add address' : 'Add emergency contact', exact: true }).click();
+        const cards = page.locator(addresses ? '[data-address-list] fieldset' : '[data-emergency-list] fieldset');
+        const input = cards.getByLabel(addresses ? 'Street or postal address' : 'Name', { exact: true });
+        await input.fill('Fictional retained profile draft');
+        await opener.click();
+        await expect(cards).toHaveCount(1);
+        await expect(input).toHaveValue('Fictional retained profile draft');
+        const editor = cards.locator('..');
+        expect(await editor.evaluate(element => element.contains(document.activeElement))).toBe(true);
+        expect(f.calls).toHaveLength(0); expect(f.errors).toEqual([]);
+    });
+}
+
+test('an uncertain profile request locks its area and instructions while preserving the separate contact draft', async ({ page }) => {
+    const f = await fixture(page);
+    await page.getByLabel('Phone number', { exact: true }).fill('Fictional separate phone draft');
+    await f.panel.getByRole('button', { name: 'Request a profile update', exact: true }).click();
+    await f.panel.getByLabel('Information to update', { exact: true }).selectOption('contact');
+    await f.panel.getByLabel('Instructions visible to the owner', { exact: true }).fill('Fictional original profile request.');
+    const commands = await interruptProfileAction(page, '**/update-requests/');
+    await f.panel.getByRole('button', { name: 'Send profile update request', exact: true }).click();
+    await expect(f.panel.getByLabel('Information to update', { exact: true })).toBeDisabled();
+    await expect(f.panel.getByLabel('Instructions visible to the owner', { exact: true })).toBeDisabled();
+    await expect(f.panel.getByRole('button', { name: 'Refresh requests', exact: true })).toBeDisabled();
+    await expect(f.panel).not.toContainText('Fictional upstream private details.');
+    await f.panel.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(f.panel.getByRole('article')).toHaveCount(1);
+    await expect(page.getByLabel('Phone number', { exact: true })).toHaveValue('Fictional separate phone draft');
+    expect(commands).toHaveLength(2); expect(f.errors).toEqual([]);
+});
+
+test('an uncertain owner profile reply locks refresh and the original wording until exact retry', async ({ page }) => {
+    const f = await fixture(page, true, { area: 'contact' });
+    const commands = await interruptProfileAction(page, '**/profile-update-requests/*/respond/');
+    await f.panel.getByLabel('Update for staff', { exact: true }).fill('Fictional original owner reply.');
+    await f.panel.getByRole('button', { name: 'Send update for review', exact: true }).click();
+    await expect(f.panel.getByLabel('Update for staff', { exact: true })).toBeDisabled();
+    await expect(f.panel.getByRole('button', { name: 'Refresh requests', exact: true })).toBeDisabled();
+    await expect(f.panel.getByRole('button', { name: 'Finished requests', exact: true })).toBeDisabled();
+    await f.panel.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(f.panel).toContainText('Ready for staff review');
+    expect(commands).toHaveLength(2); expect(f.errors).toEqual([]);
+});
+
+test('a staff contact save retains its original fields through a lost response', async ({ page }) => {
+    const f = await fixture(page);
+    const commands = await interruptProfileAction(page, '**/contact/');
+    await page.getByLabel('Phone number', { exact: true }).fill('5550109000');
+    await page.getByRole('button', { name: 'Save contact information', exact: true }).click();
+    await expect(page.getByLabel('Phone number', { exact: true })).toBeDisabled();
+    await expect(page.getByLabel('Preferred name', { exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(page.getByLabel('Phone number', { exact: true })).toBeEnabled();
+    await expect(page.getByLabel('Phone number', { exact: true })).toHaveValue('5550109000');
+    expect(commands).toHaveLength(2); expect(f.errors).toEqual([]);
+});
+
+test('emergency priority and field controls recover with the original list and correct ordering limits', async ({ page }) => {
+    const f = await fixture(page, true);
+    await page.getByRole('button', { name: 'Manage emergency contacts', exact: true }).click();
+    for (const [name, phone] of [['Fictional first contact', '5550101000'], ['Fictional second contact', '5550102000']]) {
+        await page.getByRole('button', { name: 'Add emergency contact', exact: true }).click();
+        const card = page.locator('[data-emergency-list] fieldset').last();
+        await card.getByLabel('Name', { exact: true }).fill(name);
+        await card.getByLabel('Phone number', { exact: true }).fill(phone);
+    }
+    await page.getByRole('button', { name: 'Move earlier: contact 2', exact: true }).click();
+    const commands = await interruptProfileAction(page, '**/emergency-contacts/');
+    await page.getByRole('button', { name: 'Save emergency contacts', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Add emergency contact', exact: true })).toBeDisabled();
+    await expect(page.locator('[data-emergency-list] fieldset').first().getByLabel('Name', { exact: true })).toBeDisabled();
+    await page.setViewportSize({ width: 320, height: 900 }); await accessible(page);
+    await page.screenshot({ path: '/tmp/etsis-profile-recovery-phone.png', fullPage: true });
+    const retry = page.getByRole('button', { name: 'Retry original request', exact: true });
+    await retry.focus(); await expect(retry).toBeFocused(); await retry.press('Space');
+    await expect(page.locator('[data-emergency-list] fieldset').first().getByLabel('Name', { exact: true })).toHaveValue('Fictional second contact');
+    await expect(page.getByRole('button', { name: 'Move earlier: contact 1', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Move later: contact 2', exact: true })).toBeDisabled();
+    expect(commands).toHaveLength(2); expect(f.errors).toEqual([]);
 });

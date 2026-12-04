@@ -680,20 +680,24 @@
                 'Save personal information',
             ),
         );
-        form.addEventListener('submit', (event) => {
+        const contactWriter = window.createPrivateProfileAction({ root: form, request, task });
+        form.addEventListener('submit', event => {
             event.preventDefault();
-            task(
-                async () => {
-                    if (!form.reportValidity()) return;
-                    await request('/portal/api/contact/', 'POST', {
-                        ...Object.fromEntries(new FormData(form)),
-                        version: me.contact.version,
-                    });
-                    await refreshMe();
+            if (!form.reportValidity()) return;
+            contactWriter.submit({ ...Object.fromEntries(new FormData(form)), version: me.contact.version },
+                one('[type="submit"]', form), async original => {
+                    await request('/portal/api/contact/', 'POST', original);
+                    return { submitted: original, saved: await request('/portal/api/me/') };
+                }, ({ submitted, saved }) => {
+                    if (pageLeaving || !form.isConnected) return;
+                    me = saved;
+                    for (const key of ['preferred_name', 'phone', 'address']) {
+                        if (form.elements[key].value === submitted[key]) form.elements[key].value = me.contact[key];
+                    }
+                    address.readOnly = !!me.contact.mailing_managed;
+                    addressHelp.hidden = !me.contact.mailing_managed;
                     notice(feedbackText('contact_saved', 'Your contact information is up to date.'));
-                },
-                one('[type="submit"]', form),
-            );
+                });
         });
         container.append(surface('Stay connected', form));
         if (me.students.length) {
@@ -748,7 +752,13 @@
             profileRequests, '/portal/api/profile-update-requests/', { openEditor: area => {
                 if (area === 'education') return educationEditor.open();
                 if (area === 'contact') form.elements.preferred_name.focus();
-                else (area === 'addresses' ? addresses : emergency).querySelector('button')?.click();
+                else {
+                    const host = area === 'addresses' ? addresses : emergency;
+                    const editor = host.querySelector('form');
+                    if (editor) (editor.querySelector('input:enabled, textarea:enabled, select:enabled, button:enabled')
+                        || editor.querySelector('[role="status"]'))?.focus();
+                    else host.querySelector('button')?.click();
+                }
             } },
         );
         container.append(surface('Educational background', education));

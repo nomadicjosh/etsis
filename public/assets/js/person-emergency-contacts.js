@@ -6,13 +6,14 @@
         async open(container, endpoint) {
             container.replaceChildren(node('p', { role: 'status' }, 'Loading emergency contacts…'));
             let record = await request(endpoint);
-            if (!container.isConnected) return;
+            if (!window.privateWorkflowActive(container)) return;
             let contacts = record.contacts.map(contact => ({ ...contact }));
             const form = node('form', { class: 'record-form' });
             const list = node('div', { 'data-emergency-list': '' });
             const status = node('p', { class: 'form-text', role: 'status', 'aria-live': 'polite' });
             const add = node('button', { type: 'button', class: 'btn btn-outline-primary' }, 'Add emergency contact');
             const save = node('button', { type: 'submit', class: 'btn btn-primary' }, 'Save emergency contacts');
+            const writer = window.createPrivateProfileAction({ root: form, request, task, status });
             const read = () => [...list.querySelectorAll('fieldset')].map(card => Object.fromEntries(
                 ['name', 'relationship', 'phone', 'email'].map(key => [key, card.querySelector(`[data-field="${key}"]`).value]),
             ));
@@ -64,16 +65,16 @@
             });
             form.addEventListener('submit', event => {
                 event.preventDefault();
-                task(async () => {
-                    if (!form.reportValidity()) return;
-                    contacts = read();
-                    await request(endpoint, 'POST', { contacts, version: record.version });
-                    record = await request(endpoint);
-                    if (!container.isConnected) return;
-                    contacts = record.contacts.map(contact => ({ ...contact }));
-                    draw();
+                if (!form.reportValidity()) return;
+                writer.submit({ contacts: read(), version: record.version }, save, async original => {
+                    await request(endpoint, 'POST', original);
+                    return request(endpoint);
+                }, saved => {
+                    if (!window.privateWorkflowActive(form)) return;
+                    record = saved;
+                    contacts = record.contacts.map(contact => ({ ...contact })); draw();
                     notify('Emergency contacts saved.');
-                }, save);
+                });
             });
             form.append(node('p', { class: 'form-text' },
                 'Add up to five people your institution may contact in an emergency. Name and phone are required; relationship and email are optional. Put your first contact at the top.'),

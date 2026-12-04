@@ -8,13 +8,16 @@
     const areas = { contact: 'Contact information', addresses: 'Dated addresses', emergency_contacts: 'Emergency contacts', education: 'Educational background', identity: labels.identity };
     window.createPersonProfileRequests = ({ node, request, task, notify }) => ({
         mount(container, endpoint, { staff = false, openEditor = () => {}, area = null, showHeading = true } = {}) {
+            const live = () => window.privateWorkflowActive(container);
+            const recoveryLabels = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
+            let writing = false, pending = null, locks = null;
             const availableAreas = area ? { [area]: areas[area] } : areas;
             const identity = `profile-requests-${++sequence}`;
             const active = node('div');
             const controls = node('div', { class: 'd-flex gap-2 flex-wrap mb-3' });
-            const status = node('p', { role: 'status', 'aria-live': 'polite', class: 'form-text' });
+            const status = node('p', { role: 'status', 'aria-live': 'polite', class: 'form-text', tabindex: '-1' });
             const formArea = node('div');
-            let finished = false, next = null, generation = 0, currentNewId = null, createForm = null, creating = false, createButton = null, accessGeneration = 0;
+            let finished = false, next = null, generation = 0, currentNewId = null, createForm = null, createButton = null, accessGeneration = 0;
             const drafts = new Map();
             const identityEditors = new Set();
             const identityDraftPending = () => [...identityEditors].some(editor => !editor.beforeLeave());
@@ -33,6 +36,51 @@
             container.append(...(showHeading ? [node('h3', {}, 'Profile update requests')] : []),
                 node('p', { class: 'form-text' }, 'Use the existing editors to update details, then respond here. These requests do not change admissions, registration or account access.'),
                 controls, formArea, active, more, status);
+            function syncPending() {
+                if (!live()) return;
+                if (pending || writing) {
+                    locks ||= new Map();
+                    for (const control of container.querySelectorAll('button, input, textarea, select')) {
+                        if (!locks.has(control)) locks.set(control, control.disabled);
+                        control.disabled = true;
+                    }
+                    if (pending && !writing && pending.control.isConnected) pending.control.disabled = false;
+                } else {
+                    for (const [control, disabled] of locks || []) if (control.isConnected) control.disabled = disabled;
+                    locks = null;
+                }
+            }
+            function write(path, data, control, complete) {
+                if (writing || !live()) return;
+                pending ||= { path, data: structuredClone(data), control, label: control.textContent,
+                    complete, scope: accessGeneration };
+                const command = pending;
+                writing = true; status.textContent = ''; status.setAttribute('role', 'status'); syncPending();
+                return task(async () => {
+                    try {
+                        await request(command.path, 'POST', command.data);
+                        if (!live() || command.scope !== accessGeneration) return;
+                        await command.complete();
+                        if (!live() || command.scope !== accessGeneration) return;
+                        if (command.control.isConnected) command.control.textContent = command.label;
+                        pending = null;
+                    } catch (error) {
+                        if (!live() || command.scope !== accessGeneration) return;
+                        clearDenied(error);
+                        if (command.scope !== accessGeneration) return;
+                        if ([400, 409, 410, 422].includes(error.status)) {
+                            pending = null; command.control.textContent = command.label;
+                            status.textContent = error.message || recoveryLabels.profile_failed;
+                        } else {
+                            command.control.textContent = recoveryLabels.retry;
+                            status.textContent = recoveryLabels.uncertain;
+                        }
+                        status.setAttribute('role', 'alert'); status.focus();
+                    } finally {
+                        if (command.scope === accessGeneration) { writing = false; syncPending(); }
+                    }
+                });
+            }
             function messageField(form, label, suffix) {
                 const id = `${identity}-${suffix}`;
                 const input = node('textarea', { id, name: 'message', class: 'form-control', rows: 3,
@@ -54,7 +102,7 @@
                     let result;
                     try { result = await request(`${endpoint}identity/`); }
                     catch (error) {
-                        if (box.isConnected && token === serial) {
+                        if (live() && box.isConnected && token === serial) {
                             clearDenied(error);
                             if (![401, 403].includes(error.status)) content.replaceChildren(
                                 node('p', { role: 'status' }, labels.identity_failed),
@@ -65,7 +113,7 @@
                         }
                         throw error;
                     }
-                    if (!box.isConnected || token !== serial || access !== accessGeneration) return;
+                    if (!live() || !box.isConnected || token !== serial || access !== accessGeneration) return;
                     const close = button(labels.close_identity, () => {
                         if (editor?.beforeLeave && !editor.beforeLeave()) return;
                         identityEditors.delete(editor); editor = null;
@@ -92,7 +140,7 @@
                         content.append(actions, host);
                     } else content.append(actions);
                     actions.append(button(labels.refresh_identity, loadIdentity), close);
-                    close.focus();
+                    syncPending(); close.focus();
                 }
                 box.append(review, content);
             }
@@ -138,39 +186,30 @@
                     : 'Save any changed details in the editor first. You can also explain why the current information is already correct.'), save);
                 form.addEventListener('submit', event => {
                     event.preventDefault();
-                    task(async () => {
-                        if (identityDraftPending()) return;
-                        if (!form.reportValidity()) return;
-                        const scope = accessGeneration;
-                        const data = { version: item.version, message: input.value, ...(staff ? { action: action.value } : {}) };
-                        const path = `${endpoint}${encodeURIComponent(item.id)}/${staff ? 'resolve' : 'respond'}/`;
-                        input.disabled = true;
-                        if (action) action.disabled = true;
-                        try {
-                            await request(path, 'POST', data);
-                        } catch (error) {
-                            clearDenied(error); throw error;
-                        } finally {
-                            input.disabled = false;
-                            if (action) action.disabled = false;
-                        }
-                        if (!container.isConnected || scope !== accessGeneration) return;
+                    if (identityDraftPending() || !form.reportValidity()) return;
+                    const scope = accessGeneration;
+                    const data = { version: item.version, message: input.value, ...(staff ? { action: action.value } : {}) };
+                    const path = `${endpoint}${encodeURIComponent(item.id)}/${staff ? 'resolve' : 'respond'}/`;
+                    write(path, data, save, async () => {
                         drafts.delete(item.id);
+                        await load(false, true);
+                        if (!live() || scope !== accessGeneration) return;
                         notify(staff ? 'Request outcome saved.' : 'Your update is ready for staff review.');
-                        await load();
-                    }, save);
+                    });
                 });
                 box.append(form);
                 return box;
             }
             function clearDenied(error) {
-                if (![401, 403].includes(error.status) || !container.isConnected) return;
-                generation++; accessGeneration++; creating = false;
+                if (![401, 403, 404].includes(error.status) || !live()) return;
+                generation++; accessGeneration++; writing = false; pending = null;
+                syncPending();
                 drafts.clear(); currentNewId = null; next = null;
                 identityEditors.clear();
                 createForm = null; createButton?.remove(); createButton = null;
                 formArea.replaceChildren(); active.replaceChildren(); more.hidden = true;
                 status.textContent = 'Private request details cleared. Refresh after access is restored.';
+                status.setAttribute('role', 'alert'); status.focus();
             }
             function createEditor() {
                 if (!staff || createForm) return;
@@ -188,29 +227,22 @@
                 createForm.append(node('p', { class: 'form-text' }, 'Explain the next step. Keep confidential internal commentary out of this owner-visible message.'), save);
                 createForm.addEventListener('submit', event => {
                     event.preventDefault();
-                    task(async () => {
-                        if (identityDraftPending() || creating || !createForm.reportValidity() || !currentNewId) return;
-                        creating = true;
-                        const scope = accessGeneration;
-                        const data = { request_id: currentNewId, area: area.value, message: message.value };
-                        area.disabled = message.disabled = true;
-                        try { await request(endpoint, 'POST', data); }
-                        catch (error) { clearDenied(error); throw error; }
-                        finally { if (scope === accessGeneration) creating = false; area.disabled = message.disabled = false; }
-                        if (!container.isConnected || scope !== accessGeneration) return;
-                        message.value = '';
-                        createForm.hidden = true;
-                        currentNewId = null;
+                    if (identityDraftPending() || !createForm.reportValidity() || !currentNewId) return;
+                    const scope = accessGeneration;
+                    const data = { request_id: currentNewId, area: area.value, message: message.value };
+                    write(endpoint, data, save, async () => {
+                        finished = false; switcher.textContent = 'Finished requests';
+                        const result = await load(false, true);
+                        if (!live() || scope !== accessGeneration) return;
+                        currentNewId = result.new_id;
+                        message.value = ''; createForm.hidden = true;
                         notify('Profile update requested.');
-                        finished = false;
-                        switcher.textContent = 'Finished requests';
-                        await load();
-                    }, save);
+                    });
                 });
                 formArea.append(createForm);
             }
-            async function load(append = false) {
-                if (identityDraftPending()) return;
+            async function load(append = false, completing = false) {
+                if (identityDraftPending() || ((pending || writing) && !completing)) return;
                 const token = ++generation;
                 const query = new URLSearchParams({ finished: finished ? '1' : '0' });
                 if (area) query.set('area', area);
@@ -221,7 +253,7 @@
                     if (token === generation) clearDenied(error);
                     throw error;
                 }
-                if (!container.isConnected || token !== generation) return;
+                if (!live() || token !== generation || ((pending || writing) && !completing)) return;
                 if (!currentNewId) currentNewId = result.new_id;
                 if (!append) { active.replaceChildren(); identityEditors.clear(); }
                 const rows = result.items || [];
@@ -230,13 +262,13 @@
                 more.hidden = !next;
                 if (!append && !rows.length) active.append(node('p', {}, finished ? 'No finished requests.' : 'No active profile update requests.'));
                 status.textContent = append ? 'Older requests loaded.' : 'Requests refreshed.';
-                createEditor();
+                createEditor(); syncPending(); return result;
             }
             const beforeLeave = () => {
                 if (identityDraftPending()) return false;
                 const input = [...container.querySelectorAll('textarea')].find(field => field.value.trim());
-                if (creating || input || [...drafts.values()].some(draft => draft.message?.trim())) {
-                    status.textContent = creating ? 'Wait for the current request before leaving.'
+                if (writing || pending || input || [...drafts.values()].some(draft => draft.message?.trim())) {
+                    status.textContent = (writing || pending) ? 'Wait for the current request before leaving.'
                         : 'Your request draft is still here. Save or clear it before leaving.';
                     (input || refresh).focus();
                     return false;
@@ -247,12 +279,13 @@
             return {
                 beforeLeave,
                 async compose(area = 'contact') {
-                    if (!staff || !availableAreas[area] || !container.isConnected) return false;
+                    if (!staff || !availableAreas[area] || !live()) return false;
+                    if (pending || writing) return false;
                     if (!createForm) await load();
                     if (!createForm || !container.isConnected) return false;
                     const field = createForm.querySelector('select');
                     const message = createForm.querySelector('textarea');
-                    if (creating) {
+                    if (writing || pending) {
                         status.textContent = 'Wait for the current request before starting another.';
                         return false;
                     }

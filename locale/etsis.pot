@@ -21315,7 +21315,7 @@ msgstr ""
 msgid "The result is uncertain. Your original request is locked. Retry it before changing this workflow."
 msgstr ""
 
-#: resources/views/shared/workflow-recovery-labels.php:12
+#: resources/views/shared/workflow-recovery-labels.php:13
 msgid "Private workflow details have been cleared because access is unavailable."
 msgstr ""
 
@@ -21511,4 +21511,8 @@ msgstr ""
 
 #: resources/views/shared/application-revision-labels.php:44
 msgid "Saving your changes…"
+msgstr ""
+
+#: resources/views/shared/workflow-recovery-labels.php:12
+msgid "Could not save the profile changes. Your draft is still here."
 msgstr ""
