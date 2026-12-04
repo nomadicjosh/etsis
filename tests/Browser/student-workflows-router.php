@@ -93,8 +93,14 @@ try {
             $student = $sis->matriculate($application->id);
         }
         if (in_array($_GET['registration'] ?? '', ['waitlist', 'withdrawal'], true)) {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentRegistrationJourneySetup.php';
             $academic = Tests\Support\StudentRegistrationJourneySetup::create($sis, $_GET['registration']);
+        }
+        if (($_GET['grade_correction'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            require_once $root . '/tests/Support/StudentGradeCorrectionJourneySetup.php';
+            $academic = Tests\Support\StudentGradeCorrectionJourneySetup::create($sis, $student->id);
         }
         $section = isset($academic['section'])
         ? $sis->registration->section(new EntityId($academic['section'])) : $sis->section(fee: 10000);
@@ -117,7 +123,7 @@ try {
         echo json_encode(
             array_intersect_key($state, array_flip([
                 'student', 'section', 'course_code', 'program', 'term', 'degree', 'requirements_version',
-                'occupant_student', 'later_student',
+                'occupant_student', 'later_student', 'grade_request',
             ])),
             JSON_THROW_ON_ERROR
         );

@@ -1107,7 +1107,7 @@ window.createWorkspaceTeaching = function (ui) {
         });
     }
     async function gradeChanges() {
-        const body = openDrawer("Grade corrections", "ACADEMIC RECORDS");
+        const body = openDrawer("Grade corrections", "ACADEMIC RECORDS", { skipPrivacy: true });
         body.append(button("Refresh", gradeChanges, "btn-outline-secondary btn-sm"));
         body.append(
             node(
@@ -1140,7 +1140,7 @@ window.createWorkspaceTeaching = function (ui) {
         );
     }
     async function gradeChangePolicy() {
-        const body = openDrawer("Grade correction policy", "INSTITUTIONAL POLICY");
+        const body = openDrawer("Grade correction policy", "INSTITUTIONAL POLICY", { skipPrivacy: true });
         const policy = await request("/sis/grade-change-policy/");
         if (!body.isConnected) return;
         const fields = [
@@ -1179,9 +1179,40 @@ window.createWorkspaceTeaching = function (ui) {
         });
     }
     async function gradeChangeRecord(id, back = gradeChanges) {
-        const body = openDrawer("Grade correction", "REGISTRAR REVIEW");
-        const record = await request(`/sis/grade-changes/${id}/`);
-        if (!body.isConnected) return;
+        const active = body => ui.studentPrivacy.active(body);
+        const panel = title => openDrawer(title, "REGISTRAR REVIEW", { pendingPrivacy: true });
+        const invalid = (body, status) => {
+            if (active(body)) {
+                body.replaceChildren(node("p", { role: "alert", class: "alert alert-warning" },
+                    ui.privacyLabels.unavailable));
+                ui.studentPrivacy.invalidate(body);
+            }
+            throw Object.assign(new Error(ui.privacyLabels.unavailable), { status });
+        };
+        async function guarded(body, run) {
+            if (!active(body)) return null;
+            try {
+                return await run();
+            } catch (error) {
+                if (!active(body)) return null;
+                if ([401, 403, 404].includes(error.status)) invalid(body, error.status);
+                throw error;
+            }
+        }
+        const body = panel("Grade correction");
+        let record;
+        try {
+            record = await request(`/sis/grade-changes/${id}/`);
+        } catch (error) {
+            if (!active(body)) return;
+            invalid(body, error.status);
+        }
+        if (!active(body)) return;
+        if (record?.id !== id || typeof record.student_id !== "string"
+            || !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(record.student_id)) invalid(body);
+        const student = record.student_id;
+        if (!ui.studentPrivacy.bind(body, student)) invalid(body);
+        let editor = body;
         const content = node("div");
         body.append(content);
         if (record.withdrawal_grade_correction)
@@ -1244,24 +1275,28 @@ window.createWorkspaceTeaching = function (ui) {
             ["reason", "Reason for decision", "textarea"],
         ];
         const form = await buildForm(fields, { outcome: options[0].value });
-        if (!body.isConnected) return;
+        if (!active(editor)) return;
         form.elements.reason.maxLength = 1000;
         const review = node("button", { type: "submit", class: "btn btn-primary" }, "Review decision");
         form.append(review);
         content.append(form);
         let reviewSequence = 0;
+        form.addEventListener("input", () => { reviewSequence++; });
+        form.addEventListener("change", () => { reviewSequence++; });
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             task(async () => {
-                if (!form.reportValidity()) return;
+                if (!active(editor) || !form.reportValidity()) return;
                 const sequence = ++reviewSequence;
-                const result = await request(
+                const result = await guarded(editor, () => request(
                     `/sis/grade-changes/${id}/review/`,
                     "POST",
                     formData(form, fields),
-                );
-                if (!form.isConnected || sequence !== reviewSequence) return;
-                const confirmation = openDrawer("Confirm grade decision", "REGISTRAR REVIEW");
+                ));
+                if (!active(editor) || !form.isConnected || sequence !== reviewSequence) return;
+                if (result?.request_id !== id || result.student_id !== student) invalid(editor);
+                const confirmation = panel("Confirm grade decision");
+                if (!ui.studentPrivacy.bind(confirmation, student)) invalid(confirmation);
                 confirmation.append(
                     recordSummary([
                         ["Student ID", record.institutional_id || "Unavailable"],
@@ -1287,16 +1322,18 @@ window.createWorkspaceTeaching = function (ui) {
                             : "The original grade remains in effect. This review expires after 20 minutes.",
                     ),
                     button("Change review", () => {
-                        const restored = openDrawer("Grade correction", "REGISTRAR REVIEW");
-                        restored.append(content);
+                        if (!active(confirmation)) return;
+                        editor = panel("Grade correction");
+                        if (!ui.studentPrivacy.bind(editor, student)) invalid(editor);
+                        editor.append(content);
                     }),
                     button(
                         "Confirm decision",
                         async () => {
-                            await request(`/sis/grade-changes/${id}/commit/`, "POST", {
+                            await guarded(confirmation, () => request(`/sis/grade-changes/${id}/commit/`, "POST", {
                                 review_token: result.review_token,
-                            });
-                            if (confirmation.isConnected) await back();
+                            }));
+                            if (active(confirmation)) await back();
                         },
                         "btn-primary",
                     ),

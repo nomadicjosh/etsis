@@ -1,6 +1,6 @@
 # Student directory privacy and FERPA notices
 
-Students can record an explicit online directory-information request and rescind that online request. Authorized staff can record requests and rescissions received outside the portal, or void an erroneous received record with a reason. Staff notices combine these protected sources with existing FERPA-coded restrictions. Legacy reconciliation and coverage of every independent student worklist remain unfinished. The FERPA roadmap parent remains open.
+Students can record an explicit online directory-information request and rescind that online request. Authorized staff can record requests and rescissions received outside the portal, or void an erroneous received record with a reason. Staff notices combine these protected sources with existing FERPA-coded restrictions. Independent transcript and grade-correction processing now select the actual record's student. Legacy reconciliation and coverage of every independent student worklist remain unfinished. The FERPA roadmap parent remains open.
 
 ## Meaning and scope
 
@@ -66,6 +66,16 @@ Staff who can read only request metadata receive an unavailable privacy notice a
 Missing, malformed or mismatched request/student/document context removes the named notice and processing controls. A change in the student associated with a delivery draft or review cannot relabel that evidence for another student. Context denial clears private details and invalidates pending work; a delayed preview or reply cannot restore the old screen. Close and reopen the actual request after resolving context access or source problems. Closing begins invalidation immediately, including during the drawer's closing animation. Transcript setup is institution-wide and does not inherit a student's notice.
 
 The additional metadata/status requests use the existing authenticated private endpoints and their current permissions. They do not write a privacy election, change a restriction severity, alter a transcript artifact, grant disclosure authority or add browser persistence. Other independent worklists and export/disclosure paths remain under the open FERPA roadmap parent.
+
+## Privacy during independent grade correction
+
+Open **Students → Grade corrections → Review request**. The selected request's verified current student identity selects **Student directory privacy** above the review. The queue itself and institutional grade policy have no individual student's notice. An unrelated student previously opened in the drawer cannot supply this case's privacy context.
+
+The notice refreshes for the decision confirmation and **Change review**, while the decision draft stays in memory. Review responses identify their actual request and student; mismatched or malformed context clears the named notice and protected decision controls. Denial of the case, review or confirmation removes private request/decision details. An expired sign-in follows the existing login redirect. Closing or replacing the drawer invalidates pending responses immediately, including during its closing animation. Editing a decision while its review is pending requires a new review of the current draft.
+
+An unavailable privacy read remains explicit and grants no disclosure permission. It does not manufacture an academic hold or replace independent grade-correction authority, second-person approval, source checks or confirmation. An uncertain confirmation retains the exact original proof for retry. No privacy choice, grade or enrollment is written by reading or refreshing the notice; the existing owner privacy and registrar academic commands retain their own protected histories.
+
+The [connected browser journey](student-browser-qualification.md#privacy-through-independent-grade-approval) follows a real owner request through a different registrar's grade approval, discarded successful reply/retry and owner rescission. Separate fictional-response browser checks cover denied/mismatched context, changed drafts, delayed case/review/confirmation/privacy responses, close animation, 320-pixel reflow and enlarged text. Other worklists and disclosure paths remain open.
 
 ## Verification boundary
 

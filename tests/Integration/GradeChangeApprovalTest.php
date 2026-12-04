@@ -83,6 +83,8 @@ final class GradeChangeApprovalTest extends TestCase
         self::assertFalse($ledger->gradeChangeRequest($id)["can_approve"]);
         $f->access->actor = $f->user();
         $approval = $ledger->reviewGradeChange($id, "approved", "Fictional independent record review.");
+        self::assertSame($id->value, $approval["request_id"]);
+        self::assertSame($student->id->value, $approval["student_id"]);
         $receipt = $ledger->resolveGradeChange($id, $approval["review_token"]);
         $credit = $f->sql->rows("sis_academic_credits")[0];
         self::assertSame($grades["A"], $credit["grade_id"]);

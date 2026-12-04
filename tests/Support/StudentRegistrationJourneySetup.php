@@ -4,14 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
-use Domain\Access\Enum\GrantKind;
-use Domain\Access\Enum\DefinitionKind;
-use Domain\Access\AccessDefinition;
 use Domain\Registration\Service\SectionCourseBindingService;
 use Domain\Registration\ValueObject\DropWindows;
 use Domain\Shared\ValueObject\EntityId;
 use EventStoreFixture;
-use Infrastructure\Persistence\Repository\SqlAccessRepository;
 use Infrastructure\Persistence\Repository\SqlCatalogRevisionRepository;
 use Infrastructure\Persistence\Repository\SqlSectionCourseBindingRepository;
 use SisFixture;
@@ -28,20 +24,7 @@ final class StudentRegistrationJourneySetup
 
     public static function create(SisFixture $sis, string $mode): array
     {
-        $roles = new SqlAccessRepository($sis->sql);
-        $role = new AccessDefinition(EntityId::generate(), 'fictional_registrar', 'Fictional browser registrar.');
-        $roles->add(DefinitionKind::Role, $role);
-        $roles->assign(GrantKind::UserRole, $sis->access->actor, $role->id, true);
-        foreach (self::DUTIES as $name) {
-            $permission = $sis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0]
-            ?? throw new \RuntimeException('A fictional registrar duty is missing.');
-            $roles->assign(
-                $name === 'admin:dashboard' ? GrantKind::RolePermission : GrantKind::UserPermission,
-                $name === 'admin:dashboard' ? $role->id : $sis->access->actor,
-                new EntityId($permission['id']),
-                true
-            );
-        }
+        StudentJourneyStaffSetup::grant($sis, self::DUTIES);
         $sis->gradeScale([
             ['code' => 'W', 'min_score_milli' => 0, 'max_score_milli' => 49999,
                 'points_milli' => 0, 'passes' => false, 'counts_gpa' => false],

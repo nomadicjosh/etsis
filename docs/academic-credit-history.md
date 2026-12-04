@@ -316,6 +316,8 @@ Institutions choose the rule under **Students → Grade policy**. **Direct corre
 2. A different authorized registrar opens **Students → Grade corrections**, selects the pending request and reviews its before/proposed grade, effective date and protected request reason. Assignment to a case does not grant access. The worklist is paged at 50 requests and reads indexed projections without replaying every student's history; selecting a case verifies that credit's bounded protected stream.
 3. The reviewer chooses **Approve correction** or **Reject request**, supplies a decision reason, reviews the decision and explicitly confirms. Approval posts the requested grade through the same academic-credit calculation used by direct corrections. Rejection preserves the posted grade. The requesting officer can instead **Cancel my request**. Even a super administrator cannot approve or reject their own request.
 
+The selected case, confirmation and revised decision show the actual student's [current directory-privacy notice](student-directory-privacy.md#privacy-during-independent-grade-correction), independently of previously opened records. Missing/mismatched case context or denied access clears private details and decision controls; detached replies cannot reopen a closed case. Edits made while a review is pending require a fresh review. A failed privacy-status read grants no disclosure permission and creates no academic hold. Existing grade authority and protected correction/receipt rules still govern acceptance.
+
 The authority requirements are deliberately separate:
 
 | Task | Required permission |

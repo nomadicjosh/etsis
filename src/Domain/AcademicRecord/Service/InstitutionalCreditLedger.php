@@ -964,6 +964,8 @@ final readonly class InstitutionalCreditLedger
                 $root->gradeChange($id->value)["credit_unit_correction"] !== null,
             );
             return [
+                "request_id" => $id->value,
+                "student_id" => $row["student_id"],
                 "outcome" => $outcome,
                 "reason" => $reason,
                 "before" => $request["before_grade"],
