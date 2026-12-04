@@ -33,13 +33,15 @@ async function fixture(page) {
             result = { policy: state.policy, revision: state.revision };
         } else if (path === '/portal/api/me/') result = { person: student, students: [student],
             applications: [], accounts: [], news: [], restrictions: [], transcript_requests: [] };
+        else if (path.endsWith('/degree-programs/')) result = { items: [{ id: id(11), program_code: 'SCI',
+            program_title: 'Fictional science', term_code: '26/FA', status: 'active' }], next_after: null };
         else if (path === '/portal/api/courses/') result = { items: [section], next_after: null };
         else if (path === '/sis/registrations/review/' || path === '/portal/api/registration/review/') result = {
             basis: data.basis, by_staff: data.by_staff === true,
             operation_id: id(9), revision: 'c'.repeat(64), review_token: 'fictional-audit-proof',
             section: { ...section, seats_remaining: 20, prerequisite_courses: [],
                 term_starts_on: '2026-08-01', term_ends_on: '2026-12-20' },
-            students: [{ ...student, enrollment_id: null, issues: [], readiness: [],
+            students: [{ ...student, assignment_id: data.assignment_id, enrollment_id: null, issues: [], readiness: [],
                 prerequisites: { status: 'not_required', missing_count: 0, course_statuses: [] },
                 schedule: { status: 'clear', blocked: false, conflict_count: 0, unpublished_count: 0, conflicts: [] },
                 charges: { currency: 'USD', total_minor: 2500, problems: [],

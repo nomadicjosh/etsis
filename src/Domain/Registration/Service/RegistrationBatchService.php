@@ -697,6 +697,7 @@ final readonly class RegistrationBatchService
                         new EntityId($row["id"]),
                         $selection->section,
                         $byStaff,
+                        assignment: $selection->pursuit(new EntityId($row["id"])),
                         budget: $budget,
                         scheduleRead: $scheduleRead,
                         chargeQuote: $quotes[$row["id"]] ?? null,
@@ -914,7 +915,7 @@ final readonly class RegistrationBatchService
         $required = $course->publishedPrerequisites ?? $this->repository->requiredCourses($course->id);
         $corequired = $course->prerequisiteGroups?->corequisites ?? [];
         $corequisiteLabels = $this->repository->courseLabels($corequired);
-        $records = $existing = $programs = [];
+        $records = $existing = $programs = $selectedPursuits = [];
         $waitlistStatuses = $this->waitlists->statuses(
             $section->id,
             $selection->students,
@@ -935,8 +936,19 @@ final readonly class RegistrationBatchService
                 $existing[$id->value] = null;
             }
             if ($existing[$id->value] === null) {
+                $chosen = $selection->pursuit($id);
+                if ($chosen !== null) {
+                    $selectedPursuits[$id->value] = $this->pursuits->activeSelection($id, $chosen);
+                }
+                // Term-account fees retain their primary-program policy; academic pursuit is a separate choice.
                 $program = $records[$id->value]->programId;
                 $programs[$program->value] = $program;
+            } elseif ($selection->pursuit($id) !== null) {
+                throw new ValidationException([['field' => 'assignment_id', 'message' =>
+                    \Codefy\Framework\Helpers\trans(
+                        'This section already has an enrollment. Review its existing record; '
+                        . 'registration cannot change its program attribution.',
+                    )]]);
             }
         }
         sort($required, SORT_STRING);
@@ -951,7 +963,8 @@ final readonly class RegistrationBatchService
             $student = $records[$id->value];
             $person = $this->admissions->person($student->personId);
             $enrollment = $existing[$id->value];
-            $pursuit = $enrollment === null ? $this->pursuits->activeSelection($id) : null;
+            $pursuit = $enrollment === null
+            ? ($selectedPursuits[$id->value] ?? $this->pursuits->activeSelection($id)) : null;
             $assignment = $pursuit?->id;
             $decision =
             $assignment === null

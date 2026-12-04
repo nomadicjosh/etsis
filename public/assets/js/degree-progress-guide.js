@@ -591,6 +591,9 @@ window.createDegreeNamedCourseReview = function (ui, rows, resolve) {
         }
         const content = node("div");
         detail.append(content);
+        if (ui.catalogLinks && rows.some(row => row.catalog_url)) {
+            detail.append(node('p', { class: 'form-text' }, window.degreeEligibilityLabels.sections_help));
+        }
         function attempts(row) {
             if (!row.attempts.length) return node("p", {}, "No matching current work in this review.");
             const box = node(
@@ -712,7 +715,11 @@ window.createDegreeNamedCourseReview = function (ui, rows, resolve) {
                     node(
                         "tr",
                         {},
-                        node("th", { scope: "row" }, `${row.course_code} · ${row.course_title}`),
+                        node("th", { scope: "row" }, `${row.course_code} · ${row.course_title}`,
+                            ui.catalogLinks && /^\/portal\/courses\/\?course=[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(row.catalog_url || '')
+                                ? node('div', { class: 'mt-2' }, node('a', {
+                                    href: row.catalog_url, class: 'btn btn-sm campus-button-outline',
+                                }, window.degreeEligibilityLabels.find_sections.replace('{course}', row.course_code))) : null),
                         node(
                             "td",
                             {},

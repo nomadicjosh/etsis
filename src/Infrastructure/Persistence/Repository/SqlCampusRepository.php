@@ -90,8 +90,13 @@ final readonly class SqlCampusRepository implements CampusRepository
         );
     }
 
-    public function sections(?EntityId $term, string $search, ?EntityId $after): array
-    {
+    public function sections(
+        ?EntityId $term,
+        string $search,
+        ?EntityId $after,
+        ?EntityId $courseId = null,
+        ?EntityId $sectionId = null,
+    ): array {
         $q = $this->sql->quote(...);
         $course = new \Infrastructure\Persistence\SectionCourseSql($this->sql);
         $code = $course->value("code", "c." . $q("code"));
@@ -102,6 +107,14 @@ final readonly class SqlCampusRepository implements CampusRepository
         $numberRecorded = $course->value('number_recorded', 'x.' . $q('published_number_recorded'));
         $where = ["s." . $q("active") . " = 1", "c." . $q("active") . " = 1"];
         $params = [];
+        if ($courseId !== null) {
+            $where[] = 's.' . $q('course_id') . ' = ?';
+            $params[] = $courseId->value;
+        }
+        if ($sectionId !== null) {
+            $where[] = 's.' . $q('id') . ' = ?';
+            $params[] = $sectionId->value;
+        }
         if ($term !== null) {
             $where[] = "s." . $q("term_id") . " = ?";
             $params[] = $term->value;

@@ -117,6 +117,16 @@ The placement review also [explains clear shortfalls](student-course-placement.m
 
 Earlier unknown history and a changed matriculation cohort have explicit notices. The review checks available surviving sources, not absolute completeness of the historical archive. Missing historical equivalence, unsupported group rules and incomplete search results remain visible. A group search limit can leave independent minimum comparisons available, while returning no speculative group placement.
 
+## Find sections for a missing named course
+
+In an active owned pursuit, **Course-group details → Named-course review** offers **Find sections for …** for an unwaived named course with no matching recorded attempt. The link opens public course discovery for that exact course identity. Similar course codes do not supply substitute results. Course options remain choices; the link does not instruct the student to take every named option. Closed pursuits, waived courses and courses with matching work receive no discovery link.
+
+The public URL contains only the public course reference, without student, pursuit, academic-record or approval identities. Search and paging retain that course filter; **Show all courses** clears it explicitly. An unavailable offering produces an explanatory empty result. **Review & register** carries the exact selected section into registration, where **Show all sections** clears that filter. Current offerings and their academic definitions remain separate from the retained curriculum's qualification rules.
+
+The registration form loads owned active pursuits in twenty-record pages. A sole fully loaded choice may be selected automatically; multiple choices require an explicit **Program pursuit for this registration** selection. Changing it invalidates the previous review. Eligibility and prerequisites use the selected pursuit, and accepted coursework is attributed to that pursuit. Registration preserves the existing [primary-program term-account billing policy](tuition-invoicing.md); selecting another academic pursuit does not switch fee rules. Confirm only after reviewing current eligibility, timetable and actual proposed charges.
+
+Refreshing progress after registration shows the recorded attempt as awaiting a final grade and removes its missing-course discovery link. Registration does not award earned credit, establish a passing grade or certify that today's offering will satisfy every retained requirement. These navigation links create no academic decision; actual registration continues through the protected review and atomic confirmation workflow. A fresh attempt to register an existing enrollment cannot change its pursuit attribution.
+
 ## Consistency, bounds and privacy
 
 The workflow verifies owner or `sis:student:read` access and the student-program scope before collection and before returning. Selected requirements, approved exceptions, academic inputs and required chronology share the existing 400-page/2,000-event replay allowance. Academic input discovery remains capped at 200 distinct sources; placement preparation/search retain their existing fixed bounds. The two GPA scopes use the same already-resolved attempts, so they add no second academic discovery or chronology replay.

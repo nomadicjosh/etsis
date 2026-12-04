@@ -5,6 +5,26 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'find_sections' => trans_html('Find sections for {course}'),
+    'sections_help' => trans_html(
+        'Explore sections for a course with no matching work in this review. Course options are choices, '
+        . 'not instructions to take every course. Registration eligibility and credit toward this '
+        . 'retained requirement are checked separately.',
+    ),
+    'pursuit' => trans_html('Program pursuit for this registration'),
+    'pursuit_loading' => trans_html('Loading your program pursuits…'),
+    'pursuit_choose' => trans_html('Choose an active program pursuit before reviewing registration.'),
+    'pursuit_more' => trans_html('Load more program pursuits'),
+    'pursuit_empty' => trans_html('No active program pursuit is available. Contact the registrar.'),
+    'pursuit_review' => trans_html('Review the selected program pursuit before confirming registration.'),
+    'pursuit_failed' => trans_html('Program choices could not load. Reopen registration to try again.'),
+    'selected_course' => trans_html('Showing sections for the course selected in degree progress.'),
+    'all_courses' => trans_html('Show all courses'),
+    'selected_section' => trans_html('Showing the section selected in the course catalog.'),
+    'all_sections' => trans_html('Show all sections'),
+    'sections_none' => trans_html(
+        'No matching sections are available. Ask your advisor about future offerings or approved alternatives.',
+    ),
     'since_start' => trans_html('Require completion on or after pursuit start'),
     'since_start_help' => trans_html(
         'Use the actual completion date and recorded start of the selected program pursuit. '

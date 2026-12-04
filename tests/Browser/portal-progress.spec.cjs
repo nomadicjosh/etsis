@@ -2,7 +2,7 @@ const {test,expect} = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const id = n => `01K${String(n).padStart(23,'0')}`;
 const student=id(41), program=id(42), pursuit=id(43);
-const noticePaths = ['admissions','academic','transcript','standing','registration','advising','enrollment']
+const noticePaths = ['admissions','academic','transcript','standing','graduation','registration','advising','enrollment']
     .map(kind=>`/portal/api/${kind}-updates/`).concat(['/portal/api/announcements/','/portal/api/registration-open/']);
 async function fixture(page,options={}) {
     const calls=[], errors=[];

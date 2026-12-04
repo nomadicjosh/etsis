@@ -218,6 +218,8 @@ async function ownerFixture(page, variable = false, options = {}) {
                 items: [{ id: program, code: "BA.HIST", title: "History" }],
                 next_after: null,
             };
+        else if (path.endsWith('/degree-programs/')) result = { items: [{ id: id(11), program_code: 'BA.HIST',
+            program_title: 'History', term_code: '26/FA', status: 'active' }], next_after: null };
         else if (path === "/portal/api/courses/") result = { items: [course], next_after: null };
         else if (path === "/portal/api/payments/status/") result = { enabled: false };
         else if (path.endsWith("/waitlists/" + student + "/"))
@@ -279,6 +281,7 @@ async function ownerFixture(page, variable = false, options = {}) {
                 students: [
                     {
                         id: student,
+                        assignment_id: id(11),
                         given_name: "Alex",
                         family_name: "Example",
                         active: true,

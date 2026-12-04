@@ -189,7 +189,13 @@ final readonly class CampusPortalController
             return new EntityId($value);
         };
         return new JsonResponse(
-            $this->service->catalog($id($query["term"] ?? null), $query["q"] ?? "", $id($query["after"] ?? null)),
+            $this->service->catalog(
+                $id($query["term"] ?? null),
+                $query["q"] ?? "",
+                $id($query["after"] ?? null),
+                $id($query["course"] ?? null),
+                $id($query['section'] ?? null),
+            ),
         );
     }
 
@@ -228,6 +234,7 @@ final readonly class CampusPortalController
                 $f->text("review_token", 8192),
                 $f->optionalInteger("credits_milli"),
                 \Domain\Registration\Enum\EnrollmentBasis::parse($f->optionalText("basis", 16) ?? "standard"),
+                $f->optionalId('assignment_id'),
             ) + ["status" => "registered"],
         );
     }
@@ -263,6 +270,7 @@ final readonly class CampusPortalController
                 $f->id("section_id"),
                 $f->optionalInteger("credits_milli"),
                 \Domain\Registration\Enum\EnrollmentBasis::parse($f->optionalText("basis", 16) ?? "standard"),
+                $f->optionalId('assignment_id'),
             ),
         );
     }

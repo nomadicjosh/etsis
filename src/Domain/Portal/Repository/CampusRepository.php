@@ -13,7 +13,13 @@ interface CampusRepository
     /** @return list<array<string, mixed>> */
     public function programs(string $search = '', ?EntityId $after = null): array;
     /** @return array{items: list<array<string, mixed>>, next_after: ?string} */
-    public function sections(?EntityId $term, string $search, ?EntityId $after): array;
+    public function sections(
+        ?EntityId $term,
+        string $search,
+        ?EntityId $after,
+        ?EntityId $courseId = null,
+        ?EntityId $sectionId = null,
+    ): array;
     /** @return list<array<string, mixed>> */
     public function news(?EntityId $owner, ?EntityId $after = null): array;
     /** @return array<string, mixed> */

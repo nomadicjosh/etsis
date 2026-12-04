@@ -3,6 +3,64 @@ const AxeBuilder = require('@axe-core/playwright').default;
 
 const { start, facts, post, register, admit } = require('./student-workflows-helpers.cjs');
 
+test('an unmet course leads through exact discovery to reviewed registration for the chosen non-primary pursuit', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('response', response => {
+        if (response.status() >= 500) errors.push(`${response.status()} ${new URL(response.url()).pathname}`);
+    });
+    const ids = await start(page, '?progress_registration=1');
+    await page.goto('/portal/student/progress/');
+    const before = await facts(page);
+    const me = await (await page.request.get('/portal/api/me/')).json();
+    const choices = await (await post(page, `/portal/api/students/${ids.student}/degree-programs/`, {})).json();
+    const target = choices.items.find(item => item.id === ids.target_pursuit);
+    const openProgress = async () => {
+        await page.getByRole('button', { name: `Review progress · ${target.program_code} · ${target.term_code}`, exact: true }).click();
+        await page.getByText('Course-group details', { exact: true }).click();
+        await page.getByText('Named-course review', { exact: true }).click();
+    };
+    await openProgress();
+    await page.getByRole('link', { name: `Find sections for ${ids.course_code}`, exact: true }).click();
+    expect(new URL(page.url()).searchParams.get('course')).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
+    expect(page.url()).not.toContain(ids.student);
+    expect(page.url()).not.toContain(ids.target_pursuit);
+    await expect(page.locator('.campus-course-card')).toHaveCount(1);
+    await expect(page.getByRole('link', { name: 'Show all courses', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'View registration options', exact: true }).click();
+    await expect(page.locator('.campus-course-card')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Review & register', exact: true }).click();
+    const confirm = page.getByRole('button', { name: 'Confirm registration', exact: true });
+    await expect(confirm).toBeDisabled();
+    const reviewReply = page.waitForResponse(response => new URL(response.url()).pathname === '/portal/api/registration/review/');
+    await page.getByLabel('Program pursuit for this registration', { exact: true }).selectOption(ids.target_pursuit);
+    const review = await (await reviewReply).json();
+    expect(review.students[0].assignment_id).toBe(ids.target_pursuit);
+    await expect(confirm).toBeEnabled();
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect((await new AxeBuilder({ page }).include('#campus-dialog')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    const acceptedRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/portal/api/register/');
+    await confirm.click();
+    const accepted = JSON.parse(new URLSearchParams((await acceptedRequest).postData()).get('_workspace_json'));
+    await expect(page.getByRole('dialog')).toBeHidden();
+    const registered = await facts(page);
+    expect(registered).toMatchObject({ persons: before.persons, students: before.students, credits: 1, balance_minor: 10000 });
+    expect(registered.events).toBeGreaterThan(before.events);
+    expect((await (await page.request.get('/portal/api/me/')).json()).students[0].primary_program_id).toBe(me.students[0].primary_program_id);
+    expect((await post(page, '/portal/api/register/', accepted)).status()).toBe(200);
+    expect(await facts(page)).toEqual(registered);
+    expect((await post(page, '/portal/api/register/', { ...accepted, assignment_id: ids.primary_pursuit })).status()).toBe(409);
+    expect(await facts(page)).toEqual(registered);
+    await page.goto('/portal/student/progress/');
+    await openProgress();
+    await expect(page.getByRole('link', { name: `Find sections for ${ids.course_code}`, exact: true })).toHaveCount(0);
+    await page.getByText('1 matching attempt', { exact: true }).click();
+    await expect(page.locator('main')).toContainText('Awaiting a final grade');
+    expect(errors).toEqual([]);
+    expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).toEqual({ local: 0, session: 0 });
+});
+
 test('owner registration, billing, early drop and re-registration share actual protected decisions', async ({ page }) => {
     const ids = await start(page);
     const errors = [];

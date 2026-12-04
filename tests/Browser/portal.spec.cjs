@@ -81,20 +81,31 @@ async function mockServices(page, options = {}) {
         if (data) { expect(req.headers()['x-csrf-token']).toBe('fictional-test-token'); mutations.push({ path, data }); }
         let result = {};
         if (path === '/portal/api/me/') result = me;
+        else if (path.endsWith('/degree-programs/')) {
+            if (options.pursuitsDenied) return route.fulfill({ status: 403, json: { error: 'Fictional unavailable pursuits.' } });
+            result = { items: options.pursuits || [{ id: id(17), program_code: 'BS.CS',
+                program_title: 'Computer Science', term_code: '26/FA', status: 'active' }], next_after: null };
+        }
         else if (path === '/sis/registration-schedule/review/') result = { status: 'not_rechecked', mode: 'block', blocked: false, conflict_count: 0, unpublished_count: 0, conflicts: [] };
         else if (path === '/portal/api/applications/') result = { person_id: person, items: me.applications };
         else if (path === '/portal/api/programs/') result = { items: [{ id: program, code: 'BS.CS', title: 'Computer Science', form_id: formId }], next_after: null };
         else if (path === '/portal/api/courses/') result = { items: [course], next_after: null };
-        else if (path === '/portal/api/registration/review/') result = {
+        else if (path === '/portal/api/registration/review/') {
+            if (options.oldReviewGate && data.assignment_id === id(17)) {
+                await options.oldReviewGate;
+                return route.fulfill({ status: 403, json: { error: 'Fictional old review denial.' } });
+            }
+            result = {
             operation_id: id(16), revision: 'a'.repeat(64), review_token: 'fictional-registration-review',
             section: { id: section, code: course.section_code, course_code: course.course_code,
                 course_title: course.title, credits_milli: 3000, active: true, seats_remaining: 17,
                 prerequisite_courses: [] },
-            students: [{ id: student, issues: [], readiness: [], enrollment_id: null,
+            students: [{ id: student, assignment_id: data.assignment_id, issues: [], readiness: [], enrollment_id: null,
                 prerequisites: { status: 'not_required', course_statuses: [], missing_count: 0 },
                 schedule: { status: 'clear', blocked: false, conflict_count: 0, unpublished_count: 0, conflicts: [] },
                 charges: { currency: 'USD', total_minor: 15000, items: [], problems: [] } }],
-        };
+            };
+        }
         else if (path.includes('/transcript/')) result = { items: transcript };
         else if (path.includes('/scores/')) result = {
             summary: { mode: 'points', percent_hundredths: 9500, coverage_hundredths: 10000,
@@ -124,6 +135,42 @@ async function mockServices(page, options = {}) {
     });
     return mutations;
 }
+
+test('a late denied review for the earlier pursuit cannot replace the currently reviewed selection', async ({ page }) => {
+    let release;
+    const oldReviewGate = new Promise(resolve => { release = resolve; });
+    const mutations = await mockServices(page, { oldReviewGate, pursuits: [
+        { id: id(17), program_code: 'FIRST', program_title: 'Fictional first program', term_code: '26/FA', status: 'active' },
+        { id: id(18), program_code: 'SECOND', program_title: 'Fictional second program', term_code: '26/FA', status: 'active' },
+    ] });
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Review & register', exact: true }).click();
+    const choice = page.getByLabel('Program pursuit for this registration', { exact: true });
+    const accept = page.getByRole('button', { name: 'Confirm registration', exact: true });
+    await expect(accept).toBeDisabled();
+    await choice.selectOption(id(17));
+    await expect.poll(() => mutations.some(call => call.path.endsWith('/registration/review/'))).toBe(true);
+    await choice.selectOption(id(18));
+    await expect(accept).toBeEnabled();
+    const response = page.waitForResponse(reply => reply.status() === 403 && new URL(reply.url()).pathname.endsWith('/registration/review/'));
+    release(); await response;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(choice).toHaveValue(id(18));
+    await expect(accept).toBeEnabled();
+    await expect(page.locator('#campus-error')).toBeHidden();
+    await accept.click();
+    expect(mutations.find(call => call.path === '/portal/api/register/').data.assignment_id).toBe(id(18));
+});
+
+test('denied pursuit choices clear the selector and cannot enable a registration confirmation', async ({ page }) => {
+    const mutations = await mockServices(page, { pursuitsDenied: true });
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Review & register', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Program choices could not load.' })).toBeFocused();
+    await expect(page.getByLabel('Program pursuit for this registration', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Confirm registration', exact: true })).toBeDisabled();
+    expect(mutations.filter(call => /\/registration\/review\/|\/register\//.test(call.path))).toEqual([]);
+});
 
 test('three academic themes, public news and course discovery are responsive and accessible', async ({ page }) => {
     const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -198,6 +245,7 @@ test('student applications, records, registration and accounts stay in one acces
     await page.getByRole('button', { name: 'Confirm registration', exact: true }).click();
     await expect(page.locator('#campus-notice')).toContainText('registered');
     expect(mutations.at(-1).data).toEqual({ student_id: student, section_id: section,
+        assignment_id: id(17),
         basis: 'standard', credits_milli: null,
         operation_id: id(16), revision: 'a'.repeat(64), review_token: 'fictional-registration-review' });
     await page.goto('/portal/student/transcripts/');

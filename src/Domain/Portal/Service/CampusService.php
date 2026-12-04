@@ -44,12 +44,17 @@ final readonly class CampusService
     }
 
     /** @return array<string, mixed> */
-    public function catalog(?EntityId $term, string $search = "", ?EntityId $after = null): array
-    {
+    public function catalog(
+        ?EntityId $term,
+        string $search = "",
+        ?EntityId $after = null,
+        ?EntityId $courseId = null,
+        ?EntityId $sectionId = null,
+    ): array {
         if (mb_strlen($search) > 80 || preg_match('/[\x00-\x1f\x7f]/', $search)) {
             throw new InvalidArgumentException("Invalid catalog search.");
         }
-        return $this->repository->sections($term, trim($search), $after);
+        return $this->repository->sections($term, trim($search), $after, $courseId, $sectionId);
     }
 
     /** @return array<string, mixed> */
@@ -153,12 +158,14 @@ final readonly class CampusService
         EntityId $section,
         ?int $creditsMilli = null,
         \Domain\Registration\Enum\EnrollmentBasis $basis = \Domain\Registration\Enum\EnrollmentBasis::Standard,
+        ?EntityId $assignment = null,
     ): array {
         $this->repository->ownedStudent($this->access->authenticatedUserId(), $student);
         return $this->registrations->review(
             new \Domain\Registration\ValueObject\RegistrationBatchSelection($section, $student)
                 ->withCreditChoices($creditsMilli === null ? [] : [$student->value => $creditsMilli])
-                ->withBasis($basis),
+                ->withBasis($basis)
+                ->withPursuitChoices($assignment === null ? [] : [$student->value => $assignment->value]),
             false,
         );
     }
@@ -171,13 +178,15 @@ final readonly class CampusService
         #[\SensitiveParameter] string $token,
         ?int $creditsMilli = null,
         \Domain\Registration\Enum\EnrollmentBasis $basis = \Domain\Registration\Enum\EnrollmentBasis::Standard,
+        ?EntityId $assignment = null,
     ): array {
         $this->repository->ownedStudent($this->access->authenticatedUserId(), $student);
         return $this->registrations->commit(
             $operation,
             new \Domain\Registration\ValueObject\RegistrationBatchSelection($section, $student)
                 ->withCreditChoices($creditsMilli === null ? [] : [$student->value => $creditsMilli])
-                ->withBasis($basis),
+                ->withBasis($basis)
+                ->withPursuitChoices($assignment === null ? [] : [$student->value => $assignment->value]),
             $revision,
             $token,
             false,

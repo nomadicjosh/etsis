@@ -13,6 +13,8 @@ final class RegistrationBatchSelection
     /** @var list<EntityId> */
     public readonly array $students;
     private array $creditChoices = [];
+    /** @var array<string,string> */
+    private array $pursuitChoices = [];
     private \Domain\Registration\Enum\EnrollmentBasis $enrollmentBasis =
     \Domain\Registration\Enum\EnrollmentBasis::Standard;
 
@@ -63,6 +65,28 @@ final class RegistrationBatchSelection
         return $this->creditChoices[$id->value] ?? null;
     }
 
+    public function withPursuitChoices(array $choices): self
+    {
+        $allowed = array_fill_keys(array_map(static fn(EntityId $id): string => $id->value, $this->students), true);
+        foreach ($choices as $student => $pursuit) {
+            if (!isset($allowed[$student]) || !is_string($pursuit)) {
+                throw new ValidationException([['field' => 'assignment_id', 'message' =>
+                    \Codefy\Framework\Helpers\trans('Choose a program pursuit for a selected student.')]]);
+            }
+            new EntityId($pursuit);
+        }
+        ksort($choices, SORT_STRING);
+        $copy = clone $this;
+        $copy->pursuitChoices = $choices;
+        return $copy;
+    }
+
+    public function pursuit(EntityId $student): ?EntityId
+    {
+        return isset($this->pursuitChoices[$student->value])
+        ? new EntityId($this->pursuitChoices[$student->value]) : null;
+    }
+
     public function requestHash(string $revision): string
     {
         if (preg_match('/^[a-f0-9]{64}$/D', $revision) !== 1) {
@@ -73,6 +97,7 @@ final class RegistrationBatchSelection
         return hash('sha256', json_encode([$this->section->value,
             array_map(static fn (EntityId $id): string => $id->value, $this->students),
             $revision, ...($this->basis() === \Domain\Registration\Enum\EnrollmentBasis::Audit ? ['audit'] : []),
-            ...($this->creditChoices === [] ? [] : [$this->creditChoices])], JSON_THROW_ON_ERROR));
+            ...($this->creditChoices === [] ? [] : [$this->creditChoices]),
+            ...($this->pursuitChoices === [] ? [] : [['pursuits' => $this->pursuitChoices]])], JSON_THROW_ON_ERROR));
     }
 }

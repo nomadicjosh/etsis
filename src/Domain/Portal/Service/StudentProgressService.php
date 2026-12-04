@@ -56,7 +56,11 @@ final readonly class StudentProgressService
     public function review(EntityId $student, EntityId $assignment): array
     {
         $actor = $this->scope($student, $assignment);
-        $result = new StudentDegreeProgress($this->progress->student($student, $assignment));
+        $review = $this->progress->student($student, $assignment);
+        $result = new StudentDegreeProgress(
+            $review,
+            courseDiscovery: $this->students->assignment($assignment)->status === 'active',
+        );
         $this->scope($student, $assignment, $actor);
         return $result->describe();
     }

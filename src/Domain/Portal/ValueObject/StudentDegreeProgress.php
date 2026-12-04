@@ -7,14 +7,14 @@ namespace Domain\Portal\ValueObject;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\DegreeAudit\ValueObject\GroupWorkEligibility;
 
-/** Student-facing snapshot: no internal IDs, approval reasons, actors or raw requirement grammar. */
+/** Student snapshot: no personal academic IDs or protected evidence; optional public course navigation. */
 final readonly class StudentDegreeProgress
 {
     /** @var array<string,mixed> */
     private array $data;
 
     /** @param array<string,mixed> $review */
-    public function __construct(#[\SensitiveParameter] array $review)
+    public function __construct(#[\SensitiveParameter] array $review, bool $courseDiscovery = false)
     {
         if ($review["status"] !== "review") {
             $this->data = ["status" => $review["status"]];
@@ -26,7 +26,7 @@ final readonly class StudentDegreeProgress
             }
             $components = [];
             foreach ($review['components'] as $component) {
-                $progress = new self($component['progress'])->describe();
+                $progress = new self($component['progress'], $courseDiscovery)->describe();
                 $specialization = $component['progress']['context']['specialization'] ?? null;
                 $type = $specialization['kind'] ?? null;
                 $kind = null;
@@ -280,6 +280,7 @@ final readonly class StudentDegreeProgress
                 $indices,
                 $referenceCount,
                 $review['allocation']['outcome'] === 'feasible',
+                $courseDiscovery,
             );
             if ($review['allocation']['outcome'] === 'feasible' && ($value['coverage'] ?? null) !== null) {
                 $group['coverage'] = $pick($value['coverage'], ['applied_credits_milli', 'applied_courses']);
@@ -503,6 +504,7 @@ final readonly class StudentDegreeProgress
         #[\SensitiveParameter] array $indices,
         int &$count,
         bool $established,
+        bool $courseDiscovery,
     ): ?array {
         if ($rows === null) {
             return null;
@@ -555,6 +557,10 @@ final readonly class StudentDegreeProgress
                 'waived' => $row['waived'],
                 'placement' => $placement,
                 'attempts' => $attempts,
+                ...$courseDiscovery && !$row['waived'] && $attempts === []
+                    ? ['catalog_url' => '/portal/courses/?course=' . rawurlencode(
+                        new \Domain\Shared\ValueObject\EntityId($id)->value,
+                    )] : [],
             ];
         }
         return $out;

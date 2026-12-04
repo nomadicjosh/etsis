@@ -77,7 +77,10 @@ try {
         $cipherConfig->setConfigKey('app', ['crypto_key' => $appKey]);
         $sis = new SisFixture($connection, cipher: new DefuseMessageCipher($cipherConfig));
         $academic = [];
-        if (($_GET['academic'] ?? '') === '1' || ($_GET['graduation'] ?? '') === '1') {
+        if (
+            ($_GET['academic'] ?? '') === '1' || ($_GET['graduation'] ?? '') === '1'
+            || ($_GET['progress_registration'] ?? '') === '1'
+        ) {
             require_once $root . '/tests/Support/ReusableGroupFixture.php';
             require_once $root . '/tests/Support/ProgramPublicationFixture.php';
             require_once $root . '/tests/Support/StudentJourneyAcademicSetup.php';
@@ -145,6 +148,10 @@ try {
             require_once $root . '/tests/Support/StudentGraduationJourneySetup.php';
             $academic = Tests\Support\StudentGraduationJourneySetup::create($sis, $student->id, $academic);
         }
+        if (($_GET['progress_registration'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentProgressRegistrationJourneySetup.php';
+            $academic = Tests\Support\StudentProgressRegistrationJourneySetup::create($sis, $student->id, $academic);
+        }
         $section = isset($academic['section'])
         ? $sis->registration->section(new EntityId($academic['section'])) : $sis->section(fee: 10000);
         $config = EventStoreFixture::config($connection->queryBuilder());
@@ -169,7 +176,7 @@ try {
             array_intersect_key($state, array_flip([
                 'student', 'section', 'course_code', 'program', 'term', 'degree', 'requirements_version',
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
-                'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit',
+                'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
             ])),
             JSON_THROW_ON_ERROR
         );

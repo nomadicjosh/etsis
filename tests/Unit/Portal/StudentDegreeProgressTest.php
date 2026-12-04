@@ -256,6 +256,26 @@ final class StudentDegreeProgressTest extends TestCase
         return $review;
     }
 
+    public function testCourseDiscoveryIsExplicitPublicNavigationOnlyForMissingUnwaivedNamedWork(): void
+    {
+        $review = $this->namedReview('infeasible');
+        $id = \Domain\Shared\ValueObject\EntityId::generate()->value;
+        $row = &$review['allocation']['groups'][0]['course_review'][0];
+        $row['course_id'] = $id;
+        $row['attempts'] = [];
+        $ordinary = new StudentDegreeProgress($review)->describe()['allocation']['groups'][0]['course_review'][0];
+        self::assertArrayNotHasKey('catalog_url', $ordinary);
+        $safe = new StudentDegreeProgress($review, courseDiscovery: true)->describe();
+        self::assertSame(
+            '/portal/courses/?course=' . $id,
+            $safe['allocation']['groups'][0]['course_review'][0]['catalog_url'],
+        );
+        self::assertStringNotContainsString('fictional-staff-only-detail', json_encode($safe));
+        $row['waived'] = true;
+        self::assertArrayNotHasKey('catalog_url', new StudentDegreeProgress($review, courseDiscovery: true)
+            ->describe()['allocation']['groups'][0]['course_review'][0]);
+    }
+
     public function testNamedCourseEvidenceIsResponseLocalAndSurvivesAnIncompletePlanWithoutAppliedClaims(): void
     {
         foreach (['feasible', 'infeasible', 'undetermined', 'needs_review'] as $outcome) {
