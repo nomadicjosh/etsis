@@ -20,14 +20,15 @@
             const toggle = node('button', { type: 'button', class: 'btn btn-outline-primary',
                 'aria-controls': identity, 'aria-expanded': 'false' }, 'Institutions attended');
             let serial = 0, expanded = false, pending = false, record = null, draft = null, leave = () => true;
-            const current = ticket => ticket === serial && container.isConnected;
+            let recoveryPending = () => false;
+            const current = ticket => ticket === serial && window.privateWorkflowActive(container);
             const show = () => {
                 expanded = true; content.hidden = false;
                 toggle.textContent = 'Close institutions'; toggle.setAttribute('aria-expanded', 'true');
             };
             const close = () => {
                 serial++; expanded = false; content.replaceChildren(); content.hidden = true;
-                record = null; draft = null;
+                record = null; draft = null; recoveryPending = () => false; leave = () => true;
                 toggle.textContent = 'Institutions attended'; toggle.setAttribute('aria-expanded', 'false'); toggle.focus();
             };
             async function load() {
@@ -56,34 +57,35 @@
                     rows: '2', maxlength: '1000', required: record.version > 0 });
                 const save = node('button', { type: 'submit', class: 'btn btn-primary' }, 'Save background');
                 const add = node('button', { type: 'button', class: 'btn btn-outline-primary' }, 'Add institution');
+                const writer = window.createPrivateProfileAction({ root: form, request, task, status,
+                    onDenied: () => { record = null; draft = null; leave = () => true; },
+                });
+                recoveryPending = () => writer.pending;
                 function read() {
                     return entries.map(entry => ({ ...entry, ...Object.fromEntries(keys.filter(key => key !== 'key')
                         .map(key => [key, list.querySelector(`[data-entry="${entry.key}"] [data-field="${key}"]`).value])) }));
                 }
-                async function write(path, payload) {
+                async function write(path, payload, control) {
                     if (pending) return;
                     const ticket = serial;
-                    pending = true; controls.disabled = true; toggle.disabled = true;
-                    status.textContent = 'Saving educational background…';
-                    let accepted = false;
+                    let refreshed = false;
+                    pending = true; toggle.disabled = true;
                     try {
-                        await request(path, 'POST', payload);
-                        accepted = true;
-                        if (!current(ticket)) return;
-                        const saved = await request(endpoint);
-                        if (!current(ticket)) return;
-                        record = saved; draw();
-                        notify('Educational background saved.');
-                    } catch (error) {
-                        if (!current(ticket)) return;
-                        status.textContent = accepted
-                            ? 'Saved. Close and reopen this panel to load the latest background before another change.'
-                            : 'Your entries are unchanged. Review the error and try again.';
-                        throw error;
+                        await writer.submit(payload, control, async original => {
+                            await request(path, 'POST', original);
+                            if (!current(ticket)) return null;
+                            return request(endpoint);
+                        }, saved => {
+                            if (!current(ticket)) return;
+                            record = saved; draw(); refreshed = true;
+                            notify('Educational background saved.');
+                        });
                     } finally {
-                        pending = false; toggle.disabled = false;
-                        if (!accepted) controls.disabled = false;
-                        if (accepted && current(ticket)) toggle.focus();
+                        pending = false;
+                        if (current(ticket)) {
+                            toggle.disabled = recoveryPending();
+                            if (refreshed) toggle.focus();
+                        }
                     }
                 }
                 function paint(focus = null) {
@@ -152,8 +154,8 @@
                                     if (!message.value.trim()) {
                                         message.setCustomValidity('Enter a message for the applicant.'); message.reportValidity(); return;
                                     }
-                                    task(() => write(`${endpoint}review/`, { entry_key: entry.key, review_status: outcome,
-                                        version: record.version, reason: message.value }), button);
+                                    write(`${endpoint}review/`, { entry_key: entry.key, review_status: outcome,
+                                        version: record.version, reason: message.value }, button);
                                 } }, label);
                                 reviewActions.append(button);
                             }
@@ -180,7 +182,7 @@
                     if (!form.reportValidity()) return;
                     const values = read();
                     if (!draft.changed(values)) { status.textContent = 'There are no background changes to save.'; return; }
-                    task(() => write(endpoint, draft.command(values, reason.value)), save);
+                    write(endpoint, draft.command(values, reason.value), save);
                 });
                 controls.append(node('legend', { class: 'h5' }, 'Educational background'),
                     node('p', { class: 'form-text' }, 'List previous schools, colleges or universities. Dates, qualifications and GPA are optional. Leave unknown dates blank. GPA uses the original institution’s scale; no credits or grades are awarded here.'),
@@ -191,7 +193,7 @@
                     onclick: event => task(() => leave() && requestUpdate(), event.currentTarget),
                 }, 'Request an education update'));
                 leave = () => {
-                    if (pending) { status.textContent = 'Wait for the current save before starting another task.'; return false; }
+                    if (pending || recoveryPending()) { status.textContent = 'Wait for the current save before starting another task.'; return false; }
                     const changed = draft.changed(read());
                     const unfinished = [...form.querySelectorAll('textarea')].find(input => input.value.trim());
                     if (changed || unfinished) {
@@ -204,7 +206,7 @@
                 form.append(controls); content.replaceChildren(form); paint(focusKey);
             }
             toggle.addEventListener('click', () => {
-                if (pending) return;
+                if (pending || recoveryPending()) return;
                 if (expanded) close(); else task(load, toggle);
             });
             container.replaceChildren(toggle, content);

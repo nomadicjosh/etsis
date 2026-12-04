@@ -2,7 +2,7 @@
 (() => {
     'use strict';
     let sequence = 0;
-    window.createPrivateProfileAction = ({ root, request, task, status = null }) => {
+    window.createPrivateProfileAction = ({ root, request, task, status = null, onDenied = () => {} }) => {
         const recovery = window.createPrivateWorkflowAction({ root });
         const live = () => window.privateWorkflowActive(root);
         const notice = status || document.createElement('p');
@@ -16,6 +16,7 @@
             for (const [control, disabled] of buttons || []) if (control.isConnected) control.disabled = disabled;
         };
         return {
+            get pending() { return busy || buttons !== null; },
             submit(data, control, send, apply = () => {}) {
                 if (busy || !live()) return;
                 buttons ||= new Map([...root.querySelectorAll('button')].map(button => [button, button.disabled]));
@@ -31,6 +32,7 @@
                         if (!live()) return;
                         settled = [400, 401, 403, 404, 409, 410, 422].includes(error.status);
                         if ([401, 403, 404].includes(error.status)) {
+                            onDenied();
                             root.replaceChildren(notice); notice.textContent = recovery.labels.denied;
                         } else {
                             const fields = Array.isArray(error.fields) ? error.fields : [];

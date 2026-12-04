@@ -388,6 +388,99 @@ async function interruptProfileAction(page, pattern) {
     return commands;
 }
 
+test('uncertain education saves keep the original dates, reason and editor locked for exact retry', async ({ page }) => {
+    const f = await fixture(page, true, { area: 'education' });
+    await f.panel.getByRole('button', { name: 'Open educational background', exact: true }).click();
+    const editor = page.getByRole('region', { name: 'Institutions attended editor', exact: true });
+    await editor.getByText('Fictional School', { exact: true }).click();
+    await editor.getByLabel('Attended through', { exact: true }).fill('2024-06-30');
+    await editor.getByLabel('Reason for update', { exact: true }).fill('Fictional original education correction.');
+    const commands = await interruptProfileAction(page, '**/portal/api/education/');
+    await editor.getByRole('button', { name: 'Save background', exact: true }).click();
+    await expect(editor.getByLabel('Attended through', { exact: true })).toBeDisabled();
+    await expect(editor.getByLabel('Reason for update', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Close institutions', exact: true })).toBeDisabled();
+    const retry = editor.getByRole('button', { name: 'Retry original request', exact: true });
+    await retry.focus(); await retry.press('Space');
+    await expect(retry).toHaveCount(0);
+    expect(commands).toHaveLength(2); expect(f.errors).toEqual([]);
+});
+
+test('an uncertain education review locks its original outcome and applicant message', async ({ page }) => {
+    const f = await fixture(page, false, { workspace: 'application' });
+    await page.getByRole('button', { name: 'Institutions attended', exact: true }).click();
+    const editor = page.getByRole('region', { name: 'Institutions attended editor', exact: true });
+    await editor.getByText('Fictional School', { exact: true }).click();
+    await editor.getByText('Review entry', { exact: true }).click();
+    await editor.getByLabel('Message to applicant', { exact: true }).fill('Fictional exact review feedback.');
+    const commands = await interruptProfileAction(page, '**/education/review/');
+    await editor.getByRole('button', { name: 'Request changes', exact: true }).click();
+    const retry = editor.getByRole('button', { name: 'Retry original request', exact: true });
+    await expect(retry).toBeEnabled();
+    await expect(editor.getByLabel('Message to applicant', { exact: true })).toBeDisabled();
+    await expect(editor.getByRole('button', { name: 'Mark reviewed', exact: true })).toBeDisabled();
+    await expect(editor.getByRole('button', { name: 'Add institution', exact: true })).toBeDisabled();
+    await page.setViewportSize({ width: 320, height: 1000 });
+    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    await accessible(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await retry.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: '/tmp/etsis-education-review-retry-phone.png', fullPage: true });
+    await retry.focus(); await retry.press('Space'); await expect(retry).toHaveCount(0);
+    expect(commands).toHaveLength(2);
+    expect(commands[0]).toEqual({ entry_key: 'school_one', review_status: 'changes_requested', version: 1, reason: 'Fictional exact review feedback.' });
+    expect(f.errors).toEqual([]);
+});
+
+test('an accepted education save with a failed current-record read retains the original retry', async ({ page }) => {
+    const f = await fixture(page, true, { area: 'education' });
+    await f.panel.getByRole('button', { name: 'Open educational background', exact: true }).click();
+    const editor = page.getByRole('region', { name: 'Institutions attended editor', exact: true });
+    await editor.getByText('Fictional School', { exact: true }).click();
+    await editor.getByLabel('Attended through', { exact: true }).fill('2024-06-30');
+    await editor.getByLabel('Reason for update', { exact: true }).fill('Fictional original date correction.');
+    const commands = []; let lost = false;
+    await page.route('**/portal/api/education/', async route => {
+        if (route.request().method() === 'POST') {
+            commands.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
+            return route.fallback();
+        }
+        if (!lost) { lost = true; return route.fulfill({ status: 503, json: { error: 'Fictional private refresh failure.' } }); }
+        await route.fallback();
+    });
+    await editor.getByRole('button', { name: 'Save background', exact: true }).click();
+    const retry = editor.getByRole('button', { name: 'Retry original request', exact: true });
+    await expect(retry).toBeEnabled();
+    await expect(editor.getByLabel('Reason for update', { exact: true })).toBeDisabled();
+    await expect(editor).not.toContainText('Fictional private refresh failure.');
+    await retry.click(); await expect(retry).toHaveCount(0);
+    expect(commands).toHaveLength(2); expect(commands[1]).toEqual(commands[0]);
+    expect(commands[1].version).toBe(1); expect(f.errors).toEqual([]);
+});
+
+test('a delayed education save cannot restore a closed staff drawer', async ({ page }) => {
+    const f = await fixture(page, false, { workspace: 'education' });
+    const editor = page.getByRole('region', { name: 'Institutions attended editor', exact: true });
+    await editor.getByText('Fictional School', { exact: true }).click();
+    await editor.getByLabel('Attended through', { exact: true }).fill('2024-06-30');
+    await editor.getByLabel('Reason for update', { exact: true }).fill('Fictional delayed correction.');
+    let release; const pending = new Promise(resolve => { release = resolve; });
+    await page.route('**/education/', async route => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        await pending; await route.fulfill({ json: { status: 'saved' } });
+    });
+    await editor.getByRole('button', { name: 'Save background', exact: true }).click();
+    await expect(editor.getByLabel('Reason for update', { exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Close record', exact: true }).click();
+    await expect(page.locator('#record-drawer')).not.toBeVisible();
+    const response = page.waitForResponse(r => r.url().endsWith('/education/') && r.request().method() === 'POST');
+    release(); await response;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(f.fetches.filter(path => path.endsWith('/education/'))).toHaveLength(1);
+    await expect(page.getByText('Educational background saved.', { exact: true })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});
+
 for (const owner of [true, false]) for (const area of ['addresses', 'emergency_contacts']) {
     test(`${owner ? 'owner' : 'staff'} returns to an existing ${area} draft without adding an entry`, async ({ page }) => {
         const f = await fixture(page, owner, { area, identityRows: !owner });
