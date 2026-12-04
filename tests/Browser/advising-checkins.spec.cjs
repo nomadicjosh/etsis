@@ -167,3 +167,28 @@ test('a delayed save cannot replace a different drawer after leaving check-ins',
     expect(calls.filter(c => c.path.endsWith('/checkins/list/'))).toHaveLength(1);
     expect(errors).toEqual([]);
 });
+
+test('an uncertain check-in retains its private draft and locks changes until exact recovery', async ({ page }) => {
+    const { errors } = await fixture(page, 'advisor');
+    const commands = [];
+    await page.route('**/checkins/record/', async route => {
+        commands.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
+        if (commands.length === 1) return route.fulfill({ status: 503, json: { error: 'Fictional upstream details must stay private.' } });
+        expect(commands[1]).toEqual(commands[0]);
+        return route.fallback();
+    });
+    await page.goto('/portal/student/advising/');
+    await page.getByRole('button', { name: 'Program and degree progress', exact: true }).click();
+    await page.getByRole('button', { name: 'Advising check-ins', exact: true }).click();
+    await page.getByRole('button', { name: 'Record a check-in', exact: true }).click();
+    await page.getByLabel('Next step visible to the student', { exact: true }).fill('Fictional next step.');
+    await page.getByLabel('Private advising note (optional)', { exact: true }).fill('Fictional private draft.');
+    await page.getByRole('button', { name: 'Save check-in', exact: true }).click();
+    await expect(page.getByLabel('Private advising note (optional)', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Refresh check-ins', exact: true })).toBeDisabled();
+    await expect(page.getByLabel('Outcome visible to the student', { exact: true })).toBeDisabled();
+    await expect(page.locator('#campus-service-content')).not.toContainText('Fictional upstream details');
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(page.locator('#campus-service-content')).toContainText('Check-in saved.');
+    expect(commands).toHaveLength(2); expect(errors).toEqual([]);
+});

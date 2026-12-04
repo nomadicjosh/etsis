@@ -4,7 +4,7 @@ const AxeBuilder = require('@axe-core/playwright').default;
 const { recordAction } = require('./support/workspace-actions.cjs');
 const id = n => String(n).padStart(26, '0');
 
-test('registrar reviews dated advisor changes and returns to the same student programs', async ({ page }) => {
+async function assignmentFixture(page, options = {}) {
     const student = id(1), person = id(2), pursuit = id(3), program = id(4), term = id(5), advisor = id(6);
     const name = 'Fictional <b>Advisor</b>';
     let rows = [], revision = 'a'.repeat(64), sequence = 10;
@@ -28,13 +28,24 @@ test('registrar reviews dated advisor changes and returns to the same student pr
         else if (path.endsWith('/advisors/')) result = { rows, revision, editable: true, known_history: !!rows.length,
             program: { id: program, code: 'BS.CS', title: 'Fictional computing' }, status: 'active' };
         else if (path === '/sis/advisors/candidates/') result = { items: [{ id: advisor, given_name: 'Fictional', family_name: '<b>Advisor</b>' }], next_after: null };
-        else if (path.endsWith('/advisors/review/')) result = { operation_id: id(30), revision: data.revision,
+        else if (path.endsWith('/advisors/review/')) result = { operation_id: id(sequence++), revision: data.revision,
             rows: data.rows, before: rows, after: data.rows.map(row => ({ ...row, name })), reason: data.reason,
             review_token: 'fictional-advising-proof' };
-        else if (path.endsWith('/advisors/commit/')) { rows = data.rows.map(row => ({ ...row, name })); revision = 'b'.repeat(64); result = { status: 'updated' }; }
+        else if (path.endsWith('/advisors/commit/')) {
+            if (options.changed) {
+                options.changed = false; revision = 'c'.repeat(64);
+                return route.fulfill({ status: 409, json: { error: 'Fictional assignment source changed.' } });
+            }
+            rows = data.rows.map(row => ({ ...row, name })); revision = 'b'.repeat(64); result = { status: 'updated' }; }
         else if (path.endsWith('/advisors/history/')) result = { items: [{ version: 1, rows, reason: 'Fictional retained decision.', recorded_at: '2026-08-10T17:00:00Z' }], next_cursor: null };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
+    return { calls, errors };
+}
+
+test('registrar reviews dated advisor changes and returns to the same student programs', async ({ page }) => {
+    const { calls, errors } = await assignmentFixture(page);
+    const name = 'Fictional <b>Advisor</b>';
     await page.goto('/admin/');
     await page.locator('.workspace-nav-link[data-workspace="students"]').click();
     await page.locator('#directory-search').fill('Alex');
@@ -102,4 +113,49 @@ test('assigned advisors search their portal worklist and open a private on-deman
     expect(calls.filter(call => call.data).every(call => call.csrf === 'fictional-test-token')).toBe(true);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(errors).toEqual([]);
+});
+
+async function assignmentDraft(page) {
+    await page.goto('/admin/');
+    await page.locator('.workspace-nav-link[data-workspace="students"]').click();
+    await page.locator('#directory-search').fill('Alex');
+    await page.locator('#directory-search').press('Enter');
+    await page.getByRole('button', { name: 'Alex Example', exact: true }).click();
+    await recordAction(page, 'Academic advisors');
+    await page.getByRole('button', { name: 'Add advisor', exact: true }).click();
+    await page.getByRole('button', { name: 'Choose advisor', exact: true }).click();
+    await page.getByLabel('Starts on', { exact: true }).fill('2026-08-10');
+    await page.getByLabel('Reason for change', { exact: true }).fill('Fictional retained assignment draft.');
+}
+
+test('a definite assignment conflict requires a fresh record and review while preserving the draft', async ({ page }) => {
+    const f = await assignmentFixture(page, { changed: true });
+    await assignmentDraft(page);
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm changes', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect(page.getByLabel('Reason for change', { exact: true })).toHaveValue('Fictional retained assignment draft.');
+    await expect(page.getByLabel('Starts on', { exact: true })).toHaveValue('2026-08-10');
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Fictional <b>Advisor</b>');
+    const commands = f.calls.filter(c => c.path.endsWith('/advisors/commit/')).map(c => c.data);
+    expect(commands).toHaveLength(2);
+    expect(commands[1].revision).toBe('c'.repeat(64));
+    expect(commands[1].operation_id === commands[0].operation_id).toBe(false);
+    expect(f.errors).toEqual([]);
+});
+
+test('lost assignment authority clears reviewed reasons and confirmation controls', async ({ page }) => {
+    const f = await assignmentFixture(page);
+    await assignmentDraft(page);
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    await page.route('**/advisors/commit/', route => route.fulfill({ status: 403, json: { error: 'Fictional upstream details must stay private.' } }));
+    await page.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+    await expect(page.locator('#drawer-body')).not.toContainText('Fictional retained assignment draft.');
+    await expect(page.locator('#drawer-body')).not.toContainText('Fictional upstream details');
+    await expect(page.getByRole('button', { name: 'Keep editing', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Confirm changes', exact: true })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
 });

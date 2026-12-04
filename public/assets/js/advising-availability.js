@@ -15,15 +15,18 @@
     window.createAdvisingAvailability = ({ node, request, labels: t }) => {
         const setup = (container, portal) => {
             const root = node('section'), output = node('div');
+            const live = () => window.privateWorkflowActive(root);
+            const recovery = window.createPrivateWorkflowAction({ root });
             const status = node('p', { role: 'status', 'aria-live': 'polite', tabindex: '-1', id: `availability-status-${++sequence}`, class: 'form-text text-break' });
             let busy = false;
             const work = async (run, form = null) => {
-                if (busy || !root.isConnected) return;
+                if (busy || !live()) return;
                 busy = true; root.querySelectorAll('button').forEach(b => { b.disabled = true; }); status.textContent = '';
                 try { await run(); }
                 catch (error) {
-                    if (!root.isConnected) return;
-                    if ([401, 403].includes(error.status)) {
+                    if (!live()) return;
+                    if ([401, 403, 404].includes(error.status)) {
+                        recovery.reset();
                         const returns = [...root.querySelectorAll('[data-availability-return]')];
                         root.dispatchEvent(new Event('availability-denied')); root.replaceChildren(...returns, status); status.textContent = t.denied;
                     }
@@ -35,7 +38,10 @@
                         }
                     }
                     status.focus();
-                } finally { busy = false; root.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
+                } finally {
+                    busy = false;
+                    if (live()) { root.querySelectorAll('button').forEach(b => { b.disabled = false; }); recovery.sync(); }
+                }
             };
             const button = (label, run, icon = 'arrow-right', primary = false) => node('button', { type: 'button',
                 class: `btn ${portal ? primary ? 'campus-button' : 'campus-button-outline' : primary ? 'btn-primary' : 'btn-outline-primary'}`,
@@ -49,11 +55,11 @@
                 return input;
             };
             root.append(status, output); container.append(root);
-            return { root, output, status, work, button, field };
+            return { root, output, status, work, button, field, live, recovery };
         };
         return {
             manage(container, endpoint, { portal = false, back = null } = {}) {
-                const { root, output, status, work, button, field } = setup(container, portal);
+                const { root, output, status, work, button, field, live, recovery } = setup(container, portal);
                 const controls = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' }), editor = node('div');
                 let finished = false, after = null, stack = [], current = null, createId = null;
                 let creation = null;
@@ -88,10 +94,9 @@
                     creation.append(save);
                     creation.addEventListener('submit', event => { event.preventDefault(); work(async () => {
                         if (!creation.reportValidity()) return;
-                        const inputs = [start, end, minutes, message]; inputs.forEach(i => { i.disabled = true; });
-                        try { await request(endpoint + 'create/', 'POST', { window_id: createId, start: start.value, end: end.value, timezone, slot_minutes: Number(minutes.value), message: message.value }); }
-                        finally { inputs.forEach(i => { i.disabled = false; }); }
-                        if (!root.isConnected) return;
+                        await recovery.submit({ window_id: createId, start: start.value, end: end.value, timezone, slot_minutes: Number(minutes.value), message: message.value },
+                            original => request(endpoint + 'create/', 'POST', original), save);
+                        if (!live()) return;
                         editor.replaceChildren(); creation = null; createId = null; after = null; stack = []; finished = false; switcher.lastChild.textContent = t.finished;
                         await load(); status.textContent = t.saved; status.focus();
                     }, creation); }); editor.append(creation);
@@ -110,10 +115,9 @@
                         const disclosure = node('details', { open: reasons.has(item.id) }, node('summary', { class: 'fw-semibold' }, t.close), node('p', { class: 'form-text' }, t.close_help), form);
                         form.append(save); form.addEventListener('submit', event => { event.preventDefault(); work(async () => {
                             if (!form.reportValidity()) return;
-                            reason.disabled = true;
-                            try { await request(endpoint + 'close/', 'POST', { window_id: item.id, version: item.version, message: reason.value }); }
-                            finally { reason.disabled = false; }
-                            if (!root.isConnected) return;
+                            await recovery.submit({ window_id: item.id, version: item.version, message: reason.value },
+                                original => request(endpoint + 'close/', 'POST', original), save);
+                            if (!live()) return;
                             reasons.delete(item.id); await load(); status.textContent = t.closed; status.focus();
                         }, form); }); card.append(disclosure);
                     }
@@ -121,7 +125,7 @@
                 }
                 async function load() {
                     const data = await request(endpoint + 'list/', 'POST', { finished, after });
-                    if (!root.isConnected) return;
+                    if (!live()) return;
                     current = data; add.hidden = !data.can_create; previous.hidden = !stack.length; more.hidden = !data.next_after;
                     if (!data.can_create) { editor.replaceChildren(); creation = null; createId = null; }
                     output.replaceChildren(node('h4', { class: 'h6' }, data.host_name), ...data.items.map(card));
@@ -130,7 +134,7 @@
                 return work(() => load());
             },
             book(container, endpoint, { back = null } = {}) {
-                const { root, output, status, work, button } = setup(container, true);
+                const { root, output, status, work, button, live, recovery } = setup(container, true);
                 const policyInfo = node('div');
                 const controls = node('form', { class: 'row g-3 mb-3' });
                 const host = node('select', { id: `booking-host-${++sequence}`, class: 'form-select', required: true });
@@ -156,7 +160,7 @@
                     const epoch = ++generation;
                     const requested = { host_person_id: host.value, date: date.value };
                     const data = await request(endpoint + 'available-times/', 'POST', requested);
-                    if (!root.isConnected || epoch !== generation || requested.host_person_id !== host.value || requested.date !== date.value) return;
+                    if (!live() || epoch !== generation || requested.host_person_id !== host.value || requested.date !== date.value) return;
                     if (!renderPolicy(data)) return;
                     output.replaceChildren(); selected = null; intent = null;
                     for (const window of data.windows) output.append(node('article', { class: 'border rounded bg-white p-3 mb-3 text-break' },
@@ -168,7 +172,7 @@
                 async function slots(window) {
                     const epoch = ++generation;
                     const data = await request(endpoint + 'available-times/', 'POST', { window_id: window.id });
-                    if (!root.isConnected || epoch !== generation) return;
+                    if (!live() || epoch !== generation) return;
                     if (!renderPolicy(data)) return;
                     selected = data.window; intent = data.new_id; output.replaceChildren();
                     output.append(node('p', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, selected.message));
@@ -182,18 +186,20 @@
                 }
                 function confirm(slot) {
                     const epoch = ++generation;
+                    const save = button(t.confirm_book, async () => {
+                        await recovery.submit({ appointment_id: intent, window_id: selected.id, window_version: selected.version, start: slot.start },
+                            original => request(endpoint + 'book/', 'POST', original), save);
+                        if (!live() || epoch !== generation) return;
+                        output.replaceChildren(node('p', { role: 'status' }, t.booked)); selected = null; intent = null; status.textContent = t.booked; status.focus();
+                    }, 'check2-circle', true);
                     output.replaceChildren(node('article', { class: 'border rounded bg-white p-3 mb-3 text-break' },
                         node('h4', { class: 'h6' }, `${slot.start.replace('T', ' ')} – ${slot.end.slice(11)} · ${slot.timezone}`),
                         node('p', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, selected.message),
-                        button(t.confirm_book, async () => {
-                            await request(endpoint + 'book/', 'POST', { appointment_id: intent, window_id: selected.id, window_version: selected.version, start: slot.start });
-                            if (!root.isConnected || epoch !== generation) return;
-                            output.replaceChildren(node('p', { role: 'status' }, t.booked)); selected = null; intent = null; status.textContent = t.booked; status.focus();
-                        }, 'check2-circle', true), button(t.keep, () => slots(selected), 'arrow-left')));
+                        save, button(t.keep, () => slots(selected), 'arrow-left')));
                 }
                 return work(async () => {
                     const data = await request(endpoint + 'available-times/', 'POST', {});
-                    if (!root.isConnected) return;
+                    if (!live()) return;
                     if (!renderPolicy(data)) return;
                     host.replaceChildren(...data.hosts.map(h => node('option', { value: h.id }, h.name))); date.value ||= data.today; date.min = data.today;
                     if (!data.hosts.length) { controls.hidden = true; output.append(node('p', {}, t.no_hosts)); }

@@ -4,6 +4,8 @@
     let sequence = 0;
     window.createAdvisingAppointments = ({ node, request, labels: t }) => ({
         mount(container, endpoint, { owner = false, portal = false, selectedAppointment = null, onBack = null, onDenied = null } = {}) {
+            const live = () => window.privateWorkflowActive(container);
+            const recovery = window.createPrivateWorkflowAction({ root: container });
             const identity = `appointments-${++sequence}`;
             const controls = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' });
             const status = node('p', { role: 'status', 'aria-live': 'polite', tabindex: '-1', id: `${identity}-status`, class: 'form-text text-break' });
@@ -16,15 +18,15 @@
                 class: `btn ${portal ? primary ? 'campus-button' : 'campus-button-outline' : primary ? 'btn-primary' : 'btn-outline-primary'}`,
                 onclick: () => work(run) }, node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
             async function work(run) {
-                if (busy || !container.isConnected) return;
+                if (busy || !live()) return;
                 busy = true;
                 container.querySelectorAll('button').forEach(b => { b.disabled = true; });
                 status.textContent = '';
                 try { await run(); }
                 catch (error) {
-                    if (!container.isConnected) return;
-                    if ([401, 403].includes(error.status)) {
-                        content.replaceChildren(); editor.replaceChildren(); controls.replaceChildren(); policyInfo.replaceChildren(); drafts.clear(); creation = null; createId = null; hosts = []; activeDraft = null;
+                    if (!live()) return;
+                    if ([401, 403, 404].includes(error.status)) {
+                        recovery.reset(); content.replaceChildren(); editor.replaceChildren(); controls.replaceChildren(); policyInfo.replaceChildren(); drafts.clear(); creation = null; createId = null; hosts = []; activeDraft = null;
                         status.textContent = t.denied;
                         onDenied?.();
                     } else {
@@ -39,7 +41,10 @@
                     status.focus();
                 } finally {
                     busy = false;
-                    container.querySelectorAll('button').forEach(b => { b.disabled = false; });
+                    if (live()) {
+                        container.querySelectorAll('button').forEach(b => { b.disabled = false; });
+                        recovery.sync();
+                    }
                 }
             }
             function field(form, key, label, type = 'textarea', value = '') {
@@ -94,10 +99,8 @@
                         if (start) Object.assign(data, { start: draft.start, end: draft.end, timezone: zone });
                         if (item) Object.assign(data, { operation_id: draft.operation, version: draft.version, action });
                         else data.host_person_id = draft.host;
-                        form.querySelectorAll('input,textarea,select').forEach(i => { i.disabled = true; });
-                        try { await request(endpoint + (item ? 'act/' : 'schedule/'), 'POST', data); }
-                        finally { form.querySelectorAll('input,textarea,select').forEach(i => { i.disabled = false; }); }
-                        if (!container.isConnected) return;
+                        await recovery.submit(data, original => request(endpoint + (item ? 'act/' : 'schedule/'), 'POST', original), save);
+                        if (!live()) return;
                         drafts.delete(key); activeDraft = null; if (!item) { editor.replaceChildren(); creation = null; createId = null; finished = false; after = null; stack = []; switcher.lastChild.textContent = t.finished; }
                         await load(); status.textContent = item ? t.changed : t.saved; status.focus();
                     });
@@ -166,7 +169,7 @@
             async function load() {
                 const current = ++generation;
                 const data = await request(endpoint + 'list/', 'POST', { finished, after, ...(selectedAppointment ? { appointment_id: selectedAppointment } : {}) });
-                if (!container.isConnected || current !== generation) return;
+                if (!live() || current !== generation) return;
                 hosts = data.hosts; zone = data.timezone; createId ||= data.new_id;
                 policyInfo.replaceChildren(window.advisingBookingPolicySummary(node, t, data.booking_policy));
                 if (data.capacity_reached) policyInfo.append(node('p', { class: 'form-text', role: 'status' }, t.capacity_reached));

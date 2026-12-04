@@ -21302,3 +21302,15 @@ msgstr ""
 msgid "Supply the complete transcript calculation profiles."
 msgstr ""
 
+
+#: resources/views/shared/workflow-recovery-labels.php:8
+msgid "Retry original request"
+msgstr ""
+
+#: resources/views/shared/workflow-recovery-labels.php:10
+msgid "The result is uncertain. Your original request is locked. Retry it before changing this workflow."
+msgstr ""
+
+#: resources/views/shared/workflow-recovery-labels.php:12
+msgid "Private workflow details have been cleared because access is unavailable."
+msgstr ""

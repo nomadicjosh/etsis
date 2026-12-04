@@ -5,6 +5,8 @@
     const statuses = { open: 'Awaiting student response', responded: 'Ready for advisor review', closed: 'Closed', cancelled: 'Cancelled' };
     window.createAdvisingCheckIns = ({ node, request }) => ({
         mount(container, endpoint, { owner = false, portal = false, selectedCheckIn = null, onDenied = null } = {}) {
+            const live = () => window.privateWorkflowActive(container);
+            const recovery = window.createPrivateWorkflowAction({ root: container });
             const identity = `checkins-${++sequence}`;
             const controls = node('div', { class: 'd-flex gap-2 flex-wrap mb-3' });
             const status = node('p', { role: 'status', 'aria-live': 'polite', class: 'form-text text-break', tabindex: '-1' });
@@ -19,17 +21,18 @@
                 return control;
             };
             async function work(run) {
-                if (busy || !container.isConnected) return;
+                if (busy || !live()) return;
                 busy = true;
                 for (const control of buttons) control.disabled = true;
                 status.textContent = '';
                 try { await run(); }
                 catch (error) {
-                    if (!container.isConnected) return;
-                    if ([401, 403].includes(error.status)) {
-                        content.replaceChildren(); editor.replaceChildren(); drafts.clear();
+                    if (!live()) return;
+                    if ([401, 403, 404].includes(error.status)) {
+                        recovery.reset(); content.replaceChildren(); editor.replaceChildren(); controls.replaceChildren(); drafts.clear();
                         createButton?.remove(); createButton = null; createForm = null; createId = null;
                         onDenied?.(error);
+                        status.textContent = recovery.labels.denied; status.focus(); return;
                     }
                     const fields = Array.isArray(error.fields) ? error.fields : [];
                     const messages = fields.map(field => field.message).filter(message => typeof message === 'string');
@@ -43,7 +46,10 @@
                 }
                 finally {
                     busy = false;
-                    for (const control of buttons) if (control.isConnected) control.disabled = false;
+                    if (live()) {
+                        for (const control of buttons) if (control.isConnected) control.disabled = false;
+                        recovery.sync();
+                    }
                 }
             }
             const refresh = button('Refresh check-ins', () => load());
@@ -101,12 +107,10 @@
                     event.preventDefault();
                     work(async () => {
                         if (!form.reportValidity()) return;
-                        input.disabled = true;
-                        if (action) action.disabled = true;
-                        try { await request(endpoint + 'act/', 'POST', { checkin_id: item.id, action: owner ? 'respond' : action.value, version: item.version, message: input.value }); }
-                        finally { input.disabled = false; if (action) action.disabled = false; }
+                        await recovery.submit({ checkin_id: item.id, action: owner ? 'respond' : action.value, version: item.version, message: input.value },
+                            original => request(endpoint + 'act/', 'POST', original), save);
                         drafts.delete(item.id);
-                        if (!container.isConnected) return;
+                        if (!live()) return;
                         await load();
                         status.textContent = owner ? 'Your response was saved.' : 'Follow-up outcome saved.';
                     });
@@ -136,11 +140,9 @@
                     event.preventDefault();
                     work(async () => {
                         if (!createForm.reportValidity() || !createId) return;
-                        const inputs = [held, due, step, note];
-                        inputs.forEach(input => { input.disabled = true; });
-                        try { await request(endpoint + 'record/', 'POST', { checkin_id: createId, held_on: held.value, due_on: due.value || null, next_step: step.value, private_note: note.value }); }
-                        finally { inputs.forEach(input => { input.disabled = false; }); }
-                        if (!container.isConnected) return;
+                        await recovery.submit({ checkin_id: createId, held_on: held.value, due_on: due.value || null, next_step: step.value, private_note: note.value },
+                            original => request(endpoint + 'record/', 'POST', original), save);
+                        if (!live()) return;
                         createForm.reset(); createForm.remove(); createForm = null; add.remove(); buttons.delete(add);
                         createId = null; finished = false; after = null; stack = [];
                         switcher.textContent = 'Finished check-ins';
@@ -153,7 +155,7 @@
             async function load() {
                 const current = ++generation;
                 const data = await request(endpoint + 'list/', 'POST', { finished, after, ...(selectedCheckIn ? {checkin_id: selectedCheckIn} : {}) });
-                if (!container.isConnected || current !== generation) return;
+                if (!live() || current !== generation) return;
                 for (const control of buttons) if (!control.isConnected) buttons.delete(control);
                 create(data);
                 if (createForm) {

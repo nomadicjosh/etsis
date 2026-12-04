@@ -37,6 +37,16 @@ Browser/API reads remain private/no-store, browser POSTs retain framework CSRF, 
 
 The migration was applied to the configured DDEV application database on November 20, 2026. All twenty recorded events remained intact, and before/after checksums matched for `sis_history_events`, `sis_history_streams` and `sis_history_operations`. The new advisor projection starts empty; the protected permission was added without changing role or user grants. Focused verification passed 119 PHP tests, seven browser scenarios, the framework HTTP/CSRF smoke checks and scoped coding-standard checks. Browser checks used one worker and fictional records.
 
+## Recover an interrupted advising action
+
+If an assignment confirmation has an uncertain result, use **Retry original academic decision**. The reviewed assignment list, reason, revision, operation and proof remain in page memory; **Keep editing** stays locked until the original result is known. A definite refusal disables the old confirmation. **Keep editing** then reloads the current assignment record, preserves the proposed rows and reason, and requires another review before confirmation.
+
+Appointments, individual availability offers/closures, student bookings and check-in recording/responses/outcomes use **Retry original request** after an uncertain reply. Their original IDs, versions, times and wording stay fixed in memory. Fields, refresh, alternate choices and other actions within that workflow stay locked during recovery. A definite validation or concurrency refusal restores editing; refresh the current record or offered choices where indicated before submitting a revised action. Recurring offers retain their separate reviewed confirmation controls.
+
+Denied access clears private drafts and reviewed details with a focused, curated notice. Replies arriving after closing or replacing the workflow cannot reopen it or replace another record. Recovery uses the existing server receipts and authorization checks; it stores no instructions, private notes or review proofs in browser storage.
+
+The [connected advising journeys](student-browser-qualification.md#advising-assignment-booking-and-follow-up-bundle) exercise assignment, offered booking, advisor rescheduling, actual attendance, private check-in, student response and advisor closure through real application routes. Ending the dated assignment removes advisor access, while the owner can still cancel a future appointment. Original booking retries preserve later attendance or cancellation. Working advising records leave protected academic and financial facts unchanged.
+
 ## Check retained assignment history
 
 In **Academic advisors**, authorized support staff can choose **Check advisor assignment history**. This compares the pursuit's protected assignment decisions and dated current projection without changing either. It remains available for a historical/closed pursuit; it does not certify that an advisor is currently eligible or grant access to an advisee.

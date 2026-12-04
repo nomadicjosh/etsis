@@ -783,3 +783,72 @@ test('a changed booking date discards a delayed offered-slot response', async ({
     await expect(page.getByLabel('Availability date', { exact: true })).toHaveValue('2026-08-12');
     expect(f.errors).toEqual([]);
 });
+
+async function interruptWorkingAction(page, pattern) {
+    const commands = [];
+    await page.route(pattern, async route => {
+        commands.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
+        if (commands.length === 1) return route.fulfill({ status: 503, json: { error: 'Fictional upstream details must stay private.' } });
+        expect(commands[1]).toEqual(commands[0]);
+        return route.fallback();
+    });
+    return commands;
+}
+
+test('an uncertain office appointment locks all edits and navigation until the original request is retried', async ({ page }) => {
+    const f = await fixture(page);
+    const commands = await interruptWorkingAction(page, '**/appointments/schedule/');
+    await openStaff(page); await create(page);
+    await expect(page.getByLabel('Starts at', { exact: true })).toBeDisabled();
+    await expect(page.getByLabel('Appointment details or reason visible to the student', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Refresh appointments', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Keep appointment unchanged', exact: true })).toBeDisabled();
+    await expect(page.locator('#drawer-body')).not.toContainText('Fictional upstream details');
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Appointment saved.');
+    expect(commands).toHaveLength(2); expect(f.errors).toEqual([]);
+});
+
+test('an uncertain owner booking locks the date, advisor and offered choices until exact recovery', async ({ page }) => {
+    const f = await fixture(page, 'owner', { availabilitySeed: true });
+    const commands = await interruptWorkingAction(page, '**/appointments/book/');
+    await openPortal(page, 'owner'); await chooseOfferedTime(page);
+    await page.getByRole('button', { name: 'Confirm booking', exact: true }).click();
+    await expect(page.getByLabel('Availability date', { exact: true })).toBeDisabled();
+    await expect(page.getByLabel('Assigned advisor', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Find availability', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Keep choosing', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Back to appointments', exact: true })).toBeDisabled();
+    await accessible(page);
+    await page.screenshot({ path: '/tmp/etsis-advising-recovery-phone.png', fullPage: true });
+    const retry = page.getByRole('button', { name: 'Retry original request', exact: true });
+    await retry.focus(); await expect(retry).toBeFocused(); await retry.press('Space');
+    await expect(page.locator('#campus-service-content')).toContainText('Your appointment is booked.');
+    await expect(page.getByLabel('Availability date', { exact: true })).toBeEnabled();
+    expect(commands).toHaveLength(2); expect(f.errors).toEqual([]);
+});
+
+test('availability creation and closure preserve their original times and reasons after uncertain replies', async ({ page }) => {
+    const f = await fixture(page, 'advisor');
+    const created = await interruptWorkingAction(page, '**/advising-availability/create/');
+    const closed = await interruptWorkingAction(page, '**/advising-availability/close/');
+    await page.goto('/portal/student/advising/');
+    await page.getByRole('button', { name: 'Manage my availability', exact: true }).click();
+    await page.getByRole('button', { name: 'Add availability', exact: true }).click();
+    await page.getByLabel('Availability starts at', { exact: true }).fill('2026-08-11T13:00');
+    await page.getByLabel('Availability ends at', { exact: true }).fill('2026-08-11T15:00');
+    await page.getByLabel('Meeting instructions visible to students', { exact: true }).fill('Fictional offered meeting.');
+    await page.getByRole('button', { name: 'Save availability', exact: true }).click();
+    await expect(page.getByLabel('Availability starts at', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Refresh availability', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(page.locator('#campus-service-content')).toContainText('Availability saved.');
+    await page.getByText('Close availability', { exact: true }).click();
+    await page.getByLabel('Reason for closing availability', { exact: true }).fill('Fictional office closure.');
+    await page.getByRole('button', { name: 'Confirm closure', exact: true }).click();
+    await expect(page.getByLabel('Reason for closing availability', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Add availability', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(page.locator('#campus-service-content')).toContainText('Availability closed.');
+    expect(created).toHaveLength(2); expect(closed).toHaveLength(2); expect(f.errors).toEqual([]);
+});

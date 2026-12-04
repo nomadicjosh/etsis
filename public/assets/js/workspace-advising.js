@@ -2,6 +2,8 @@
 window.createWorkspaceAdvising = function (ui) {
     "use strict";
     const { node, request, task, openDrawer } = ui;
+    const decisions = window.createAcademicDecisionControls({ node, task, active: ui.active,
+        labels: ui.academicWorkLabels, onDenied: ui.invalidate });
     const button = (label, run, style = "btn-outline-primary") => node("button", {
         type: "button", class: `btn ${style}`, onclick: event => task(run, event.currentTarget),
     }, label);
@@ -10,8 +12,8 @@ window.createWorkspaceAdvising = function (ui) {
     const describe = row => `${row.name || "Advisor"} · ${row.role === "primary" ? "Primary" : "Additional"} · ${row.starts_on} through ${row.ends_on || "open"}`;
     async function open(student, pursuit, back) {
         const body = openDrawer("Academic advisors", "STUDENT PROGRAM");
-        const saved = await request(`/sis/students/${student}/programs/${pursuit}/advisors/`);
-        if (!body.isConnected) return;
+        let saved = await decisions.guard(body, () => request(`/sis/students/${student}/programs/${pursuit}/advisors/`));
+        if (!ui.active(body)) return;
         let rows = saved.rows.map(row => ({ ...row })), reason = "";
         const base = `/sis/students/${student}/programs/${pursuit}/advisors/`;
         function render(message = "") {
@@ -59,8 +61,8 @@ window.createWorkspaceAdvising = function (ui) {
                 task(async () => {
                     if (!form.reportValidity()) return;
                     const submitted = JSON.stringify([facts(rows), reason]);
-                    const result = await request(base + "review/", "POST", { rows: facts(rows), reason, revision: saved.revision });
-                    if (!body.isConnected) return;
+                    const result = await decisions.guard(body, () => request(base + "review/", "POST", { rows: facts(rows), reason, revision: saved.revision }));
+                    if (!ui.active(body)) return;
                     if (submitted !== JSON.stringify([facts(rows), reason])) {
                         render("Your draft changed while the review loaded. Review the current draft again."); return;
                     }
@@ -76,8 +78,8 @@ window.createWorkspaceAdvising = function (ui) {
         }
         async function choose(search = "", after = null, stack = []) {
             const body = openDrawer("Choose an advisor", "FACULTY & STAFF");
-            const data = await request("/sis/advisors/candidates/", "POST", { search, ...(after ? { after } : {}) });
-            if (!body.isConnected) return;
+            const data = await decisions.guard(body, () => request("/sis/advisors/candidates/", "POST", { search, ...(after ? { after } : {}) }));
+            if (!ui.active(body)) return;
             const input = node("input", { type: "search", id: "advisor-search", class: "form-control", maxlength: "80", value: search });
             const form = node("form", { class: "mb-3" }, node("label", { for: input.id, class: "form-label" }, "Find a faculty or staff member"), input,
                 node("button", { type: "submit", class: "btn btn-primary mt-2" }, "Search"));
@@ -85,8 +87,8 @@ window.createWorkspaceAdvising = function (ui) {
             body.append(form);
             for (const person of data.items) body.append(node("article", { class: "surface p-3 mb-2" },
                 node("h3", { class: "h6" }, `${person.given_name} ${person.family_name}`), button("Choose advisor", async () => {
-                    const generated = await request("/sis/ui/operation-id/");
-                    if (!body.isConnected) return;
+                    const generated = await decisions.guard(body, () => request("/sis/ui/operation-id/"));
+                    if (!ui.active(body)) return;
                     rows.push({ id: generated.id, advisor_person_id: person.id, name: `${person.given_name} ${person.family_name}`,
                         role: rows.some(row => row.role === "primary" && !row.ends_on) ? "additional" : "primary",
                         starts_on: "", ends_on: null });
@@ -104,16 +106,24 @@ window.createWorkspaceAdvising = function (ui) {
             body.append(node("h3", { class: "h5" }, "Before"), data.before.length ? list(data.before) : node("p", {}, "No recorded assignments."),
                 node("h3", { class: "h5" }, "After"), data.after.length ? list(data.after) : node("p", {}, "Clear the current assignment list."),
                 node("p", { class: "text-break" }, data.reason), node("p", { class: "form-text" }, "Only current dated assignments under the student's current primary pursuit provide advising access. Earlier academic work and registrar editing rights remain separate."),
-                node("div", { class: "inline-actions" }, button("Confirm changes", async () => {
-                    await request(base + "commit/", "POST", { rows: data.rows, reason: data.reason, revision: data.revision,
-                        operation_id: data.operation_id, review_token: data.review_token });
-                    if (body.isConnected) await open(student, pursuit, back);
-                }, "btn-primary"), button("Keep editing", render, "btn-link")));
+                node("div", { class: "inline-actions" }));
+            const keep = button("Keep editing", async () => {
+                const pending = openDrawer("Academic advisors", "STUDENT PROGRAM");
+                const current = await decisions.guard(pending, () => request(base));
+                if (!ui.active(pending)) return;
+                saved = current;
+                render();
+            }, "btn-link");
+            body.append(keep);
+            decisions.mount(body, { label: "Confirm changes", revise: [keep],
+                commit: () => request(base + "commit/", "POST", { rows: data.rows, reason: data.reason, revision: data.revision,
+                    operation_id: data.operation_id, review_token: data.review_token }),
+                saved: () => open(student, pursuit, back) });
         }
         async function history(cursor = null, stack = []) {
             const body = openDrawer("Advisor assignment history", "RETAINED DECISIONS");
-            const data = await request(base + "history/", "POST", { ...(cursor ? { cursor } : {}) });
-            if (!body.isConnected) return;
+            const data = await decisions.guard(body, () => request(base + "history/", "POST", { ...(cursor ? { cursor } : {}) }));
+            if (!ui.active(body)) return;
             for (const item of data.items) {
                 const assignments = item.rows.map(row => node("li", {}, describe(row)));
                 body.append(node("article", { class: "surface p-3 mb-3" },

@@ -168,6 +168,11 @@ try {
             require_once $root . '/tests/Support/StudentProgramTransitionJourneySetup.php';
             $academic = Tests\Support\StudentProgramTransitionJourneySetup::create($sis, $student->id) + $academic;
         }
+        if (($_GET['advising'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            require_once $root . '/tests/Support/StudentAdvisingJourneySetup.php';
+            $academic = Tests\Support\StudentAdvisingJourneySetup::create($sis, $student->id) + $academic;
+        }
         $section = isset($academic['section'])
         ? $sis->registration->section(new EntityId($academic['section'])) : $sis->section(fee: 10000);
         $config = EventStoreFixture::config($connection->queryBuilder());
@@ -194,7 +199,7 @@ try {
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
                 'planning_section',
-                'equivalency', 'institution', 'course_version', 'next_program', 'prior_credits',
+                'equivalency', 'institution', 'course_version', 'next_program', 'prior_credits', 'advisor_person',
             ])),
             JSON_THROW_ON_ERROR
         );
@@ -235,6 +240,10 @@ try {
     EventStoreFixture::shareConfig($connection->queryBuilder(), $config);
     $staffRequest = ($_SERVER['HTTP_X_FICTIONAL_STAFF'] ?? '') === '1';
     $actor = $staffRequest ? $state['staff'] : $state['owner'];
+    if (($_SERVER['HTTP_X_FICTIONAL_ADVISOR'] ?? '') === '1' && isset($state['advisor_user'])) {
+        $actor = $state['advisor_user'];
+        $staffRequest = false;
+    }
     if (($_SERVER['HTTP_X_FICTIONAL_OUTSIDER'] ?? '') === '1') {
         $actor = $state['outsider'];
         $staffRequest = false;
