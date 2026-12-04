@@ -595,6 +595,7 @@ msgstr ""
 msgid "Preparing intake review…"
 msgstr ""
 
+#: resources/views/shared/application-revision-labels.php:40
 #: resources/views/backend/workspace/admission-entry-labels.php:56
 msgid "Review before confirming"
 msgstr ""
@@ -647,6 +648,7 @@ msgstr ""
 msgid "The change could not be completed. Retry this confirmation or revise the review."
 msgstr ""
 
+#: resources/views/shared/application-revision-labels.php:49
 #: resources/views/backend/workspace/admission-entry-labels.php:73
 msgid "Review ready. Confirm to save."
 msgstr ""
@@ -4411,6 +4413,7 @@ msgstr ""
 msgid "Include only information needed to review this request. Do not include passwords, payment details or supporting documents."
 msgstr ""
 
+#: resources/views/shared/application-revision-labels.php:43
 #: resources/views/shared/admission-change-labels.php:35
 msgid "Send request"
 msgstr ""
@@ -19863,6 +19866,7 @@ msgstr ""
 msgid "Use a Google Workspace service account with domain-wide delegation for Calendar events and calendar-list read access. Each section must name its delegated faculty host."
 msgstr ""
 
+#: resources/views/shared/application-revision-labels.php:32
 #: resources/views/shared/online-meeting-labels.php:56
 msgid "Reason for this change"
 msgstr ""
@@ -21351,4 +21355,160 @@ msgstr ""
 #: resources/views/backend/workspace/hiatus-recovery-labels.php:16
 msgid ""
 "No saved return exists yet. Keep this review to retry or refresh its details."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:8
+msgid "Leave the unfinished answer changes?"
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:9
+msgid "Application answers"
+msgstr ""
+
+
+#: resources/views/shared/application-revision-labels.php:11
+msgid "Could not load the answers. Try Application answers again."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:12
+msgid ""
+"Your changes were saved. Reload Application answers before starting another "
+"change."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:13
+msgid ""
+"Submitted intake: {term}. Earlier answers remain in history. The original "
+"form and its conditions are used for revisions."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:15
+msgid ""
+"The original submission was not recorded. These retained answers are "
+"available for reading; contact admissions about corrections."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:17
+msgid "Current answers"
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:18
+msgid "Original submission"
+msgstr ""
+
+
+#: resources/views/shared/application-revision-labels.php:20
+msgid "Answer version"
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:21
+msgid "Corrections requested"
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:22
+msgid ""
+"Contact admissions to review the correction request for your current account."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:23
+msgid "Revise answers"
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:24
+msgid "Request corrections"
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:25
+msgid "Close request"
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:26
+msgid ""
+"Resolve the pending withdrawal request before changing application answers."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:27
+msgid ""
+"This application has reached the online revision limit. Contact admissions "
+"to review further corrections."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:29
+msgid ""
+"Admissions must request corrections before you can revise these answers. "
+"Contact admissions if something needs changing."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:31
+msgid "Instructions for the applicant"
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:33
+msgid ""
+"Submit only the corrections you intend. Earlier answers remain available; "
+"your person, program and entry term stay the same."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:35
+msgid ""
+"The applicant will see these instructions. Admissions decisions pause until "
+"the answers are resubmitted or you close the request."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:37
+msgid "Closing this request leaves all submitted answers unchanged."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:38
+msgid "Review changes"
+msgstr ""
+
+
+#: resources/views/shared/application-revision-labels.php:41
+msgid "Edit changes"
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:42
+msgid "Resubmit answers"
+msgstr ""
+
+
+#: resources/views/shared/application-revision-labels.php:45
+msgid "Revised answers submitted."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:46
+msgid "Correction request updated."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:47
+msgid ""
+"The reviewed context changed. Edit the retained changes and review them "
+"again."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:48
+msgid "Could not prepare the review. Your changes are still shown."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:50
+msgid ""
+"Your answers or instructions changed while the review loaded. Review the "
+"current changes again."
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:10
+msgid "Loading retained answers…"
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:19
+msgid "Revision {number} · {date}"
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:39
+msgid "Preparing your review…"
+msgstr ""
+
+#: resources/views/shared/application-revision-labels.php:44
+msgid "Saving your changes…"
 msgstr ""

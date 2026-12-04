@@ -168,6 +168,11 @@ try {
             require_once $root . '/tests/Support/StudentProgramTransitionJourneySetup.php';
             $academic = Tests\Support\StudentProgramTransitionJourneySetup::create($sis, $student->id) + $academic;
         }
+        if (($_GET['answer_corrections'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            require_once $root . '/tests/Support/StudentApplicationCorrectionJourneySetup.php';
+            $academic = Tests\Support\StudentApplicationCorrectionJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['hiatus'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentHiatusJourneySetup.php';
@@ -272,6 +277,18 @@ try {
         header('Cache-Control: private, no-store');
         header('Referrer-Policy: no-referrer');
         header('Location: /portal/password-setup/#' . $match[1], true, 302);
+        return;
+    }
+    if ($path === '/fixture/amendment-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:admissions:amend'], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
         return;
     }
     if ($path === '/fixture/hiatus-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {

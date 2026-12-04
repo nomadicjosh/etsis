@@ -295,3 +295,101 @@ for (const staff of [false, true]) test(`${staff ? 'staff' : 'owner'} correction
     expect((await new AxeBuilder({ page }).include(staff ? '#record-drawer' : 'main').analyze()).violations).toEqual([]);
     expect(f.errors).toEqual([]);
 });
+
+async function answerRequestReview(page) {
+    await page.getByRole('button', { name: 'Request corrections', exact: true }).click();
+    await page.getByLabel('Instructions for the applicant', { exact: true }).fill('Fictional original correction instructions.');
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+}
+
+test('an uncertain answer request locks instructions, editing and version selection until exact recovery', async ({ page }) => {
+    const f = await fixture(page, { staff: true, form: true });
+    await answerRequestReview(page);
+    const commands = [];
+    await page.route('**/answers/commit/', async route => {
+        commands.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
+        if (commands.length === 1) return route.fulfill({ status: 503, json: { error: 'Fictional upstream private detail.' } });
+        expect(commands[1]).toEqual(commands[0]); return route.fallback();
+    });
+    await page.getByRole('button', { name: 'Send request', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Edit changes', exact: true })).toBeDisabled();
+    await expect(page.getByLabel('Answer version', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Application answers', exact: true })).toBeDisabled();
+    await expect(page.locator('#drawer-body')).not.toContainText('Fictional upstream private detail.');
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect((await new AxeBuilder({ page }).include('#record-drawer')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    await page.screenshot({ path: '/tmp/etsis-answer-correction-recovery-phone.png', fullPage: true });
+    const retry = page.getByRole('button', { name: 'Retry original request', exact: true });
+    await retry.focus(); await expect(retry).toBeFocused(); await retry.press('Space');
+    await expect(page.getByRole('heading', { name: 'Corrections requested', exact: true })).toBeVisible();
+    expect(commands).toHaveLength(2); expect(f.errors).toEqual([]);
+});
+
+test('a definite answer conflict disables its old proof while retaining instructions for a fresh review', async ({ page }) => {
+    const f = await fixture(page, { staff: true, form: true });
+    await answerRequestReview(page);
+    await page.route('**/answers/commit/', route => route.fulfill({ status: 409, json: { error: 'Fictional changed request.' } }), { times: 1 });
+    await page.getByRole('button', { name: 'Send request', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Send request', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Edit changes', exact: true }).click();
+    await expect(page.getByLabel('Instructions for the applicant', { exact: true })).toHaveValue('Fictional original correction instructions.');
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    await page.getByRole('button', { name: 'Send request', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Corrections requested', exact: true })).toBeVisible();
+    expect(f.writes.filter(c => c.path.endsWith('/answers/review/'))).toHaveLength(2);
+    expect(f.errors).toEqual([]);
+});
+
+test('changed instructions invalidate a pending answer review without discarding the current draft', async ({ page }) => {
+    const f = await fixture(page, { staff: true, form: true });
+    let release, arrived;
+    const hold = new Promise(resolve => { release = resolve; });
+    const pendingReview = new Promise(resolve => { arrived = resolve; });
+    await page.route('**/answers/review/', async route => { arrived(); await hold; await route.fallback(); });
+    await page.getByRole('button', { name: 'Request corrections', exact: true }).click();
+    await page.getByLabel('Instructions for the applicant', { exact: true }).fill('Fictional earlier instructions.');
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    await pendingReview;
+    await page.getByLabel('Instructions for the applicant', { exact: true }).fill('Fictional current instructions.');
+    release();
+    await expect(page.getByRole('status').filter({ hasText: 'Your answers or instructions changed' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Send request', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Instructions for the applicant', { exact: true })).toHaveValue('Fictional current instructions.');
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Fictional current instructions.');
+    expect(f.errors).toEqual([]);
+});
+
+test('an accepted answer action with a failed refresh requires current answers before another write', async ({ page }) => {
+    const f = await fixture(page, { staff: true, form: true });
+    await answerRequestReview(page);
+    await page.route('**/answers/', route => route.fulfill({ status: 503, json: { error: 'Fictional unavailable refresh.' } }), { times: 1 });
+    await page.getByRole('button', { name: 'Send request', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Your changes were saved. Reload Application answers');
+    await expect(page.getByRole('button', { name: 'Send request', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Edit changes', exact: true })).toBeDisabled();
+    await expect(page.getByLabel('Answer version', { exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Application answers', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Corrections requested', exact: true })).toBeVisible();
+    expect(f.writes.filter(c => c.path.endsWith('/answers/commit/'))).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+});
+
+test('a delayed answer save cannot restore a closed application drawer', async ({ page }) => {
+    const f = await fixture(page, { staff: true, form: true });
+    await answerRequestReview(page);
+    let release, arrived;
+    const hold = new Promise(resolve => { release = resolve; });
+    const pendingSave = new Promise(resolve => { arrived = resolve; });
+    await page.route('**/answers/commit/', async route => { arrived(); await hold; await route.fallback(); });
+    await page.getByRole('button', { name: 'Send request', exact: true }).click();
+    await pendingSave;
+    await page.getByRole('button', { name: 'Close record', exact: true }).click();
+    await expect(page.locator('#record-drawer')).toBeHidden();
+    const accepted = page.waitForResponse(r => r.url().endsWith('/answers/commit/'));
+    release(); await accepted;
+    await expect(page.locator('#record-drawer')).toBeHidden();
+    expect(f.reads.filter(path => path.endsWith('/answers/'))).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+});

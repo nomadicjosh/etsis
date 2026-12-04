@@ -65,6 +65,10 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
         <script defer src="/assets/js/review-guidance.js"></script>
         <script defer src="/assets/js/application-form.js"></script>
         <script defer src="/assets/js/email-verification.js"></script>
+        <script id="application-revision-labels" type="application/json"><?= json_encode(
+            require dirname(__DIR__, 5) . '/resources/views/shared/application-revision-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
+        ) ?></script>
         <script defer src="/assets/js/application-revisions.js"></script>
         <script id="degree-eligibility-labels" type="application/json"><?= json_encode(
             require dirname(__DIR__, 5) . '/resources/views/shared/degree-eligibility-labels.php',
