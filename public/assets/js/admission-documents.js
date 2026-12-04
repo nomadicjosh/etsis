@@ -59,7 +59,7 @@
                 content.hidden = false; toggle.setAttribute('aria-expanded', 'true'); task(load, toggle);
             });
             container.append(toggle, content, status); count();
-            return { selection: () => {
+            return { beforeLeave: () => !loading, hasSelection: () => choices.size > 0, selection: () => {
                 if (loading || failed) throw new Error('Load and review the evidence choices before continuing.');
                 if (files && [...choices.values()].some(choice => !files.some(file => file.id === choice.id && file.version === choice.version && file.can_select_evidence))) {
                     throw new Error('Clear unavailable or changed evidence choices and select current files.');

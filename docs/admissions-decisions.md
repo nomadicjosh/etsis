@@ -22,6 +22,16 @@ Only a currently submitted application can receive this decision. Accepted/rejec
 
 Reviews expire after 20 minutes and must be repeated after the institutional date changes. Changes to the application/version, person identity, program/term labels or attached submission context also require another review. Reviews are authenticated encrypted tokens bound to actor, application, purpose, chosen outcome and context; they stay in browser memory.
 
+## Recover an admissions outcome confirmation
+
+First acceptance/rejection and [pre-matriculation outcome corrections](admissions-corrections.md) use one private review editor. Its translated labels, reason, selected evidence and saved-readiness summary describe the reviewed action. **Revise admissions decision** or **Revise admissions correction** preserves the reason and selected file revisions for a fresh review; changed file controls still require deliberate reselection.
+
+While confirming, the editor keeps the original proof until the command and current private application read succeed. An uncertain response or failed current read offers **Retry original request** with revision locked. Back to application, Escape and drawer close cannot discard that pending confirmation. Retry sends the same proof and uses the server's original accepted receipt rather than creating another decision.
+
+A definite refusal disables the obsolete confirmation and permits revision with the draft retained. Staff must obtain a fresh review; the editor never silently substitutes a new proof. Denied review/confirmation/current reads clear private names, reasons, evidence and decision controls, leaving **Back to application** available. Closed or replaced tasks ignore late reviews, saves and application reads. Drafts and proofs remain in memory, outside browser storage.
+
+The existing authority, checklist, document-integrity and concurrency checks still decide eligibility. Acceptance and corrected acceptance do not create a student or waive the required offer. Working case edits do not rewrite earlier decision evidence; original accepted receipts preserve later corrections, matriculation and registration. See the [connected readiness/evidence/outcome qualification](student-browser-qualification.md#application-readiness-evidence-and-outcomes-bundle). Further institutional approvals, formal evidence disposition and independent scanner/release acceptance remain separate work.
+
 ## Select document evidence
 
 Acceptance, rejection and pre-matriculation correction share **Choose evidence** beside the reason. It opens an on-demand, labeled checklist of application files. Select up to ten available, unexpired files that informed this decision; use **Download** to read a file privately. Quarantined, rejected, expired and removal-pending files cannot support a new decision. A clean safety scan does not verify a credential's authenticity. Selection uses the existing admissions decision authority and grants no general retention or applicant-sharing powers. Files are optional here; no institution-specific completeness or approval policy is inferred.

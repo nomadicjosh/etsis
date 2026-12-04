@@ -101,6 +101,10 @@ try {
             require_once $root . '/tests/Support/StudentAuthenticationJourneySetup.php';
             $person = Tests\Support\StudentAuthenticationJourneySetup::create($sis);
             $owner = $person->ownerUserId;
+        } elseif (($_GET['admission_evidence'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentAdmissionEvidenceJourneySetup.php';
+            $person = Tests\Support\StudentAdmissionEvidenceJourneySetup::owner($sis);
+            $owner = $person->ownerUserId;
         } elseif (($_GET['target_intake'] ?? '') === '1') {
             $person = Tests\Support\StudentTargetIntakeJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
@@ -191,6 +195,10 @@ try {
         if (($_GET['target_intake'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentTargetIntakeJourneySetup::create($sis) + $academic;
+        }
+        if (($_GET['admission_evidence'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentAdmissionEvidenceJourneySetup::create($sis) + $academic;
         }
         if (($_GET['admission_return'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -312,6 +320,19 @@ try {
     $httpSis->clock->time = new DateTimeImmutable($state['now']);
     $httpSis->term = new EntityId($state['term']);
     $httpSis->access->staff = $staffRequest;
+    if ($path === '/fixture/admission-evidence-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $name = ($_GET['manage'] ?? '') === '1' ? 'sis:admissions:manage' : 'sis:admissions:correct';
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     if ($path === '/fixture/invitation/' && $_SERVER['REQUEST_METHOD'] === 'GET' && $state['authentication']) {
         $setup = $httpSis->sql->one('sis_account_setup', ['person_id' => $state['person']]);
         $notice = json_decode($httpSis->dropCipher->open($setup['encrypted_notice']), true, 4, JSON_THROW_ON_ERROR);
@@ -471,7 +492,34 @@ try {
     $app->configContainer->setConfigKey('transcript', [
         'issuer_name' => 'Fictional University', 'issuer_address' => 'Fictional campus',
     ]);
+    $httpUseConfiguredDocumentStorage = ($state['admission_evidence'] ?? false) === true;
+    if ($httpUseConfiguredDocumentStorage) {
+        require_once $root . '/tests/Support/StudentAdmissionEvidenceJourneySetup.php';
+        $app->configContainer->setConfigKey('admission_documents', [
+            'enabled' => true, 'scanner_reviewed' => true, 'retention_days' => 1,
+            'storage' => ['default' => 'local', 'stores' => []],
+        ]);
+        $app->delegate(Domain\Admissions\Service\AdmissionDocumentScanner::class, static fn() =>
+            new class implements Domain\Admissions\Service\AdmissionDocumentScanner {
+                public function scan(#[\SensitiveParameter] string $bytes): string
+                {
+                    return $bytes === Tests\Support\StudentAdmissionEvidenceJourneySetup::PDF ? 'clean' : 'infected';
+                }
+            });
+    }
     require $root . '/tests/Support/SisHttpFixture.php';
+    if ($path === '/fixture/admission-evidence-worker/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (($state['admission_evidence'] ?? false) !== true) {
+            throw new LogicException('The fictional document worker is unavailable.');
+        }
+        header('Cache-Control: private, no-store');
+        header('Content-Type: application/json');
+        echo json_encode(
+            $app->make(Domain\Admissions\Service\AdmissionDocumentWorker::class)->run(),
+            JSON_THROW_ON_ERROR
+        );
+        return;
+    }
     if ($state['authentication']) {
         $app->delegate(Domain\Communications\Service\MailTransport::class, static fn() =>
             new class implements Domain\Communications\Service\MailTransport {
@@ -526,7 +574,7 @@ try {
     }
     $request = new Qubus\Http\ServerRequest(
         $_SERVER,
-        [],
+        Laminas\Diactoros\normalizeUploadedFiles($_FILES),
         'http://127.0.0.1:8128' . $_SERVER['REQUEST_URI'],
         $_SERVER['REQUEST_METHOD'],
         'php://input',

@@ -9,7 +9,7 @@ test('applicants upload privately in a full-width panel while status refresh pre
     await page.route(/\/(?:portal\/api|sis\/forms)\//, async route => {
         const request = route.request(), path = new URL(request.url()).pathname;
         let json;
-        if (/^\/portal\/api\/(admissions|academic|transcript|standing|registration|advising|enrollment)-updates\/$/.test(path)
+        if (/^\/portal\/api\/(admissions|academic|transcript|standing|registration|advising|enrollment|graduation)-updates\/$/.test(path)
             || ['/portal/api/announcements/', '/portal/api/registration-open/'].includes(path)) json = { items: [], unread_count: 0 };
         else if (path === '/portal/api/notification-preferences/') json = { preferences: { sound: false, sound_id: 'none', keep_visible: false } };
         else if (path === '/portal/api/service-fees/page/') json = { items: [], next: null };

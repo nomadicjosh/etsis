@@ -131,6 +131,7 @@ $client = [
     "credit_policy_labels" => require __DIR__ . "/credit-policy-labels.php",
     'payment_gateway_labels' => require __DIR__ . '/payment-gateway-labels.php',
     'accounting_labels' => require __DIR__ . '/accounting-labels.php',
+    'admission_decision_labels' => require __DIR__ . '/admission-decision-labels.php',
     'hiatus_recovery_labels' => require __DIR__ . '/hiatus-recovery-labels.php',
     'academic_work_labels' => require __DIR__ . '/academic-work-labels.php',
     'general_ledger_labels' => require __DIR__ . '/general-ledger-labels.php',
@@ -257,6 +258,7 @@ $client = [
             require dirname(__DIR__, 2) . '/shared/matriculation-labels.php',
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
         ) ?></script>
+        <script defer src="/assets/js/admission-outcome.js"></script>
         <script defer src="/assets/js/workspace-people.js"></script>
         <script defer src="/assets/js/gradebook-calculation.js"></script>
         <script defer src="/assets/js/teaching-worksheet.js"></script>

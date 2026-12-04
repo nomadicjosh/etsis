@@ -21528,3 +21528,131 @@ msgstr ""
 #: resources/views/shared/workflow-recovery-labels.php:17
 msgid "The confirmation was saved. Reopen the application to refresh its status."
 msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:8
+msgid "Accept application"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:9
+msgid "Reject application"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:10
+msgid "ADMISSIONS DECISION"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:11
+msgid "Correct admissions decision"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:12
+msgid "PRE-MATRICULATION CORRECTION"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:14
+msgid "Review the submitted answers in the application, then enter the reason for this decision. Confirmation retains the application’s program, term and submitted form revision."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:18
+msgid "Change {previous} to {target}. The earlier decision stays in history. This action does not reverse matriculation or change student records."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:22
+msgid "Reason for admissions decision"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:23
+msgid "Reason for admissions correction"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:24
+msgid "Review admissions decision"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:25
+msgid "Review admissions correction"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:26
+msgid "Admissions decision details"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:27
+msgid "Confirm acceptance"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:28
+msgid "Confirm rejection"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:29
+msgid "Confirm admissions correction"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:30
+msgid "REVIEWED DECISION"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:31
+msgid "REVIEWED CORRECTION"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:32
+msgid "Revise admissions decision"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:33
+msgid "Revise admissions correction"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:35
+msgid "The previous recorded outcome remains in history. This correction takes effect on confirmation."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:38
+msgid "The earlier decision was not recorded. Its current status will be observed before this correction; no earlier decision date will be invented."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:42
+msgid "{name} · submitted form revision {version}"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:43
+msgid "This application was entered directly; no application-form submission is attached."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:44
+msgid "Effective on confirmation: {date}"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:45
+msgid "Matriculation remains a separate reviewed action."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:46
+msgid "This records a rejection; it does not create a student record."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:47
+msgid "Current revised answers"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:48
+msgid "Resubmitted: {date}. Review these answers before confirming."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:49
+msgid "Admissions decision recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:50
+msgid "Admissions correction recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:51
+msgid "Leave the unfinished admissions decision?"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-decision-labels.php:34
+msgid "Confirm correction"
+msgstr ""

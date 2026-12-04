@@ -1,0 +1,188 @@
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const { recordAction } = require('./support/workspace-actions.cjs');
+const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const staff = { 'X-Fictional-Staff': '1' };
+const PDF = '%PDF-1.4\nFictional admissions evidence only.\n%%EOF';
+const casework = page => page.getByRole('region', { name: 'Application checklist and follow-up', exact: true });
+const files = page => page.getByRole('region', { name: 'Application documents', exact: true });
+async function json(page, path, data, headers = {}, expected = 200) {
+    const response = data === undefined ? await page.request.get(path, { headers: { Accept: 'application/json', ...headers } })
+        : await post(page, path, data, headers);
+    expect(response.status()).toBe(expected); expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
+}
+async function officeView(page) {
+    await page.setExtraHTTPHeaders(staff); await page.goto('/admin/workspace/applications/');
+    await page.locator('#directory-search').fill('Fictional'); await page.locator('#directory-search').press('Enter');
+    await page.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Fictional original evidence journey answers.');
+}
+async function setup(page) {
+    const ids = await start(page, '?applicant=1&admission_evidence=1');
+    await page.goto('/portal/apply/');
+    await page.getByLabel('Choose your academic program').selectOption(ids.program);
+    await page.getByLabel('When would you like to begin?').selectOption(ids.term);
+    await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Your study plans', exact: true }).fill('Fictional original evidence journey answers.');
+    await page.getByRole('button', { name: 'Review answers', exact: true }).click();
+    await page.getByRole('button', { name: 'Submit application', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Your admissions applications' })).toContainText('Submitted');
+    const application = (await json(page, '/portal/api/applications/')).items[0].id;
+    const office = await page.context().newPage(); await officeView(office);
+    return { ids, application, office, baseline: await facts(page) };
+}
+async function checklist(office, status = 'received') {
+    await office.getByRole('button', { name: 'Checklist & follow-up', exact: true }).click();
+    await casework(office).getByRole('button', { name: 'Add item', exact: true }).click();
+    await casework(office).getByLabel('Item', { exact: true }).fill('Fictional required record');
+    await casework(office).getByLabel('Instructions', { exact: true }).fill('Fictional public delivery instructions.');
+    await casework(office).getByLabel('Progress', { exact: true }).selectOption(status);
+    await casework(office).getByText('Routing & next steps', { exact: true }).click();
+    await casework(office).getByLabel('Private staff notes', { exact: true }).fill('Fictional restricted review note.');
+    const [saved] = await Promise.all([office.waitForResponse(r => r.url().endsWith('/casework/') && r.request().method() === 'POST'),
+        casework(office).getByRole('button', { name: 'Save casework', exact: true }).click()]);
+    expect(saved.status()).toBe(200);
+    await expect(casework(office)).toContainText('1 needed items total');
+}
+async function completeChecklist(office) {
+    await officeView(office); await office.getByRole('button', { name: 'Checklist & follow-up', exact: true }).click();
+    await casework(office).locator('details > summary').filter({ hasText: 'Fictional required record' }).click();
+    await casework(office).getByLabel('Progress', { exact: true }).selectOption('complete');
+    await casework(office).getByRole('button', { name: 'Save casework', exact: true }).click();
+    await expect(casework(office)).toContainText('The saved checklist is ready');
+}
+async function upload(page, name, internal = false, blocked = false) {
+    if (!await files(page).isVisible()) await page.getByRole('button', { name: internal ? 'Documents' : /^Documents for /, exact: internal }).click();
+    await files(page).getByLabel('Choose a document', { exact: true }).setInputFiles({ name, mimeType: 'application/pdf',
+        buffer: Buffer.from(PDF + (blocked ? '\nFictional refused scan fixture.' : '')) });
+    await files(page).getByRole('button', { name: 'Upload document', exact: true }).click();
+    await expect(files(page).getByRole('article').filter({ hasText: name })).toContainText('Waiting for safety scan');
+    expect(await files(page).getByRole('article').filter({ hasText: name }).getByRole('link', { name: /Download/ }).count()).toBe(0);
+    const scan = await page.request.post('/fixture/admission-evidence-worker/'); expect(scan.status()).toBe(200);
+    expect(await scan.json()).toMatchObject(blocked ? { examined: 1, ready: 0, rejected: 1 } : { examined: 1, ready: 1 });
+    await files(page).getByRole('button', { name: 'Refresh documents', exact: true }).click();
+    await expect(files(page).getByRole('article').filter({ hasText: name })).toContainText(blocked ? 'Not available' : 'Available');
+    if (blocked) await expect(files(page).getByRole('article').filter({ hasText: name }).getByRole('link', { name: /Download/ })).toHaveCount(0);
+    else {
+        const path = await files(page).getByRole('article').filter({ hasText: name }).getByRole('link', { name: /Download/ }).getAttribute('href');
+        const download = await page.request.get(path, { headers: { Accept: 'application/octet-stream', ...(internal ? staff : {}) } });
+        expect(download.status()).toBe(200); expect(download.headers()['cache-control']).toContain('no-store');
+        expect(download.headers()['content-disposition']).toContain('attachment;'); expect((await download.body()).toString()).toBe(PDF);
+    }
+}
+async function review(page, accept, correction = false, filename = 'fictional-evidence.pdf') {
+    if (correction) await recordAction(page, 'Correct admissions decision');
+    else await page.getByRole('button', { name: accept ? 'Accept application' : 'Reject application', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText(correction ? 'Reason for admissions correction' : 'Reason for admissions decision');
+    await page.getByLabel(correction ? 'Reason for admissions correction' : 'Reason for admissions decision')
+        .fill('Fictional reason after independent document and checklist review.');
+    await page.getByRole('button', { name: 'Choose evidence', exact: true }).click();
+    const blocked = page.getByLabel('fictional-blocked.pdf', { exact: true });
+    if (await blocked.count()) await expect(blocked).toBeDisabled();
+    await page.getByLabel(filename, { exact: true }).check();
+    const [response] = await Promise.all([page.waitForResponse(r => r.url().endsWith(correction ? '/correction/review/' : '/decision/review/')),
+        page.getByRole('button', { name: correction ? 'Review admissions correction' : 'Review admissions decision', exact: true }).click()]);
+    expect(response.status()).toBe(200); return response.json();
+}
+async function interrupted(page, path, label, revise) {
+    let original, attempts = 0;
+    await page.route(path, async route => {
+        const body = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++attempts === 1) {
+            original = body; const saved = await route.fetch(); expect(saved.status()).toBe(200); return route.abort('failed');
+        }
+        expect(body).toEqual(original); await route.continue();
+    });
+    await page.getByRole('button', { name: label, exact: true }).click();
+    const retry = page.getByRole('button', { name: 'Retry original request', exact: true });
+    await expect(retry).toBeEnabled(); await expect(page.getByRole('button', { name: revise, exact: true })).toBeDisabled();
+    await retry.click(); await expect(retry).toHaveCount(0); expect(attempts).toBe(2);
+    await page.unroute(path); return original;
+}
+async function finish(page, office, application) {
+    const base = `/sis/applications/${application}`;
+    const letter = await json(office, base + '/offer/review/', { action: 'issue', title: 'Fictional reviewed admission offer',
+        message: 'Fictional required offer after the recorded outcome.', reason: 'Fictional deliberate letter.' }, staff);
+    await json(office, base + '/offer/commit/', { review_token: letter.review_token }, staff);
+    await page.reload(); await page.getByRole('button', { name: /^Admission offer for / }).click();
+    await page.getByRole('button', { name: 'Accept offer', exact: true }).click();
+    await page.getByRole('button', { name: 'Review', exact: true }).click(); await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(page.getByText('Offer accepted', { exact: true })).toBeVisible();
+    const matriculation = await json(office, base + '/matriculate/review/', { reason: 'Fictional separate student creation.' }, staff);
+    await json(office, base + '/matriculate/commit/', { review_token: matriculation.review_token }, staff, 201);
+    await register(page); const registered = await facts(page);
+    expect(registered).toMatchObject({ persons: 2, students: 1, credits: 1, balance_minor: 10000 }); return registered;
+}
+
+test('saved checklist readiness and separately scanned evidence reach admission, offer acceptance and one charged registration', async ({ page }) => {
+    test.setTimeout(150000);
+    const { application, office, baseline } = await setup(page), base = `/sis/applications/${application}`;
+    expect((await post(office, base + '/decision/review/', { decision: 'accept', reason: 'Fictional missing checklist refusal.', documents: [] }, staff)).status()).toBe(422);
+    await checklist(office);
+    await upload(page, 'fictional-evidence.pdf'); expect(await facts(page)).toEqual(baseline);
+    expect((await post(office, base + '/decision/review/', { decision: 'accept', reason: 'Fictional received is not verified.', documents: [] }, staff)).status()).toBe(422);
+    await page.getByRole('button', { name: /^Next steps for / }).click();
+    await expect(page.getByRole('region', { name: /Application next steps/ })).toContainText('Fictional required record');
+    expect(await page.locator('main').innerText()).not.toContain('Fictional restricted review note.');
+    await completeChecklist(office); expect(await facts(page)).toEqual(baseline);
+    await review(office, true);
+    await expect(office.locator('#drawer-body')).toContainText('Required before acceptance');
+    await office.setViewportSize({ width: 320, height: 1000 });
+    expect((await new AxeBuilder({ page: office }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    const accepted = await interrupted(office, '**/decision/commit/', 'Confirm acceptance', 'Revise admissions decision');
+    const history = await json(office, base + '/decision/history/', undefined, staff);
+    expect(history.items.at(-1)).toMatchObject({ kind: 'decision', status: 'accepted', checklist: { required: true, ready: true }, evidence: [{ name: 'fictional-evidence.pdf' }] });
+    const registered = await finish(page, office, application);
+    await json(office, base + '/decision/commit/', accepted, staff); expect(await facts(page)).toEqual(registered);
+    expect((await json(page, `/portal/api/applications/${application}/answers/?original=1`)).answers.statement).toBe('Fictional original evidence journey answers.');
+});
+
+test('rejection and corrected acceptance retain independent evidence while stale reviews and revoked correction authority preserve later facts', async ({ page }) => {
+    test.setTimeout(180000);
+    const { application, office, baseline } = await setup(page), base = `/sis/applications/${application}`;
+    await checklist(office, 'pending'); await upload(page, 'fictional-evidence.pdf');
+    await upload(page, 'fictional-blocked.pdf', false, true);
+    await officeView(office); await upload(office, 'fictional-internal-review.pdf', true);
+    const inventory = await json(page, `/portal/api/applications/${application}/documents/`);
+    expect(inventory.items.map(file => file.name).sort()).toEqual(['fictional-blocked.pdf', 'fictional-evidence.pdf']);
+    expect(await facts(page)).toEqual(baseline);
+    await review(office, false);
+    const rejected = await interrupted(office, '**/decision/commit/', 'Confirm rejection', 'Revise admissions decision');
+    const afterRejection = await facts(page); expect(afterRejection).toMatchObject({ persons: 2, students: 0, credits: 0 });
+    expect((await post(office, base + '/decision/correction/review/', { decision: 'accept', reason: 'Fictional readiness still required.', documents: [] }, staff)).status()).toBe(422);
+    await completeChecklist(office); await review(office, true, true, 'fictional-internal-review.pdf');
+    const savedCase = (await json(office, base + '/casework/', undefined, staff)).case;
+    const values = Object.fromEntries(['office', 'work_status', 'follow_up_on', 'private_notes', 'next_step', 'items']
+        .map(key => [key, savedCase[key]]));
+    await json(office, base + '/casework/', { version: savedCase.version, claim: 'keep', assignee_id: null,
+        values: { ...values, private_notes: 'Fictional newly saved staff review context.' } }, staff);
+    await office.getByRole('button', { name: 'Confirm admissions correction', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('This review is no longer current');
+    await expect(office.getByRole('button', { name: 'Confirm admissions correction', exact: true })).toBeDisabled();
+    expect(await facts(page)).toEqual(afterRejection);
+    await office.getByRole('button', { name: 'Revise admissions correction', exact: true }).click();
+    await expect(office.getByLabel('Reason for admissions correction')).toHaveValue('Fictional reason after independent document and checklist review.');
+    await office.getByRole('button', { name: 'Choose evidence', exact: true }).click();
+    await expect(office.getByLabel('fictional-internal-review.pdf', { exact: true })).toBeChecked();
+    await office.getByRole('button', { name: 'Review admissions correction', exact: true }).click();
+    await page.request.post('/fixture/admission-evidence-authority/');
+    await office.getByRole('button', { name: 'Confirm admissions correction', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    expect(await office.locator('#drawer-body').innerText()).not.toContain('fictional-internal-review.pdf');
+    expect(await facts(page)).toEqual(afterRejection);
+    await page.request.post('/fixture/admission-evidence-authority/?restore=1');
+    await officeView(office); await review(office, true, true, 'fictional-internal-review.pdf');
+    const corrected = await interrupted(office, '**/correction/commit/', 'Confirm admissions correction', 'Revise admissions correction');
+    const history = await json(office, base + '/decision/history/', undefined, staff);
+    const outcomes = history.items.filter(item => ['decision', 'correction'].includes(item.kind));
+    expect(outcomes.map(item => item.evidence.map(file => file.name))).toEqual([['fictional-evidence.pdf'], ['fictional-internal-review.pdf']]);
+    const registered = await finish(page, office, application);
+    await json(office, base + '/decision/commit/', rejected, staff);
+    await json(office, base + '/decision/correction/commit/', corrected, staff); expect(await facts(page)).toEqual(registered);
+    const ownerHistory = await json(page, `/portal/api/applications/${application}/history/`);
+    expect(JSON.stringify(ownerHistory)).not.toContain('fictional-internal-review.pdf');
+    expect((await post(office, base + '/decision/correction/commit/', corrected, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await page.request.get(`/portal/api/applications/${application}/documents/`, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});

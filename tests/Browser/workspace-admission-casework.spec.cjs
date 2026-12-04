@@ -28,7 +28,8 @@ test('staff maintain checklist progress office routing and applicant instruction
                 posts.push(body); record = { ...body.values, version: 1, application_id: application, assigned_to: body.assignee_id };
                 result = { status: 'saved' };
             } else result = { case: record, assignee_name: record.assigned_to ? 'Fictional staff' : 'Unassigned', program_id: program, new_preset_id: id(9) };
-        } else throw new Error(`Unexpected request: ${path}`);
+        } else if (path.endsWith('/notices/')) result = { items: [] };
+        else throw new Error(`Unexpected request: ${path}`);
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/');

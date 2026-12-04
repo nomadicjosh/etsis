@@ -8,6 +8,8 @@ Open **Admissions → an accepted/rejected application → Correct admissions de
 
 **Revise admissions correction** preserves the entered reason. Reviewing creates no event or status change. **Confirm admissions correction** records the actual correction, advances the application version once and updates its current outcome atomically with the event receipt and required audit.
 
+The shared [outcome-confirmation recovery](admissions-decisions.md#recover-an-admissions-outcome-confirmation) also preserves selected document evidence. Uncertain commands or failed current-application reads keep the original proof locked for exact retry. Definite refusals require fresh review with retained drafts; denied details clear and inactive tasks cannot restore them. Independent correction authority and the current acceptance checklist still apply.
+
 A correction takes effect on confirmation. Staff cannot supply a backdated effective date or change the application person, program, entry term or submitted answers through this action. It does not reopen an application for editing. [Withdrawal and return to review](admissions-decisions.md#withdraw-an-application-or-return-it-to-review) use a separate permission and reviewed action; returning to review requires a new decision. Those changes need their own institutional policies and attributed workflows.
 
 A matriculated application cannot start or commit a new outcome correction here. Its student/program/academic/financial records require the appropriate student-record workflow. If matriculation wins a competing request, the pending correction is rejected. If a correction to rejected wins first, an earlier matriculation review cannot create a student.
