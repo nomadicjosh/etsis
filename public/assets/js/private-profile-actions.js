@@ -20,7 +20,7 @@
             submit(data, control, send, apply = () => {}) {
                 if (busy || !live()) return;
                 buttons ||= new Map([...root.querySelectorAll('button')].map(button => [button, button.disabled]));
-                busy = true; notice.textContent = '';
+                busy = true; notice.textContent = ''; notice.setAttribute('role', 'status');
                 return task(async () => {
                     let settled = false;
                     try {
@@ -32,7 +32,7 @@
                         if (!live()) return;
                         settled = [400, 401, 403, 404, 409, 410, 422].includes(error.status);
                         if ([401, 403, 404].includes(error.status)) {
-                            onDenied();
+                            onDenied(error);
                             root.replaceChildren(notice); notice.textContent = recovery.labels.denied;
                         } else {
                             const fields = Array.isArray(error.fields) ? error.fields : [];
@@ -44,7 +44,7 @@
                                 if (input) { input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', notice.id); }
                             }
                         }
-                        notice.focus();
+                        notice.setAttribute('role', 'alert'); notice.focus();
                     } finally {
                         busy = false; restore(); if (settled) buttons = null; recovery.sync();
                     }

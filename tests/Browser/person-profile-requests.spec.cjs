@@ -388,6 +388,103 @@ async function interruptProfileAction(page, pattern) {
     return commands;
 }
 
+test('uncertain identity name corrections lock names and the original reason until exact retry', async ({ page }) => {
+    const f = await fixture(page, false, { area: 'identity', identityRows: true });
+    await f.panel.getByRole('button', { name: 'Review recorded identity', exact: true }).click();
+    await f.panel.getByRole('button', { name: 'Edit person names', exact: true }).click();
+    await f.panel.getByRole('textbox', { name: 'Given name', exact: true }).fill('Fictional Revised');
+    await f.panel.getByRole('textbox', { name: 'Reason for profile correction', exact: true }).fill('Fictional original verified correction.');
+    const commands = await interruptProfileAction(page, '**/profile/');
+    await f.panel.getByRole('button', { name: 'Save person names', exact: true }).click();
+    const retry = f.panel.getByRole('button', { name: 'Retry original request', exact: true });
+    await expect(retry).toBeEnabled();
+    await expect(f.panel.getByRole('textbox', { name: 'Given name', exact: true })).toBeDisabled();
+    await expect(f.panel.getByRole('textbox', { name: 'Reason for profile correction', exact: true })).toBeDisabled();
+    await expect(f.panel.getByRole('button', { name: 'Back to identity review', exact: true })).toBeDisabled();
+    await f.panel.getByRole('button', { name: 'Refresh recorded identity', exact: true }).click();
+    await expect(f.panel.getByRole('textbox', { name: 'Reason for profile correction', exact: true })).toHaveValue('Fictional original verified correction.');
+    await retry.focus(); await retry.press('Space'); await expect(retry).toHaveCount(0);
+    await expect(f.panel.getByRole('region', { name: 'Current recorded identity', exact: true })).toContainText('Fictional Revised');
+    expect(commands).toHaveLength(2); expect(f.errors).toEqual([]);
+});
+
+async function identityNameDraft(page) {
+    const f = await fixture(page, false, { area: 'identity', identityRows: true });
+    await f.panel.getByRole('button', { name: 'Review recorded identity', exact: true }).click();
+    await f.panel.getByRole('button', { name: 'Edit person names', exact: true }).click();
+    await f.panel.getByRole('textbox', { name: 'Given name', exact: true }).fill('Fictional Corrected');
+    await f.panel.getByRole('textbox', { name: 'Reason for profile correction', exact: true }).fill('Fictional verified original correction.');
+    return f;
+}
+
+test('an accepted name correction retains its form and exact retry when the current identity read fails', async ({ page }) => {
+    const f = await identityNameDraft(page);
+    await f.panel.getByLabel('Resolution note visible to the owner', { exact: true }).fill('Fictional separate resolution draft.');
+    let unavailable = true;
+    await page.route('**/update-requests/identity/', async route => {
+        if (unavailable) { unavailable = false; return route.fulfill({ status: 503, json: { error: 'Fictional upstream identity details.' } }); }
+        await route.fallback();
+    });
+    await f.panel.getByRole('button', { name: 'Save person names', exact: true }).click();
+    const retry = f.panel.getByRole('button', { name: 'Retry original request', exact: true });
+    await expect(retry).toBeEnabled();
+    await expect(f.panel.getByRole('textbox', { name: 'Reason for profile correction', exact: true })).toBeDisabled();
+    await expect(f.panel).not.toContainText('Fictional upstream identity details.');
+    await page.setViewportSize({ width: 320, height: 1000 });
+    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    await accessible(page); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await retry.scrollIntoViewIfNeeded(); await page.screenshot({ path: '/tmp/etsis-identity-retry-phone.png' });
+    await retry.focus(); await retry.press('Space'); await expect(retry).toHaveCount(0);
+    await expect(f.panel.getByRole('region', { name: 'Current recorded identity', exact: true })).toContainText('Fictional Corrected');
+    await expect(f.panel.getByLabel('Resolution note visible to the owner', { exact: true })).toHaveValue('Fictional separate resolution draft.');
+    const writes = f.calls.filter(call => call.path.endsWith('/profile/'));
+    expect(writes).toHaveLength(2); expect(writes[1].data).toEqual(writes[0].data); expect(f.errors).toEqual([]);
+});
+
+test('a denied current identity read after a name save clears the whole private follow-up', async ({ page }) => {
+    const f = await identityNameDraft(page);
+    await f.panel.getByLabel('Resolution note visible to the owner', { exact: true }).fill('Fictional private resolution draft.');
+    await page.route('**/update-requests/identity/', route => route.fulfill({ status: 403, json: { error: 'Fictional denied identity.' } }));
+    await f.panel.getByRole('button', { name: 'Save person names', exact: true }).click();
+    await expect(f.panel).toContainText('Private request details cleared');
+    await expect(f.panel.getByRole('textbox')).toHaveCount(0);
+    await expect(f.panel).not.toContainText('Fictional Corrected');
+    await expect(f.panel).not.toContainText('Fictional private resolution draft.');
+    await expect(f.panel).not.toContainText('S-FICTIONAL');
+    expect(f.errors).toEqual([]);
+});
+
+for (const stage of ['read', 'write']) test(`late identity editor ${stage} does not restore a closed drawer`, async ({ page }) => {
+    const f = await fixture(page, false, { area: 'identity', identityRows: true });
+    await f.panel.getByRole('button', { name: 'Review recorded identity', exact: true }).click();
+    let release, arrived;
+    const pending = new Promise(resolve => { release = resolve; });
+    const entered = new Promise(resolve => { arrived = resolve; });
+    await page.route('**/profile/', async route => {
+        if (route.request().method() !== (stage === 'read' ? 'GET' : 'POST')) return route.fallback();
+        arrived(); await pending;
+        await route.fulfill({ json: stage === 'read'
+            ? { person: { givenName: 'Fictional', familyName: 'Person', directoryRestricted: true }, revision: 'a'.repeat(64) }
+            : { status: 'saved' } });
+    });
+    await f.panel.getByRole('button', { name: 'Edit person names', exact: true }).click();
+    if (stage === 'write') {
+        await f.panel.getByRole('textbox', { name: 'Given name', exact: true }).fill('Fictional Delayed');
+        await f.panel.getByRole('textbox', { name: 'Reason for profile correction', exact: true }).fill('Fictional delayed correction.');
+        await f.panel.getByRole('button', { name: 'Save person names', exact: true }).click();
+    }
+    await entered;
+    await page.getByRole('button', { name: 'Close record', exact: true }).click();
+    await expect(page.locator('#record-drawer')).not.toBeVisible();
+    const response = page.waitForResponse(r => r.url().endsWith('/profile/') && r.request().method() === (stage === 'read' ? 'GET' : 'POST'));
+    release(); await response;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    if (stage === 'read') await expect(page.locator('#record-drawer input[name="given_name"]')).toHaveCount(0);
+    expect(f.fetches.filter(path => path.endsWith('/update-requests/identity/'))).toHaveLength(1);
+    await expect(page.getByText('Person names saved. Review the details before resolving the request.', { exact: true })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});
+
 test('uncertain education saves keep the original dates, reason and editor locked for exact retry', async ({ page }) => {
     const f = await fixture(page, true, { area: 'education' });
     await f.panel.getByRole('button', { name: 'Open educational background', exact: true }).click();

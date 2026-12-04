@@ -38,47 +38,47 @@ window.createWorkspacePeople = function (ui) {
         const labels = window.profileRequestLabels;
         const id = personId(person);
         const record = await request(`/sis/ui/people/${id}/profile/`);
-        if (!host.isConnected) return null;
+        if (!window.privateWorkflowActive(host)) return null;
         const fields = [['given_name', labels.given_name], ['family_name', labels.family_name],
             ['reason', labels.reason, 'textarea']];
         const preset = { given_name: record.person.givenName, family_name: record.person.familyName, reason: '' };
         const form = await buildForm(fields, preset, { layout: 'people' });
-        if (!host.isConnected) return null;
+        if (!window.privateWorkflowActive(host)) return null;
         form.elements.reason.maxLength = 1000;
         const status = node('p', { role: 'status', class: 'form-text' });
-        let pending = false, closed = false;
+        let closed = false;
         const dirty = () => fields.some(([key]) => form.elements[key].value !== preset[key]);
         const editor = { beforeLeave: () => {
-            if (closed || (!pending && !dirty())) return true;
+            if (closed || (!writer.pending && !dirty())) return true;
             status.textContent = labels.names_draft;
             form.querySelector('input')?.focus(); return false;
         } };
         host.identityEditor = editor;
         const cancel = button(labels.cancel_names, () => {
-            if (pending) return;
+            if (writer.pending) return;
             closed = true; host.identityEditor = null; host.replaceChildren();
             return callbacks.saved();
         }, 'btn-outline-secondary');
         const save = node('button', { type: 'submit', class: 'btn btn-primary' }, labels.save_names);
         form.append(node('div', { class: 'd-flex flex-wrap gap-2 mt-3' }, save, cancel), status);
+        const writer = window.createPrivateProfileAction({ root: form, request, task, status,
+            onDenied: error => { closed = true; host.identityEditor = null; callbacks.denied(error); },
+        });
         form.addEventListener('submit', event => {
             event.preventDefault();
-            task(async () => {
-                if (pending || !form.reportValidity()) return;
-                const data = { ...formData(form, fields), revision: record.revision,
-                    directory_restricted: record.person.directoryRestricted };
-                pending = true;
-                const controls = [...form.querySelectorAll('input, button')];
-                controls.forEach(control => { control.disabled = true; });
-                try {
-                    await request(`/sis/ui/people/${id}/profile/`, 'POST', data);
-                } catch (error) { callbacks.denied(error); throw error; }
-                finally { pending = false; controls.forEach(control => { control.disabled = false; }); }
-                if (!host.isConnected) return;
+            if (!form.reportValidity()) return;
+            const data = { ...formData(form, fields), revision: record.revision,
+                directory_restricted: record.person.directoryRestricted };
+            writer.submit(data, save, async original => {
+                await request(`/sis/ui/people/${id}/profile/`, 'POST', original);
+                if (!window.privateWorkflowActive(host)) return null;
+                return callbacks.current();
+            }, async observed => {
+                if (!window.privateWorkflowActive(host)) return;
                 closed = true; host.identityEditor = null; host.replaceChildren();
                 notify(labels.names_saved);
-                await callbacks.saved();
-            }, save);
+                await callbacks.saved(observed);
+            });
         });
         host.append(form); form.querySelector('input')?.focus();
         return editor;

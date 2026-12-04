@@ -93,14 +93,14 @@
                     'aria-label': labels.current_identity });
                 const review = button(labels.review_identity, loadIdentity);
                 let serial = 0, editor = null;
-                async function loadIdentity() {
+                async function loadIdentity(observed = null) {
                     if (editor?.beforeLeave && !editor.beforeLeave()) return;
                     identityEditors.delete(editor); editor = null;
                     const token = ++serial, access = accessGeneration;
                     content.hidden = false;
                     content.replaceChildren(node('p', { role: 'status' }, labels.identity_loading));
                     let result;
-                    try { result = await request(`${endpoint}identity/`); }
+                    try { result = observed || await request(`${endpoint}identity/`); }
                     catch (error) {
                         if (live() && box.isConnected && token === serial) {
                             clearDenied(error);
@@ -130,8 +130,9 @@
                         actions.append(button(labels.edit_names, async () => {
                             try {
                                 editor = await openEditor('identity', host, {
-                                    saved: () => {
-                                        identityEditors.delete(editor); editor = null; return loadIdentity();
+                                    current: () => request(`${endpoint}identity/`),
+                                    saved: observed => {
+                                        identityEditors.delete(editor); editor = null; return loadIdentity(observed);
                                     }, denied: clearDenied,
                                 });
                             } catch (error) { clearDenied(error); throw error; }
