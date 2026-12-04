@@ -471,7 +471,9 @@
     });
     const reportRequests = window.createWorkspaceReportRequests({ node, request, task, can, table, badge, buildForm, formData, openDrawer, notify, reports: () => reportStudio, builder: () => relationalStudio });
     const reportStudio = window.createWorkspaceReports({ builder: () => relationalStudio, node, request, requestFile, task, can, table, openDrawer, openRecord, flow: operations.flow, enhance: operations.enhance, closeDrawer: () => drawer.hide() });
-    const transferStudio = window.createWorkspaceTransfer({ recoveryLabels: config.transfer_recovery_labels, buildForm, formData, notify, refreshDirectory: loadDirectory, awards: () => transferAwardStudio, node, request, task, can, recordSummary, openDrawer, openRecord, table, badge, flow: operations.flow, showAudit: (kind, id) => operations.audit(kind, { id }) });
+    const transferStudio = window.createWorkspaceTransfer({ recoveryLabels: config.transfer_recovery_labels,
+        studentPrivacy: { bind: setStudentPrivacy, active: studentPrivacyActive, clear: clearStudentPrivacy, invalidate: invalidateStudentPrivacy },
+        buildForm, formData, notify, refreshDirectory: loadDirectory, awards: () => transferAwardStudio, node, request, task, can, recordSummary, openDrawer, openRecord, table, badge, flow: operations.flow, showAudit: (kind, id) => operations.audit(kind, { id }) });
     datasets.timesheets.columns = [['Team member', 'name'], ['Institutional ID', 'institutional_id'], ['Started (UTC)', 'starts_at'], ['Status', 'status']];
     Object.assign(datasets, operations.datasets);
     datasets.registration = { title: 'Registration', description: 'Register a reviewed group into one section, with eligibility, seats and charges handled together.', icon: 'person-plus', action: 'Register a group', permission: 'sis:registration:manage', columns: [['Section', 'code'], ['Course', 'course_title'], ['Term', 'term_code'], ['Capacity', 'capacity'], ['Status', 'active']] };
@@ -900,6 +902,10 @@
         if (!studentPrivacyActive(content)) return;
         directoryPrivacy.unavailable(drawerPrivacyScope.host);
         drawerPrivacyScope = null;
+    }
+
+    function clearStudentPrivacy(content) {
+        if (studentPrivacyActive(content)) directoryPrivacy.clear();
     }
 
     function openDrawer(title, eyebrow = 'CONNECTED RECORD', options = {}) {

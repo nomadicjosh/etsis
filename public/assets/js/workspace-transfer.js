@@ -17,6 +17,7 @@ window.createWorkspaceTransfer = function (ui) {
     formData,
     recoveryLabels,
   } = ui;
+  const active = content => ui.studentPrivacy.active(content);
   const button = (label, callback, style = "btn-outline-primary") =>
     node(
       "button",
@@ -145,11 +146,11 @@ window.createWorkspaceTransfer = function (ui) {
   async function record(kind, id, context = {}) {
     let pageState = context.page || null;
     const back = () => record(kind, id, { parent: context.parent, page: pageState });
-    const options = { record: { key: `transfer:${kind}:${id}`, label: "Transfer record", run: back } };
+    const options = { skipPrivacy: true, record: { key: `transfer:${kind}:${id}`, label: "Transfer record", run: back } };
     const loading = openDrawer("Transfer record", "TRANSFER CATALOG", options);
     loading.append(node("p", { role: "status" }, "Loading transfer record…"));
     const value = await request(`/sis/ui/transfer/${kind}/${id}/`);
-    if (!loading.isConnected) return;
+    if (!active(loading)) return;
     const label = kind === "equivalencies" ? `${value.external_code} → ${value.course_code}`
       : `${value.code} · ${kind === "institutions" ? value.name : value.title}`;
     options.record.label = label;
@@ -384,7 +385,7 @@ window.createWorkspaceTransfer = function (ui) {
       );
   }
   async function award(id, preset = {}) {
-    const loading = openDrawer("Prepare transfer award", "REGISTRAR REVIEW");
+    const loading = openDrawer("Prepare transfer award", "REGISTRAR REVIEW", { skipPrivacy: true });
     loading.append(
       node(
         "p",
@@ -392,14 +393,16 @@ window.createWorkspaceTransfer = function (ui) {
         "Loading the reviewed equivalency and course publications…",
       ),
     );
-    const reviewed = await request(`/sis/ui/transfer/equivalencies/${id}/`);
-    if (!loading.isConnected) return;
-    const publications = await request(
-      `/sis/transfer-equivalencies/${id}/course-versions/`,
-      "POST",
-      {},
-    );
-    if (!loading.isConnected) return;
+    let reviewed, publications;
+    try {
+      reviewed = await request(`/sis/ui/transfer/equivalencies/${id}/`);
+      if (!active(loading)) return;
+      publications = await request(`/sis/transfer-equivalencies/${id}/course-versions/`, "POST", {});
+    } catch (error) {
+      if (!active(loading)) return;
+      throw error;
+    }
+    if (!active(loading)) return;
     if (!publications.items.length)
       throw new Error(
         "Catalog staff must publish the institutional course before transfer credit can be awarded.",
@@ -409,7 +412,7 @@ window.createWorkspaceTransfer = function (ui) {
     }
     const label = (item) =>
       `Version ${item.version} · ${item.code} · ${item.transcript_title} · ${item.credits_milli / 1000} catalog credits`;
-    const body = openDrawer('Confirm transfer award', 'REGISTRAR REVIEW');
+    const body = openDrawer('Confirm transfer award', 'REGISTRAR REVIEW', { skipPrivacy: true });
     const fields = [
         ["student_id", "Student", "lookup", "transferstudents"],
         ['assignment_id', recoveryLabels.receiving_program, 'choice', []],
@@ -427,7 +430,7 @@ window.createWorkspaceTransfer = function (ui) {
         ],
       ];
     const form = await buildForm(fields, preset, { layout: 'transfer_award' });
-    if (!body.isConnected) return;
+    if (!active(body)) return;
     const fieldset = node('fieldset', {}, node('legend', { class: 'visually-hidden' }, recoveryLabels.opening_fields));
     fieldset.append(...form.childNodes);
     form.append(fieldset);
@@ -436,7 +439,7 @@ window.createWorkspaceTransfer = function (ui) {
     let busy = false, uncertain = false, changed = false, original = null, loadingPrograms = false;
     const save = node('button', { type: 'submit', class: 'btn btn-primary' }, 'Confirm transfer award');
     const refresh = node('button', { type: 'button', class: 'btn btn-outline-primary', onclick: () => {
-      if (!busy && !uncertain && !loadingPrograms && form.isConnected) task(() => award(id, formData(form, fields)));
+      if (!busy && !uncertain && !loadingPrograms && active(body)) task(() => award(id, formData(form, fields)));
     } }, recoveryLabels.opening_refresh);
     const update = () => {
       fieldset.disabled = busy || uncertain;
@@ -444,15 +447,17 @@ window.createWorkspaceTransfer = function (ui) {
       refresh.disabled = busy || uncertain || loadingPrograms;
     };
     const deny = () => {
+      if (!active(body)) return;
       original = null;
       status.className = 'alert alert-danger';
       body.replaceChildren(status);
       status.textContent = recoveryLabels.denied;
       status.focus();
+      ui.studentPrivacy.invalidate(body);
     };
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      if (!form.isConnected || busy || changed || loadingPrograms || (!uncertain && !form.reportValidity())) return;
+      if (!active(body) || busy || changed || loadingPrograms || (!uncertain && !form.reportValidity())) return;
       original ??= { ...formData(form, fields), operation_id: publications.operation_id, institution_id: reviewed.institution_id,
         equivalency_id: id, revision: reviewed.revision };
       busy = true;
@@ -460,16 +465,16 @@ window.createWorkspaceTransfer = function (ui) {
       status.textContent = recoveryLabels.opening_saving;
       try {
         await request('/sis/transfer-awards/', 'POST', original);
-        if (!form.isConnected) return;
+        if (!active(body)) return;
         await task(async () => {
           await ui.refreshDirectory();
-          if (form.isConnected) {
+          if (active(body)) {
             ui.notify(recoveryLabels.opening_saved);
             await record('equivalencies', id);
           }
         });
       } catch (error) {
-        if (!form.isConnected) return;
+        if (!active(body)) return;
         if ([401, 403, 404].includes(error.status)) {
           deny();
         } else if ([400, 409, 410, 422].includes(error.status)) {
@@ -487,7 +492,7 @@ window.createWorkspaceTransfer = function (ui) {
         status.focus();
       } finally {
         busy = false;
-        if (form.isConnected) update();
+        if (active(body)) update();
       }
     });
     form.append(status, reference, node('div', { class: 'inline-actions' }, save, refresh));
@@ -514,14 +519,16 @@ window.createWorkspaceTransfer = function (ui) {
     let cursor = publications.next_cursor;
     if (cursor) {
       const more = button("Load more course publications", async () => {
-        const next = await request(
-          `/sis/transfer-equivalencies/${id}/course-versions/`,
-          "POST",
-          {
-            cursor,
-          },
-        );
-        if (!form.isConnected) return;
+        if (!active(body)) return;
+        let next;
+        try {
+          next = await request(`/sis/transfer-equivalencies/${id}/course-versions/`, "POST", { cursor });
+        } catch (error) {
+          if (!active(body)) return;
+          if ([401, 403, 404].includes(error.status)) { deny(); return; }
+          throw error;
+        }
+        if (!active(body)) return;
         next.items.forEach((item) =>
           form.elements.course_version_id.append(
             node("option", { value: item.version_id }, label(item)),
@@ -553,7 +560,7 @@ window.createWorkspaceTransfer = function (ui) {
     morePrograms.hidden = true;
     receiving.parentElement.append(programStatus, morePrograms);
     const loadPrograms = async (more = false) => {
-      if (!form.isConnected || busy || uncertain || (more && loadingPrograms)) return;
+      if (!active(body) || busy || uncertain || (more && loadingPrograms)) return;
       const student = form.elements.student_id.value;
       const token = ++programSerial;
       if (!more) {
@@ -573,7 +580,7 @@ window.createWorkspaceTransfer = function (ui) {
       morePrograms.disabled = true;
       programStatus.textContent = recoveryLabels.programs_loading;
       update();
-      const current = () => form.isConnected && token === programSerial && form.elements.student_id.value === student;
+      const current = () => active(body) && token === programSerial && form.elements.student_id.value === student;
       try {
         const page = await request(`/sis/students/${student}/programs/`, 'POST', { after: more ? programCursor : null });
         if (!current()) return;
@@ -601,13 +608,23 @@ window.createWorkspaceTransfer = function (ui) {
         }
       }
     };
+    const selectRecipient = () => {
+      if (!active(body) || busy || uncertain) return;
+      ui.studentPrivacy.clear(body);
+      const student = form.elements.student_id.value;
+      if (student && (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(student) || !ui.studentPrivacy.bind(body, student))) deny();
+    };
     form.elements.student_id.addEventListener('change', () => {
       wantedProgram = null;
+      selectRecipient();
       task(() => loadPrograms());
     });
     receiving.addEventListener('change', () => { wantedProgram = receiving.value || null; });
-    if (form.elements.student_id.value) await loadPrograms();
-    if (!form.isConnected) return;
+    if (form.elements.student_id.value) {
+      selectRecipient();
+      await loadPrograms();
+    }
+    if (!active(body)) return;
     if (can("sis:student:read")) {
       const academics = node("section", {
         class: "record-section",
@@ -623,28 +640,26 @@ window.createWorkspaceTransfer = function (ui) {
       recipient.addEventListener("input", clearAcademicReview);
       form.elements.student_id.addEventListener("change", clearAcademicReview);
       const review = button("Review student academics", async () => {
+        if (!active(body) || busy || uncertain) return;
         const student = form.elements.student_id.value;
         if (!student) {
           form.elements.student_id.reportValidity();
           return;
         }
         const token = ++serial;
-        const profile = await request(`/sis/students/${student}/record/`);
-        if (
-          !form.isConnected ||
-          serial !== token ||
-          form.elements.student_id.value !== student
-        )
-          return;
-        const transcript = await request(
-          `/sis/students/${student}/transcript/`,
-        );
-        if (
-          !form.isConnected ||
-          serial !== token ||
-          form.elements.student_id.value !== student
-        )
-          return;
+        const current = () => active(body) && serial === token && form.elements.student_id.value === student;
+        let profile, transcript;
+        try {
+          profile = await request(`/sis/students/${student}/record/`);
+          if (!current()) return;
+          if (profile.id !== student) { deny(); return; }
+          transcript = await request(`/sis/students/${student}/transcript/`);
+          if (!current()) return;
+        } catch (error) {
+          if (!current()) return;
+          if ([401, 403, 404].includes(error.status)) { deny(); return; }
+          throw error;
+        }
         academics.replaceChildren(
           node("h3", {}, "Student academic record"),
           recordSummary([

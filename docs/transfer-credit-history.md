@@ -40,7 +40,9 @@ No event format, migration or earlier fact is rewritten. Institution-selected tr
 
 ## Directory privacy during posted-award tasks
 
-**Review award**, correction and source-definition editors, confirmations, saved academic receipts and history readers now resolve the actual award/student before selecting the current [student directory-privacy notice](student-directory-privacy.md#privacy-during-posted-transfer-work). Missing, denied or mismatched context clears private controls; closed or superseded replies cannot restore them. The notice refreshes through task changes while uncertain academic confirmations keep their original proof. These are authorized current reads, with no new grant, event, schema or academic/financial effect. Initial award entry remains a separate recipient-context coverage task.
+**Review award**, correction and source-definition editors, confirmations, saved academic receipts and history readers resolve the actual award/student before selecting the current [student directory-privacy notice](student-directory-privacy.md#privacy-during-posted-transfer-work). Missing, denied or mismatched context clears private controls; closed or superseded replies cannot restore them. The notice refreshes through task changes while uncertain academic confirmations keep their original proof. These are authorized current reads, with no new grant, event, schema or academic/financial effect.
+
+Initial **Award transfer credit** entry instead follows the [explicitly selected recipient](student-directory-privacy.md#privacy-during-initial-transfer-entry). An empty selection has no student notice; changing students clears the earlier notice, academic review and receiving choices. Private academic review verifies that recipient's actual profile before reading credits. Setup refresh renews the notice while retaining the supported draft; uncertain confirmation keeps the original recipient and complete instruction locked. Status unavailability stays explicit and separate from academic access or acceptance.
 
 ## Select the receiving program
 

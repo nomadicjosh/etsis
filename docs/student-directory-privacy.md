@@ -1,6 +1,6 @@
 # Student directory privacy and FERPA notices
 
-Students can record an explicit online directory-information request and rescind that online request. Authorized staff can record requests and rescissions received outside the portal, or void an erroneous received record with a reason. Staff notices combine these protected sources with existing FERPA-coded restrictions. Independent transcript, grade-correction and posted-transfer processing now select the actual record's student. Legacy reconciliation and coverage of every independent student worklist remain unfinished. The FERPA roadmap parent remains open.
+Students can record an explicit online directory-information request and rescind that online request. Authorized staff can record requests and rescissions received outside the portal, or void an erroneous received record with a reason. Staff notices combine these protected sources with existing FERPA-coded restrictions. Independent transcript, grade-correction and posted-transfer processing select the actual record's student; initial transfer entry follows the deliberately selected recipient. Legacy reconciliation and coverage of every independent student worklist remain unfinished. The FERPA roadmap parent remains open.
 
 ## Meaning and scope
 
@@ -77,6 +77,16 @@ An unavailable privacy read remains explicit and grants no disclosure permission
 
 The [connected browser journey](student-browser-qualification.md#privacy-through-independent-grade-approval) follows a real owner request through a different registrar's grade approval, discarded successful reply/retry and owner rescission. Separate fictional-response browser checks cover denied/mismatched context, changed drafts, delayed case/review/confirmation/privacy responses, close animation, 320-pixel reflow and enlarged text. Other worklists and disclosure paths remain open.
 
+## Privacy during initial transfer entry
+
+From a reviewed transfer equivalency, choose **Award transfer credit**, then select the actual **Student**. The current directory-privacy notice follows that selected recipient. Catalog and unselected entry screens show no inherited student notice. Searching recipient choices does not itself change the selected student. Selecting another student replaces the notice and clears the earlier academic review and receiving-program choices; selecting the empty choice removes the notice. Late privacy replies cannot restore the previous recipient.
+
+**Review student academics** checks the selected student's actual private record before requesting the transcript. A mismatched profile or denied profile, transcript, receiving-program or publication-continuation read clears the private task and named notice. Closing invalidates pending work immediately; a late setup or academic reply cannot reopen the drawer, continue an earlier student's transcript read or populate another recipient's review.
+
+**Refresh award setup** retains the supported draft and explicit receiving pursuit while refreshing the selected student's notice. During an uncertain award result, the recipient and other instruction fields remain locked and **Retry original confirmation** sends the same original operation and instruction. Privacy status does not change the academic command or establish acceptance. A denied or unavailable privacy-status read remains explicit and independently refreshable while authorized academic review stays available; it grants no disclosure permission and imposes no academic hold.
+
+The connected external-transfer journey exercises a genuine owner-requested restriction during initial recipient selection, actual academic review and interrupted acceptance/retry before continuing through posted credit, corrections and private owner copies. Separate fictional-response checks cover keyboard recipient changes, empty selections, delayed privacy/academic/setup replies, denied or mismatched private context, setup refresh and narrow-screen/enlarged-text accessibility. These use existing private routes and independent duties, with no new permission, schema, journal or configured institutional data change. Other private worklists, exports and legacy reconciliation remain open.
+
 ## Privacy during posted transfer work
 
 From **Transfer credit**, open a sending institution, external course, equivalency and **Review award**. The drawer resolves the actual posted award through its authorized private reader before selecting **Student directory privacy**. The returned award and student must match the selected route. An unrelated student previously opened in the workspace cannot supply this award's notice; the loading state contains no student name.
@@ -87,7 +97,7 @@ Denied or mismatched context removes the named notice and private task controls.
 
 A privacy-status read can remain explicitly unavailable while academic access is valid. **Refresh privacy status** checks again. The notice grants no disclosure permission, imposes no academic hold and changes no transfer decision, grade, credit, charge or prepared document. Context and status use existing private endpoints, current independent duties and existing read/replay limits, with no browser storage, new permission, schema or journal.
 
-The [connected external-transfer journey](student-browser-qualification.md#external-transfer-through-owner-progress-and-copies) records a genuine owner restriction, then verifies the current notice through the SQL-authorized registrar's posted award, correction, saved receipt and history screens. Fictional-response tests cover mismatched awards/students/receipts, denied context/history, original uncertain retries, delayed close/cross-student replies and 320-pixel/enlarged-text accessibility. Initial transfer-entry recipient context, further independent worklists/exports and legacy reconciliation remain separate coverage work.
+The [connected external-transfer journey](student-browser-qualification.md#external-transfer-through-owner-progress-and-copies) records a genuine owner restriction, then verifies the current notice through the SQL-authorized registrar's posted award, correction, saved receipt and history screens. Fictional-response tests cover mismatched awards/students/receipts, denied context/history, original uncertain retries, delayed close/cross-student replies and 320-pixel/enlarged-text accessibility. Further independent worklists/exports and legacy reconciliation remain separate coverage work.
 
 ## Verification boundary
 

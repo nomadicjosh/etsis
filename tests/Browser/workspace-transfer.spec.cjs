@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
+const privacy = page => page.getByRole('region', { name: 'Student directory privacy', exact: true });
 
 async function fixture(page, options = {}) {
     let release;
@@ -47,7 +48,11 @@ async function fixture(page, options = {}) {
         else if (path === `/sis/ui/transfer/external/${external}/children/`) result = { items: [context], next_after: null };
         else if (path === `/sis/ui/transfer/equivalencies/${equivalency}/`) result = context;
         else if (path === `/sis/ui/transfer/equivalencies/${equivalency}/edit/`) { credits = data.credits_milli; revision = 'c'.repeat(64); }
-        else if (path === `/sis/transfer-equivalencies/${equivalency}/course-versions/`) result = { items: options.unpublished ? [] : [{ version_id: data.cursor ? olderPublication : publication, version: data.cursor ? 1 : 2, code: 'MATH.101', title: 'College Algebra', transcript_title: data.cursor ? 'Earlier <script>algebra</script>' : 'College Algebra', credits_milli: 3000 }], next_cursor: options.more && !data.cursor ? 'frozen-page' : null, completed_through: '2026-08-10', operation_id: options.missingOpeningReference ? null : id(String(++operationSequence)) };
+        else if (path === `/sis/transfer-equivalencies/${equivalency}/course-versions/`) {
+            if (options.deferPublications) await pending;
+            if (data.cursor && options.denyMorePublications) status = 403;
+            result = { items: options.unpublished ? [] : [{ version_id: data.cursor ? olderPublication : publication, version: data.cursor ? 1 : 2, code: 'MATH.101', title: 'College Algebra', transcript_title: data.cursor ? 'Earlier <script>algebra</script>' : 'College Algebra', credits_milli: 3000 }], next_cursor: options.more && !data.cursor ? 'frozen-page' : null, completed_through: '2026-08-10', operation_id: options.missingOpeningReference ? null : id(String(++operationSequence)) };
+        }
         else if (path === `/sis/students/${student}/programs/`) {
             if (options.deferPrograms) await pending;
             if (options.denyPrograms) { status = 403; result = { error: 'Fictional program read denied.' }; }
@@ -82,11 +87,25 @@ async function fixture(page, options = {}) {
                 }
             }
         }
+        else if (path.endsWith('/directory-privacy/')) {
+            const selected = path.split('/')[3];
+            if (selected === student && options.deferPrivacy) await pending;
+            status = options.privacyFailure || 200;
+            result = { student_id: options.privacyStudent || selected,
+                name: selected === student ? 'Current Alex <script>' : 'Current Sam',
+                institutional_id: selected === student ? 'S-FICTIONAL' : 'S-SECOND',
+                directory_sharing_restricted: false, status: selected === student ? 'restricted' : 'none_recorded',
+                as_of: '2026-08-10', timezone: 'UTC' };
+        }
         else if (path === `/sis/students/${student}/record/`) {
             if (options.deferAcademics) await pending;
-            result = { given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { code: 'BS.MATH', title: 'Mathematics' }, entry_term: { code: '26/FA' } };
+            status = options.denyAcademics ? 403 : 200;
+            result = { id: options.profileStudent || student, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { code: 'BS.MATH', title: 'Mathematics' }, entry_term: { code: '26/FA' } };
         }
-        else if (path === `/sis/students/${student}/transcript/`) result = { credits: [{ course_code: 'ENG.101', course_title: 'Writing', completed_milli: 3000, grade_code: 'A' }] };
+        else if (path === `/sis/students/${student}/transcript/`) {
+            status = options.denyTranscript ? 403 : 200;
+            result = { credits: [{ course_code: 'ENG.101', course_title: 'Writing', completed_milli: 3000, grade_code: 'A' }] };
+        }
         await route.fulfill({ status, json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     return { institution, external, equivalency, course, student, term, publication, olderPublication,
@@ -149,6 +168,8 @@ test('registrar reviews connected catalog and student academics without leaving 
     await expect(page.locator('#drawer-body [role="status"]').filter({ hasText: 'The transfer setup changed.' })).toBeVisible();
     await expect(page.getByLabel('External course completion date')).toHaveValue('2026-05-01');
     await expect(page.getByLabel('Accepted institutional course publication', { exact: false })).toHaveValue(f.publication);
+    await expect(privacy(page)).toContainText('Current Alex');
+    expect(f.reads.filter(path => path.endsWith(`/students/${f.student}/directory-privacy/`))).toHaveLength(2);
     expect(f.sent.find(item => item.path === '/sis/transfer-awards/')).toMatchObject({ data: { course_version_id: f.publication, student_id: f.student, institution_id: f.institution, equivalency_id: f.equivalency, revision: 'c'.repeat(64), grade_rank: 2 }, csrf: 'fictional-test-token' });
     expect(f.sent.some(item => item.path.includes('/ui/data/students/'))).toBe(false);
     expect(f.errors).toEqual([]);
@@ -275,6 +296,8 @@ test('changed transfer setup refreshes while preserving the recipient and delibe
     await expect(page.getByLabel('External grade rank')).toHaveValue('3');
     await expect(page.locator('#drawer-body').getByRole('combobox', { name: /^Student/ })).toHaveValue(f.student);
     await expect(page.getByLabel('Accepted institutional course publication', { exact: false })).toHaveValue(f.publication);
+    await expect(privacy(page)).toContainText('Current Alex');
+    expect(f.reads.filter(path => path.endsWith(`/students/${f.student}/directory-privacy/`))).toHaveLength(2);
     await page.setViewportSize({ width: 320, height: 900 });
     await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
     await accessible(page);
@@ -300,6 +323,8 @@ test('an interrupted award locks its draft and retries the exact original reques
     await expect(status).toBeFocused();
     await expect(page.getByLabel('External course completion date')).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Refresh award setup', exact: true })).toBeDisabled();
+    await expect(privacy(page)).toContainText('Current Alex');
+    await expect(page.locator('#drawer-body').getByRole('combobox', { name: /^Student/ })).toBeDisabled();
     const reference = page.getByText('Original confirmation reference:', { exact: false });
     await expect(reference).toContainText(f.sent.find(x => x.path === '/sis/transfer-awards/').data.operation_id);
     await page.setViewportSize({ width: 320, height: 900 });
@@ -330,6 +355,7 @@ test('lost award authority clears recipient values and future completion is cons
     await page.getByRole('button', { name: 'Confirm transfer award', exact: true }).click();
     await expect(page.locator('#drawer-body [role="status"]').filter({ hasText: 'Private review details have been cleared.' })).toBeFocused();
     await expect(page.locator('#drawer-body input, #drawer-body select')).toHaveCount(0);
+    await expect(privacy(page)).toContainText('Privacy status is unavailable');
     await expect(page.locator('#drawer-body')).not.toContainText('Alex');
     expect(f.awards.size).toBe(0);
     expect(f.errors).toEqual([]);
@@ -446,5 +472,138 @@ test('a missing opening reference prevents an untracked initial confirmation', a
     await expect(page.locator('#drawer-error')).toContainText('A transfer confirmation reference could not be prepared.');
     await expect(page.getByRole('button', { name: 'Confirm transfer award', exact: true })).toHaveCount(0);
     expect(f.sent.filter(x => x.path === '/sis/transfer-awards/')).toHaveLength(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('initial transfer privacy follows the selected recipient and clears with an empty selection', async ({ page }) => {
+    const f = await fixture(page, { multipleStudents: true });
+    await openEquivalency(page);
+    await page.getByRole('button', { name: 'Award transfer credit', exact: true }).click();
+    const student = page.locator('#drawer-body').getByRole('combobox', { name: /^Student/ });
+    await expect(student).toHaveValue('');
+    await expect(privacy(page)).toHaveCount(0);
+    await student.selectOption(f.student);
+    await expect(privacy(page)).toContainText('Current Alex <script>');
+    await expect(privacy(page)).toContainText('FERPA directory restriction recorded');
+    await expect(privacy(page).locator('script')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review student academics', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Student academic review', exact: true })).toContainText('ENG.101');
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    expect((await new AxeBuilder({ page }).include('#record-drawer')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await student.focus();
+    await student.press('ArrowDown');
+    await student.press('Enter');
+    await expect(student).toHaveValue(f.otherStudent);
+    await expect(privacy(page)).toContainText('Current Sam');
+    await expect(privacy(page)).not.toContainText('Current Alex');
+    await expect(page.getByRole('region', { name: 'Student academic review', exact: true })).toBeEmpty();
+    await student.selectOption('');
+    await expect(privacy(page)).toHaveCount(0);
+    await expect(page.getByLabel('Receiving program pursuit')).toHaveValue('');
+    expect(f.sent.filter(call => call.path === '/sis/transfer-awards/')).toHaveLength(0);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    expect(f.errors).toEqual([]);
+});
+
+for (const selection of ['other', 'empty']) test(`a late privacy reply cannot restore the earlier transfer recipient after selecting ${selection}`, async ({ page }) => {
+    const f = await fixture(page, { multipleStudents: true, deferPrivacy: true });
+    await openEquivalency(page);
+    await page.getByRole('button', { name: 'Award transfer credit', exact: true }).click();
+    const student = page.locator('#drawer-body').getByRole('combobox', { name: /^Student/ });
+    const response = page.waitForResponse(reply => reply.url().endsWith(`/students/${f.student}/directory-privacy/`));
+    await student.selectOption(f.student);
+    await expect(privacy(page)).toContainText('Checking the current FERPA');
+    await student.selectOption(selection === 'other' ? f.otherStudent : '');
+    if (selection === 'other') await expect(privacy(page)).toContainText('Current Sam');
+    f.release(); await (await response).finished();
+    if (selection === 'other') await expect(privacy(page)).toContainText('Current Sam');
+    else await expect(privacy(page)).toHaveCount(0);
+    await expect(page.locator('#drawer-body')).not.toContainText('Current Alex');
+    expect(f.errors).toEqual([]);
+});
+
+for (const failure of ['denied', 'mismatched']) test(`an initial transfer privacy ${failure} stays explicit without granting disclosure or blocking academic access`, async ({ page }) => {
+    const options = failure === 'denied' ? { privacyFailure: 403 } : { privacyStudent: '0'.repeat(26) };
+    const f = await fixture(page, options);
+    await openEquivalency(page);
+    await page.getByRole('button', { name: 'Award transfer credit', exact: true }).click();
+    await page.locator('#drawer-body').getByRole('combobox', { name: /^Student/ }).selectOption(f.student);
+    await expect(privacy(page)).toContainText(failure === 'denied'
+        ? 'Student privacy status is no longer available' : 'Privacy status is unavailable');
+    await expect(privacy(page)).not.toContainText('Current Alex');
+    await page.getByRole('button', { name: 'Review student academics', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Student academic review', exact: true })).toContainText('ENG.101');
+    options.privacyFailure = null; options.privacyStudent = null;
+    await page.getByRole('button', { name: 'Refresh privacy status', exact: true }).click();
+    await expect(privacy(page)).toContainText('Current Alex');
+    await expect(privacy(page)).toContainText('FERPA directory restriction recorded');
+    expect(f.sent.filter(call => call.path === '/sis/transfer-awards/')).toHaveLength(0);
+    expect(f.errors).toEqual([]);
+});
+
+for (const failure of ['profile_denied', 'profile_mismatched', 'transcript_denied']) test(`initial transfer ${failure} clears the private task and named privacy context`, async ({ page }) => {
+    const options = { denyAcademics: failure === 'profile_denied',
+        profileStudent: failure === 'profile_mismatched' ? '0'.repeat(26) : null,
+        denyTranscript: failure === 'transcript_denied' };
+    const f = await fixture(page, options);
+    await openEquivalency(page);
+    await page.getByRole('button', { name: 'Award transfer credit', exact: true }).click();
+    await page.locator('#drawer-body').getByRole('combobox', { name: /^Student/ }).selectOption(f.student);
+    await expect(privacy(page)).toContainText('Current Alex');
+    await page.getByRole('button', { name: 'Review student academics', exact: true }).click();
+    await expect(page.locator('#drawer-body input, #drawer-body select')).toHaveCount(0);
+    await expect(privacy(page)).toContainText('Privacy status is unavailable');
+    await expect(page.locator('#drawer-body')).not.toContainText('Current Alex');
+    await expect(page.locator('#drawer-body')).not.toContainText('ENG.101');
+    if (failure !== 'transcript_denied') expect(f.reads.some(path => path.endsWith('/transcript/'))).toBe(false);
+    expect(f.sent.filter(call => call.path === '/sis/transfer-awards/')).toHaveLength(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('a late recipient academic review cannot appear under a different transfer student notice', async ({ page }) => {
+    const f = await fixture(page, { multipleStudents: true, deferAcademics: true });
+    await openEquivalency(page);
+    await page.getByRole('button', { name: 'Award transfer credit', exact: true }).click();
+    const student = page.locator('#drawer-body').getByRole('combobox', { name: /^Student/ });
+    await student.selectOption(f.student);
+    await expect(privacy(page)).toContainText('Current Alex');
+    const response = page.waitForResponse(reply => reply.url().endsWith(`/students/${f.student}/record/`));
+    await page.getByRole('button', { name: 'Review student academics', exact: true }).click();
+    await student.selectOption(f.otherStudent);
+    await expect(privacy(page)).toContainText('Current Sam');
+    f.release(); await (await response).finished();
+    await expect(page.getByRole('region', { name: 'Student academic review', exact: true })).toBeEmpty();
+    expect(f.reads.some(path => path.endsWith('/transcript/'))).toBe(false);
+    expect(f.errors).toEqual([]);
+});
+
+test('a late initial transfer publication reply cannot reopen a closing drawer', async ({ page }) => {
+    const f = await fixture(page, { deferPublications: true });
+    await openEquivalency(page);
+    const response = page.waitForResponse(reply => reply.url().includes('/course-versions/'));
+    await page.getByRole('button', { name: 'Award transfer credit', exact: true }).click();
+    await page.addStyleTag({ content: '#record-drawer { transition-duration: 1s !important; }' });
+    await page.getByRole('button', { name: 'Close record', exact: true }).click();
+    f.release(); await (await response).finished();
+    await expect(page.locator('#record-drawer')).not.toHaveClass(/show/);
+    await expect(privacy(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Confirm transfer award', exact: true })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('a denied publication continuation clears the selected transfer recipient and private controls', async ({ page }) => {
+    const f = await fixture(page, { more: true, denyMorePublications: true });
+    await openEquivalency(page);
+    await page.getByRole('button', { name: 'Award transfer credit', exact: true }).click();
+    await page.locator('#drawer-body').getByRole('combobox', { name: /^Student/ }).selectOption(f.student);
+    await expect(privacy(page)).toContainText('Current Alex');
+    await page.getByRole('button', { name: 'Load more course publications', exact: true }).click();
+    await expect(privacy(page)).toContainText('Privacy status is unavailable');
+    await expect(page.locator('#drawer-body input, #drawer-body select')).toHaveCount(0);
+    await expect(page.locator('#drawer-body')).not.toContainText('Current Alex');
+    expect(f.sent.filter(call => call.path === '/sis/transfer-awards/')).toHaveLength(0);
     expect(f.errors).toEqual([]);
 });

@@ -31,6 +31,10 @@ test('a registrar transfers credit to a secondary pursuit and the owner reads cu
     await page.getByRole('button', { name: 'Award transfer credit', exact: true }).click();
     await page.getByLabel('Accepted institutional course publication', { exact: false }).selectOption(ids.course_version);
     await page.locator('#drawer-body').getByRole('combobox', { name: /^Student/ }).selectOption(ids.student);
+    await expect(privacy).toContainText('Fictional Browser Student');
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
+    await page.getByRole('button', { name: 'Review student academics', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Student academic review', exact: true })).toContainText('Fictional Browser Student');
     await page.getByLabel('Receiving program pursuit', { exact: false }).selectOption(ids.target_pursuit);
     await page.getByLabel('Posting term', { exact: false }).first().selectOption(ids.term);
     await page.getByLabel('External course completion date').fill('2027-08-09');
@@ -54,6 +58,8 @@ test('a registrar transfers credit to a secondary pursuit and the owner reads cu
     await page.getByRole('button', { name: 'Confirm transfer award', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Retry original confirmation', exact: true })).toBeEnabled();
     await expect(page.getByLabel('External course completion date')).toBeDisabled();
+    await expect(privacy).toContainText('Fictional Browser Student');
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
     expect(original.assignment_id).toBe(ids.target_pursuit);
     const awarded = await facts(page);
     expect(awarded).toMatchObject({ persons: before.persons, students: before.students,
