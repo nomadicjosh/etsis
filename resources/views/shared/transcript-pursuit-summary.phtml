@@ -1,0 +1,15 @@
+<?php if (isset($document['work_scope'])): ?>
+    <?php $transcriptPursuitLabels = require __DIR__ . '/transcript-pursuit-labels.php'; ?>
+    <section aria-label="<?= $escape($transcriptPursuitLabels['scope']) ?>">
+        <p><?= $escape($transcriptPursuitLabels['included']) ?></p>
+        <p><?= $escape($transcriptPursuitLabels['entry']) ?>:
+            <?= $escape($document['work_scope']['entry_term_code']) ?>
+            <?php if (!$document['work_scope']['entry_term_label_retained']): ?>
+                (<?= $escape($transcriptPursuitLabels['current_term']) ?>)
+            <?php endif; ?>
+        </p>
+        <?php if ($document['credits'] === []): ?>
+            <p><?= $escape($transcriptPursuitLabels['empty']) ?></p>
+        <?php endif; ?>
+    </section>
+<?php endif; ?>

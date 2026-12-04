@@ -18,7 +18,7 @@ use SisFixture;
 /** Genuine attempts, grades and published profile for the isolated connected browser journey. */
 final class StudentTranscriptCalculationJourneySetup
 {
-    public static function create(SisFixture $sis, EntityId $student): array
+    public static function create(SisFixture $sis, EntityId $student, bool $scoped = false): array
     {
         $staff = $sis->registrationService()->register(
             EntityId::generate(),
@@ -31,6 +31,7 @@ final class StudentTranscriptCalculationJourneySetup
         $sis->access->actor = $staff->ownerUserId;
         StudentJourneyStaffSetup::grant($sis, [
             'admin:dashboard', 'sis:student:read', 'sis:transcript:manage', 'sis:transcript:policy',
+            ...$scoped ? ['sis:academic-work:scope'] : [],
         ]);
         $sis->gradeScale([
             ['code' => 'A', 'min_score_milli' => 90000, 'max_score_milli' => 100000,
@@ -80,7 +81,35 @@ final class StudentTranscriptCalculationJourneySetup
             $review['revision'],
             $review['review_token']
         );
-        return ['section' => $first->id->value, 'course_code' => $sis->registration->course($first->courseId)->code,
+        $scope = [];
+        if ($scoped) {
+            $prior = $sis->workPursuits()->activePursuit($student);
+            $program = EntityId::generate();
+            $sis->sql->insert('sis_programs', ['id' => $program->value, 'code' => 'NEXT',
+                'title' => 'Fictional later program']);
+            $identity = $sis->admissions->student($student);
+            $revision = hash('sha256', json_encode([$identity->id->value, $identity->personId->value,
+                $identity->programId->value, $identity->entryTermId->value, $identity->active], JSON_THROW_ON_ERROR));
+            $change = $sis->programAssignmentService()->reviewChange(
+                $student,
+                $program,
+                $sis->term,
+                $revision,
+                'Fictional reviewed later program.'
+            );
+            $current = $sis->programAssignmentService()->changeProgram($student, $change['review_token']);
+            $later = $sis->section();
+            $enrollment = $sis->service->register($student, $later->id, true);
+            $ledger = $sis->academicCredits();
+            $grades = array_column($ledger->choices($student, $later->id, $enrollment->id)['items'], 'id', 'code');
+            $grade = $ledger->review($student, $later->id, $enrollment->id, new EntityId($grades['B']), 0);
+            $ledger->commit($student, $later->id, $grade['review_token']);
+            $source = $sis->registration->enrollment($student, $first->id);
+            $scope = ['prior_pursuit' => $prior->value, 'current_pursuit' => $current['assignment_id'],
+                'prior_credit' => $sis->sql->one('sis_academic_credits', ['source_id' => $source->id->value])['id']];
+        }
+        return $scope + ['section' => $first->id->value,
+            'course_code' => $sis->registration->course($first->courseId)->code,
             'calculation_profile' => $profile['id'], 'checked_authority' => true];
     }
 }

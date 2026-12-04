@@ -16,6 +16,7 @@ $unofficial = ($document["copy"] ?? "official") === "unofficial";
 $programCode = $document["program"]["code"];
 $programTitle = $document["program"]["title"];
 $ceu = $layout->purpose === "continuing_education";
+$transcriptPursuitLabels = require dirname(__DIR__) . '/shared/transcript-pursuit-labels.php';
 ?>
 <!doctype html>
 <html lang="en">
@@ -89,7 +90,8 @@ $ceu = $layout->purpose === "continuing_education";
                 <dd><?= $escape(
                     $document["student"]["institutional_id"],
                 ) ?></dd>
-                <dt><?= trans_html("Primary program at preparation") ?></dt>
+                <dt><?= isset($document['work_scope']) ? $escape($transcriptPursuitLabels['program'])
+                    : trans_html('Primary program at preparation') ?></dt>
                 <dd><?= $escape($programCode) ?> — <?= $escape($programTitle) ?></dd>
                 <dt><?= trans_html("Catalog year") ?></dt>
                 <dd><?= $escape(
@@ -97,6 +99,7 @@ $ceu = $layout->purpose === "continuing_education";
                         trans("Catalog needs review"),
                 ) ?></dd>
             </dl>
+            <?php require dirname(__DIR__) . '/shared/transcript-pursuit-summary.phtml'; ?>
             <?php if (
                 ($document["academic_verification"]["status"] ?? null) ===
                 "history_gaps"
@@ -122,9 +125,8 @@ $ceu = $layout->purpose === "continuing_education";
                 ($document["program_verification"]["status"] ?? null) ===
                 "closed"
             ): ?>
-                <p><?= trans_html(
-                    "The primary program pursuit was closed at preparation.",
-                ) ?></p>
+                <p><?= isset($document['work_scope']) ? $escape($transcriptPursuitLabels['closed'])
+                    : trans_html('The primary program pursuit was closed at preparation.') ?></p>
             <?php endif; ?>
                 <?php elseif ($section === "credentials" && !$ceu): ?>
             <?php if (!empty($document["credentials"])): ?>
@@ -167,7 +169,7 @@ $ceu = $layout->purpose === "continuing_education";
                         "Recorded academic standing",
                     ) ?></h2>
                     <p>
-                        <?= trans_html(
+                        <?= isset($document['work_scope']) ? $escape($transcriptPursuitLabels['standing']) : trans_html(
                             "Standing under the primary program pursuit at preparation, with recorded periods "
                             . "starting on or before",
                         ) ?>

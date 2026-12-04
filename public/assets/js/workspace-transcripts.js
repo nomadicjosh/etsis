@@ -12,6 +12,7 @@ window.createWorkspaceTranscripts = function (ui) {
     const text = key => ui.standingLabels?.[key] || fallbackLabels[key];
     const gpaLabels = ui.gpaLabels;
     const calculationLabels = ui.calculationLabels;
+    const pursuitLabels = calculationLabels?.pursuit;
     const calculatedQuantity = value => value === null ? calculationLabels.undetermined : units(value);
     function calculationPanel(snapshot) {
         const selection = snapshot.calculation_policy, profile = selection?.profile;
@@ -307,8 +308,14 @@ window.createWorkspaceTranscripts = function (ui) {
             node("h3", {}, snapshot.student.name),
             recordSummary([
                 ["Institutional ID", snapshot.student.institutional_id],
-                ["Program", `${snapshot.program.code} — ${snapshot.program.title}`],
+                [snapshot.work_scope ? pursuitLabels.program : "Program",
+                    `${snapshot.program.code} — ${snapshot.program.title}`],
             ]),
+            snapshot.work_scope ? node('div', {}, node('p', {}, pursuitLabels.included),
+                recordSummary([[pursuitLabels.entry, snapshot.work_scope.entry_term_code]]),
+                !snapshot.work_scope.entry_term_label_retained ? node('p', { class: 'form-text' },
+                    pursuitLabels.current_term) : null,
+                !snapshot.credits.length ? node('p', {}, pursuitLabels.empty) : null) : null,
             snapshot.academic_verification?.status === "history_gaps"
                 ? node(
                       "p",
@@ -511,7 +518,7 @@ window.createWorkspaceTranscripts = function (ui) {
             ),
         );
     }
-    async function review(id, layoutCode = null, calculationProfile = null) {
+    async function review(id, layoutCode = null, calculationProfile = null, assignment = null) {
         const body = panel("Review transcript preparation", "ACADEMIC REVIEW → PREPARE PDF");
         const loading = node("p", { role: "status", class: "form-text" }, "Loading preparation review…");
         body.append(loading);
@@ -519,10 +526,12 @@ window.createWorkspaceTranscripts = function (ui) {
         if (source === null) return;
         const reviewed = await guarded(body, () => request(`/sis/transcript-requests/${id}/review/`, "POST",
             { ...layoutCode === null ? {} : { layout_code: layoutCode },
-                ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile } }));
+                ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile },
+                ...assignment === null ? {} : { assignment_id: assignment } }));
         if (!active(body)) return;
         if (reviewed?.request_id !== id || reviewed.student_id !== source.student_id) invalidContext(body);
         if ((reviewed.snapshot.calculation_policy?.profile.id || null) !== calculationProfile) invalidContext(body);
+        if ((reviewed.snapshot.work_scope?.assignment_id || null) !== assignment) invalidContext(body);
         loading.remove();
         const consent = node("input", {
             type: "checkbox",
@@ -543,6 +552,7 @@ window.createWorkspaceTranscripts = function (ui) {
                     review_token: reviewed.review_token,
                     layout_code: reviewed.layout.code,
                     ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile },
+                    ...assignment === null ? {} : { assignment_id: assignment },
                 }));
                 if (!active(body)) return;
                 await document(id, saved.id);
@@ -566,7 +576,8 @@ window.createWorkspaceTranscripts = function (ui) {
                 id: `transcript-layout-${layout.code}`, value: layout.code, checked: layout.code === reviewed.layout.code });
             choice.addEventListener("change", () => {
                 if (choice.checked && active(body)) task(() => review(id, layout.code,
-                    layout.purpose === 'continuing_education' ? null : calculationProfile), choice);
+                    layout.purpose === 'continuing_education' ? null : calculationProfile,
+                    layout.purpose === 'continuing_education' ? null : assignment), choice);
             });
             choices.append(node("div", { class: "col-sm-6" }, node("label", {
                 for: choice.id, class: `d-flex align-items-center gap-2 border rounded p-3 h-100 ${selected ? "border-primary bg-primary-subtle" : "bg-body"}`,
@@ -580,10 +591,25 @@ window.createWorkspaceTranscripts = function (ui) {
                     `${profile.code} · ${profile.label}`)));
             select.value = calculationProfile || '';
             select.addEventListener('change', () => {
-                if (active(body)) task(() => review(id, reviewed.layout.code, select.value || null), select);
+                if (active(body)) task(() => review(id, reviewed.layout.code, select.value || null, assignment), select);
             });
             profileChoices.append(node('label', { for: select.id, class: 'form-label' }, calculationLabels.choose_profile),
                 select, node('p', { class: 'form-text' }, calculationLabels.selection_help));
+        }
+        const pursuitChoices = node('div', { class: 'record-section' });
+        if (reviewed.pursuits?.length) {
+            const select = node('select', { id: 'transcript-pursuit', class: 'form-select' },
+                node('option', { value: '' }, pursuitLabels.all),
+                ...reviewed.pursuits.map(pursuit => node('option', { value: pursuit.id },
+                    `${pursuit.code} · ${pursuit.title} · ${pursuit.entry_term_code} · `
+                        + (pursuit.status === 'closed' ? pursuitLabels.closed_status : pursuitLabels.active))));
+            select.value = assignment || '';
+            select.addEventListener('change', () => {
+                if (active(body)) task(() => review(id, null, null, select.value || null), select);
+            });
+            pursuitChoices.append(node('label', { for: select.id, class: 'form-label' }, pursuitLabels.scope), select,
+                node('p', { class: 'form-text' }, pursuitLabels.help),
+                node('p', { class: 'form-text' }, pursuitLabels.current_choices));
         }
         const preview = node("section", { class: "record-section", "aria-label": "Document layout preview", hidden: true });
         const previewButton = button("Preview layout", async () => {
@@ -591,6 +617,7 @@ window.createWorkspaceTranscripts = function (ui) {
                 operation_id: reviewed.operation_id, revision: reviewed.revision,
                 review_token: reviewed.review_token, layout_code: reviewed.layout.code,
                 ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile },
+                ...assignment === null ? {} : { assignment_id: assignment },
             }));
             if (!active(body)) return;
             preview.hidden = false;
@@ -608,6 +635,7 @@ window.createWorkspaceTranscripts = function (ui) {
                 `Issuer: ${reviewed.snapshot.issuer.name || "Not configured"}. Intended delivery: ${reviewed.delivery}.`,
             ),
             layouts,
+            pursuitChoices,
             profileChoices,
             node("div", { class: "inline-actions" }, previewButton),
             preview,
@@ -649,7 +677,7 @@ window.createWorkspaceTranscripts = function (ui) {
                 { class: "inline-actions" },
                 prepare,
                 button("Check prepared document", () => document(id, reviewed.operation_id)),
-                button("Refresh review", () => review(id, reviewed.layout.code)),
+                button("Refresh review", () => review(id, reviewed.layout.code, calculationProfile, assignment)),
                 button("Back to request", () => record(id), "btn-link"),
             ),
         );

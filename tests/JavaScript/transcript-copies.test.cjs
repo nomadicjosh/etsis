@@ -1,0 +1,86 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { node, walk } = require('./support/elements.cjs');
+
+function deferred() {
+    let resolve, reject;
+    const promise = new Promise((accept, refuse) => { resolve = accept; reject = refuse; });
+    return { promise, resolve, reject };
+}
+
+function page(assignment = null) {
+    return { assignment_id: assignment, default: 'classic-letter',
+        items: [{ code: 'classic-letter', label: 'Classic' }],
+        calculation_profiles: [{ id: 'profile', code: 'FICT', label: 'Fictional rules' }],
+        pursuits: [{ id: 'prior', code: 'OLD', title: 'Fictional earlier program', entry_term_code: '2026', status: 'closed' },
+            { id: 'next', code: 'NEXT', title: 'Fictional later program', entry_term_code: '2027', status: 'active' }] };
+}
+
+function fixture(request) {
+    const window = {};
+    vm.runInNewContext(fs.readFileSync('public/assets/js/transcript-copies.js', 'utf8'), { window });
+    const create = window.createTranscriptCopies({ node, request, labels: {
+        print: 'Print or download', loading: 'Loading', load_error: 'Unavailable', posted_calculation: 'Posted',
+        view_copy: 'Printable copy', download_pdf: 'PDF', choose_copy: 'Layout', copy_hint: 'Private copy',
+        choose_calculation: 'Calculation', calculation_hint: 'Included work',
+        pursuit: { all: 'All work', scope: 'Pursuit', help: 'Original ownership', current_choices: 'Current labels',
+            active: 'Active', closed_status: 'Closed' },
+    } });
+    const host = create('student');
+    return { host, button: walk(host).find(item => item.tag === 'button'),
+        links: () => walk(host).filter(item => item.tag === 'a'),
+        scope: () => walk(host).find(item => item.id === 'unofficial-pursuit-student') };
+}
+
+test('scope loading clears old links, resets calculations and ignores an older completed selection', async () => {
+    const prior = deferred(), next = deferred();
+    const f = fixture(path => path.includes('assignment_id=prior') ? prior.promise
+        : path.includes('assignment_id=next') ? next.promise : Promise.resolve(page()));
+    await f.button.events.click();
+    assert.equal(f.links().length, 2);
+    const choice = f.scope();
+    choice.value = 'prior';
+    const first = choice.events.change();
+    assert.equal(f.links().length, 0);
+    // A queued event on the former control must not let its slower reply replace the later choice.
+    choice.value = 'next';
+    const second = choice.events.change();
+    next.resolve(page('next'));
+    await second;
+    assert.match(f.links()[0].getAttribute('href'), /assignment_id=next/);
+    assert.doesNotMatch(f.links()[0].getAttribute('href'), /calculation_profile_id/);
+    prior.resolve(page('prior'));
+    await first;
+    assert.equal(f.scope().value, 'next');
+    assert.match(f.links()[0].getAttribute('href'), /assignment_id=next/);
+});
+
+test('failed or mismatched scope replies leave no private links or pursuit details', async () => {
+    for (const reply of [() => Promise.reject(new Error('Denied')), () => Promise.resolve(page('next'))]) {
+        const f = fixture(path => path.includes('assignment_id=prior') ? reply() : Promise.resolve(page()));
+        await f.button.events.click();
+        f.scope().value = 'prior';
+        await f.scope().events.change();
+        assert.equal(f.links().length, 0);
+        assert.equal(f.scope(), undefined);
+        assert.doesNotMatch(f.host.textContent, /Fictional earlier program/);
+        assert.match(f.host.textContent, /Unavailable/);
+        assert.equal(f.button.disabled, false);
+    }
+});
+
+test('closing a private chooser discards a delayed response', async () => {
+    const waiting = deferred();
+    const f = fixture(() => waiting.promise);
+    const opening = f.button.events.click();
+    f.host.isConnected = false;
+    waiting.resolve(page());
+    await opening;
+    assert.equal(f.links().length, 0);
+    assert.equal(f.scope(), undefined);
+    assert.doesNotMatch(f.host.textContent, /Fictional earlier program/);
+});

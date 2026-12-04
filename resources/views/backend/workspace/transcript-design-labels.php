@@ -5,6 +5,7 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'pursuit' => require dirname(__DIR__, 2) . '/shared/transcript-pursuit-labels.php',
     "title" => trans("Transcript layouts"),
     "intro" => trans(
         "Design and publish institutional transcript presentation. Issued documents keep "
@@ -102,7 +103,7 @@ return [
     'choose_calculation' => trans('Transcript calculation profile'),
     'posted_calculation' => trans('Posted-attempt summary'),
     'calculation_hint' => trans(
-        'This profile applies to all academic coursework in this copy. '
+        'This profile applies to the academic coursework included in this copy. '
         . 'Recorded grades and quantities stay unchanged.'
     ),
     "copy_hint" => trans(

@@ -6,6 +6,7 @@ namespace Domain\Transcript\Service;
 
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\ValueObject\EntityId;
 use Domain\Transcript\ValueObject\TranscriptLayout;
 use Domain\Transcript\ValueObject\TranscriptReleaseConfirmation;
 use Domain\Transcript\ValueObject\TranscriptReleasePolicy;
@@ -46,6 +47,23 @@ final readonly class TranscriptArtifactReader
             if (!is_string($p[$key] ?? null) || preg_match('/^[a-f0-9]{64}$/D', $p[$key]) !== 1) {
                 throw new \RuntimeException('The prepared transcript has invalid integrity references.');
             }
+        }
+        if (isset($p['document']['work_scope'])) {
+            $scope = $p['document']['work_scope'];
+            if (
+                !is_array($scope) || count($scope) !== 5
+                || ($scope['basis'] ?? null) !== 'recorded_ownership'
+                || ($scope['assignment_id'] ?? null) !==
+                    ($p['document']['program_verification']['assignment_id'] ?? null)
+                || !is_string($scope['assignment_id'] ?? null) || !is_string($scope['entry_term_id'] ?? null)
+                || !is_string($scope['entry_term_code'] ?? null)
+                || !is_bool($scope['entry_term_label_retained'] ?? null)
+                || ($p['document']['purpose'] ?? 'academic') !== 'academic'
+            ) {
+                throw new CorruptHistoryException();
+            }
+            new EntityId($scope['assignment_id']);
+            new EntityId($scope['entry_term_id']);
         }
         if ($hasReleaseReview) {
             TranscriptReleasePolicy::validateEvidence(

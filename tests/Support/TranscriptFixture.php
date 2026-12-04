@@ -107,6 +107,11 @@ final class TranscriptFixture
                 )
             ),
             \Tests\Support\TranscriptCalculationFixture::service($f),
+            new \Domain\Transcript\Service\TranscriptPursuitSource(
+                $f->workPursuitLedger(),
+                new SqlStudentRecordRepository($f->sql),
+                $f->programStatusLedger()
+            ),
         );
     }
 }

@@ -131,10 +131,14 @@ try {
             require_once $root . '/tests/Support/StudentGradeCorrectionJourneySetup.php';
             $academic = Tests\Support\StudentGradeCorrectionJourneySetup::create($sis, $student->id);
         }
-        if (($_GET['transcript_calculation'] ?? '') === '1') {
+        if (($_GET['transcript_calculation'] ?? '') === '1' || ($_GET['transcript_pursuit'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentTranscriptCalculationJourneySetup.php';
-            $academic = Tests\Support\StudentTranscriptCalculationJourneySetup::create($sis, $student->id);
+            $academic = Tests\Support\StudentTranscriptCalculationJourneySetup::create(
+                $sis,
+                $student->id,
+                ($_GET['transcript_pursuit'] ?? '') === '1'
+            );
         }
         $section = isset($academic['section'])
         ? $sis->registration->section(new EntityId($academic['section'])) : $sis->section(fee: 10000);
@@ -160,6 +164,7 @@ try {
             array_intersect_key($state, array_flip([
                 'student', 'section', 'course_code', 'program', 'term', 'degree', 'requirements_version',
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
+                'prior_pursuit', 'current_pursuit', 'prior_credit',
             ])),
             JSON_THROW_ON_ERROR
         );

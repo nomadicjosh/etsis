@@ -23,7 +23,11 @@ final readonly class SisTranscriptFulfillmentController
 
     public function unofficialChoices(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->unofficialChoices(new EntityId($id), $this->ceu($request)));
+        return new JsonResponse($this->service->unofficialChoices(
+            new EntityId($id),
+            $this->ceu($request),
+            (new FormInput($request->getQueryParams()))->optionalId('assignment_id')
+        ));
     }
 
     private function ceu(ServerRequest $request): bool
@@ -49,7 +53,8 @@ final readonly class SisTranscriptFulfillmentController
             $this->ceu($request),
             $f->optionalText('layout_code', 40),
             $format === 'pdf',
-            $f->optionalId('calculation_profile_id')
+            $f->optionalId('calculation_profile_id'),
+            $f->optionalId('assignment_id')
         );
         if ($format === 'html') {
             return new HtmlResponse($bytes, 200, ['Content-Security-Policy' =>
@@ -74,7 +79,8 @@ final readonly class SisTranscriptFulfillmentController
         return new JsonResponse($this->service->review(
             new EntityId($id),
             $f->optionalText('layout_code', 40),
-            $f->optionalId('calculation_profile_id')
+            $f->optionalId('calculation_profile_id'),
+            $f->optionalId('assignment_id')
         ));
     }
 
@@ -87,7 +93,8 @@ final readonly class SisTranscriptFulfillmentController
             $f->text('revision', 64),
             $f->text('review_token', 8192),
             $f->optionalText('layout_code', 40),
-            $f->optionalId('calculation_profile_id')
+            $f->optionalId('calculation_profile_id'),
+            $f->optionalId('assignment_id')
         ), 200, [
                 'Cache-Control' => 'private, no-store',
                 'Content-Security-Policy' => "sandbox; default-src 'none'; style-src 'unsafe-inline'; "
@@ -111,6 +118,7 @@ final readonly class SisTranscriptFulfillmentController
                 $f->optionalText('layout_code', 40),
                 $this->confirmation($request),
                 $f->optionalId('calculation_profile_id'),
+                $f->optionalId('assignment_id'),
             ),
             201,
         );

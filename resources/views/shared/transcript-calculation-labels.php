@@ -3,6 +3,7 @@
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'pursuit' => require __DIR__ . '/transcript-pursuit-labels.php',
     'title' => trans('Transcript calculation policies'),
     'intro' => trans(
         'Publish explicit institutional calculation profiles. '
@@ -19,15 +20,15 @@ return [
     'code' => trans('Profile code'),
     'label' => trans('Profile name'),
     'active' => trans('Available for new transcript reviews'),
-    'levels' => trans('Allowed primary-program academic levels'),
-    'all_levels' => trans('Every primary-program academic level'),
+    'levels' => trans('Allowed transcript-program academic levels'),
+    'all_levels' => trans('Every transcript-program academic level'),
     'inactive' => trans('Unavailable for new reviews'),
     'remove_level' => trans('Remove this level'),
     'levels_limit' => trans('Narrow the search to load more academic levels.'),
     'rejected' => trans('Review the current rules and published version before trying again.'),
     'reloaded' => trans('Published version reloaded. Your draft is preserved; review the complete proposal again.'),
     'levels_help' => trans(
-        'No selected levels allows every primary-program level. '
+        'No selected levels allows every transcript-program level. '
             . 'This controls profile availability; it does not filter coursework.'
     ),
     'level_search' => trans('Search academic levels'),
@@ -71,7 +72,7 @@ return [
     'posted' => trans('Posted-attempt summary'),
     'choose_profile' => trans('Transcript calculation profile'),
     'selection_help' => trans(
-        'The selected profile applies to all academic coursework in this copy. '
+        'The selected profile applies to the academic coursework included in this copy. '
         . 'Changing it starts a fresh review. Recorded grades and quantities stay unchanged.'
     ),
     'applied' => trans('Applied calculation profile'),

@@ -88,6 +88,11 @@ final class EarnedCeuTranscriptTest extends TestCase
                 )
             ),
             \Tests\Support\TranscriptCalculationFixture::service($s),
+            new \Domain\Transcript\Service\TranscriptPursuitSource(
+                $s->workPursuitLedger(),
+                new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
+                $s->programStatusLedger()
+            ),
         );
         $f->confirm($f->review());
         $unofficial = new \Domain\Transfer\Service\TransferService(

@@ -84,7 +84,8 @@ final readonly class RegisteredTranscriptLayouts implements TranscriptLayoutCata
         $hashes = [];
         foreach (
             ['transcript-gpa-context.phtml', 'transcript-gpa-summary.phtml',
-                'transcript-calculation-summary.phtml', 'transcript-calculation-labels.php'] as $file
+                'transcript-calculation-summary.phtml', 'transcript-calculation-labels.php',
+                'transcript-pursuit-summary.phtml', 'transcript-pursuit-labels.php'] as $file
         ) {
             $hash = hash_file('sha256', $root . $file);
             if ($hash === false) {
