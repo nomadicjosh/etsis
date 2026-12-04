@@ -461,13 +461,13 @@ window.createWorkspacePeople = function (ui) {
         );
         body.append(form);
     }
-    async function application(row) {
+    async function application(row, observed = null) {
         const pendingView = openDrawer("Application review", "ADMISSIONS RECORD");
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading application review…"));
-        const review = await request(`/sis/applications/${row.id}/review/`);
+        const review = observed || await request(`/sis/applications/${row.id}/review/`);
         const app = review.application;
         const person = review.person;
-        if (!pendingView.isConnected) return;
+        if (!window.privateWorkflowActive(pendingView)) return;
         const body = openDrawer(
             `${person.givenName} ${person.familyName}`,
             "APPLICATION REVIEW",
@@ -855,8 +855,11 @@ window.createWorkspacePeople = function (ui) {
             : 'Return this withdrawn application for a fresh decision. This does not restore an earlier acceptance or reopen submitted answers.';
         const body = openDrawer(title, 'ADMISSIONS REVIEW');
         body.append(button('Back to application', () => application(row)), node('p', {}, description));
+        const status = node('p', { role: 'status' }); body.append(status);
+        const decisions = window.createAdmissionDecisionControls({ node, task, root: body, status });
         const fields = [['reason', 'Reason for this change', 'textarea']];
         const form = await buildForm(fields, preset, { layout: 'decision_reason' });
+        if (!window.privateWorkflowActive(body)) return;
         form.elements.reason.required = true; form.elements.reason.maxLength = 10000;
         const controls = node('fieldset', {}, node('legend', { class: 'visually-hidden' }, title));
         controls.append(...form.childNodes); form.append(controls);
@@ -866,21 +869,30 @@ window.createWorkspacePeople = function (ui) {
             if (controls.disabled || !form.reportValidity()) return;
             const data = formData(form, fields); controls.disabled = true;
             try {
-                const preview = await request(`/sis/applications/${row.id}/review-state/review/`, 'POST', { ...data, withdraw });
-                if (!form.isConnected) return;
+                const preview = await decisions.guard(() => request(`/sis/applications/${row.id}/review-state/review/`, 'POST', { ...data, withdraw }));
+                if (!window.privateWorkflowActive(form)) return;
                 const confirmation = openDrawer(withdraw ? 'Confirm withdrawal' : 'Confirm return to review', 'REVIEWED CHANGE');
                 const heading = node('h3', { tabindex: '-1' }, `${preview.person.given_name} ${preview.person.family_name}`);
-                confirmation.append(button('Revise change', () => reviewState(row, withdraw, data)), heading,
+                const revise = button('Revise change', () => reviewState(row, withdraw, data));
+                const confirmationStatus = node('p', { role: 'status' }); confirmation.append(confirmationStatus);
+                const confirmationActions = window.createAdmissionDecisionControls({ node, task, root: confirmation, status: confirmationStatus });
+                confirmation.append(revise, heading,
                     node('p', {}, `Institutional ID: ${preview.person.institutional_id}`),
                     node('p', {}, `${preview.source.program_code} · ${preview.source.program_title} · ${preview.source.entry_term_code}`),
                     node('p', {}, `${preview.previous_status} → ${preview.status}. Effective on confirmation: ${preview.effective_on}.`),
                     node('p', {}, description),
-                    node('p', { class: 'form-text' }, 'The person account and any separate student record remain unchanged.'),
-                    button(withdraw ? 'Confirm withdrawal' : 'Confirm return to review', async () => {
+                    node('p', { class: 'form-text' }, 'The person account and any separate student record remain unchanged.'));
+                const confirm = confirmationActions.mount(confirmation, { label: withdraw ? 'Confirm withdrawal' : 'Confirm return to review', revise: [revise],
+                    commit: async () => {
                         await request(`/sis/applications/${row.id}/review-state/commit/`, 'POST', { review_token: preview.review_token });
+                        if (!window.privateWorkflowActive(confirmation)) return null;
+                        return request(`/sis/applications/${row.id}/review/`);
+                    }, saved: async observed => {
                         notify(withdraw ? 'Application withdrawn.' : 'Application returned for a fresh review.');
-                        if (heading.isConnected) await application(row);
-                    }, withdraw ? 'btn-danger' : 'btn-primary'));
+                        if (window.privateWorkflowActive(confirmation)) await application(row, observed);
+                    },
+                });
+                if (withdraw) { confirm.classList.remove('btn-primary'); confirm.classList.add('btn-danger'); }
                 heading.focus();
             } finally { controls.disabled = false; }
         }, review); });

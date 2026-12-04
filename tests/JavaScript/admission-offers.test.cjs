@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { Element, node, walk } = require('./support/elements.cjs');
+const recovery = require('./support/admission-recovery.cjs');
 const source = fs.readFileSync('public/assets/js/admission-offers.js', 'utf8');
 const offer = { id: 'letter', title: '<img src=x>', message: 'Fictional private letter.\nPlease review.',
     status: 'pending', respond_by: null, require_acceptance: true };
@@ -12,6 +13,7 @@ const packet = () => ({ offer, application_status: 'accepted', response_open: tr
 function fixture(callback = async () => packet(), staff = false, options = {}) {
     const root = new Element('root'), calls = [], tasks = [], errors = [], notifications = [];
     const window = { confirm: () => false };
+    recovery(window);
     vm.runInNewContext(source, { window }, { timeout: 500 });
     const guard = window.createAdmissionOffers({ node, request: async (...args) => { calls.push(args); return callback(...args); },
         task: run => { const pending = Promise.resolve().then(run).catch(error => errors.push(error)); tasks.push(pending); return pending; },
@@ -53,8 +55,9 @@ test('applicant confirmation retries the same review and unfinished responses bl
     });
     await f.click('Admission offer'); await f.click('Accept offer'); await f.submit();
     assert.equal(f.guard.beforeLeave(), false);
-    await f.click('Confirm'); assert.ok(f.button('Confirm')); assert.equal(f.errors.length, 1);
-    await f.click('Confirm'); assert.equal(commits, 2); assert.equal(f.guard.beforeLeave(), true);
+    await f.click('Confirm'); assert.ok(f.button('Retry original request')); assert.equal(f.errors.length, 0);
+    assert.equal(f.button('Revise').disabled, true);
+    await f.click('Retry original request'); assert.equal(commits, 2); assert.equal(f.guard.beforeLeave(), true);
     assert.equal(f.notifications.length, 1);
 });
 

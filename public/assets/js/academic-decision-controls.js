@@ -29,7 +29,7 @@ window.createAcademicDecisionControls = function (ui) {
             for (const control of options.revise || []) control.disabled = busy || uncertain;
         };
         confirm.addEventListener('click', () => task(async () => {
-            if (!active(body) || busy || rejected) return;
+            if (!active(body) || busy || rejected || options.beforeConfirm?.() === false) return;
             busy = true; update(); status.textContent = L.decision_saving;
             try {
                 const result = await options.commit();

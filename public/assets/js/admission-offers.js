@@ -13,8 +13,10 @@
                 'aria-expanded': 'false', 'aria-controls': id, ...(label ? { 'aria-label': `Admission offer for ${label}` } : {}) }, 'Admission offer');
             (toggleTarget || container).append(toggle); container.append(content);
             let expanded = false, busy = false, dirty = false, generation = 0, policyPanel = null;
-            const alive = ticket => ticket === generation && container.isConnected;
-            const leave = () => !busy && (!dirty || window.confirm('Leave the unfinished admission offer form?')) && (policyPanel?.beforeLeave() ?? true);
+            const decisions = window.createAdmissionDecisionControls({ node, task, root: body, status,
+                onDenied: () => { generation++; busy = false; dirty = false; policyPanel = null; toggle.disabled = false; } });
+            const alive = ticket => ticket === generation && window.privateWorkflowActive(container);
+            const leave = () => !busy && !decisions.pending && (!dirty || window.confirm('Leave the unfinished admission offer form?')) && (policyPanel?.beforeLeave() ?? true);
             const button = (text, action, style = 'btn-outline-secondary') => {
                 const b = node('button', { type: 'button', class: `btn ${style}` }, text);
                 b.addEventListener('click', () => { if (!busy) task(action); }); return b;
@@ -38,7 +40,7 @@
                 const ticket = ++generation; busy = true; toggle.disabled = true;
                 status.textContent = 'Loading admission offer…';
                 try {
-                    const data = await request(base);
+                    const data = await decisions.guard(() => request(base));
                     if (!alive(ticket)) return;
                     render(data); status.textContent = '';
                     if (restoreFocus) body.querySelector('h2')?.focus();
@@ -86,26 +88,26 @@
                         busy = true; dirty = true; controls.disabled = true; status.textContent = 'Preparing your review…';
                         task(async () => {
                             try {
-                                const reviewed = await request(`${base}review/`, 'POST', values);
+                                const reviewed = await decisions.guard(() => request(`${base}review/`, 'POST', values));
                                 if (!alive(ticket) || !form.isConnected) return;
                                 preview.replaceChildren(node('h3', { class: 'h6' }, 'Review before confirming'));
                                 summary(preview, reviewed.offer);
                                 preview.append(node('p', {}, `Action: ${reviewed.action}.`));
                                 const revise = button('Revise', () => { preview.replaceChildren(); controls.disabled = false; review.focus(); });
-                                const confirm = button('Confirm', async () => {
-                                    if (!alive(ticket) || !form.isConnected) return;
-                                    busy = true; confirm.disabled = true; revise.disabled = true;
-                                    status.textContent = 'Saving your confirmation…';
-                                    try {
+                                preview.append(revise);
+                                const confirm = decisions.mount(preview, { label: 'Confirm',
+                                    beforeConfirm: () => decisions.pending || beforeChange(),
+                                    revise: [revise, toggle, ...actions.querySelectorAll('button')],
+                                    commit: async () => {
                                         await request(`${base}commit/`, 'POST', { review_token: reviewed.review_token });
+                                        if (!alive(ticket) || !form.isConnected) return null;
+                                        return request(base);
+                                    }, saved: saved => {
                                         if (!alive(ticket) || !form.isConnected) return;
-                                        dirty = false; notify('Admission offer updated.'); await load();
-                                    } catch (error) {
-                                        if (alive(ticket)) status.textContent = 'Confirmation could not be completed. You can retry or revise this review.';
-                                        throw error;
-                                    } finally { if (alive(ticket)) { busy = false; confirm.disabled = false; revise.disabled = false; } }
-                                }, 'btn-primary');
-                                preview.append(node('div', { class: 'd-flex flex-wrap gap-2' }, confirm, revise));
+                                        dirty = false; render(saved); toggle.disabled = false; status.textContent = ''; notify('Admission offer updated.');
+                                        body.querySelector('h2')?.focus();
+                                    },
+                                });
                                 status.textContent = 'Review ready. Confirm to save.'; confirm.focus();
                             } catch (error) {
                                 if (alive(ticket)) { controls.disabled = false; status.textContent = 'Review could not be completed. Check the details and try again.'; }
@@ -133,7 +135,7 @@
                 if (expanded) { generation++; dirty = false; expanded = false; body.replaceChildren(); content.hidden = true; toggle.setAttribute('aria-expanded', 'false'); return; }
                 expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true'); task(load);
             });
-            return { beforeLeave: leave, refresh: () => expanded && !busy && !dirty && !policyPanel ? load() : Promise.resolve() };
+            return { beforeLeave: leave, refresh: () => expanded && !busy && !dirty && !decisions.pending && !policyPanel ? load() : Promise.resolve() };
         },
     });
 })();

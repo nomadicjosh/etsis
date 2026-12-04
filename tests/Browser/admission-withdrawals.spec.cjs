@@ -1,11 +1,13 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const path = require('node:path');
+const recovery = require('./admission-recovery-setup.cjs');
 
 for (const staff of [false, true]) {
     test(`${staff ? 'staff approval' : 'applicant request'} has an accessible reviewed withdrawal flow`, async ({ page }) => {
         await page.setContent('<!doctype html><html lang="en"><head><title>Fictional application request</title></head><body><main class="container py-4"><h1>Fictional application</h1><div id="requests"></div></main></body></html>');
         await page.addStyleTag({ path: path.resolve('public/assets/vendor/bootstrap.min.css') });
+        await recovery(page);
         await page.addScriptTag({ path: path.resolve('public/assets/js/admission-withdrawals.js') });
         await page.evaluate(staff => {
             const node = (tag, attributes = {}, ...children) => {

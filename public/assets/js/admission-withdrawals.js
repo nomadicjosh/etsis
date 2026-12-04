@@ -11,8 +11,10 @@
             const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', class: 'form-text' }), body = node('div');
             content.append(status, body); (toggleTarget || container).append(toggle); container.append(content);
             let expanded = false, busy = false, dirty = false, generation = 0, page = null;
-            const alive = ticket => ticket === generation && container.isConnected;
-            const leave = () => !busy && (!dirty || window.confirm('Leave the unfinished withdrawal form?'));
+            const decisions = window.createAdmissionDecisionControls({ node, task, root: body, status,
+                onDenied: () => { generation++; busy = false; dirty = false; toggle.disabled = false; } });
+            const alive = ticket => ticket === generation && window.privateWorkflowActive(container);
+            const leave = () => !busy && !decisions.pending && (!dirty || window.confirm('Leave the unfinished withdrawal form?'));
             const button = (text, action, style = 'btn-outline-secondary') => {
                 const b = node('button', { type: 'button', class: `btn ${style}` }, text);
                 b.addEventListener('click', () => { if (!busy) task(action); }); return b;
@@ -23,7 +25,7 @@
                 const restoreFocus = !!body.querySelector(':focus');
                 const ticket = ++generation; busy = true; toggle.disabled = true; status.textContent = 'Loading withdrawal requests…';
                 try {
-                    const data = await request(base + (after ? `?after=${encodeURIComponent(after)}` : ''));
+                    const data = await decisions.guard(() => request(base + (after ? `?after=${encodeURIComponent(after)}` : '')));
                     if (!alive(ticket)) return;
                     dirty = false; page = after; render(data); status.textContent = '';
                     if (restoreFocus) body.querySelector('h2')?.focus();
@@ -91,26 +93,30 @@
                         status.textContent = 'Preparing your review…';
                         task(async () => {
                             try {
-                                const reviewed = await request(`${base}review/`, 'POST', { action, request_id: requestId, reason: reason?.value || '' });
+                                const reviewed = await decisions.guard(() => request(`${base}review/`, 'POST', { action, request_id: requestId, reason: reason?.value || '' }));
                                 if (!alive(ticket) || !form.isConnected) return;
                                 preview.replaceChildren(node('h3', { class: 'h6' }, 'Review before confirming'),
                                     node('p', {}, names[reviewed.action]), node('p', { class: 'private-text text-break', style: 'white-space: pre-wrap' }, reviewed.reason));
                                 if (reviewed.request) preview.append(node('p', { class: 'private-text text-break' }, `Applicant request: ${reviewed.request.reason}`));
                                 const revise = button('Revise', () => { preview.replaceChildren(); controls.disabled = false; reason?.focus(); });
-                                const confirm = button('Confirm', async () => {
-                                    if (!alive(ticket) || !form.isConnected || !beforeChange()) return;
-                                    busy = true; confirm.disabled = true; revise.disabled = true; status.textContent = 'Saving confirmation…';
-                                    try {
+                                preview.append(revise);
+                                const confirm = decisions.mount(preview, { label: 'Confirm',
+                                    beforeConfirm: () => decisions.pending || beforeChange(),
+                                    revise: [revise, toggle, ...actions.querySelectorAll('button'), ...pages.querySelectorAll('button')],
+                                    commit: async () => {
+                                        if (!alive(ticket) || !form.isConnected) return null;
                                         const result = await request(`${base}commit/`, 'POST', { review_token: reviewed.review_token });
+                                        if (!alive(ticket) || !form.isConnected) return null;
+                                        return { result, current: await request(base) };
+                                    }, saved: async saved => {
                                         if (!alive(ticket) || !form.isConnected) return;
-                                        dirty = false; notify(outcomes[result.status] || 'Application request updated.');
-                                        await load(); busy = false; await onOutcome(result);
-                                    } catch (error) {
-                                        if (alive(ticket)) status.textContent = 'Confirmation could not be completed. Retry this confirmation or revise your review.';
-                                        throw error;
-                                    } finally { if (alive(ticket)) { busy = false; confirm.disabled = false; revise.disabled = false; } }
-                                }, action === 'direct' || action === 'approve' ? 'btn-danger' : 'btn-primary');
-                                preview.append(node('div', { class: 'd-flex flex-wrap gap-2 mt-3' }, confirm, revise));
+                                        dirty = false; page = null; render(saved.current); toggle.disabled = false; status.textContent = '';
+                                        notify(outcomes[saved.result.status] || 'Application request updated.');
+                                        body.querySelector('h2')?.focus();
+                                        try { await onOutcome(saved.result); } catch { notify(decisions.labels.saved_refresh); }
+                                    },
+                                });
+                                if (action === 'direct' || action === 'approve') { confirm.classList.remove('btn-primary'); confirm.classList.add('btn-danger'); }
                                 status.textContent = 'Review ready. Confirm to save.'; confirm.focus();
                             } catch (error) {
                                 if (alive(ticket)) { controls.disabled = false; status.textContent = 'Review could not be completed. Check the details and try again.'; }

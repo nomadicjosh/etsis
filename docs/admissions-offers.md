@@ -14,6 +14,14 @@ A deadline includes the entire selected date in the institution’s timezone. A 
 
 Staff with offer authority can record an acceptance or decline received outside the portal. They must supply a documented response and reason. History distinguishes this staff-recorded action from an applicant’s own portal response. An applicant cannot replace a letter, change institutional policy or perform a staff action through an owner endpoint.
 
+## Recover an interrupted offer confirmation
+
+Issuing, replacing, cancelling and accepting/declining an offer retain the original reviewed proof through confirmation and current-offer refresh. If either response is unavailable, **Retry original request** recovers that exact action. The reviewed fields remain locked; **Revise**, the panel toggle and competing offer actions stay unavailable until recovery. Successful recovery loads current offer state rather than applying an earlier response over a later letter or matriculation.
+
+A definite stale, expired or validation refusal disables the earlier confirmation. Choose **Revise**, correct or retain the draft and review again; close/reopen the offer when the available action changed. An access refusal clears the private letter and draft. Reopen after authority is restored. A delayed result cannot restore a closed task or begin a current-offer read there. Proofs, letter drafts and reasons remain in page memory, without browser storage.
+
+The [connected withdrawal/return bundle](student-browser-qualification.md#applicant-withdrawal-return-and-fresh-offer-bundle) verifies actual lost issue/acceptance replies, paused matriculation during applicant withdrawal, a fresh letter after a new admissions decision, revoked offer authority and original receipts preserving a later charged registration. Returning an application to review, admissions acceptance, the applicant's offer acceptance and matriculation remain separately authorized actions. Institution-specific approval, delivery, retention and independent acceptance remain open.
+
 ## Institutional policy
 
 Applicant acceptance is **required by default**. Authorized staff open **Admissions → Policies**, or **Admission offer → Admissions policy** on an application, to change whether new offers require acceptance before matriculation. The setting shares institutional Admissions policy setup with applicant withdrawal, with independent revisions. It is database controlled, revision checked and audited. It applies institution-wide; a letter retains the policy under which it was issued. Changing the default does not change an already issued letter or a completed matriculation.

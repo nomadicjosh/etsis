@@ -4,10 +4,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { Element, node, walk } = require('./support/elements.cjs');
+const recovery = require('./support/admission-recovery.cjs');
 const source = fs.readFileSync('public/assets/js/admission-withdrawals.js', 'utf8');
 const packet = (mode = 'request') => ({ items: [], next: null, policy: { mode, revision: 0 }, application_status: 'submitted', has_pending: false, pending_id: null });
 function fixture(callback = async () => packet(), options = {}) {
     const root = new Element('root'), calls = [], errors = [], tasks = [], window = { confirm: () => false };
+    recovery(window);
     vm.runInNewContext(source, { window }, { timeout: 500 });
     const guard = window.createAdmissionWithdrawals({ node, notify() {},
         request: async (...args) => { calls.push(args); return callback(...args); },
@@ -40,8 +42,9 @@ test('review preserves a private reason and retry uses its original confirmation
     await f.submit(); assert.equal(f.guard.beforeLeave(), false); assert.equal(walk(f.root).some(e => e.tag === 'img'), false);
     await f.click('Revise'); assert.equal(reason.value, '<img src=x> Fictional reason.');
     await f.submit();
-    await f.click('Confirm'); assert.equal(f.errors.length, 1); assert.ok(f.button('Confirm'));
-    await f.click('Confirm'); assert.equal(outcomes, 1); assert.equal(f.guard.beforeLeave(), true);
+    await f.click('Confirm'); assert.equal(f.errors.length, 0); assert.ok(f.button('Retry original request'));
+    assert.equal(f.button('Revise').disabled, true);
+    await f.click('Retry original request'); assert.equal(outcomes, 1); assert.equal(f.guard.beforeLeave(), true);
     assert.equal(f.calls.filter(call => call[0].endsWith('/review/')).length, 2);
     assert.equal(f.calls.filter(call => call[0].endsWith('/commit/')).length, 2);
 });

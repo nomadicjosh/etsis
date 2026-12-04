@@ -14,6 +14,7 @@ for (const withdraw of [true, false]) {
             if (data) writes.push({ path, data });
             let json;
             if (path === '/sis/ui/metrics/') json = { cards: [], intake: [], pipeline: [], queue: [] };
+            else if (path.endsWith('/notices/')) json = { items: [], next: null, unread: 0 };
             else if (path.startsWith('/sis/ui/data/')) json = { next_after: null, items: path.includes('/applications/')
                 ? [{ id: application, given_name: 'Fictional', family_name: 'Applicant', status }] : [] };
             else if (path.endsWith('/review-state/review/')) json = {

@@ -127,6 +127,16 @@ Every mutation uses an expiring review bound to the current actor, route, owner/
 Apply migration `20261117000007_CreateSisAdmissionWithdrawalRequests`. Fictional checks cover both policies and owner/staff boundaries, unchanged person/student facts, cancellation cycles, stale/expired reviews, policy isolation, required-audit rollback, request encryption, existing offer behavior, original retries, and the real private/CSRF HTTP pipeline. Browser regression coverage is prepared separately; it is not run during workstation-safe checks.
 
 
+## Recover a withdrawal or return confirmation
+
+Applicant requests/cancellations, staff approval/closure, direct withdrawal and staff withdrawal/return-to-review confirmations retain the original reviewed proof until the outcome is known. If a confirmation response is lost, choose **Retry original request**. The original confirmation, reason and action stay fixed; **Revise**, **Revise change**, panel toggles, other actions and withdrawal paging remain unavailable while the result is uncertain. A successful save followed by a failed current-record read retains the same exact retry. Drafts and proofs stay in page memory, without browser storage.
+
+A definite validation, stale or expired review refusal disables the earlier confirmation and requires **Revise** or **Revise change**, then a fresh review. The entered reason remains available. If the request or application changed, close/reopen its current panel before choosing a currently available action; the interface does not silently rebase or reuse a refused proof. A denied read or confirmation clears the affected private summary and draft. Reopen after authority is restored. Delayed reviews/confirmations cannot restore a closed drawer or start a private result read there.
+
+Approval records an actual application withdrawal. A separate return restores **Submitted** for a fresh admissions decision and fresh offer where required; earlier acceptance/offer responses do not become current again. Cancellation leaves the existing application status intact but invalidates older unconfirmed reviews through its operational revision. Neither request nor cancellation creates a Student, academic credit or charge. An additional application-view refresh failure reports that confirmation was saved and asks staff to reopen the application; it does not submit another decision.
+
+See the [withdrawal, return and fresh-offer qualification](student-browser-qualification.md#applicant-withdrawal-return-and-fresh-offer-bundle), including actual authority revocation, cancelled-request/stale-matriculation refusal and original accepted retries after later registration. [Admission offers](admissions-offers.md#recover-an-interrupted-offer-confirmation) use the same confirmation recovery boundary. Post-matriculation rescission, broader institutional approval/retention policy, native recovery and independent acceptance remain separate work.
+
 ## Defer an accepted application
 
 Deferment changes the planned intake of an accepted application before matriculation. It keeps the same application under the same person, retains the original submitted intake and answers, and records a reasoned before/after approval. It does not withdraw the applicant from the institution, create another person or student, or assign a cohort early.
