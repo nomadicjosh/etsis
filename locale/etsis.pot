@@ -21314,3 +21314,41 @@ msgstr ""
 #: resources/views/shared/workflow-recovery-labels.php:12
 msgid "Private workflow details have been cleared because access is unavailable."
 msgstr ""
+
+#: resources/views/backend/workspace/hiatus-recovery-labels.php:8
+msgid "Change details"
+msgstr ""
+
+#: resources/views/backend/workspace/hiatus-recovery-labels.php:9
+msgid "Change return details"
+msgstr ""
+
+#: resources/views/backend/workspace/hiatus-recovery-labels.php:10
+msgid "Confirm hiatus plan"
+msgstr ""
+
+#: resources/views/backend/workspace/hiatus-recovery-labels.php:11
+msgid "Confirm return decision"
+msgstr ""
+
+#: resources/views/backend/workspace/hiatus-recovery-labels.php:12
+msgid "Check saved case"
+msgstr ""
+
+#: resources/views/backend/workspace/hiatus-recovery-labels.php:13
+msgid "Check saved return"
+msgstr ""
+
+#: resources/views/backend/workspace/hiatus-recovery-labels.php:14
+msgid "View recorded return"
+msgstr ""
+
+#: resources/views/backend/workspace/hiatus-recovery-labels.php:15
+msgid ""
+"No saved case exists yet. Keep this review to retry or refresh its details."
+msgstr ""
+
+#: resources/views/backend/workspace/hiatus-recovery-labels.php:16
+msgid ""
+"No saved return exists yet. Keep this review to retry or refresh its details."
+msgstr ""

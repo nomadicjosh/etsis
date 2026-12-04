@@ -138,7 +138,9 @@ test('changing the hiatus type preserves the draft and uses type-specific propos
 test('a saved case can be recovered after an interrupted confirmation without repeating changes', async ({ page }) => {
     const f = await fixture(page, true); await details(page, f);
     await page.getByRole('button', { name: 'Confirm hiatus plan', exact: true }).click();
-    await expect(page.locator('#drawer-error')).toContainText('Fictional interrupted response');
+    await expect(page.locator('#drawer-body')).toContainText('The original reviewed decision is locked.');
+    await expect(page.getByLabel('Make student record inactive now')).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Change details', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Check saved case', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Recorded hiatus effects', exact: true })).toContainText('Retained · grade W · course charge kept');
     expect(f.sent.filter(item => item.path.endsWith('/hiatus-workflow/commit/'))).toHaveLength(1);
@@ -184,4 +186,140 @@ test('registrar requests a finance hand-off and sees progress without account da
     expect(f.sent.find(item => item.path.endsWith('/finance-review/')).data).toEqual({});
     expect(f.sent.some(item => item.path.startsWith('/sis/finance-reviews/'))).toBe(false);
     await accessible(page);
+});
+
+test('an uncertain hiatus retries the exact selected actions and preserves ineligible controls', async ({ page }) => {
+    const f = await fixture(page, true); await details(page, f);
+    await page.getByRole('button', { name: 'Confirm hiatus plan', exact: true }).click();
+    await expect(page.getByLabel('Apply to MATH.101.A', { exact: true })).toBeDisabled();
+    await expect(page.getByLabel('Apply to ENG.101.A', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Change details', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry original academic decision', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('1 course changes recorded. Student record: Inactive.');
+    const commands = f.sent.filter(c => c.path.endsWith('/hiatus-workflow/commit/'));
+    expect(commands).toHaveLength(2);
+    expect(commands[1].data).toEqual(commands[0].data);
+    expect(f.errors).toEqual([]);
+});
+
+test('a missing saved case leaves the private review available without starting a replacement', async ({ page }) => {
+    const f = await fixture(page); await details(page, f);
+    await page.getByRole('button', { name: 'Check saved case', exact: true }).click();
+    await expect(page.locator('#drawer-error')).toContainText('No saved case exists yet.');
+    await expect(page.getByRole('button', { name: 'Confirm hiatus plan', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Make student record inactive now')).toBeChecked();
+    await expect(page.locator('#drawer-body')).toContainText('Fictional sensitive comment');
+    await page.getByRole('button', { name: 'Confirm hiatus plan', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('1 course changes recorded.');
+    expect(f.errors).toEqual([]);
+});
+
+test('a definite return conflict retains its details for a fresh review and access denial clears them', async ({ page }) => {
+    const f = await fixture(page); await details(page, f);
+    await page.getByRole('button', { name: 'Confirm hiatus plan', exact: true }).click();
+    await page.getByRole('button', { name: 'Review saved hiatus', exact: true }).click();
+    await page.getByRole('button', { name: 'Review return / readmission', exact: true }).click();
+    await page.getByLabel('Return effective date').fill('2026-11-07');
+    await page.getByLabel('Reason for return decision').fill('Fictional retained private return.');
+    await page.getByRole('button', { name: 'Review return plan', exact: true }).click();
+    await page.getByLabel('Reactivate student record now').check();
+    await page.route('**/return/commit/', route => route.fulfill({ status: 409, json: { error: 'Fictional changed context.' } }));
+    await page.getByRole('button', { name: 'Confirm return decision', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm return decision', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Change return details', exact: true }).click();
+    await expect(page.getByLabel('Reason for return decision')).toHaveValue('Fictional retained private return.');
+    await page.getByRole('button', { name: 'Review return plan', exact: true }).click();
+    await expect(page.getByLabel('Reactivate student record now')).toBeChecked();
+    await page.route('**/return/commit/', route => route.fulfill({ status: 403, json: { error: 'Fictional upstream private details.' } }));
+    await page.getByRole('button', { name: 'Confirm return decision', exact: true }).click();
+    await expect(page.locator('#drawer-body')).not.toContainText('Fictional retained private return.');
+    await expect(page.locator('#drawer-body')).not.toContainText('Fictional upstream private details.');
+    await expect(page.getByRole('button', { name: 'Check saved return', exact: true })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('a changed pending hiatus review retains the current type and requires another review', async ({ page }) => {
+    const f = await fixture(page);
+    let release, arrived;
+    const hold = new Promise(resolve => { release = resolve; });
+    const pending = new Promise(resolve => { arrived = resolve; });
+    await page.route('**/hiatus-workflow/review/', async route => { arrived(); await hold; await route.fallback(); });
+    await page.goto('/admin/registration-fixture/');
+    await page.locator('.workspace-nav-link[data-workspace="registration"]').click();
+    await page.getByRole('button', { name: 'Student hiatus history', exact: true }).click();
+    await page.locator('#drawer-body').getByRole('combobox', { name: /^Student/ }).selectOption(f.student);
+    await page.getByRole('button', { name: 'Open hiatus history', exact: true }).click();
+    await page.getByRole('button', { name: 'Record a hiatus', exact: true }).click();
+    await page.getByLabel('Hiatus type', { exact: false }).selectOption('W — Withdrawal');
+    await page.getByLabel('Effective start date').fill('2026-11-01');
+    await page.getByLabel('Private staff comment').fill('Fictional current private draft.');
+    await page.getByRole('button', { name: 'Review hiatus plan', exact: true }).click();
+    await pending;
+    await page.getByLabel('Hiatus type', { exact: false }).selectOption('SA — Study abroad');
+    release();
+    await expect(page.getByRole('button', { name: 'Review hiatus plan', exact: true })).toBeEnabled();
+    await expect(page.getByLabel('Hiatus type', { exact: false })).toHaveValue('SA — Study abroad');
+    await expect(page.getByRole('button', { name: 'Confirm hiatus plan', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Review hiatus plan', exact: true }).click();
+    await expect(page.getByLabel('Make student record inactive now')).not.toBeChecked();
+    expect(f.errors).toEqual([]);
+});
+
+test('an uncertain readmission freezes explicit reactivation and supports keyboard recovery at 320 pixels', async ({ page }) => {
+    const f = await fixture(page); await details(page, f);
+    await page.getByRole('button', { name: 'Confirm hiatus plan', exact: true }).click();
+    await page.getByRole('button', { name: 'Review saved hiatus', exact: true }).click();
+    await page.getByRole('button', { name: 'Review return / readmission', exact: true }).click();
+    await page.getByLabel('Return effective date').fill('2026-11-07');
+    await page.getByLabel('Reason for return decision').fill('Fictional original private return.');
+    await page.getByRole('button', { name: 'Review return plan', exact: true }).click();
+    await page.getByLabel('Reactivate student record now').check();
+    const commands = [];
+    await page.route('**/return/commit/', async route => {
+        commands.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
+        if (commands.length === 1) return route.fulfill({ status: 503, json: { error: 'Fictional upstream private details.' } });
+        expect(commands[1]).toEqual(commands[0]);
+        return route.fallback();
+    });
+    await page.getByRole('button', { name: 'Confirm return decision', exact: true }).click();
+    await expect(page.getByLabel('Reactivate student record now')).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Change return details', exact: true })).toBeDisabled();
+    await expect(page.locator('#drawer-body')).not.toContainText('Fictional upstream private details.');
+    await page.setViewportSize({ width: 320, height: 900 }); await accessible(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: '/tmp/etsis-readmission-recovery-phone.png', fullPage: true });
+    const retry = page.getByRole('button', { name: 'Retry original academic decision', exact: true });
+    await retry.focus(); await expect(retry).toBeFocused(); await retry.press('Space');
+    await expect(page.locator('#drawer-body')).toContainText('Student record: Active.');
+    expect(commands).toHaveLength(2); expect(f.errors).toEqual([]);
+});
+
+test('a delayed hiatus confirmation cannot reopen a closed drawer', async ({ page }) => {
+    const f = await fixture(page); await details(page, f);
+    let release, arrived;
+    const hold = new Promise(resolve => { release = resolve; });
+    const pending = new Promise(resolve => { arrived = resolve; });
+    await page.route('**/hiatus-workflow/commit/', async route => { arrived(); await hold; await route.fallback(); });
+    await page.getByRole('button', { name: 'Confirm hiatus plan', exact: true }).click();
+    await pending;
+    await page.getByRole('button', { name: 'Close record', exact: true }).click();
+    await expect(page.locator('#record-drawer')).toBeHidden();
+    const accepted = page.waitForResponse(r => r.url().endsWith('/hiatus-workflow/commit/'));
+    release(); await accepted;
+    await expect(page.locator('#record-drawer')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Review saved hiatus', exact: true })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('access loss during the saved case hand-off read clears the whole private hiatus context', async ({ page }) => {
+    const f = await fixture(page); await details(page, f);
+    await page.getByRole('button', { name: 'Confirm hiatus plan', exact: true }).click();
+    await page.route('**/finance-review/', route => route.fulfill({ status: 403,
+        json: { error: 'Fictional upstream private details.' } }));
+    await page.getByRole('button', { name: 'Review saved hiatus', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Private academic decision details have been cleared');
+    await expect(page.locator('#drawer-body')).not.toContainText('Fictional sensitive comment');
+    await expect(page.locator('#drawer-body')).not.toContainText('Fictional upstream private details.');
+    await expect(page.getByRole('button', { name: 'Review return / readmission', exact: true })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
 });

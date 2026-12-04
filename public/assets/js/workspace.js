@@ -406,7 +406,7 @@
         refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const financeReviewStudio = window.createWorkspaceFinanceReviews({ node, request, task, table, badge, money, recordSummary, actionMenu,
         buildForm, formData, openDrawer, account: (id, back, label) => operations.openAccount(id, back, label) });
-    const hiatusStudio = window.createWorkspaceHiatus({ refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money, node, request, task, table, badge, buildForm, formData, openDrawer, financeReviews: () => financeReviewStudio, flow: operations.flow, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
+    const hiatusStudio = window.createWorkspaceHiatus({ academicWorkLabels: config.academic_work_labels, recoveryLabels: config.hiatus_recovery_labels, invalidate: invalidateStudentPrivacy, refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money, node, request, task, table, badge, buildForm, formData, openDrawer, financeReviews: () => financeReviewStudio, flow: operations.flow, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const transferAwardStudio = window.createWorkspaceTransferAwards({ recoveryLabels: config.transfer_recovery_labels,
         privacyLabels: config.directory_privacy_labels,
         studentPrivacy: { bind: setStudentPrivacy, active: studentPrivacyActive, invalidate: invalidateStudentPrivacy },

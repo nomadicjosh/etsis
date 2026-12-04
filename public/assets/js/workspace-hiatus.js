@@ -2,6 +2,16 @@
 window.createWorkspaceHiatus = function (ui) {
     "use strict";
     const { node, request, task, table, badge, buildForm, formData, flow, openDrawer } = ui;
+    const active = window.privateWorkflowActive;
+    const decisions = window.createAcademicDecisionControls({ node, task, active,
+        labels: ui.academicWorkLabels, onDenied: ui.invalidate });
+    const labels = ui.recoveryLabels;
+    async function savedRead(body, read, missing) {
+        return decisions.guard(body, async () => {
+            try { return await read(); }
+            catch (error) { if (error.status === 404) throw new Error(missing); throw error; }
+        });
+    }
     const creditNotice = summary => summary && node('p', { class: 'alert alert-info mt-2' }, summary.minor > 0
         ? (ui.creditLabels?.review || 'Scheduled account credit: {amount}. This reduces registration charges; it does not issue a cash refund.')
             .replace('{amount}', ui.money(summary.minor, summary.currency))
@@ -39,7 +49,7 @@ window.createWorkspaceHiatus = function (ui) {
     async function choose() {
         const body = openDrawer("Student hiatus history", "REGISTRAR RECORDS");
         const form = await buildForm([["student_id", "Student", "lookup", "registrationstudents"]]);
-        if (!body.isConnected) return;
+        if (!active(body)) return;
         const submit = node(
             "button",
             { type: "submit", class: "btn btn-primary" },
@@ -102,8 +112,9 @@ window.createWorkspaceHiatus = function (ui) {
             loading = true;
             controls();
             try {
-                const result = await fetchPage(cursor);
-                if (!container.isConnected) return;
+                const root = container.closest('.record-task-content') || container;
+                const result = await decisions.guard(root, () => fetchPage(cursor));
+                if (!active(container)) return;
                 after = cursor;
                 stack = history;
                 show(result);
@@ -119,8 +130,8 @@ window.createWorkspaceHiatus = function (ui) {
         pendingView.append(
             node("p", { role: "status", class: "form-text" }, "Loading record details…"),
         );
-        const result = await request(`/sis/students/${student}/hiatuses/`, "POST", {});
-        if (!pendingView.isConnected) return;
+        const result = await decisions.guard(pendingView, () => request(`/sis/students/${student}/hiatuses/`, "POST", {}));
+        if (!active(pendingView)) return;
         const body = openDrawer("Student hiatus history", "REGISTRAR RECORDS");
         body.append(
             node(
@@ -181,7 +192,7 @@ window.createWorkspaceHiatus = function (ui) {
             },
             { layout: "student_hiatus" },
         );
-        if (!body.isConnected) return;
+        if (!active(body)) return;
         const dates = () => {
             form.elements.ends_on.min = form.elements.starts_on.value;
         };
@@ -203,12 +214,18 @@ window.createWorkspaceHiatus = function (ui) {
                     delete data.section_ids;
                     delete data.deactivate;
                 }
-                const reviewed = await request(
-                    `/sis/students/${student}/hiatus-workflow/review/`,
-                    "POST",
-                    data,
-                );
-                if (!body.isConnected || !form.isConnected) return;
+                const submitted = JSON.stringify(formData(form, fields));
+                const reviewed = await decisions.guard(body, () => request(
+                    `/sis/students/${student}/hiatus-workflow/review/`, "POST", data,
+                ));
+                if (!active(body) || !active(form)) return;
+                if (submitted !== JSON.stringify(formData(form, fields))) {
+                    const latest = formData(form, fields);
+                    latest.code = latest.code.split(" — ")[0];
+                    const retained = { ...data, ...latest };
+                    if (latest.code !== data.code) { delete retained.section_ids; delete retained.deactivate; }
+                    await create(student, retained); return;
+                }
                 await plan(student, data, reviewed);
             }, submit);
         });
@@ -244,17 +261,17 @@ window.createWorkspaceHiatus = function (ui) {
             summary.textContent = `${selected.size} course changes selected. Student activity after confirmation: ${activity.checked || !reviewed.student.active ? "Inactive" : "Active"}.`;
         }
         activity.addEventListener("change", announce);
+        const change = button(
+            labels.change_details,
+            () => create(student, {
+                ...draft,
+                section_ids: [...selected],
+                deactivate: activity.checked,
+            }),
+            "btn-link",
+        );
         body.append(
-            button(
-                "Change details",
-                () =>
-                    create(student, {
-                        ...draft,
-                        section_ids: [...selected],
-                        deactivate: activity.checked,
-                    }),
-                "btn-link",
-            ),
+            change,
             node(
                 "p",
                 { class: "form-text" },
@@ -356,45 +373,23 @@ window.createWorkspaceHiatus = function (ui) {
             ),
         );
         announce();
-        body.append(
-            node(
-                "div",
-                { class: "inline-actions" },
-                button(
-                    "Confirm hiatus plan",
-                    async () => {
-                        const result = await request(
-                            `/sis/students/${student}/hiatus-workflow/commit/`,
-                            "POST",
-                            {
-                                ...draft,
-                                operation_id: reviewed.operation_id,
-                                revision: reviewed.revision,
-                                review_token: reviewed.review_token,
-                                section_ids: [...selected],
-                                deactivate: activity.checked,
-                            },
-                        );
-                        if (!body.isConnected) return;
-                        completed(student, result);
-                        await ui.refreshDirectory();
-                    },
-                    "btn-primary",
-                ),
-                button("Check saved case", async () => {
-                    try {
-                        await record(student, reviewed.operation_id);
-                    } catch (error) {
-                        if (error.status === 404)
-                            throw new Error(
-                                "No saved case exists yet. Keep this review to retry or refresh its details.",
-                            );
-                        throw error;
-                    }
-                }),
-            ),
-        );
+        let original = null;
+        decisions.mount(body, {
+            label: labels.confirm_hiatus,
+            revise: [change, ...body.querySelectorAll('input:not(:disabled)')],
+            commit: () => {
+                original ??= { ...draft, operation_id: reviewed.operation_id, revision: reviewed.revision,
+                    review_token: reviewed.review_token, section_ids: [...selected], deactivate: activity.checked };
+                return request(`/sis/students/${student}/hiatus-workflow/commit/`, "POST", original);
+            },
+            saved: async result => { completed(student, result); await ui.refreshDirectory(); },
+        });
+        body.append(button(labels.check_case, async () => {
+            await savedRead(body, () => request(`/sis/students/${student}/hiatuses/${reviewed.operation_id}/`), labels.case_missing);
+            if (active(body)) await record(student, reviewed.operation_id);
+        }));
     }
+
     function completed(student, result) {
         const body = openDrawer("Hiatus plan completed", "STUDENT RECORDS UPDATED");
         body.append(
@@ -419,7 +414,7 @@ window.createWorkspaceHiatus = function (ui) {
             ["note", "Reason for return decision", "textarea"],
         ];
         const form = await buildForm(fields, draft, { layout: "student_hiatus_return" });
-        if (!body.isConnected) return;
+        if (!active(body)) return;
         const submit = node(
             "button",
             { type: "submit", class: "btn btn-primary" },
@@ -431,12 +426,14 @@ window.createWorkspaceHiatus = function (ui) {
             task(async () => {
                 if (!form.reportValidity()) return;
                 const data = { ...draft, ...formData(form, fields) };
-                const review = await request(
-                    `/sis/students/${student}/hiatuses/${value.id}/return/review/`,
-                    "POST",
-                    data,
-                );
-                if (!body.isConnected || !form.isConnected) return;
+                const submitted = JSON.stringify(formData(form, fields));
+                const review = await decisions.guard(body, () => request(
+                    `/sis/students/${student}/hiatuses/${value.id}/return/review/`, "POST", data,
+                ));
+                if (!active(body) || !active(form)) return;
+                if (submitted !== JSON.stringify(formData(form, fields))) {
+                    await returnDetails(student, value, { ...data, ...formData(form, fields) }); return;
+                }
                 returnPlan(student, value, data, review);
             }, submit);
         });
@@ -458,16 +455,16 @@ window.createWorkspaceHiatus = function (ui) {
             checked: !review.student.active && (draft.reactivate ?? false),
             disabled: review.student.active,
         });
+        const change = button(
+            labels.change_return,
+            () => returnDetails(student, value, {
+                ...draft,
+                reactivate: activity.checked,
+            }),
+            "btn-link",
+        );
         body.append(
-            button(
-                "Change return details",
-                () =>
-                    returnDetails(student, value, {
-                        ...draft,
-                        reactivate: activity.checked,
-                    }),
-                "btn-link",
-            ),
+            change,
             node(
                 "p",
                 {},
@@ -515,40 +512,25 @@ window.createWorkspaceHiatus = function (ui) {
                 { class: "form-text" },
                 "This review is valid for 20 minutes. If the response is interrupted, keep it to retry or check the saved return. Changing return details keeps your entries.",
             ),
-            node(
-                "div",
-                { class: "inline-actions" },
-                button(
-                    "Confirm return decision",
-                    async () => {
-                        const saved = await request(
-                            `/sis/students/${student}/hiatuses/${value.id}/return/commit/`,
-                            "POST",
-                            {
-                                ...draft,
-                                operation_id: review.operation_id,
-                                revision: review.revision,
-                                review_token: review.review_token,
-                                reactivate: activity.checked,
-                            },
-                        );
-                        if (!body.isConnected) return;
-
-                        returnCompleted(student, value.id, saved);
-                        await ui.refreshDirectory();
-                    },
-                    "btn-primary",
-                ),
-                button("Check saved return", async () => {
-                    const saved = await request(
-                        `/sis/students/${student}/hiatuses/${value.id}/returns/${review.operation_id}/`,
-                    );
-                    if (!body.isConnected) return;
-                    returnCompleted(student, value.id, saved);
-                }),
-            ),
         );
+        let original = null;
+        decisions.mount(body, {
+            label: labels.confirm_return,
+            revise: [change, ...body.querySelectorAll('input:not(:disabled)')],
+            commit: () => {
+                original ??= { ...draft, operation_id: review.operation_id, revision: review.revision,
+                    review_token: review.review_token, reactivate: activity.checked };
+                return request(`/sis/students/${student}/hiatuses/${value.id}/return/commit/`, "POST", original);
+            },
+            saved: async saved => { returnCompleted(student, value.id, saved); await ui.refreshDirectory(); },
+        });
+        body.append(button(labels.check_return, async () => {
+            const saved = await savedRead(body,
+                () => request(`/sis/students/${student}/hiatuses/${value.id}/returns/${review.operation_id}/`), labels.return_missing);
+            if (active(body)) returnCompleted(student, value.id, saved);
+        }));
     }
+
     function returnCompleted(student, hiatus, saved) {
         const body = openDrawer("Return decision recorded", "REGISTRAR RECORDS UPDATED");
         const result = saved.result;
@@ -572,8 +554,8 @@ window.createWorkspaceHiatus = function (ui) {
         pendingView.append(
             node("p", { role: "status", class: "form-text" }, "Loading record details…"),
         );
-        const value = await request(`/sis/students/${student}/hiatuses/${id}/`);
-        if (!pendingView.isConnected) return;
+        const value = await decisions.guard(pendingView, () => request(`/sis/students/${student}/hiatuses/${id}/`));
+        if (!active(pendingView)) return;
         const body = openDrawer(value.label, "STUDENT HIATUS");
         body.append(
             button("Back to hiatus history", () => page(student), "btn-link"),
@@ -639,15 +621,11 @@ window.createWorkspaceHiatus = function (ui) {
             );
         if (value.return_operation_id)
             body.append(
-                button("View recorded return", async () =>
-                    returnCompleted(
-                        student,
-                        id,
-                        await request(
-                            `/sis/students/${student}/hiatuses/${id}/returns/${value.return_operation_id}/`,
-                        ),
-                    ),
-                ),
+                button(labels.view_return, async () => {
+                    const saved = await decisions.guard(body, () => request(
+                        `/sis/students/${student}/hiatuses/${id}/returns/${value.return_operation_id}/`));
+                    if (active(body)) returnCompleted(student, id, saved);
+                }),
             );
         if (!value.voided && !value.return_operation_id)
             body.append(
@@ -664,7 +642,7 @@ window.createWorkspaceHiatus = function (ui) {
                     { class: "inline-actions" },
                     button("Set or correct end date", async () => {
                         const operation = await request("/sis/ui/operation-id/");
-                        if (!body.isConnected) return;
+                        if (!active(body)) return;
                         const form = await flow(
                             "Save hiatus end date",
                             [
@@ -687,7 +665,7 @@ window.createWorkspaceHiatus = function (ui) {
                         "Void this record",
                         async () => {
                             const operation = await request("/sis/ui/operation-id/");
-                            if (!body.isConnected) return;
+                            if (!active(body)) return;
                             await flow(
                                 "Confirm hiatus void",
                                 [["note", "Reason for voiding", "textarea"]],
@@ -711,7 +689,8 @@ window.createWorkspaceHiatus = function (ui) {
             "aria-label": "Finance hand-off",
         });
         body.append(financePanel);
-        await ui.financeReviews().handoff(student, value, financePanel);
+        await decisions.guard(body, () => ui.financeReviews().handoff(student, value, financePanel));
+        if (!active(body)) return;
         const panel = node(
             "section",
             {
@@ -721,12 +700,11 @@ window.createWorkspaceHiatus = function (ui) {
             node("h3", {}, "Amendment history"),
         );
         body.append(panel);
-        const history = await request(
-            `/sis/students/${student}/hiatuses/${id}/history/`,
-            "POST",
-            {},
-        );
-        if (!panel.isConnected) return;
+        if (!active(body)) return;
+        const history = await decisions.guard(body, () => request(
+            `/sis/students/${student}/hiatuses/${id}/history/`, "POST", {},
+        ));
+        if (!active(panel)) return;
         await pages(
             panel,
             history,
