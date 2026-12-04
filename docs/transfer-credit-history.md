@@ -58,6 +58,10 @@ Both new completion and original recovery verify the accepted current award and 
 
 `POST /sis/transfer-awards/` requires `operation_id` with its existing fields. The private course-publication preparation response supplies a fresh reference. The browser retains it only in the open form; an uncertain result sends the exact original payload. Framework CSRF, private/no-store responses, debug suppression and current authorization remain required. The reference grants no access and does not establish browser-click ordering.
 
+### Connected registrar and student qualification
+
+The [connected external-transfer journey](student-browser-qualification.md#external-transfer-through-owner-progress-and-copies) now follows the actual catalog, published-course selection, deliberate secondary receiving pursuit and interrupted original confirmation into the owner's degree progress and pursuit-scoped printable copy. A later reasoned grade correction retains the same credit identity, and an initial-award retry preserves the corrected grade. Independent SQL duties, owner/other-account denial, private reasons, retained GPA/residency treatment, unchanged finances and 320-pixel automated accessibility are checked. The fixture records every award/correction through application commands; no configured institutional data or schema is changed. This does not close native-engine/recovery, broader institutional policy or independent release acceptance.
+
 `TransferAwardRequest` is the current command model. Its operation derives the actual new award and credit ULIDs; its actor-bound fingerprint is validated protected metadata on the genuine establishment event. Opening decision/context use the operation identity. Existing event rows and earlier contracts are preserved without backfill, compatibility overloads or a parallel receipt/history table. Broader institutional policy, native concurrency/recovery and independent release acceptance remain open.
 
 ## Check a selected award's integrity

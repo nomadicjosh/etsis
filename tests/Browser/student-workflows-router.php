@@ -80,6 +80,7 @@ try {
         if (
             ($_GET['academic'] ?? '') === '1' || ($_GET['graduation'] ?? '') === '1'
             || ($_GET['progress_registration'] ?? '') === '1'
+            || ($_GET['transfer'] ?? '') === '1'
         ) {
             require_once $root . '/tests/Support/ReusableGroupFixture.php';
             require_once $root . '/tests/Support/ProgramPublicationFixture.php';
@@ -148,9 +149,14 @@ try {
             require_once $root . '/tests/Support/StudentGraduationJourneySetup.php';
             $academic = Tests\Support\StudentGraduationJourneySetup::create($sis, $student->id, $academic);
         }
-        if (($_GET['progress_registration'] ?? '') === '1') {
+        if (($_GET['progress_registration'] ?? '') === '1' || ($_GET['transfer'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentProgressRegistrationJourneySetup.php';
             $academic = Tests\Support\StudentProgressRegistrationJourneySetup::create($sis, $student->id, $academic);
+        }
+        if (($_GET['transfer'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            require_once $root . '/tests/Support/StudentTransferJourneySetup.php';
+            $academic = Tests\Support\StudentTransferJourneySetup::create($sis, $academic);
         }
         $section = isset($academic['section'])
         ? $sis->registration->section(new EntityId($academic['section'])) : $sis->section(fee: 10000);
@@ -178,6 +184,7 @@ try {
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
                 'planning_section',
+                'equivalency', 'institution', 'course_version',
             ])),
             JSON_THROW_ON_ERROR
         );
