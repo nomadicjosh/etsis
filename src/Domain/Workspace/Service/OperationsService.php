@@ -120,7 +120,8 @@ final readonly class OperationsService
 
     public function operationId(): EntityId
     {
-        $this->access->requirePermission("sis:finance:post");
+        // A retry reference grants no action authority; each receiving command checks its own duties.
+        $this->access->requirePermission("admin:dashboard");
 
         return EntityId::generate();
     }

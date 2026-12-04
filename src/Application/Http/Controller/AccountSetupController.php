@@ -12,6 +12,8 @@ use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class AccountSetupController
 {
     public function __construct(private CampusRenderer $renderer, private AccountSetupService $setups)
@@ -48,8 +50,8 @@ final readonly class AccountSetupController
         } catch (ValidationException $e) {
             $error = $e->errors[0]['message'];
         } catch (\DomainException) {
-            $error = 'This link is unavailable or the passwords do not match. '
-            . 'Contact the institution for a new setup link.';
+            $error = trans('This link is unavailable or the passwords do not match. '
+                . 'Contact the institution for a new setup link.');
         }
         return $this->page($error === null, $error);
     }
@@ -57,7 +59,7 @@ final readonly class AccountSetupController
     {
         return $this->renderer->render(
             'account-setup',
-            'Set your campus password',
+            trans('Set your campus password'),
             ['completed' => $completed, 'error' => $error]
         )
             ->withHeader('Referrer-Policy', 'no-referrer')

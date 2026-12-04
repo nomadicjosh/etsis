@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__) . '/Support/SisFixture.php';
+namespace Tests\Integration;
 
 use Defuse\Crypto\Key;
+use DomainException;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Catalog\Course;
 use Domain\Catalog\Service\CatalogEditor;
@@ -24,9 +25,15 @@ use Infrastructure\Persistence\Repository\SqlOperationsRepository;
 use Infrastructure\Persistence\Repository\SqlWorkspaceRepository;
 use PHPUnit\Framework\TestCase;
 use Qubus\Config\ConfigContainer;
+use SisFixture;
 
 final class WorkspaceOperationsTest extends TestCase
 {
+    public static function setUpBeforeClass(): void
+    {
+        require_once dirname(__DIR__) . '/Support/SisFixture.php';
+    }
+
     private function campaigns(SisFixture $f, ?MailTransport $transport = null): CampaignService
     {
         if ($f->sql->rows('sis_persons', ['owner_user_id' => $f->access->actor->value], 1) === []) {
@@ -49,8 +56,11 @@ final class WorkspaceOperationsTest extends TestCase
         );
     }
 
-    private function operations(SisFixture $f, ?CampaignService $campaigns = null, array $permissions = []): OperationsService
-    {
+    private function operations(
+        SisFixture $f,
+        ?CampaignService $campaigns = null,
+        array $permissions = []
+    ): OperationsService {
         $access = $this->createStub(AccessRepository::class);
         $access->method('allows')->willReturnCallback(static fn (string $user, string $permission): bool =>
             in_array($permission, $permissions, true));
@@ -136,7 +146,10 @@ final class WorkspaceOperationsTest extends TestCase
         $mine = $f->section(10, 0, $f->access->actor);
         $f->section(10, 0, $f->user());
         $repo = new SqlWorkspaceRepository($f->sql, $f->gradeCatalog(), $f->clock);
-        self::assertSame([$mine->id->value], array_column($repo->records('teaching', $f->access->actor, '', null)['items'], 'id'));
+        self::assertSame(
+            [$mine->id->value],
+            array_column($repo->records('teaching', $f->access->actor, '', null)['items'], 'id')
+        );
         foreach (['grades', 'billing', 'ledger', 'institutions', 'external', 'equivalencies', 'faculty'] as $dataset) {
             self::assertArrayHasKey($dataset, WorkspaceService::DATASETS);
             self::assertArrayHasKey('items', $repo->records($dataset, null, '', null));
@@ -208,12 +221,14 @@ final class WorkspaceOperationsTest extends TestCase
         $service->page('deliveries', $campaign->id);
     }
 
-    public function testOperationIdsRequireFinancePermission(): void
+    public function testOperationIdsRequireWorkspaceAccessWithoutAnUnrelatedFinanceDuty(): void
     {
         $f = new SisFixture();
         $service = $this->operations($f);
-        self::assertNotSame($service->operationId()->value, $service->operationId()->value);
         $f->access->staff = false;
+        $f->access->grants = ['admin:dashboard'];
+        self::assertNotSame($service->operationId()->value, $service->operationId()->value);
+        $f->access->grants = ['sis:finance:post'];
         $this->expectException(AccessDeniedException::class);
         $service->operationId();
     }
@@ -228,7 +243,12 @@ final class WorkspaceOperationsTest extends TestCase
             $reports->add($report);
         }
         $reports->share($shared->id, $f->access->actor);
-        $page = new SqlWorkspaceRepository($f->sql, $f->gradeCatalog(), $f->clock)->records('sharedreports', $f->access->actor, '', null);
+        $page = new SqlWorkspaceRepository($f->sql, $f->gradeCatalog(), $f->clock)->records(
+            'sharedreports',
+            $f->access->actor,
+            '',
+            null
+        );
         self::assertEqualsCanonicalizing([$mine->id->value, $shared->id->value], array_column($page['items'], 'id'));
     }
 
@@ -270,7 +290,10 @@ final class WorkspaceOperationsTest extends TestCase
         $service->removeRequiredCourse($first->courseId, $second->courseId);
         self::assertCount(1, $f->sql->rows('sis_prerequisites'));
         self::assertSame($third->courseId->value, $f->sql->rows('sis_prerequisites')[0]['course_id']);
-        self::assertContains('course.prerequisite_removed', array_column($f->audit->forSubject($first->courseId), 'action'));
+        self::assertContains(
+            'course.prerequisite_removed',
+            array_column($f->audit->forSubject($first->courseId), 'action')
+        );
         $f->access->staff = false;
         $this->expectException(AccessDeniedException::class);
         $service->removeRequiredCourse($third->courseId, $second->courseId);

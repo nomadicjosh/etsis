@@ -202,6 +202,10 @@ test('person edits, linked account maintenance and bounded access controls', asy
 test('staff review original application answers and revoke report sharing', async ({ page }) => {
     const app = id(20); const person = id(21); const report = id(22); const user = id(23);
     let status = 'submitted'; let shared = true; const sent = [];
+    const submission = { form: { name: 'Original application revision', fields: [
+        { key: 'returning', label: 'Returning student?', type: 'checkbox' },
+        { key: 'statement', label: 'Personal statement', type: 'textarea' },
+    ] }, answers: { returning: false, statement: '<script>fictional</script> A personal statement.' } };
     await page.route('**/sis/**', async route => {
         const path = new URL(route.request().url()).pathname;
         const raw = route.request().postData();
@@ -210,7 +214,10 @@ test('staff review original application answers and revoke report sharing', asyn
         let result = {};
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path.startsWith('/sis/ui/data/')) result = { items: path.includes('/applications/') ? [{ id: app, given_name: 'Jamie', family_name: 'Example', status }] : path.includes('/reports/') ? [{ id: report, name: 'Fictional student report' }] : [], next_after: null };
-        else if (path === `/sis/applications/${app}/review/`) result = { application: { id: { value: app }, status, version: 0 }, person: { id: { value: person }, givenName: 'Jamie', familyName: 'Example', institutionalId: { value: 'S-EXAMPLE' } }, labels: { program_code: 'BSCS', program_title: 'Computing', term_code: '26/FA' }, submission: { form: { name: 'Original application revision', fields: [{ key: 'returning', label: 'Returning student?', type: 'checkbox' }, { key: 'statement', label: 'Personal statement', type: 'textarea' }] }, answers: { returning: false, statement: '<script>fictional</script> A personal statement.' } } };
+        else if (path === `/sis/applications/${app}/review/`) result = { application: { id: { value: app }, status, version: 0 }, person: { id: { value: person }, givenName: 'Jamie', familyName: 'Example', institutionalId: { value: 'S-EXAMPLE' } }, labels: { program_code: 'BSCS', program_title: 'Computing', term_code: '26/FA' }, submission: { form_name: submission.form.name, form_version: 1 } };
+        else if (path === `/sis/applications/${app}/answers/`) result = { ...submission,
+            versions: [], revision_id: null, submitted_term_code: null,
+            application_status: status, can_revise: false, can_request: false };
         else if (path.endsWith('/decision/review/')) result = {status: 'accepted', source: {program_code: 'BSCS', program_title: 'Computing', entry_term_code: '26/FA', submission: {form_name: 'Original application revision', form_version: 1}}, person: {given_name: 'Jamie', family_name: 'Example', institutional_id: 'S-EXAMPLE'}, effective_on: '2026-08-10', review_token: 'fictional-acceptance-token'};
         else if (path.endsWith('/decision/commit/')) { status = 'accepted'; result = { status }; }
         else if (path === `/sis/reports/${report}/`) result = { id: report, name: 'Fictional student report', active: null, can_manage: true, can_run: true };
@@ -231,7 +238,9 @@ test('staff review original application answers and revoke report sharing', asyn
     await page.getByRole('button', { name: 'Review admissions decision', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm acceptance', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Matriculate student', exact: true })).toBeVisible();
-    expect(sent.find(item => item.path.endsWith('/decision/review/'))?.data).toEqual({ decision: 'accept', reason: 'Fictional reviewed acceptance' });
+    expect(sent.find(item => item.path.endsWith('/decision/review/'))?.data).toEqual({
+        decision: 'accept', reason: 'Fictional reviewed acceptance', documents: [],
+    });
     expect(sent.find(item => item.path.endsWith('/decision/commit/'))?.data).toEqual({ review_token: 'fictional-acceptance-token' });
     await page.getByRole('button', { name: 'Close record', exact: true }).click();
     await page.locator('.workspace-nav-link[data-workspace="reports"]').click();

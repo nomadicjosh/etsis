@@ -12,6 +12,7 @@ if (
     return;
 }
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+$root = dirname(__DIR__, 2);
 if ($path === '/fixture/health/') {
     echo 'ready';
     return;
@@ -19,8 +20,26 @@ if ($path === '/fixture/health/') {
 if (is_string($path) && str_starts_with($path, '/assets/')) {
     return false;
 }
+// Match the production theme-asset rewrite on PHP's development server.
+if (is_string($path) && preg_match('~^/themes/([a-zA-Z0-9_-]+)/(?!public/)(.+)$~D', $path, $parts)) {
+    $assetRoot = realpath($root . '/public/themes/' . $parts[1] . '/public');
+    $asset = $assetRoot === false ? false : realpath($assetRoot . '/' . rawurldecode($parts[2]));
+    $extension = $asset === false ? '' : strtolower(pathinfo($asset, PATHINFO_EXTENSION));
+    $types = ['css' => 'text/css', 'js' => 'application/javascript', 'svg' => 'image/svg+xml',
+        'ico' => 'image/x-icon', 'png' => 'image/png', 'jpg' => 'image/jpeg',
+        'woff' => 'font/woff', 'woff2' => 'font/woff2'];
+    if (
+        $asset === false || !is_file($asset) || !str_starts_with($asset, $assetRoot . '/')
+        || !isset($types[$extension])
+    ) {
+        http_response_code(404);
+        return;
+    }
+    header('Content-Type: ' . $types[$extension]);
+    readfile($asset);
+    return;
+}
 
-$root = dirname(__DIR__, 2);
 require $root . '/vendor/autoload.php';
 require_once $root . '/tests/Support/SisFixture.php';
 
@@ -36,6 +55,8 @@ try {
         $directory = $fixtureRoot . '/' . $session;
         mkdir($directory, 0700);
         mkdir($directory . '/config', 0700);
+        mkdir($directory . '/storage/framework/cache', 0700, true);
+        mkdir($directory . '/storage/app', 0700, true);
         foreach (glob($root . '/config/*.php') as $file) {
             copy($file, $directory . '/config/' . basename($file));
         }
@@ -62,9 +83,17 @@ try {
             require_once $root . '/tests/Support/StudentJourneyAcademicSetup.php';
             $academic = Tests\Support\StudentJourneyAcademicSetup::create($sis);
         }
+        $authentication = ($_GET['authentication'] ?? '') === '1';
+        if ($authentication) {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            require_once $root . '/tests/Support/StudentAuthenticationJourneySetup.php';
+            $person = Tests\Support\StudentAuthenticationJourneySetup::create($sis);
+            $owner = $person->ownerUserId;
+        } else {
+            $owner = $sis->user();
+            $person = $sis->admissionsService()->createPerson($owner, 'Fictional', 'Browser Student');
+        }
         $staff = $sis->access->actor;
-        $owner = $sis->user();
-        $person = $sis->admissionsService()->createPerson($owner, 'Fictional', 'Browser Student');
         $student = null;
         if (($_GET['applicant'] ?? '') === '1') {
             $forms = new Domain\Admissions\Service\ApplicationFormService(
@@ -109,6 +138,7 @@ try {
         // Both protected fixtures use the same generated fictional key across HTTP requests.
         $state = [
             'owner' => $owner->value, 'staff' => $staff->value, 'outsider' => $sis->user()->value,
+            'person' => $person->id->value, 'authentication' => $authentication,
             'student' => $student?->id->value, 'section' => $section->id->value,
             'program' => $sis->program->value, 'term' => $sis->term->value,
             'course_code' => $sis->registration->course($section->courseId)->code,
@@ -123,7 +153,7 @@ try {
         echo json_encode(
             array_intersect_key($state, array_flip([
                 'student', 'section', 'course_code', 'program', 'term', 'degree', 'requirements_version',
-                'occupant_student', 'later_student', 'grade_request',
+                'occupant_student', 'later_student', 'grade_request', 'person',
             ])),
             JSON_THROW_ON_ERROR
         );
@@ -177,6 +207,17 @@ try {
     $httpSis->clock->time = new DateTimeImmutable($state['now']);
     $httpSis->term = new EntityId($state['term']);
     $httpSis->access->staff = $staffRequest;
+    if ($path === '/fixture/invitation/' && $_SERVER['REQUEST_METHOD'] === 'GET' && $state['authentication']) {
+        $setup = $httpSis->sql->one('sis_account_setup', ['person_id' => $state['person']]);
+        $notice = json_decode($httpSis->dropCipher->open($setup['encrypted_notice']), true, 4, JSON_THROW_ON_ERROR);
+        if (preg_match('/#([a-f0-9]{64})/', $notice['body'], $match) !== 1) {
+            throw new RuntimeException('The fictional setup invitation is unavailable.');
+        }
+        header('Cache-Control: private, no-store');
+        header('Referrer-Policy: no-referrer');
+        header('Location: /portal/password-setup/#' . $match[1], true, 302);
+        return;
+    }
     if ($path === '/fixture/reinstatement-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:registration:reinstate'], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
@@ -234,36 +275,57 @@ try {
         'issuer_name' => 'Fictional University', 'issuer_address' => 'Fictional campus',
     ]);
     require $root . '/tests/Support/SisHttpFixture.php';
-    $app->router->baseMiddleware = [
-        'sis.privacy', 'sis.json', 'firewall', 'csrf.token', 'csrf.protection', 'bind.request', 'php.debugbar',
-    ];
-    $app->delegate(Gate::class, static fn() => new class ($sis) implements Gate {
-        public function __construct(private SisFixture $sis)
-        {
-        }
-        public function can(string $permissionName, array $ruleParams = []): bool
-        {
-            return new Infrastructure\Persistence\Repository\SqlAccessRepository($this->sis->sql)->allows(
-                $this->sis->access->actor->value,
-                $permissionName
-            );
-        }
-        public function current(): object|bool|null
-        {
-            return (object) ['user_id' => $this->sis->access->actor->value];
-        }
-        public function guest(): bool
-        {
-            return false;
-        }
-        public function isLoggedIn(): bool
-        {
-            return true;
-        }
-    });
-    if ($state['checked_authority'] ?? false) {
+    if ($state['authentication']) {
+        $app->delegate(Domain\Communications\Service\MailTransport::class, static fn() =>
+            new class implements Domain\Communications\Service\MailTransport {
+                public function assertReady(): void
+                {
+                    throw new LogicException('The browser fixture cannot contact mail providers.');
+                }
+                public function send(
+                    EntityId $delivery,
+                    #[\SensitiveParameter] string $recipient,
+                    #[\SensitiveParameter] string $subject,
+                    #[\SensitiveParameter] string $body
+                ): void {
+                    throw new LogicException('The browser fixture cannot send mail.');
+                }
+            });
         $app->delegate(Domain\Shared\Security\StudentAccess::class, static fn() =>
             new Infrastructure\Security\GateStudentAccess($app->make(Gate::class)));
+        $app->router->baseMiddleware = $app->configContainer->getConfigKey('app.base_middlewares');
+    } else {
+        $app->router->baseMiddleware = [
+            'sis.privacy', 'sis.json', 'firewall', 'csrf.token', 'csrf.protection', 'bind.request', 'php.debugbar',
+        ];
+        $app->delegate(Gate::class, static fn() => new class ($sis) implements Gate {
+            public function __construct(private SisFixture $sis)
+            {
+            }
+            public function can(string $permissionName, array $ruleParams = []): bool
+            {
+                return new Infrastructure\Persistence\Repository\SqlAccessRepository($this->sis->sql)->allows(
+                    $this->sis->access->actor->value,
+                    $permissionName
+                );
+            }
+            public function current(): object|bool|null
+            {
+                return (object) ['user_id' => $this->sis->access->actor->value];
+            }
+            public function guest(): bool
+            {
+                return false;
+            }
+            public function isLoggedIn(): bool
+            {
+                return true;
+            }
+        });
+        if ($state['checked_authority'] ?? false) {
+            $app->delegate(Domain\Shared\Security\StudentAccess::class, static fn() =>
+                new Infrastructure\Security\GateStudentAccess($app->make(Gate::class)));
+        }
     }
     $request = new Qubus\Http\ServerRequest(
         $_SERVER,
