@@ -9,10 +9,12 @@
             const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', class: 'form-text' });
             const content = node('div'); container.append(status, content);
             let busy = false, dirty = false, generation = 0, selected = null, reasonText = '', record = null;
-            const alive = ticket => ticket === generation && container.isConnected && content.isConnected;
+            const decisions = window.createAdmissionDecisionControls({ node, task, root: content, status,
+                onDenied: () => { generation++; selected = null; reasonText = ''; record = null; dirty = false; busy = false; } });
+            const alive = ticket => ticket === generation && window.privateWorkflowActive(container) && content.isConnected;
             const button = (key, run, style = 'btn-outline-secondary') => {
                 const b = node('button', { type: 'button', class: `btn ${style}` }, text(key));
-                b.addEventListener('click', () => { if (!busy) task(run, b); }); return b;
+                b.addEventListener('click', () => { if (!busy && !decisions.pending) task(run, b); }); return b;
             };
             const summary = (program, key) => node('section', { class: 'record-form-section mb-3' },
                 node('h3', { class: 'h6' }, text(key)), node('p', { class: 'fw-semibold text-break mb-0' }, `${program.code} · ${program.title}`));
@@ -25,8 +27,9 @@
             async function load() {
                 const ticket = ++generation; busy = true; status.textContent = text('loading');
                 try {
-                    record = await request(base);
+                    const loaded = await decisions.guard(() => request(base));
                     if (!alive(ticket)) return;
+                    record = loaded;
                     edit(); status.textContent = '';
                 } catch (error) { if (alive(ticket)) failure(error, 'load_failed'); throw error; }
                 finally { busy = false; }
@@ -58,7 +61,7 @@
                     const query = new URLSearchParams({ search: queryText }); if (after) query.set('after', after);
                     busy = true; find.disabled = true; review.disabled = true; status.textContent = text('finding');
                     try {
-                        const packet = await request(`${base}choices/?${query}`);
+                        const packet = await decisions.guard(() => request(`${base}choices/?${query}`));
                         if (!alive(ticket) || !form.isConnected) return;
                         if (queryText !== search.value) { status.textContent = text('search_changed'); return; }
                         choices.replaceChildren(); pages.replaceChildren();
@@ -90,7 +93,7 @@
                     status.textContent = text('preparing');
                     task(async () => {
                         try {
-                            const value = await request(`${base}review/`, 'POST', { target_program: selected.id, reason: reasonText });
+                            const value = await decisions.guard(() => request(`${base}review/`, 'POST', { target_program: selected.id, reason: reasonText }));
                             if (alive(ticket)) confirm(value);
                         } catch (error) { if (alive(ticket)) failure(error, 'review_failed'); throw error; }
                         finally {
@@ -107,20 +110,22 @@
                     summary(value.before, 'before'), summary(value.after, 'after'),
                     node('p', { class: 'form-text' }, text('help')), node('p', { class: 'text-break' }, reasonText));
                 const ticket = generation;
-                const commit = button('confirm', async () => {
-                    busy = true; commit.disabled = true; revise.disabled = true; status.textContent = text('saving');
-                    try {
-                        await request(`${base}commit/`, 'POST', { review_token: value.review_token });
-                        if (!alive(ticket)) return;
-                        dirty = false; selected = null; reasonText = ''; notify(text('saved')); await onComplete();
-                    } catch (error) { if (alive(ticket)) failure(error, 'commit_failed'); throw error; }
-                    finally { busy = false; commit.disabled = false; revise.disabled = false; }
-                }, 'btn-primary');
                 const revise = button('revise', () => { edit(); status.textContent = ''; });
-                content.append(node('div', { class: 'd-flex flex-wrap gap-2' }, revise, commit));
+                content.append(revise);
+                const commit = decisions.mount(content, { label: text('confirm'), revise: [revise],
+                    commit: async () => {
+                        status.textContent = '';
+                        await request(`${base}commit/`, 'POST', { review_token: value.review_token });
+                        if (!alive(ticket)) return null;
+                        return request(`/sis/applications/${application}/review/`);
+                    }, saved: async observed => {
+                        if (!alive(ticket)) return;
+                        dirty = false; selected = null; reasonText = ''; notify(text('saved')); await onComplete(observed);
+                    },
+                });
                 status.textContent = text('ready'); commit.focus();
             }
-            const beforeLeave = () => !busy && (!dirty || window.confirm(text('leave')));
+            const beforeLeave = () => !busy && !decisions.pending && (!dirty || window.confirm(text('leave')));
             const drawer = container.closest?.('.offcanvas');
             const detach = () => {
                 drawer?.removeEventListener('hide.bs.offcanvas', leaving);

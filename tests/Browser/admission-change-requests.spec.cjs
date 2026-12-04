@@ -287,7 +287,7 @@ for (const staff of [false, true]) test(`${staff ? 'staff' : 'owner'} correction
     await page.setViewportSize({ width: 320, height: 850 });
     await page.addStyleTag({ content: 'html { font-size: 32px; }' });
     await expect(f.panel.locator('textarea').first()).toBeVisible();
-    expect((await f.panel.locator('textarea').first().boundingBox()).width).toBeGreaterThan(175);
+    await expect.poll(async () => (await f.panel.locator('textarea').first().boundingBox()).width).toBeGreaterThan(175);
     await f.panel.locator('textarea').first().focus(); await page.keyboard.type('Fictional keyboard draft.');
     await page.screenshot({ path: `/tmp/etsis-admission-changes-${staff ? 'staff' : 'owner'}-phone.png` });
     expect(await f.panel.evaluate(el => [...el.querySelectorAll('*')].filter(child => child.getBoundingClientRect().right > el.getBoundingClientRect().right + 1)

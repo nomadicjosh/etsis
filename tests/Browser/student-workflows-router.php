@@ -77,6 +77,14 @@ try {
         $cipherConfig->setConfigKey('app', ['crypto_key' => $appKey]);
         $sis = new SisFixture($connection, cipher: new DefuseMessageCipher($cipherConfig));
         $academic = [];
+        if (($_GET['target_intake'] ?? '') === '1') {
+            require_once $root . '/tests/Support/AcademicCalendarFixture.php';
+            require_once $root . '/tests/Support/StudentTargetIntakeJourneySetup.php';
+            $academic = Tests\Support\StudentTargetIntakeJourneySetup::references(
+                $sis,
+                ($_GET['deferred'] ?? '') === '1'
+            );
+        }
         if (
             ($_GET['academic'] ?? '') === '1' || ($_GET['graduation'] ?? '') === '1'
             || ($_GET['progress_registration'] ?? '') === '1'
@@ -92,6 +100,9 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentAuthenticationJourneySetup.php';
             $person = Tests\Support\StudentAuthenticationJourneySetup::create($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['target_intake'] ?? '') === '1') {
+            $person = Tests\Support\StudentTargetIntakeJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['admission_return'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentAdmissionReturnJourneySetup.php';
@@ -116,9 +127,10 @@ try {
                 $sis->audit,
                 $sis->submissionService()
             );
-            $form = $forms->save(null, $sis->program, 'Fictional browser application', [
+            $level = isset($academic['application_level']) ? new EntityId($academic['application_level']) : null;
+            $form = $forms->save(null, $level === null ? $sis->program : null, 'Fictional browser application', [
                 ['key' => 'statement', 'label' => 'Your study plans', 'type' => 'textarea', 'required' => true],
-            ], null);
+            ], null, $level);
             $forms->publish($form->id, 0);
             $policy = $sis->admissionPolicy()->offers();
             $sis->admissionPolicyService()->save('offers', true, $policy['revision']);
@@ -175,6 +187,10 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentProgramTransitionJourneySetup.php';
             $academic = Tests\Support\StudentProgramTransitionJourneySetup::create($sis, $student->id) + $academic;
+        }
+        if (($_GET['target_intake'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentTargetIntakeJourneySetup::create($sis) + $academic;
         }
         if (($_GET['admission_return'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -236,7 +252,7 @@ try {
                 'student', 'section', 'course_code', 'program', 'term', 'degree', 'requirements_version',
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
-                'planning_section',
+                'planning_section', 'target_program', 'target_term', 'deferred_term',
                 'equivalency', 'institution', 'course_version', 'next_program', 'prior_credits', 'advisor_person',
                 'next_section', 'next_course_code',
             ])),
@@ -305,6 +321,25 @@ try {
         header('Cache-Control: private, no-store');
         header('Referrer-Policy: no-referrer');
         header('Location: /portal/password-setup/#' . $match[1], true, 302);
+        return;
+    }
+    if ($path === '/fixture/target-intake-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $name = ($_GET['defer'] ?? '') === '1' ? 'sis:admissions:defer' : 'sis:admissions:correct';
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
+    if ($path === '/fixture/target-calendar-change/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $httpSis->sql->update('sis_terms', ['ends_on' => '2029-12-14'], ['id' => $state['deferred_term']]);
+        header('Cache-Control: private, no-store');
+        echo '{}';
         return;
     }
     if ($path === '/fixture/admission-return-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {

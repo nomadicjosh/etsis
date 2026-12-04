@@ -152,6 +152,12 @@ Staff need both `sis:admissions:manage` and the independent protected `sis:admis
 
 If the calendar dates, code, name or academic-year context change after an intake approval, the application shows **Review current intake**. Staff review the changed definition, supply a reason and approve it, then issue a fresh offer. Offer responses and matriculation are paused until this is resolved. Earlier approvals retain their exact term and year context; a current calendar edit never rewrites them.
 
+### Recover a deferment or calendar approval
+
+Deferment and calendar reapproval use the same [program/intake confirmation recovery](admissions-corrections.md#recover-a-program-or-intake-confirmation). An uncertain save or failed current-application read keeps the original approval proof, reason and intake locked for **Retry original request**. A definite refusal requires a fresh review with the draft retained; denied private details clear, and late inactive-task replies do not restore them. Correction authority and deferment authority remain independent.
+
+A recovered approval still requires a fresh offer under the approved calendar before matriculation. A prior offer or unaccepted matriculation review cannot authorize the changed intake. Original accepted approval/offer receipts remain harmless after the newer student pursuit, cohort and registration exist. The [connected qualification](student-browser-qualification.md#application-target-and-intake-completion-bundle) exercises this sequence through charged registration.
+
 ### Retained facts and confirmation safety
 
 `AdmissionEntryTermWasApproved` appends to the application's existing `admission_decision` stream in the single protected journal. It retains the previous approval reference, application revision, original form reference and both term/year snapshots. Attribution, reason and effective time use the existing protected event context. Deferment keeps the application accepted; it advances the application revision and current offer context instead of adding a misleading second acceptance or a separate deferred status.

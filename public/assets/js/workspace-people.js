@@ -608,14 +608,14 @@ window.createWorkspacePeople = function (ui) {
         let editor = null;
         body.append(button(labels.back, () => (editor?.beforeLeave() ?? true) && application(row)));
         editor = window.createAdmissionProgram({ node, request, task, notify, labels }).mount(body, row.id,
-            { onComplete: () => application(row) });
+            { onComplete: observed => application(row, observed) });
     }
     function entryTerm(row) {
         const body = openDrawer(ui.admissionEntryLabels?.entry_title || 'Entry term', ui.admissionEntryLabels?.entry_context || 'ADMISSIONS INTAKE');
         let editor = null;
         body.append(button(ui.admissionEntryLabels?.back_application || 'Back to application', () => (editor?.beforeLeave() ?? true) && application(row)));
         editor = window.createAdmissionEntry({ node, request, task, notify, labels: ui.admissionEntryLabels }).mount(body, row.id,
-            { onComplete: () => application(row) });
+            { onComplete: observed => application(row, observed) });
     }
     async function decide(row, accept, preset = {}) {
         const title = accept ? "Accept application" : "Reject application";

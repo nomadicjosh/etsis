@@ -5,14 +5,21 @@ const id = n => String(n).padStart(26, '0');
 const program = (n, code) => ({ id: id(n), code, title: `Fictional ${code}` });
 async function fixture(page, options = {}) {
     const original = program(3, 'SCI-UG'), target = program(4, 'ARTS-UG');
-    let current = original, commits = 0;
-    const posted = [], errors = [];
+    let current = original, commits = 0, reviews = 0, failedRead = false;
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const posted = [], errors = [], reads = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
         const path = new URL(route.request().url()).pathname;
         const raw = route.request().postData();
         const data = raw ? JSON.parse(new URLSearchParams(raw).get('_workspace_json')) : null;
         if (data) posted.push({ path, data });
+        else reads.push(path);
+        if (path === `/sis/applications/${id(1)}/review/` && commits && options.readFailure && !failedRead) {
+            failedRead = true;
+            return route.fulfill({ status: options.readFailure, json: { message: 'Fictional current-read failure.' } });
+        }
         let result = {};
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path.startsWith('/sis/ui/data/')) result = { items: path.includes('/applications/')
@@ -26,9 +33,12 @@ async function fixture(page, options = {}) {
         else if (path.endsWith('/program/review/')) {
             if (options.denied) return route.fulfill({ status: 403, json: { message: 'Fictional access loss.' } });
             result = { person: { given_name: 'Fictional', family_name: '<Applicant>', institutional_id: 'F-123' },
-                before: original, after: target, review_token: 'fictional-private-program' };
+                before: original, after: target, review_token: `fictional-private-program-${++reviews}` };
         } else if (path.endsWith('/program/commit/')) {
-            if (options.retry && ++commits === 1) return route.fulfill({ status: 503, json: { message: 'Fictional outage.' } });
+            commits++;
+            if (commits === 1 && (options.retry || options.commitFailure)) return route.fulfill({
+                status: options.commitFailure || 503, json: { message: 'Fictional confirmation failure.' } });
+            if (options.delayed) await held;
             current = target; result = { status: 'submitted' };
         } else if (path.endsWith('/program/')) result = {
             current, status: 'submitted', program_form: !!options.specific, answers_pending: false, withdrawal_pending: false,
@@ -40,7 +50,7 @@ async function fixture(page, options = {}) {
     await page.getByRole('button', { name: 'Fictional Applicant', exact: true }).click();
     await recordAction(page, 'Correct application program');
     await expect(page.locator('#drawer-body')).toContainText('Current planned program');
-    return { posted, errors };
+    return { posted, errors, reads, release };
 }
 async function choose(page) {
     await page.getByRole('button', { name: 'Find programs', exact: true }).click();
@@ -57,8 +67,9 @@ test('program correction preserves revised drafts, returns to application and re
     await expect(page.locator('#drawer-body')).toContainText('ARTS-UG · Fictional ARTS-UG');
     await page.getByRole('button', { name: 'Review program correction', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm program correction', exact: true }).click();
-    await expect(page.locator('#drawer-body')).toContainText('Retry this confirmation');
-    await page.getByRole('button', { name: 'Confirm program correction', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('The result is uncertain');
+    await expect(page.getByRole('button', { name: 'Revise', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Fictional Applicant/ })).toBeVisible();
     const writes = posted.filter(v => v.path.endsWith('/program/commit/'));
     expect(writes).toHaveLength(2); expect(writes[0].data).toEqual(writes[1].data);
@@ -100,7 +111,12 @@ test('program-specific forms explain the boundary and access loss clears private
     await fixture(page, { denied: true });
     await choose(page);
     await page.getByRole('button', { name: 'Review program correction', exact: true }).click();
-    await expect(page.locator('#drawer-body')).toContainText('Access changed');
+    await expect(page.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
     await expect(page.getByLabel('Reason for program correction', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Back to application', exact: true })).toBeVisible();
 });
+
+require('./support/admission-target-recovery.cjs')({ name: 'Program correction', fixture,
+    prepare: async page => { await choose(page); await page.getByRole('button', { name: 'Review program correction', exact: true }).click(); },
+    confirm: 'Confirm program correction', reason: 'Reason for program correction', command: '/program/commit/',
+    reviewLabel: { text: 'Review program correction', path: '/program/review/' } });

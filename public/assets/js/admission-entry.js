@@ -81,16 +81,18 @@
             const text = key => labels[key] || defaults[key];
             const format = (key, values) => text(key).replace(/\{([a-z_]+)\}/g, (_, name) => String(values[name] ?? ''));
             let busy = true, searching = false, dirty = false, generation = 0;
+            const decisions = window.createAdmissionDecisionControls({ node, task, root: body, status,
+                onDenied: () => { generation++; busy = false; searching = false; dirty = false; } });
             function failed(error, fallback) {
                 if ([401, 403].includes(error.status)) {
                     body.replaceChildren(); dirty = false; busy = false; searching = false; generation++;
                     status.textContent = text('denied');
                 } else status.textContent = text(fallback);
             }
-            const alive = ticket => ticket === generation && container.isConnected;
+            const alive = ticket => ticket === generation && window.privateWorkflowActive(container);
             const button = (text, action, style = 'btn-outline-secondary') => {
                 const b = node('button', { type: 'button', class: `btn ${style}` }, text);
-                b.addEventListener('click', () => { if (!busy && !searching) task(action); }); return b;
+                b.addEventListener('click', () => { if (!busy && !searching && !decisions.pending) task(action); }); return b;
             };
             const summary = (target, term, title) => {
                 target.append(node('h3', { class: 'h6' }, title), node('p', { class: 'fw-semibold text-break' }, `${term.code} · ${term.name}`),
@@ -100,7 +102,7 @@
             async function load() {
                 const ticket = ++generation; busy = true; status.textContent = text('loading');
                 try {
-                    const data = await request(base);
+                    const data = await decisions.guard(() => request(base));
                     if (!alive(ticket)) return;
                     render(data); status.textContent = '';
                 } catch (error) {
@@ -148,7 +150,7 @@
                             const searchText = search.value, query = new URLSearchParams({ search: searchText }); if (after) query.set('after', after);
                             chosen.textContent = text(correction ? 'finding_intakes' : 'finding_later');
                             try {
-                                const packet = await request(`${base}terms/?${query}`);
+                                const packet = await decisions.guard(() => request(`${base}terms/?${query}`));
                                 if (!alive(ticket) || !form.isConnected || serial !== searchGeneration) return;
                                 if (searchText !== search.value) { chosen.textContent = text('search_changed'); return; }
                                 choices.replaceChildren(); pages.replaceChildren();
@@ -183,7 +185,7 @@
                         status.textContent = text('preparing');
                         task(async () => {
                             try {
-                                const reviewed = await request(`${base}review/`, 'POST', { target_term: selected.id, kind, reason: reason.value });
+                                const reviewed = await decisions.guard(() => request(`${base}review/`, 'POST', { target_term: selected.id, kind, reason: reason.value }));
                                 if (!alive(ticket) || !form.isConnected) return;
                                 preview.replaceChildren(node('h3', { class: 'h6' }, text('review_heading')));
                                 preview.append(node('p', { class: 'fw-semibold' }, `${reviewed.person.given_name} ${reviewed.person.family_name} · ${reviewed.person.institutional_id}`));
@@ -191,19 +193,20 @@
                                 preview.append(node('p', { class: 'private-text text-break', style: 'white-space: pre-wrap' }, reason.value),
                                     node('p', { class: 'form-text' }, text(correction ? 'correction_review_help' : 'approval_review_help')));
                                 const revise = button(text('revise'), () => { preview.replaceChildren(); controls.disabled = false; reason.focus(); });
-                                const confirm = button(text(correction ? 'confirm_correction' : 'approve'), async () => {
-                                    if (!alive(ticket) || !form.isConnected) return;
-                                    busy = true; confirm.disabled = true; revise.disabled = true;
-                                    try {
-                                        const result = await request(`${base}commit/`, 'POST', { review_token: reviewed.review_token });
+                                preview.append(revise);
+                                const confirm = decisions.mount(preview, { label: text(correction ? 'confirm_correction' : 'approve'),
+                                    revise: [...body.querySelectorAll('button')],
+                                    commit: async () => {
+                                        status.textContent = '';
+                                        await request(`${base}commit/`, 'POST', { review_token: reviewed.review_token });
+                                        if (!alive(ticket) || !form.isConnected) return null;
+                                        return request(`/sis/applications/${application}/review/`);
+                                    }, saved: async observed => {
                                         if (!alive(ticket) || !form.isConnected) return;
-                                        dirty = false; notify(text(correction ? 'corrected' : 'approved')); await onComplete(result);
-                                    } catch (error) {
-                                        if (alive(ticket)) failed(error, 'commit_failed');
-                                        throw error;
-                                    } finally { if (alive(ticket)) { busy = false; confirm.disabled = false; revise.disabled = false; } }
-                                }, 'btn-primary');
-                                preview.append(node('div', { class: 'd-flex flex-wrap gap-2' }, confirm, revise)); status.textContent = text('ready'); confirm.focus();
+                                        dirty = false; notify(text(correction ? 'corrected' : 'approved')); await onComplete(observed);
+                                    },
+                                });
+                                status.textContent = text('ready'); confirm.focus();
                             } catch (error) {
                                 if (alive(ticket)) { controls.disabled = false; failed(error, 'review_failed'); }
                                 throw error;
@@ -212,8 +215,23 @@
                     });
                 }
             }
+            const beforeLeave = () => !busy && !searching && !decisions.pending && (!dirty || window.confirm(text('leave')));
+            const drawer = container.closest?.('.offcanvas');
+            const detach = () => {
+                drawer?.removeEventListener('hide.bs.offcanvas', leaving);
+                drawer?.removeEventListener('hidden.bs.offcanvas', hidden);
+            };
+            const leaving = event => {
+                if (!body.isConnected) { detach(); return; }
+                if (!beforeLeave()) event.preventDefault();
+            };
+            const hidden = () => {
+                generation++; dirty = false; busy = false; searching = false; detach();
+            };
+            drawer?.addEventListener('hide.bs.offcanvas', leaving);
+            drawer?.addEventListener('hidden.bs.offcanvas', hidden);
             task(load);
-            return { beforeLeave: () => !busy && !searching && (!dirty || window.confirm(text('leave'))) };
+            return { beforeLeave };
         },
     });
 })();

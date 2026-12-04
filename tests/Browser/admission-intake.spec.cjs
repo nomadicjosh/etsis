@@ -5,14 +5,21 @@ const id = n => String(n).padStart(26, '0');
 const term = (n, year) => ({ id: id(n), code: `${year}/FA`, name: `Fictional fall ${year}`, starts_on: `${year}-08-15`, ends_on: `${year}-12-15`, year_code: `${year}-${year + 1}` });
 async function fixture(page, options = {}) {
     const original = term(3, 2026), target = term(4, 2027);
-    let current = original, reviewedTarget = target;
-    const posted = [], errors = [];
+    let current = original, reviewedTarget = target, commits = 0, reviews = 0, failedRead = false;
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const posted = [], errors = [], reads = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
         const path = new URL(route.request().url()).pathname;
         const raw = route.request().postData();
         const data = raw ? JSON.parse(new URLSearchParams(raw).get('_workspace_json')) : null;
         if (data) posted.push({ path, data });
+        else reads.push(path);
+        if (path === `/sis/applications/${id(1)}/review/` && commits && options.readFailure && !failedRead) {
+            failedRead = true;
+            return route.fulfill({ status: options.readFailure, json: { message: 'Fictional current-read failure.' } });
+        }
         let result = {};
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path.startsWith('/sis/ui/data/')) result = {
@@ -27,8 +34,14 @@ async function fixture(page, options = {}) {
         else if (path.endsWith('/entry/review/')) {
             if (options.denied) return route.fulfill({ status: 403, json: { message: 'Fictional access loss.' } });
             reviewedTarget = data.target_term === current.id ? current : target;
-            result = { person: { given_name: 'Fictional', family_name: 'Applicant', institutional_id: 'F-123' }, before: options.calendar ? { ...current, starts_on: '2026-08-14' } : current, after: reviewedTarget, review_token: 'fictional-private-intake' };
-        } else if (path.endsWith('/entry/commit/')) { current = reviewedTarget; result = { status: options.accepted ? 'accepted' : 'submitted' }; }
+            result = { person: { given_name: 'Fictional', family_name: 'Applicant', institutional_id: 'F-123' }, before: options.calendar ? { ...current, starts_on: '2026-08-14' } : current, after: reviewedTarget,
+                review_token: options.commitFailure === 409 ? `fictional-private-intake-${++reviews}` : 'fictional-private-intake' };
+        } else if (path.endsWith('/entry/commit/')) {
+            commits++;
+            if (commits === 1 && options.commitFailure) return route.fulfill({ status: options.commitFailure, json: { message: 'Fictional confirmation failure.' } });
+            if (options.delayed) await held;
+            current = reviewedTarget; result = { status: options.accepted ? 'accepted' : 'submitted' };
+        }
         else if (path.endsWith('/entry/')) result = {
             person: { given_name: 'Fictional', family_name: 'Applicant', institutional_id: 'F-123' }, current,
             approved: options.calendar ? { ...original, starts_on: '2026-08-14' } : null,
@@ -48,7 +61,7 @@ async function fixture(page, options = {}) {
         await recordAction(page, 'Entry term');
         await expect(page.locator('#drawer-body')).toContainText(options.calendar ? 'Previously approved intake' : 'Current entry term');
     }
-    return { posted, errors };
+    return { posted, errors, reads, release };
 }
 async function choose(page, accepted = false) {
     await page.getByRole('button', { name: accepted ? 'Choose later intake' : 'Correct entry term', exact: true }).press('Enter');
@@ -105,7 +118,7 @@ test('pending answer corrections explain the pause and retain a direct return to
 test('denial clears the private correction and leaves Back to application usable', async ({ page }) => {
     const f = await fixture(page, { denied: true });
     await choose(page);
-    await expect(page.locator('#drawer-body')).toContainText('Access changed');
+    await expect(page.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
     await expect(page.getByRole('textbox', { name: 'Reason for correction', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Confirm entry-term correction', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Back to application', exact: true }).click();
@@ -134,3 +147,7 @@ test('ordinary admissions management offers no intake-correction control', async
     expect(f.posted.filter(item => item.path.includes('/entry/'))).toEqual([]);
     expect(f.errors).toEqual([]);
 });
+
+require('./support/admission-target-recovery.cjs')({ name: 'Entry-term correction', fixture, prepare: page => choose(page),
+    confirm: 'Confirm entry-term correction', reason: 'Reason for correction', command: '/entry/commit/',
+    reviewLabel: { text: 'Review intake', path: '/entry/review/' } });

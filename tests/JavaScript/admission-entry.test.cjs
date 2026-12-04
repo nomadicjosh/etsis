@@ -4,12 +4,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { Element, node, walk } = require('./support/elements.cjs');
+const recovery = require('./support/admission-recovery.cjs');
 const source = fs.readFileSync('public/assets/js/admission-entry.js', 'utf8');
 const term = (id, code) => ({ id, code, name: 'Fictional fall', starts_on: '2027-08-15', ends_on: '2027-12-15', year_code: '2027-2028' });
 const person = { given_name: '<img>', family_name: 'Fictional', institutional_id: 'F-123' };
 const current = () => ({ person, current: term('old', '26/FA'), approved: null, application_status: 'accepted', withdrawal_pending: false, needs_review: false });
 function fixture(callback, options = {}) {
     const root = new Element('root'), calls = [], errors = [], tasks = [], window = { confirm: () => false };
+    recovery(window);
     vm.runInNewContext(source, { window, URLSearchParams }, { timeout: 500 });
     const guard = window.createAdmissionEntry({ node, labels: options.labels || {}, notify() {},
         request: async (...args) => { calls.push(args); return callback(...args); },
@@ -37,7 +39,7 @@ test('review freezes fields, preserves choices and reason on revise, and retries
     let commits = 0, completed = 0;
     const f = fixture(async (url, method, body) => {
         if (url.includes('terms/?')) return { items: [term('new', '27/FA')], next: null };
-        if (url.endsWith('/review/')) {
+        if (url.endsWith('/entry/review/')) {
             assert.equal(body.reason, '<img> Fictional reason.'); assert.equal(body.target_term, 'new'); assert.equal(body.kind, 'defer');
             return { person, before: term('old', '26/FA'), after: term('new', '27/FA'), review_token: 'original-private-review' };
         }
@@ -53,14 +55,15 @@ test('review freezes fields, preserves choices and reason on revise, and retries
     await f.submit(); assert.equal(f.guard.beforeLeave(), false);
     assert.equal(f.find(e => e.tag === 'fieldset').disabled, true);
     await f.click('Revise'); assert.equal(reason.value, '<img> Fictional reason.'); assert.equal(reason.focused, true);
-    await f.submit(); await f.click('Approve intake'); assert.equal(f.errors.length, 1);
-    await f.click('Approve intake'); assert.equal(completed, 1); assert.equal(f.guard.beforeLeave(), true);
+    await f.submit(); await f.click('Approve intake'); assert.equal(f.errors.length, 0);
+    assert.equal(f.button('Revise').disabled, true);
+    await f.click('Retry original request'); assert.equal(completed, 1); assert.equal(f.guard.beforeLeave(), true);
     assert.equal(walk(f.root).some(e => e.tag === 'img'), false);
-    assert.equal(f.calls.filter(c => c[0].endsWith('/review/')).length, 2);
+    assert.equal(f.calls.filter(c => c[0].endsWith('/entry/review/')).length, 2);
 });
 test('changed approved calendar uses reconfirmation without searching and pending withdrawal disables approval', async () => {
     const f = fixture(async (url, method, body) => {
-        if (url.endsWith('/review/')) { assert.equal(body.kind, 'reconfirm'); assert.equal(body.target_term, 'old'); return { person, before: term('old', '26/FA'), after: term('old', '26/FA'), review_token: 'review' }; }
+        if (url.endsWith('/entry/review/')) { assert.equal(body.kind, 'reconfirm'); assert.equal(body.target_term, 'old'); return { person, before: term('old', '26/FA'), after: term('old', '26/FA'), review_token: 'review' }; }
         return { ...current(), approved: term('old', '26/FA'), needs_review: true };
     });
     await f.flush(); await f.click('Review current intake');
@@ -75,7 +78,7 @@ test('detached late responses cannot mount a review into another application', a
     let resolve;
     const f = fixture(async url => {
         if (url.includes('terms/?')) return { items: [term('new', '27/FA')], next: null };
-        if (url.endsWith('/review/')) return new Promise(done => { resolve = done; });
+        if (url.endsWith('/entry/review/')) return new Promise(done => { resolve = done; });
         return current();
     });
     await f.flush(); await f.click('Choose later intake'); f.find(e => e.attributes.type === 'radio').events.change();
@@ -90,7 +93,7 @@ test('submitted intake corrections use their own review, wording and preserved d
     let completed = false;
     const f = fixture(async (url, method, body) => {
         if (url.includes('terms/?')) return { items: [term('new', '27/FA')], next: null };
-        if (url.endsWith('/review/')) {
+        if (url.endsWith('/entry/review/')) {
             assert.equal(body.kind, 'correct'); assert.equal(body.reason, 'Fictional correction.');
             return { person, before: term('old', '26/FA'), after: term('new', '27/FA'), review_token: 'correction-token' };
         }
@@ -111,7 +114,7 @@ test('pending answer corrections block intake changes and changed calendars use 
     await blocked.flush(); assert.equal(blocked.button('Correct entry term'), undefined);
     assert.ok(blocked.root.textContent.includes('Resolve the answer correction request'));
     const f = fixture(async (url, method, body) => {
-        if (url.endsWith('/review/')) {
+        if (url.endsWith('/entry/review/')) {
             assert.equal(body.kind, 'recheck'); assert.equal(body.target_term, 'old');
             return { person, before: term('old', '26/FA'), after: term('old', '26/FA'), review_token: 'recheck' };
         }
@@ -125,7 +128,7 @@ test('pending answer corrections block intake changes and changed calendars use 
 test('permission loss clears private reasons, applicant details and confirmation and permits return', async () => {
     const f = fixture(async (url, method, body) => {
         if (url.includes('terms/?')) return { items: [term('new', '27/FA')], next: null };
-        if (url.endsWith('/review/')) throw Object.assign(new Error('Fictional denial.'), { status: 403 });
+        if (url.endsWith('/entry/review/')) throw Object.assign(new Error('Fictional denial.'), { status: 403 });
         return { ...current(), application_status: 'submitted' };
     });
     await f.flush(); await f.click('Correct entry term');
@@ -135,7 +138,7 @@ test('permission loss clears private reasons, applicant details and confirmation
     assert.equal(f.root.textContent.includes(person.family_name), false);
     assert.equal(f.button('Confirm entry-term correction'), undefined);
     assert.equal(f.guard.beforeLeave(), true);
-    assert.ok(f.root.textContent.includes('Access changed'));
+    assert.ok(f.root.textContent.includes('Private details cleared'));
 });
 
 test('semantic translated labels and placeholders are inserted as text', async () => {

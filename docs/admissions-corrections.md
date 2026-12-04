@@ -80,7 +80,7 @@ Open **Admissions → application → More → Correct application program** whi
 1. Search for the intended **program code or title** with **Find programs**. Results load on demand, twenty at a time. The current program is excluded; literal search characters are escaped.
 2. Select a different program and enter the reason. The existing entry term must not have started. Resolve pending answer-correction and withdrawal requests first; an approved intake whose calendar changed needs its separate calendar review.
 3. Choose **Review program correction**. Inspect the person, institutional ID, before/after programs and reason. Reviewing creates no business event, student, offer or application.
-4. **Revise** preserves the selection and reason. **Confirm program correction** advances the current application's revision once, retains the genuine correction and returns to that same application. **Back to application**, Escape and the drawer close control protect an unfinished review. Failed review/confirmation keeps the draft or original token available; access loss clears private content.
+4. **Revise** preserves the selection and reason. **Confirm program correction** advances the current application's revision once, retains the genuine correction and returns to that same application. **Back to application**, Escape and the drawer close control protect an unfinished review. [Confirmation recovery](#recover-a-program-or-intake-confirmation) keeps the original proof available until the result and current application are known; access loss clears private content.
 
 ### Application forms and original answers
 
@@ -105,6 +105,16 @@ An exact accepted retry returns its original submitted-state receipt after later
 
 Focused fictional validation covers 205 distinct PHP/HTTP/adjacent cases, including source/authority/audit rollback, original and revised answers after program correction, stale prior decisions, corrected-program matriculation, protected original receipts and read-only projection verification. Three one-worker browser cases cover revision/retry, denied access, compatible-form guidance, Back/Escape/close controls, axe checks and 320 px enlarged-text reflow. These SQLite/routed/view checks do not certify this new admissions workflow on every native database; the configured PostgreSQL journal was separately verified read-only.
 
+
+## Recover a program or intake confirmation
+
+Program correction, entry-term correction and submitted-calendar recheck share the existing admissions confirmation controls with [accepted deferment and calendar reapproval](admissions-decisions.md#recover-a-deferment-or-calendar-approval). Confirmation retains the exact reviewed proof in memory while saving and fetching the current private application. The application drawer is replaced only after that read succeeds, preserving any working follow-up reply through the return.
+
+If the result is uncertain or the current application cannot be fetched after saving, use **Retry original request**. Revision and competing intake actions stay locked; **Back to application** cannot abandon that pending confirmation. Retry sends the original proof, allowing the server's existing accepted receipt to recover without another correction. A definite refusal requires **Revise** and a fresh review; the selected program/intake and reason remain available. No new proof is silently substituted.
+
+Lost access or a missing private record clears the correction's private details and confirmation controls. Late replies from closed or replaced tasks cannot reopen the drawer or fetch its application. Proofs and drafts stay out of browser storage. Restoring access requires deliberately reopening the application and reviewing its current facts.
+
+An applicant's target follow-up remains separate working correspondence. Applying the correction returns to the request list with its unsent reply intact; staff must separately reply and close it. A fresh admissions decision and the institution's offer requirements still precede matriculation. Earlier accepted correction retries preserve later intake approvals, student pursuits, registrations and charges. See the [connected target/intake qualification](student-browser-qualification.md#application-target-and-intake-completion-bundle). Cross-form conversion, started/backdated intakes and further institutional approvals remain separate work.
 
 ## Applicant visibility after a correction
 
