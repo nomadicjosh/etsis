@@ -177,7 +177,9 @@ test('cancellation and independent authority checks refuse stale approvals and m
     expect((await conflict).status()).toBe(409);
     await expect(withdrawal(office).getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled();
     await withdrawal(office).getByRole('button', { name: 'Revise', exact: true }).click();
-    await expect(withdrawal(office).getByLabel('Response to applicant', { exact: true })).toHaveValue('Fictional applicant instruction reviewed separately.');
+    await expect(withdrawal(office)).toContainText('The selected request or action is no longer available');
+    await expect(withdrawal(office).getByRole('button', { name: 'Confirm', exact: true })).toHaveCount(0);
+    await expect(withdrawal(office).getByRole('textbox')).toHaveCount(0);
     expect((await post(office, `/sis/applications/${application}/matriculate/commit/`, { review_token: oldMatriculation.review_token }, staff)).status()).toBe(409);
     expect(await facts(page)).toEqual(accepted);
     const registered = await matriculate(page, office, application);

@@ -283,6 +283,10 @@ $client = [
         <script defer src="/assets/js/workspace-import-jobs.js"></script>
         <script defer src="/assets/js/workspace-imports.js"></script>
         <script defer src="/assets/js/workspace-advising.js"></script>
+        <script id="admission-withdrawal-labels" type="application/json"><?= json_encode(
+            require dirname(__DIR__, 2) . '/shared/admission-withdrawal-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
+        ) ?></script>
         <script id="admission-offer-labels" type="application/json"><?= json_encode(
             require dirname(__DIR__, 2) . '/shared/admission-offer-labels.php',
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,

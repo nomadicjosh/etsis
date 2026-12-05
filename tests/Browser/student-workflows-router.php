@@ -348,6 +348,19 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentAdmissionReturnJourneySetup.php';
             $academic = Tests\Support\StudentAdmissionReturnJourneySetup::create($sis) + $academic;
+            if (($_GET['withdrawal_policy'] ?? '') === '1') {
+                $policyPermission = $sis->sql->rows(
+                    'sis_access_permissions',
+                    ['name' => 'sis:admissions:policy'],
+                    1
+                )[0];
+                new Infrastructure\Persistence\Repository\SqlAccessRepository($sis->sql)->assign(
+                    Domain\Access\Enum\GrantKind::UserPermission,
+                    $sis->access->actor,
+                    new EntityId($policyPermission['id']),
+                    true
+                );
+            }
         }
         if (($_GET['identity'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';

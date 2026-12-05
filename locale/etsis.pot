@@ -22132,3 +22132,175 @@ msgstr ""
 #: resources/views/shared/admission-offer-labels.php
 msgid "Admissions policy"
 msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Application withdrawal"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Withdrawal"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Withdrawal for {application}"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Leave the unfinished withdrawal form?"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Request withdrawal"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Withdraw application"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Approve withdrawal"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Withdrawal approved"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Request closed"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Request cancelled"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Application withdrawn"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Loading withdrawal requests…"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Could not load withdrawal requests. Refresh this panel to try again."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Refresh withdrawal requests"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Current withdrawal requests are unavailable. Your draft is retained; refresh before reviewing again."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Requests refreshed. Review current details before confirming another action."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "The selected request or action is no longer available. Review the current requests."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "This concerns this application only. Your person account and any existing student or employment records remain intact."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Current application status: {status}"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Contact admissions if you would like to withdraw this application."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Institutional policy allows you to withdraw directly after review and confirmation."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Admissions staff must approve your request. The application stays open while they review it."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "A withdrawal request is awaiting review. Matriculation and offer responses are paused until it is resolved."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Response"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "No withdrawal requests on this page."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Withdrawal request pages"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Latest requests"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Earlier requests"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Response to applicant"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Reason for withdrawal"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "This response is visible to the applicant. Closing a request leaves the application’s current status unchanged."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Cancel the pending request. This does not restore a previously withdrawn application."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Submitting this request does not withdraw the application until staff approve it."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Confirmation withdraws this application. Admissions must review any later request to return it to review."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Applicant request: {reason}"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Application request updated."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Could not load requests. Choose Refresh requests to try again."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Review application"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Application status: {status}"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "First page"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "Next requests"
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "{count} pending requests on this page."
+msgstr ""
+
+#: resources/views/shared/admission-withdrawal-labels.php
+msgid "No pending withdrawal requests."
+msgstr ""

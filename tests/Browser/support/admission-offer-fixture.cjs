@@ -1,6 +1,6 @@
 const path = require('node:path');
 const recovery = require('../admission-recovery-setup.cjs');
-const labels = require('./admission-offer-labels.cjs');
+const labels = require('./admission-labels.cjs');
 async function fixture(page, action = 'accept', staff = false) {
     const markup = `<!doctype html><html lang="en"><head><title>Fictional admission offer</title></head><body>
         <main class="container py-4"><h1>Fictional application</h1><a href="#other">Another workflow</a>
@@ -11,7 +11,7 @@ async function fixture(page, action = 'accept', staff = false) {
     await page.goto('/offer-browser-fixture/');
     await page.addStyleTag({ path: path.resolve('public/assets/vendor/bootstrap.min.css') });
     await page.addScriptTag({ path: path.resolve('public/assets/vendor/bootstrap.bundle.min.js') });
-    await recovery(page); await labels(page); await page.addScriptTag({ path: path.resolve('public/assets/js/admission-offers.js') });
+    await recovery(page); await labels(page, 'admission-offer-labels'); await page.addScriptTag({ path: path.resolve('public/assets/js/admission-offers.js') });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.evaluate(({ action, staff }) => {
         const node = (tag, attributes = {}, ...children) => {
