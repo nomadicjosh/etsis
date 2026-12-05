@@ -1383,20 +1383,21 @@ window.createWorkspaceTeaching = function (ui) {
             }, review);
         });
     }
+    async function academicSource(root, sectionRow, student, enrollment = null) {
+        return decisionControls(root).guard(async () => {
+            const choices = await request(`/sis/sections/${sectionRow.id}/students/${student.student_id}/grade-choices/`, "POST", {});
+            if (!choices.can_amend || (enrollment && choices.enrollment_id !== enrollment))
+                throw Object.assign(new Error(decisionControls(root).labels.denied), { status: 403 });
+            return choices;
+        });
+    }
     async function reviewCoursePublication(sectionRow, student, back) {
         const pendingView = openDrawer("Review course publication", "CONNECTED WORKSPACE");
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading record details…"));
-        const choices = await request(
-            `/sis/sections/${sectionRow.id}/students/${student.student_id}/grade-choices/`,
-            "POST",
-            {},
-        );
-        if (!pendingView.isConnected) return;
-        if (!choices.can_amend)
-            throw new Error("This review requires current academic-amendment and student-record access.");
+        const choices = await academicSource(pendingView, sectionRow, student);
+        if (!window.privateWorkflowActive(pendingView)) return;
         if (!choices.can_accept_course && !choices.can_correct_course) {
-            if (!pendingView.isConnected) return;
-        const body = openDrawer("Course publication", "RETAINED ACADEMIC REFERENCE");
+            const body = openDrawer("Course publication", "RETAINED ACADEMIC REFERENCE");
             body.append(
                 node(
                     "p",
@@ -1424,6 +1425,8 @@ window.createWorkspaceTeaching = function (ui) {
         back,
         selectedCourse = null,
         draft = {},
+        observed = null,
+        retainedSelection = null,
     ) {
         const correction = gradeChoices.can_correct_course === true;
         const targetCourse = selectedCourse || gradeChoices.course_id;
@@ -1431,11 +1434,11 @@ window.createWorkspaceTeaching = function (ui) {
         const base = `/sis/sections/${sectionRow.id}/students/${student.student_id}/course-publication/`;
         const loading = openDrawer(title, "REASONED ACADEMIC CORRECTION");
         loading.append(node("p", { role: "status" }, "Loading course publications…"));
-        const choices = await request(base + "choices/", "POST", {
+        const choices = observed ?? await decisionControls(loading).guard(() => request(base + "choices/", "POST", {
             enrollment_id: gradeChoices.enrollment_id,
             ...(correction ? { course_id: targetCourse } : {}),
-        });
-        if (!loading.isConnected) return;
+        }));
+        if (!window.privateWorkflowActive(loading)) return;
         const identity = () =>
             recordSummary([
                 ["Student", `${student.given_name} ${student.family_name}`],
@@ -1491,24 +1494,28 @@ window.createWorkspaceTeaching = function (ui) {
         const form = await buildForm(fields, {
             effective_on: choices.effective_on_default,
             ...draft,
-            course_version_id: "",
+            course_version_id: retainedSelection?.value || "",
         });
-        if (!body.isConnected) return;
+        if (!window.privateWorkflowActive(body)) return;
+        const controls = decisionControls(body);
+        if (retainedSelection && !Array.from(form.elements.course_version_id.options).some(option => option.value === retainedSelection.value))
+            form.elements.course_version_id.append(node("option", { value: retainedSelection.value }, retainedSelection.textContent));
+        if (retainedSelection) form.elements.course_version_id.value = retainedSelection.value;
         form.elements.effective_on.max = choices.effective_on_default;
         form.elements.reason.maxLength = 1000;
         let cursor = choices.next_cursor;
         if (cursor) {
             const more = button("Load more course publications", async () => {
-                const page = await request(base + "choices/", "POST", {
+                const page = await controls.guard(() => request(base + "choices/", "POST", {
                     enrollment_id: gradeChoices.enrollment_id,
                     cursor,
                     ...(correction ? { course_id: targetCourse } : {}),
-                });
-                if (!form.isConnected) return;
-                for (const item of page.items)
-                    form.elements.course_version_id.append(
-                        node("option", { value: item.version_id }, label(item)),
-                    );
+                }));
+                if (!window.privateWorkflowActive(body) || !form.isConnected) return;
+                for (const item of page.items) {
+                    if (!Array.from(form.elements.course_version_id.options).some(option => option.value === item.version_id))
+                        form.elements.course_version_id.append(node("option", { value: item.version_id }, label(item)));
+                }
                 cursor = page.next_cursor;
                 if (!cursor) {
                     more.remove();
@@ -1525,7 +1532,7 @@ window.createWorkspaceTeaching = function (ui) {
         form.append(submit);
         if (correction) {
             const searchForm = await buildForm([["search", "Find another course", "search", "", true]]);
-            if (!body.isConnected) return;
+            if (!window.privateWorkflowActive(body)) return;
             searchForm.elements.search.maxLength = 80;
             const results = node("div", { "aria-live": "polite" });
             const find = node("button", { type: "submit", class: "btn btn-outline-primary" }, "Find course");
@@ -1535,12 +1542,12 @@ window.createWorkspaceTeaching = function (ui) {
                 sequence = 0;
             async function search(append = false) {
                 const current = ++sequence;
-                const page = await request(base + "courses/", "POST", {
+                const page = await controls.guard(() => request(base + "courses/", "POST", {
                     enrollment_id: gradeChoices.enrollment_id,
                     search: query,
                     ...(append && searchAfter ? { after: searchAfter } : {}),
-                });
-                if (!searchForm.isConnected || current !== sequence) return;
+                }));
+                if (!window.privateWorkflowActive(body) || !searchForm.isConnected || current !== sequence) return;
                 if (!append) results.replaceChildren();
                 if (!page.items.length)
                     results.append(node("p", {}, "No matching courses. Try another code or title."));
@@ -1586,20 +1593,24 @@ window.createWorkspaceTeaching = function (ui) {
                     ),
                 );
         }
-        const introduction = Array.from(body.childNodes);
         body.append(form);
+        if (retainedSelection) form.elements.course_version_id.focus();
+        let sequence = 0;
+        form.addEventListener("input", () => { sequence++; });
+        form.addEventListener("change", () => { sequence++; });
         form.addEventListener("submit", (event) => {
             event.preventDefault();
-            if (!form.reportValidity()) return;
             task(async () => {
+                if (!window.privateWorkflowActive(body) || !form.reportValidity()) return;
                 const values = formData(form, fields);
-                const review = await request(base + "review/", "POST", {
+                const current = ++sequence;
+                const review = await controls.guard(() => request(base + "review/", "POST", {
                     ...values,
                     enrollment_id: gradeChoices.enrollment_id,
                     version: choices.current_version,
                     ...(correction ? { course_id: targetCourse } : {}),
-                });
-                if (!form.isConnected) return;
+                }));
+                if (!window.privateWorkflowActive(body) || !form.isConnected || current !== sequence) return;
                 const confirmation = openDrawer(
                     correction ? "Confirm course change" : "Confirm course publication acceptance",
                     "PRESERVE ORIGINAL FACTS",
@@ -1620,31 +1631,36 @@ window.createWorkspaceTeaching = function (ui) {
                             ? "The original course and offering remain in protected history. Current transcript and degree-progress checks will use the corrected awarded course. Earlier issued documents remain unchanged. Grades, credits, pursuit, registration and charges stay as recorded."
                             : "The earlier reference remains unknown. Original facts and previous decisions remain in protected history. This changes the current accepted course labels/reference; no grades, credits or charges are recalculated.",
                     ),
-                    button(
-                        correction ? "Revise course change" : "Change course publication review",
-                        () => {
-                            const editor = openDrawer(title, "REASONED ACADEMIC CORRECTION");
-                            editor.append(...introduction, form);
-                            form.elements.course_version_id.focus();
-                        },
-                        "btn-link",
-                    ),
-                    button(
-                        correction ? "Confirm course change" : "Confirm course publication acceptance",
-                        async () => {
-                            await request(base + "commit/", "POST", {
-                                review_token: review.review_token,
-                            });
-                            if (confirmation.isConnected) await back();
-                        },
-                        "btn-primary",
-                    ),
                 );
+                const recovery = protectGradeConfirmation(confirmation);
+                const revise = button(correction ? "Revise course change" : "Change course publication review", async () => {
+                    if (recovery.pending || !window.privateWorkflowActive(confirmation)) return;
+                    const fresh = await academicSource(confirmation, sectionRow, student, gradeChoices.enrollment_id);
+                    if (!window.privateWorkflowActive(confirmation)) return;
+                    const publications = await recovery.guard(() => request(base + "choices/", "POST", {
+                        enrollment_id: fresh.enrollment_id,
+                        ...(correction ? { course_id: targetCourse } : {}),
+                    }));
+                    if (!window.privateWorkflowActive(confirmation)) return;
+                    return coursePublication(sectionRow, student, fresh, back, targetCourse, values, publications,
+                        form.elements.course_version_id.selectedOptions[0]);
+                }, "btn-link");
+                confirmation.append(revise);
+                recovery.mount(confirmation, {
+                    label: correction ? "Confirm course change" : "Confirm course publication acceptance", revise: [revise],
+                    commit: () => recovery.guard(async () => {
+                        const result = await request(base + "commit/", "POST", { review_token: review.review_token });
+                        if (!window.privateWorkflowActive(confirmation)) return null;
+                        await readAfterGrade(() => academicSource(confirmation, sectionRow, student, gradeChoices.enrollment_id));
+                        return result;
+                    }),
+                    saved: async () => { if (window.privateWorkflowActive(confirmation)) await back(); },
+                });
             }, submit);
         });
     }
 
-    async function academicDates(sectionRow, student, choices, back) {
+    async function academicDates(sectionRow, student, choices, back, draft = {}) {
         const withdrawn = choices.withdrawal_grade_correction === true;
         const placement = choices.can_correct_posting_term === true;
         const title = placement ? "Academic details" : "Academic dates";
@@ -1678,15 +1694,16 @@ window.createWorkspaceTeaching = function (ui) {
                 completed_on: choices.completed_on || "",
                 posting_term_id: choices.posting_term_id,
                 effective_on: choices.effective_on_default,
+                ...draft,
             },
             { layout: "academic_date" },
         );
-        if (!loading.isConnected) return;
+        if (!window.privateWorkflowActive(loading)) return;
         for (const name of ["academic_on", "completed_on", "effective_on"]) {
             if (form.elements[name]) form.elements[name].max = choices.effective_on_default;
         }
         form.elements.reason.maxLength = 1000;
-        if (placement && form.elements.posting_term_id.selectedOptions[0]) {
+        if (placement && form.elements.posting_term_id.value === choices.posting_term_id && form.elements.posting_term_id.selectedOptions[0]) {
             form.elements.posting_term_id.selectedOptions[0].textContent =
                 choices.posting_term_code || "Current academic term";
         }
@@ -1732,6 +1749,7 @@ window.createWorkspaceTeaching = function (ui) {
                 button("Back to grade record", back, "btn-link"),
                 form,
             );
+            return body;
         }
         const submit = node(
             "button",
@@ -1739,16 +1757,18 @@ window.createWorkspaceTeaching = function (ui) {
             placement ? "Review details" : "Review dates",
         );
         form.append(submit);
-        edit();
+        const body = edit(), controls = decisionControls(body);
         let sequence = 0;
+        form.addEventListener("input", () => { sequence++; });
+        form.addEventListener("change", () => { sequence++; });
         form.addEventListener("submit", (event) => {
             event.preventDefault();
-            if (!form.reportValidity()) return;
             task(async () => {
+                if (!window.privateWorkflowActive(body) || !form.reportValidity()) return;
                 const values = formData(form, descriptors),
                     current = ++sequence;
                 const base = `/sis/sections/${sectionRow.id}/students/${student.student_id}/${placement ? "academic-details" : "academic-dates"}/`;
-                const review = await request(`${base}review/`, "POST", {
+                const review = await controls.guard(() => request(`${base}review/`, "POST", {
                     enrollment_id: choices.enrollment_id,
                     version: choices.current_version,
                     academic_on: choices.can_record_academic_period
@@ -1759,8 +1779,8 @@ window.createWorkspaceTeaching = function (ui) {
                     ...(placement
                         ? { posting_term_id: values.posting_term_id, effective_on: values.effective_on }
                         : {}),
-                });
-                if (!form.isConnected || current !== sequence) return;
+                }));
+                if (!window.privateWorkflowActive(body) || !form.isConnected || current !== sequence) return;
                 const confirmation = openDrawer(
                     placement ? "Confirm academic details" : "Confirm academic dates",
                     "PRESERVE THE ORIGINAL ACADEMIC FACTS",
@@ -1812,16 +1832,29 @@ window.createWorkspaceTeaching = function (ui) {
                         { class: "form-text" },
                         "This review expires after 20 minutes. Revise and review again if the record changes or the review expires.",
                     ),
-                    button(placement ? "Revise details" : "Revise dates", edit, "btn-link"),
-                    button(
-                        placement ? "Confirm details" : "Confirm dates",
-                        async () => {
-                            await request(`${base}commit/`, "POST", { review_token: review.review_token });
-                            if (confirmation.isConnected) await back();
-                        },
-                        "btn-primary",
-                    ),
                 );
+                const recovery = protectGradeConfirmation(confirmation);
+                const revise = button(placement ? "Revise details" : "Revise dates", async () => {
+                    if (recovery.pending || !window.privateWorkflowActive(confirmation)) return;
+                    const fresh = await recovery.guard(async () => {
+                        const source = await academicSource(confirmation, sectionRow, student, choices.enrollment_id);
+                        if (placement && source && !source.can_correct_posting_term)
+                            throw Object.assign(new Error(recovery.labels.denied), { status: 403 });
+                        return source;
+                    });
+                    if (window.privateWorkflowActive(confirmation)) return academicDates(sectionRow, student, fresh, back, values);
+                }, "btn-link");
+                confirmation.append(revise);
+                recovery.mount(confirmation, {
+                    label: placement ? "Confirm details" : "Confirm dates", revise: [revise],
+                    commit: () => recovery.guard(async () => {
+                        const result = await request(`${base}commit/`, "POST", { review_token: review.review_token });
+                        if (!window.privateWorkflowActive(confirmation)) return null;
+                        await readAfterGrade(() => academicSource(confirmation, sectionRow, student, choices.enrollment_id));
+                        return result;
+                    }),
+                    saved: async () => { if (window.privateWorkflowActive(confirmation)) await back(); },
+                });
             }, submit);
         });
     }

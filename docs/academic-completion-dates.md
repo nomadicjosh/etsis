@@ -24,6 +24,10 @@ Apply `20261119000002_CreateSisAcademicPostingTerms` before using this workflow.
 
 `POST /sis/sections/{id}/students/{student}/academic-details/review/` requires explicit nullable `academic_on` and `completed_on`, `posting_term_id`, expected row `version`, `enrollment_id`, `reason` and `effective_on`. `/commit/` accepts the protected `review_token`. The existing individual and combined date commands use this same coordinator. Browser mutations retain framework CSRF protection, actor/student/section binding and private/no-store responses.
 
+## Recover an interrupted date or posting-term confirmation
+
+An uncertain save or failed current academic-source read keeps **Retry original request** available with the original reviewed proof. Revision, drawer closure and workspace navigation stay paused. A definite refusal disables that proof; **Revise dates** or **Revise details** explicitly refreshes the current record while preserving the entered dates, posting term, effective date and reason. Failed refreshes retain the existing comparison, and denied access clears private details. Editing during a pending review invalidates its reply; late replies cannot reopen a closed task. See [shared course/source recovery](academic-credit-history.md#recover-a-course-or-source-confirmation) and the [connected correction qualification](student-browser-qualification.md#academic-source-corrections-and-retained-transcripts-bundle).
+
 ## Dates have different meanings
 
 - **Actual completion date:** explicitly confirmed source evidence for this student attempt. It may precede administrative entry into the system. It must be a real date no later than today.

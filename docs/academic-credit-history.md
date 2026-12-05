@@ -483,6 +483,16 @@ Apply `20261119000003_AddSisAwardedCourseCorrectionPermission`. It creates only 
 
 The existing course-publication review accepts optional `course_id` to explicitly request this correction; `/choices/` uses the same explicit target, and `/courses/` adds authorized bounded search. Omitting `course_id` retains the unknown-reference acceptance contract. `/commit/` accepts only the protected review token. All browser operations retain CSRF, actor/student/section binding, private/no-store responses and debug suppression. Reasons and tokens remain in form memory, with no browser storage.
 
+### Recover a course or source confirmation
+
+Course-publication acceptance, awarded-course correction and the [academic date/posting-term editor](academic-completion-dates.md#recover-an-interrupted-date-or-posting-term-confirmation) share private confirmation recovery. If a confirmation reply or its required current-record read fails, use **Retry original request**. The exact original proof stays in page memory; revision, Escape, close and workspace navigation remain paused until its result can be verified. A successful retry cannot repeat the academic decision or overwrite later facts.
+
+A definite refusal disables the obsolete confirmation. **Revise course change**, **Change course publication review**, **Revise details** or **Revise dates** reads the actual current record before opening the retained draft for fresh review. Course revision also refreshes the target's publications and retains an explicitly selected publication from a later page. Loading that page again adds no duplicate choice. Dates, posting-term selection, effective date and reason remain entered. A failed refresh leaves the existing comparison and draft available; it does not silently choose another source or proof.
+
+Denied record, publication, search, review or confirmation reads clear private values and the inherited privacy context. Changed fields invalidate a pending review; replies to closed or replaced tasks cannot restore controls or start a follow-up private read. The ordinary current owner transcript shows corrected awarded-course and posting-term facts without staff evidence. Original official artifacts retain their accepted bytes; changed sources require fresh preparation and release review. Completion dates remain explicit academic source facts rather than inferred values in a compact transcript response.
+
+See the [connected academic-source qualification](student-browser-qualification.md#academic-source-corrections-and-retained-transcripts-bundle). These controls reuse existing translated messages, duties and protected writers. They add no schema, event shape, permission grant or automatic registration/financial adjustment. Removed/unknown-attempt resolution, broader closed-record replacements and independent institutional recovery remain open.
+
 ## Certify final grades for a class
 
 Open **Teaching → section → Class grade certification** after final grades have been posted. This adds three connected tasks: whole-class readiness, a reviewed certification decision, and retained certification history. Certification observes posted academic facts; grade entry, independent correction approval, transcript preparation and graduation decisions retain their existing workflows.
