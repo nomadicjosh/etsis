@@ -22304,3 +22304,55 @@ msgstr ""
 #: resources/views/shared/admission-withdrawal-labels.php
 msgid "No pending withdrawal requests."
 msgstr ""
+
+#: resources/views/shared/admission-change-labels.php:9
+msgid "Ask admissions to review your planned program, entry term or submitted answers. Sending a request does not change your application or guarantee approval."
+msgstr ""
+
+#: resources/views/shared/admission-change-labels.php:30
+msgid "Submitted answers"
+msgstr ""
+
+#: resources/views/shared/admission-change-labels.php:46
+msgid "The application has changed since this request. Review its current details and submitted answers before responding."
+msgstr ""
+
+#: resources/views/shared/admission-change-labels.php:65
+msgid "Review application answers"
+msgstr ""
+
+#: resources/views/shared/admission-change-labels.php:66
+msgid "An answer follow-up does not reopen the form or pause admissions decisions. Admissions must separately request revised answers when policy requires it. Closing this follow-up does not submit or approve an answer correction."
+msgstr ""
+
+#: resources/views/shared/admission-change-labels.php:71
+msgid "These application answers are no longer available with your current access. Return to the application to review available actions."
+msgstr ""
+
+#: resources/views/shared/admission-change-labels.php:81
+msgid "The action could not be confirmed. Your captured action and draft are still here. Retry the same action before making another change."
+msgstr ""
+
+#: resources/views/shared/admission-change-labels.php:93
+msgid "Recover the captured follow-up action before leaving or making another change."
+msgstr ""
+
+#: resources/views/shared/admission-change-labels.php:94
+msgid "The follow-up was saved, but current requests could not be refreshed. Retry the captured action to recover its original result and refresh the same request page."
+msgstr ""
+
+#: resources/views/shared/admission-change-labels.php:98
+msgid "This follow-up action was refused. Your draft is retained. Refresh requests before making a new change."
+msgstr ""
+
+#: resources/views/shared/admission-change-labels.php:101
+msgid "The original follow-up is no longer open or the application no longer accepts this request. Your unsent message is retained. Review current requests before choosing another action."
+msgstr ""
+
+#: resources/views/shared/admission-change-labels.php:105
+msgid "Unsent follow-up message"
+msgstr ""
+
+#: resources/views/shared/admission-change-labels.php:106
+msgid "Leave unfinished correction follow-ups? Unsent messages will be discarded."
+msgstr ""

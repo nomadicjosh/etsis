@@ -216,12 +216,13 @@ test('an accepted action with a failed refresh waits for fresh state before anot
         ? route.fulfill({ status: 503, json: { message: 'Fictional read outage.' } }) : route.fallback());
     await f.panel.getByLabel('Describe the correction you would like').fill('Fictional accepted request.');
     await f.panel.getByRole('button', { name: 'Send request', exact: true }).click();
-    await expect(f.panel).toContainText('Follow-up saved.');
+    await expect(f.panel).toContainText('follow-up was saved');
     await expect(f.panel).toContainText('could not be refreshed');
     await expect(f.panel.getByRole('button', { name: 'Send request', exact: true })).toBeDisabled();
-    fail = false; await f.panel.getByRole('button', { name: 'Refresh requests', exact: true }).click();
+    fail = false; await f.panel.getByRole('button', { name: 'Retry captured action', exact: true }).click();
     await expect(f.panel).toContainText('Awaiting admissions review');
-    expect(f.writes.filter(write => write.path.includes('/change-requests/'))).toHaveLength(1);
+    expect(f.writes.filter(write => write.path.includes('/change-requests/'))).toHaveLength(2);
+    expect(f.writes[1]).toEqual(f.writes[0]);
     expect(f.errors).toEqual([]);
 });
 test('entry-term editor returns to the same request with the staff reply intact', async ({ page }) => {

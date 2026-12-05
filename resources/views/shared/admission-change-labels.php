@@ -80,7 +80,7 @@ return [
     "saved" => trans("Follow-up saved."),
     "failed" => trans(
         "The action could not be confirmed. Your captured action and draft are still here. Retry the "
-        . "same action or discard it before making another change.",
+        . "same action before making another change.",
     ),
     "load_failed" => trans(
         "Requests could not be refreshed. Any previous results and unsent drafts are still shown.",
@@ -90,13 +90,21 @@ return [
         . "to review available actions.",
     ),
     "retry" => trans("Retry captured action"),
-    "discard" => trans("Discard captured action"),
-    "discard_help" => trans(
-        "Discard the local captured action? A previously accepted action stays saved. Refresh "
-        . "requests to review its current status.",
+    "pending" => trans("Recover the captured follow-up action before leaving or making another change."),
+    "refresh_pending" => trans(
+        "The follow-up was saved, but current requests could not be refreshed. Retry the captured action "
+        . "to recover its original result and refresh the same request page.",
     ),
+    "refused" => trans(
+        "This follow-up action was refused. Your draft is retained. Refresh requests before making a new change.",
+    ),
+    "unavailable" => trans(
+        "The original follow-up is no longer open or the application no longer accepts this request. "
+        . "Your unsent message is retained. Review current requests before choosing another action.",
+    ),
+    "unsent" => trans("Unsent follow-up message"),
     "leave" => trans(
-        "Leave unfinished correction follow-ups? Unsent messages and captured actions will be discarded.",
+        "Leave unfinished correction follow-ups? Unsent messages will be discarded.",
     ),
     "busy" => trans("Wait for the current request to finish."),
     "queue_pending" => trans("Applicant correction requests"),
