@@ -22488,3 +22488,199 @@ msgstr ""
 #: resources/views/shared/matriculation-labels.php:120
 msgid "These are the original creation facts. Later program and activity decisions remain in their respective histories. The preceding acceptance decision is not yet tracked as an academic event. Protected reasons and actor details are excluded."
 msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:8
+msgid "Save or discard the preset draft before leaving. Your unsaved values are still here."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:9
+msgid "Discard this unsaved preset draft and return to the checklist? Saved presets remain unchanged."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:12
+msgid "Casework saved. Your separate unsaved preset draft is still open."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:13
+msgid "Retry original casework save"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:16
+msgid "Refresh saved casework"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:19
+msgid "Discard casework draft"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:22
+msgid "Discard the local casework and preset drafts and load the saved casework? This does not undo an accepted save."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:26
+msgid "Current saved values"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:32
+msgid "Requested for review"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:35
+msgid "Additional item"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:38
+msgid "Shown to applicant"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:41
+msgid "Staff only"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:44
+msgid "Recover the original save before leaving or making another change."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:47
+msgid "Wait for the current casework request to finish."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:50
+msgid "Saving original casework instructions…"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:53
+msgid "Private casework details have been cleared because access is unavailable."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:56
+msgid "Casework could not be loaded. Close and reopen this panel to try again."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:59
+msgid "The private casework request could not be completed. Try again."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:62
+msgid "The save could not be confirmed. Your original instructions are locked. Retry the original save before making another change."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:66
+msgid "The save was accepted, but current values could not be loaded. Retry the original save to recover it and load current values."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:70
+msgid "The save was refused. Your draft is retained. Refresh saved values and review them before making a new change."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:74
+msgid "Saved values could not be refreshed. Your draft is retained and remains locked until a current read succeeds."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:78
+msgid "Current saved values are available for comparison. Your unsaved draft is still shown. Review every field before saving a new change."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:82
+msgid "The colleague selection needs review. Find and choose an eligible colleague again."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:85
+msgid "The preset was saved. Find presets again to refresh the library; your casework draft is unchanged."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:89
+msgid "Next steps"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:92
+msgid "Next steps for {label}"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:95
+msgid "Application next steps"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:98
+msgid "Your next steps"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:101
+msgid "Loading current application next steps…"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:104
+msgid "Reload next steps"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:107
+msgid "Application next steps could not be loaded. Reload this private guidance to try again."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:110
+msgid "Application next steps are no longer available with your current access."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:113
+msgid "Admissions has not added a specific next step. Contact the office with questions."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:116
+msgid "Office: {value}"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:119
+msgid "Due: {value}"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:125
+msgid "Received"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:128
+msgid "Complete"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:131
+msgid "Not needed"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:134
+msgid "Checklist progress does not itself mean that admission or registration has been approved."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:137
+msgid "The follow-up queue is no longer available with your current access."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:140
+msgid "Could not refresh the queue. Previous results are still shown."
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:143
+msgid "Office"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:146
+msgid "Working status"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:149
+msgid "Follow-up date"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:152
+msgid "Applicant next step"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:155
+msgid "Private staff notes"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:161
+msgid "Waiting"
+msgstr ""
+
+#: resources/views/shared/admission-casework-labels.php:164
+msgid "Done"
+msgstr ""

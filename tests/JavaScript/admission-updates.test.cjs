@@ -28,6 +28,7 @@ function fixture(request, search = '') {
             this.children.forEach(child => { child.parent = null; }); this.children = []; this.text = ''; this.append(...children);
         }
         focus() {}
+        addEventListener(type, run) { this.attributes['on' + type] = run; }
         querySelectorAll(selector) {
             const tags = selector.split(',').map(tag => tag.trim());
             return this.children.flatMap(child => [...(tags.includes(child.tag) ? [child] : []),
@@ -42,7 +43,7 @@ function fixture(request, search = '') {
         const pending = Promise.resolve().then(run).catch(error => errors.push(error));
         tasks.add(pending); pending.finally(() => tasks.delete(pending)); return pending;
     };
-    const window = { location: { search },
+    const window = { location: { search }, admissionCaseworkLabels: require('./support/casework-labels.cjs'),
         createApplicantApplicationHistory: () => ({ mount: () => ({ trigger: () => node('span') }) }),
         createAdmissionChangeRequests: () => ({ mount: () => ({ beforeLeave: () => true }) }),
     };

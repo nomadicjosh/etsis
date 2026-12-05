@@ -296,6 +296,15 @@ try {
         if (($_GET['admission_evidence'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentAdmissionEvidenceJourneySetup::create($sis) + $academic;
+            if (($_GET['checklist_authoring'] ?? '') === '1') {
+                $checklistPermission = $sis->sql->rows('sis_access_permissions', ['name' => 'sis:forms:manage'], 1)[0];
+                new Infrastructure\Persistence\Repository\SqlAccessRepository($sis->sql)->assign(
+                    Domain\Access\Enum\GrantKind::UserPermission,
+                    $sis->access->actor,
+                    new EntityId($checklistPermission['id']),
+                    true
+                );
+            }
         }
         if (
             ($_GET['withdrawal_finance'] ?? '') === '1' || ($_GET['payer_links'] ?? '') === '1'

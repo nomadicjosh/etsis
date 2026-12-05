@@ -16,11 +16,36 @@
         if (result.length > 30) throw new Error('This preset would exceed thirty checklist items. Remove unused items first.');
         return result;
     };
+    if (typeof document !== 'undefined') window.admissionCaseworkLabels = JSON.parse(document.getElementById('admission-casework-labels')?.textContent || '{}');
     let sequence = 0;
     window.createAdmissionCasework = ({ node, request, task, notify, labels = {}, changed = () => {} }) => {
-        const button = (text, run, style = 'btn-outline-primary', glyph = null) => node('button', {
-            type: 'button', class: `btn ${style}`, onclick: event => task(run, event.currentTarget),
-        }, ...(glyph ? [node('i', { class: `bi bi-${glyph}`, 'aria-hidden': 'true' }), ` ${text}`] : [text]));
+        const L = window.admissionCaseworkLabels || {};
+        const live = element => element.isConnected && (!window.privateWorkflowActive || window.privateWorkflowActive(element));
+        const button = (text, run, style = 'btn-outline-primary', glyph = null) => {
+            const control = node('button', { type: 'button', class: `btn ${style} mw-100 text-wrap` },
+                ...(glyph ? [node('i', { class: `bi bi-${glyph}`, 'aria-hidden': 'true' }), ` ${text}`] : [text]));
+            control.addEventListener('click', () => { if (live(control) && !control.disabled) return task(run, control); }); return control;
+        };
+        function retireOnExit(root, clear) {
+            const cleanup = () => { observer.disconnect(); window.removeEventListener('pagehide', exiting); };
+            const exiting = () => { clear(); cleanup(); };
+            const observer = new MutationObserver(() => { if (!root.isConnected) cleanup(); });
+            observer.observe(document.body, { childList: true, subtree: true }); window.addEventListener('pagehide', exiting);
+        }
+        function snapshot(values, name = '') {
+            const current = node('details', { class: 'casework-current border rounded p-3 mt-3' }, node('summary', {}, L.current));
+            if (name) current.append(node('p', {}, name));
+            for (const [label, value] of [[L.current_office, values.office], [L.current_status, L[values.work_status]],
+                [L.current_due, values.follow_up_on], [L.current_next, values.next_step], [L.current_notes, values.private_notes]])
+                if (value) current.append(node('h4', { class: 'h6' }, label),
+                    node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, value));
+            for (const item of values.items) current.append(node('article', { class: 'border-top pt-2' },
+                node('h4', { class: 'h6' }, item.label), node('p', {}, L[`progress_${item.status}`] || ''),
+                node('p', { class: 'text-break' }, item.instructions), node('p', {}, item.due_on || ''),
+                node('p', {}, item.needed ? L.needed : L.additional), node('p', {}, item.visible ? L.visible : L.private)));
+            return current;
+        }
+
         const field = (form, name, label, value = '', type = 'text', maximum = 191) => {
             const id = `casework-${++sequence}`;
             const input = node(type === 'textarea' ? 'textarea' : 'input', { id, name, type: type === 'textarea' ? null : type,
@@ -47,6 +72,7 @@
             const list = node('div');
             const status = node('p', { class: 'form-text', role: 'status' });
             const add = node('button', { type: 'button', class: 'btn btn-outline-primary', onclick: () => {
+                if (!live(add) || add.disabled) return;
                 items = read();
                 if (items.length >= 30) return;
                 const key = 'item_' + crypto.randomUUID().replaceAll('-', '');
@@ -96,32 +122,50 @@
         }
         function mount(container, applicationId, { managePresets = false } = {}) {
             const identity = `casework-${++sequence}`;
-            const content = node('section', { id: identity, hidden: true, class: 'admission-workbench', 'aria-label': 'Application checklist and follow-up' });
-            let generation = 0, expanded = false, leave = () => true;
+            const content = node('section', { id: identity, hidden: true, class: 'admission-workbench casework-recovery', 'aria-label': 'Application checklist and follow-up' });
+            let generation = 0, expanded = false, leave = () => true, denied = false;
+            const active = () => !denied && expanded && live(content) && content.isConnected;
+            function deny() {
+                denied = true; generation++; content.removeAttribute('data-private-confirmation-pending'); toggle.disabled = true;
+                const status = node('p', { role: 'alert', tabindex: '-1', class: 'alert alert-warning' }, L.denied);
+                content.replaceChildren(status); leave = () => true; status.focus();
+            }
+            async function read(path) {
+                try {
+                    const result = await request(path), preset = path.match(/\/checklists\/([^/?]+)\/$/);
+                    if (active() && preset && result?.id !== preset[1]) throw Object.assign(new Error(), { status: 403 });
+                    return result;
+                } catch (error) {
+                    if (active() && [401, 403, 404].includes(error.status)) deny();
+                    throw Object.assign(new Error(L.read_failed), { status: error.status });
+                }
+            }
             const endpoint = `/sis/applications/${applicationId}/casework/`;
             const toggle = button('Checklist & follow-up', async () => {
+                if (expanded && !leave()) return;
                 if (expanded) { generation++; expanded = false; content.replaceChildren(); content.hidden = true; toggle.setAttribute('aria-expanded', 'false'); return; }
                 const ticket = ++generation; expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true');
                 content.replaceChildren(node('p', { role: 'status' }, 'Loading application casework…'));
                 try {
-                    const packet = await request(endpoint);
-                    if (ticket === generation && container.isConnected) render(packet, ticket);
+                    const packet = await read(endpoint);
+                    if (ticket === generation && active()) render(packet, ticket);
                 } catch (error) {
-                    if (ticket !== generation || !container.isConnected) return;
+                    if (ticket !== generation || !active()) return;
                     content.replaceChildren(node('p', { role: 'alert', class: 'alert alert-danger' },
-                        'Casework could not be loaded. Close and reopen this panel to try again.'));
-                    throw error;
+                        L.load_failed));
                 }
             });
             toggle.setAttribute('aria-controls', identity); toggle.setAttribute('aria-expanded', 'false');
             container.replaceChildren(toggle, content);
-            function render(packet, ticket) {
-                const alive = () => ticket === generation && container.isConnected;
+            function render(packet, ticket, retained = null) {
+                if (packet?.case?.application_id !== applicationId) { deny(); return; }
+                const alive = () => ticket === generation && active() && wrapper.isConnected;
+
                 const wrapper = node('fieldset', { class: 'record-form-section mt-3' }, node('legend', {}, 'Checklist & follow-up'));
                 const status = node('p', { role: 'status', class: 'form-text', 'aria-atomic': 'true' });
                 const form = node('form', { class: 'record-form' });
                 if (packet.readiness) wrapper.append(window.createAdmissionReadiness({ node }).staff(packet.readiness));
-                const value = packet.case;
+                const value = retained?.values ? { ...retained.values, version: packet.case.version } : packet.case;
                 const editor = itemEditor(form, value.items);
                 const details = node('details', { class: 'border-top pt-3 mt-3' }, node('summary', { class: 'fw-semibold mb-3' }, 'Routing & next steps'));
                 const office = field(details, 'office', 'Office shown to applicant', value.office);
@@ -142,8 +186,8 @@
                     if (after && queryText !== candidateSearch) return findColleague();
                     const serial = ++candidateRequest;
                     const query = new URLSearchParams({ search: queryText }); if (after) query.set('after', after);
-                    const result = await request(`/sis/admissions/assignees/?${query}`);
-                    if (!alive() || serial !== candidateRequest || queryText !== colleagueSearch.value.trim() || claim.value !== 'selected') return;
+                    const result = await read(`/sis/admissions/assignees/?${query}`);
+                    if (!alive() || pending || captured || needsRefresh || serial !== candidateRequest || queryText !== colleagueSearch.value.trim() || claim.value !== 'selected') return;
                     candidateSearch = queryText;
                     const group = node('fieldset', { class: 'mt-3' }, node('legend', { class: 'h6' }, 'Eligible colleagues'));
                     result.items.forEach(item => {
@@ -181,40 +225,78 @@
                 const values = () => ({ office: office.value, work_status: workStatus.value, follow_up_on: due.value,
                     private_notes: privateNotes.value, next_step: nextStep.value, items: editor.read() });
                 let pending = false;
-                const initialValues = JSON.stringify(values());
+                const initialValues = JSON.stringify({ office: packet.case.office, work_status: packet.case.work_status,
+                    follow_up_on: packet.case.follow_up_on, private_notes: packet.case.private_notes,
+                    next_step: packet.case.next_step, items: packet.case.items });
+                let captured = null, needsRefresh = false, fresh = null, presetDraft = () => null, presetDirty = () => false;
+                if (retained?.values) {
+                    claim.value = retained.claim; selectedAssignee = retained.selected; picker.hidden = claim.value !== 'selected';
+                    if (selectedAssignee) chosen.textContent = `${L.selected}: ${selectedAssignee.label}`;
+                }
                 leave = () => {
-                    if (pending) { status.textContent = 'Wait for the current save before starting a message.'; return false; }
+                    if (pending || captured) { status.textContent = captured ? L.pending : L.busy; status.focus(); return false; }
+                    if (presetDirty()) { status.textContent = L.draft_pending; status.focus(); return false; }
                     if (JSON.stringify(values()) !== initialValues || claim.value !== 'keep') {
                         status.textContent = 'Save casework before starting another task. Your draft is still here.';
                         save.focus(); return false;
                     }
                     return true;
                 };
-                async function write(path, body, complete, kind = 'casework') {
-                    if (pending) return;
-                    pending = true; wrapper.disabled = true; toggle.disabled = true; let accepted = false;
-                    status.textContent = 'Saving…';
+                const retry = button(L.retry, () => write());
+                const refresh = button(L.refresh, async () => {
+                    if (pending || captured || !alive()) return;
+                    pending = true; sync();
+                    try { await (fresh || reloadCase)(); }
+                    catch { if (alive()) { status.textContent = L.refresh_failed; status.setAttribute('role', 'alert'); status.focus(); } }
+                    finally { pending = false; if (alive()) sync(); }
+                });
+                const discard = button(L.discard, async () => {
+                    if (pending || captured || !alive() || !window.confirm(L.discard_help)) return;
+                    pending = true; sync();
+                    try { const current = await read(endpoint); if (alive()) render(current, ticket); }
+                    catch { if (alive()) { status.textContent = L.refresh_failed; status.setAttribute('role', 'alert'); } }
+                    finally { pending = false; if (alive()) sync(); }
+                }, 'btn-outline-secondary');
+                function sync() {
+                    wrapper.disabled = pending || !!captured || needsRefresh;
+                    toggle.disabled = pending || !!captured;
+                    retry.hidden = !captured; retry.disabled = pending;
+                    refresh.disabled = pending || !!captured; discard.disabled = refresh.disabled;
+                    if (captured) content.setAttribute('data-private-confirmation-pending', '');
+                    else content.removeAttribute('data-private-confirmation-pending');
+                }
+                async function reloadCase() {
+                    const draft = { values: values(), claim: claim.value, selected: selectedAssignee, preset: presetDraft() };
+                    const current = await read(endpoint); if (alive()) render(current, ticket, draft);
+                }
+                async function write(path, body, complete, kind = 'casework', reload = reloadCase) {
+                    if (pending || !alive() || (!captured && needsRefresh)) return;
+                    if (!captured) captured = { path, body: structuredClone(body), complete, kind, reload };
+                    const original = captured;
+                    pending = true; sync(); status.textContent = L.saving; status.setAttribute('role', 'status');
+                    let accepted = false;
                     try {
-                        const result = await request(path, 'POST', body); accepted = true;
-                        if (alive()) await complete(result);
+                        const result = await request(original.path, 'POST', original.body); accepted = true;
+                        if (!alive()) return;
+                        try { await original.complete(result); }
+                        catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
+                        captured = null; content.removeAttribute('data-private-confirmation-pending');
                     } catch (error) {
-                        if (!accepted && kind === 'casework' && error.fields?.some(field => field.field === 'assignee_id')) {
-                            selectedAssignee = null; chosen.textContent = 'The selection needs review. Find and choose an eligible colleague again.';
-                            candidates.querySelectorAll('input[name="assignee_id"]').forEach(input => { input.checked = false; });
-                        }
-                        if (alive()) status.textContent = accepted
-                            ? (kind === 'preset' ? 'Preset saved. Find and edit the preset to reload it. Your casework draft is unchanged.'
-                                : 'Saved. Close and reopen this panel to load the latest values before another change.')
-                            : 'Your draft is unchanged. Review the error and try again.';
-                        if (alive()) throw error;
-                    } finally {
-                        pending = false; toggle.disabled = false;
-                        if (!accepted || !status.textContent.startsWith('Saved.')) wrapper.disabled = false;
-                        if (accepted && alive()) toggle.focus();
-                    }
+                        if (!alive()) return;
+                        if ([401, 403, 404].includes(error.status)) { captured = null; deny(); return; }
+                        if (!accepted && [400, 409, 410, 422].includes(error.status)) {
+                            captured = null; needsRefresh = true; fresh = original.reload;
+                            if (original.kind === 'casework' && error.fields?.some(field => field.field === 'assignee_id')) {
+                                selectedAssignee = null; chosen.textContent = L.assignee_changed;
+                                candidates.querySelectorAll('input[name="assignee_id"]').forEach(input => { input.checked = false; });
+                            }
+                            status.textContent = L.refused;
+                        } else status.textContent = accepted ? L.refresh_pending : L.uncertain;
+                        status.setAttribute('role', 'alert'); status.focus();
+                    } finally { pending = false; if (alive()) sync(); }
                 }
                 form.addEventListener('submit', event => {
-                    event.preventDefault(); if (pending) return;
+                    event.preventDefault(); if (pending || captured || needsRefresh || !alive() || !form.isConnected) return;
                     editor.expand(); details.open = true;
                     if (claim.value === 'selected' && !selectedAssignee) {
                         colleagueSearch.setCustomValidity('Find and choose an eligible colleague.');
@@ -223,8 +305,8 @@
                     if (!form.reportValidity()) return;
                     task(() => write(endpoint, { version: value.version, values: values(), claim: claim.value,
                         assignee_id: claim.value === 'selected' ? selectedAssignee.id : null }, async () => {
-                        const saved = await request(endpoint); if (!alive()) return;
-                        render(saved, ticket); notify('Application casework saved.');
+                        const saved = await read(endpoint); if (!alive()) return;
+                        const preset = presetDirty() ? presetDraft() : null; render(saved, ticket, preset ? { preset } : null); notify('Application casework saved.');
                     }), save);
                 });
                 const library = node('details', { class: 'border-top mt-4 pt-3' }, node('summary', { class: 'fw-semibold mb-3' }, 'Reusable checklists'));
@@ -238,18 +320,18 @@
                     if (after && searchText !== presetSearch) return listPresets();
                     const serial = ++presetRequest, query = new URLSearchParams({ application_id: applicationId, search: searchText });
                     if (after) query.set('after', after);
-                    const data = await request(`/sis/admissions/checklists/?${query}`);
+                    const data = await read(`/sis/admissions/checklists/?${query}`);
                     if (!alive() || serial !== presetRequest || searchText !== search.value.trim()) return;
                     presetSearch = searchText;
                     const cards = data.items.map(item => {
                         const card = node('div', { class: 'surface admission-preset-card' }, node('h3', { class: 'h6' }, item.name),
                             node('p', { class: 'form-text' }, `${item.program_id ? 'This program' : 'All programs'} · ${Number(item.enabled) ? 'Enabled' : 'Disabled'}`));
                         if (Number(item.enabled)) card.append(button('Use checklist', async () => {
-                            if (pending) return;
+                            if (pending || captured || needsRefresh || !alive()) return;
                             pending = true; wrapper.disabled = true; toggle.disabled = true;
                             status.textContent = 'Loading checklist…';
                             try {
-                                const preset = await request(`/sis/admissions/checklists/${item.id}/`);
+                                const preset = await read(`/sis/admissions/checklists/${item.id}/`);
                                 if (!alive()) return;
                                 if (!preset.values.enabled || (preset.values.program_id !== null && preset.values.program_id !== packet.program_id))
                                     throw new Error('This preset changed availability. Find presets again before using it.');
@@ -263,7 +345,7 @@
                         }));
                         if (managePresets) card.append(button('Edit preset', async () => {
                             const editing = ++presetEditRequest;
-                            const preset = await request(`/sis/admissions/checklists/${item.id}/`);
+                            const preset = await read(`/sis/admissions/checklists/${item.id}/`);
                             if (alive() && editing === presetEditRequest && !pending) editPreset(preset);
                         }, 'btn-outline-secondary'));
                         return card;
@@ -273,7 +355,7 @@
                     if (!data.items.length && !after) results.append(node('p', { role: 'status' }, 'No compatible checklist presets found.'));
                     if (data.next_after) { const more = button('More presets', () => listPresets(data.next_after)); more.dataset.morePresets = ''; results.append(more); }
                 }
-                function editPreset(preset) {
+                function editPreset(preset, currentValues = null) {
                     const f = node('form', { class: 'record-form admission-preset-form' });
                     const name = field(f, 'preset.name', 'Preset name', preset.values.name); name.required = true;
                     const global = check(f, 'preset.program_id', 'Available to all programs', preset.values.program_id === null);
@@ -282,27 +364,37 @@
                     const items = itemEditor(f, preset.values.items, true, 'preset.');
                     const submit = node('button', { type: 'submit', class: 'btn btn-primary mt-3' }, 'Save preset');
                     f.append(node('p', { class: 'form-text' }, 'Use generic labels and instructions. Progress, dates, assignments and private case notes are not copied. Existing applications keep their own working copies.'), submit,
-                        button('Back to checklist draft', () => { presetEditRequest++; presetEditor.replaceChildren(); }, 'btn-link'));
+                        button('Back to checklist draft', () => { if (pending || captured || needsRefresh || (presetDirty() && !window.confirm(L.discard_preset))) return; presetEditRequest++; presetEditor.replaceChildren(); }, 'btn-link'));
+                    const definition = () => ({ name: name.value, program_id: global.checked ? null : packet.program_id,
+                        enabled: enabled.checked, items: window.admissionChecklistDefinition(items.read()) });
+                    const baseline = currentValues || preset.baseline || preset.values;
+                    presetDraft = () => f.isConnected ? { id: preset.id, version: preset.version, values: definition(), baseline } : null;
+                    presetDirty = () => f.isConnected && JSON.stringify(definition()) !== JSON.stringify(baseline);
                     f.addEventListener('submit', event => {
-                        event.preventDefault(); if (pending) return;
+                        event.preventDefault(); if (pending || captured || needsRefresh || !alive() || !f.isConnected) return;
                         items.expand(); if (!f.reportValidity()) return;
-                        const definition = { name: name.value, program_id: global.checked ? null : packet.program_id,
-                            enabled: enabled.checked, items: window.admissionChecklistDefinition(items.read()) };
+                        const submitted = definition();
                         task(async () => {
                             try {
-                                await write(`/sis/admissions/checklists/${preset.id}/`, { values: definition, version: preset.version }, async result => {
+                                await write(`/sis/admissions/checklists/${preset.id}/`, { values: submitted, version: preset.version }, async result => {
                                     packet.new_preset_id = result.new_id;
-                                    const fresh = await request(`/sis/admissions/checklists/${preset.id}/`);
+                                    const fresh = await read(`/sis/admissions/checklists/${preset.id}/`);
                                     if (!alive()) return; editPreset(fresh); status.textContent = 'Checklist preset saved.'; notify('Checklist preset saved.');
-                                    await listPresets();
-                                }, 'preset');
+                                    try { await listPresets(); } catch { if (alive()) status.textContent = L.preset_saved; }
+                                }, 'preset', async () => {
+                                    const current = await read(`/sis/admissions/checklists/${preset.id}/`);
+                                    if (!alive()) return;
+                                    editPreset({ ...current, values: submitted }, current.values); needsRefresh = false; fresh = null;
+                                    status.textContent = L.retained; sync();
+                                });
                             } catch (error) {
                                 if (error.fields) error.fields = error.fields.map(field => ({ ...field, field: 'preset.' + field.field }));
                                 throw error;
                             }
                         }, submit);
                     });
-                    presetEditor.replaceChildren(node('h3', { class: 'h5' }, 'Checklist preset'), f); name.focus();
+                    presetEditor.replaceChildren(node('h3', { class: 'h5' }, 'Checklist preset'), f,
+                        ...(currentValues ? [snapshot(currentValues)] : [])); name.focus();
                 }
                 searchForm.addEventListener('submit', event => { event.preventDefault(); task(() => listPresets(), find); });
                 library.append(searchForm, results);
@@ -311,38 +403,77 @@
                         items: window.admissionChecklistDefinition(editor.read()) } }); }));
                 library.append(presetEditor);
                 wrapper.append(node('p', { class: 'form-text' }, 'Save checklist progress before reviewing acceptance. Institutional policy may require completion of needed items. Working edits never rewrite an earlier admissions decision. Keep confidential notes in the staff-only field.'), form, library);
-                content.replaceChildren(wrapper, status);
+                status.tabIndex = -1;
+                if (retained?.values) { wrapper.prepend(snapshot(packet.case, packet.assignee_name)); status.textContent = L.retained; }
+                content.replaceChildren(wrapper, status, node('div', { class: 'inline-actions mt-3' }, retry, refresh, discard));
+                if (retained?.preset) { editPreset(retained.preset); if (!retained.values) status.textContent = L.preset_retained; }
+                sync();
             }
+            const drawer = container.closest?.('.offcanvas');
+            const hiding = event => { if (active() && !leave()) event.preventDefault(); };
+            const navigation = event => {
+                if (active() && content.hasAttribute('data-private-confirmation-pending') && event.target.closest?.('a[href]')) {
+                    event.preventDefault(); event.stopImmediatePropagation();
+                }
+            };
+            const unloading = event => { if (active() && content.hasAttribute('data-private-confirmation-pending')) { event.preventDefault(); event.returnValue = ''; } };
+            const exiting = () => { generation++; content.replaceChildren(); content.removeAttribute('data-private-confirmation-pending'); cleanup(); };
+            const cleanup = () => {
+                drawer?.removeEventListener('hide.bs.offcanvas', hiding); document.removeEventListener('click', navigation, true);
+                window.removeEventListener('beforeunload', unloading); window.removeEventListener('pagehide', exiting); observer.disconnect();
+            };
+            const observer = new MutationObserver(() => { if (!container.isConnected || !content.isConnected) cleanup(); });
+            observer.observe(document.body, { childList: true, subtree: true }); drawer?.addEventListener('hide.bs.offcanvas', hiding);
+            document.addEventListener('click', navigation, true); window.addEventListener('beforeunload', unloading); window.addEventListener('pagehide', exiting);
             return { beforeLeave: () => !expanded || leave() };
         }
         function guidance(content, data) {
-            const labels = { pending: 'Pending', received: 'Received', complete: 'Complete', not_needed: 'Not needed' };
-            content.replaceChildren(node('h3', { class: 'h5' }, 'Your next steps'),
-                node('p', {}, data.next_step || 'Admissions has not added a specific next step. Contact the office with questions.'),
-                data.office ? node('p', { class: 'form-text' }, `Office: ${data.office}`) : null,
+            const text = (key, value) => L[key].replace('{value}', value);
+            content.replaceChildren(node('h3', { class: 'h5' }, L.guidance_title),
+                node('p', {}, data.next_step || L.no_steps), data.office ? node('p', { class: 'form-text' }, text('office', data.office)) : null,
                 ...data.items.map(item => node('div', { class: 'surface admission-preset-card' },
-                    node('h4', { class: 'h6' }, item.label), node('p', {}, labels[item.status] || 'Check with admissions'),
-                    node('p', { class: 'form-text' }, item.needed ? 'Requested for review' : 'Additional item'),
+                    node('h4', { class: 'h6' }, item.label), node('p', {}, L[`progress_${item.status}`]),
+                    node('p', { class: 'form-text' }, item.needed ? L.needed : L.additional),
                     item.instructions ? node('p', {}, item.instructions) : null,
-                    item.due_on ? node('p', { class: 'form-text' }, `Due: ${item.due_on}`) : null)),
+                    item.due_on ? node('p', { class: 'form-text' }, text('due', item.due_on)) : null)),
                 data.readiness ? node('p', { class: 'alert alert-info', role: 'status' }, data.readiness.message) : null,
-                node('p', { class: 'form-text' }, 'Checklist progress does not itself mean that admission or registration has been approved.'));
+                node('p', { class: 'form-text' }, L.guidance_help));
         }
         function applicant(container, applicationId, label = '', documentTarget = null, onOutcome = () => {}) {
             const identity = `casework-applicant-${++sequence}`;
-            const content = node('section', { id: identity, class: 'mt-3', hidden: true, 'aria-label': 'Application next steps' });
-            let generation = 0, expanded = false;
+            const content = node('section', { id: identity, class: 'admission-guidance mt-3', hidden: true, 'aria-label': L.guidance });
+            let generation = 0, expanded = false, denied = false;
+            const active = () => !denied && expanded && live(content);
+            const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
+            const reload = button(L.guidance_reload, () => load());
+            async function load() {
+                if (!active()) return;
+                const ticket = ++generation; content.replaceChildren(status); status.textContent = L.guidance_loading;
+                status.setAttribute('role', 'status'); status.focus({ preventScroll: true });
+                try {
+                    const data = await request(`/portal/api/applications/${applicationId}/next-steps/`);
+                    if (ticket !== generation || !active()) return;
+                    if (!data || typeof data.office !== 'string' || typeof data.next_step !== 'string' || !Array.isArray(data.items) ||
+                        data.items.length > 30 || data.items.some(item => typeof item.label !== 'string' || typeof item.instructions !== 'string' ||
+                            !['pending', 'received', 'complete', 'not_needed'].includes(item.status) || typeof item.needed !== 'boolean' ||
+                            typeof item.due_on !== 'string')) throw Object.assign(new Error(), { status: 403 });
+                    guidance(content, data); content.append(reload); reload.disabled = false;
+                    const heading = content.querySelector('h3'); heading.tabIndex = -1; heading.focus({ preventScroll: true });
+                } catch (error) {
+                    if (ticket !== generation || !active()) return;
+                    status.setAttribute('role', 'alert');
+                    if ([401, 403, 404].includes(error.status)) { denied = true; toggle.disabled = true; content.replaceChildren(status); status.textContent = L.guidance_denied; }
+                    else { content.replaceChildren(status, reload); status.textContent = L.guidance_failed; reload.disabled = false; }
+                    status.focus({ preventScroll: true });
+                }
+            }
             const showNextSteps = async () => {
                 if (expanded) { generation++; expanded = false; content.replaceChildren(); content.hidden = true; toggle.setAttribute('aria-expanded', 'false'); return; }
-                const ticket = ++generation;
-                const data = await request(`/portal/api/applications/${applicationId}/next-steps/`);
-                if (ticket !== generation || !container.isConnected) return;
-                expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true');
-                guidance(content, data);
+                expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true'); await load();
             };
-            const toggle = button('Next steps', showNextSteps);
+            const toggle = button(L.next_steps, showNextSteps);
             toggle.setAttribute('aria-controls', identity); toggle.setAttribute('aria-expanded', 'false');
-            if (label) toggle.setAttribute('aria-label', `Next steps for ${label}`);
+            if (label) toggle.setAttribute('aria-label', L.next_steps_for.replace('{label}', label));
             container.replaceChildren(toggle, content);
             const documents = node('div'); (documentTarget || container).append(documents);
             const documentEditor = window.createAdmissionDocuments({ node, request, task, notify }).mount(documents, applicationId,
@@ -357,17 +488,21 @@
                     onOutcome: async result => {
                         onOutcome(result);
                         try { await offerEditor.refresh(); } catch { notify('Request saved. Reopen the offer to refresh its status.'); }
+                        if (expanded) await load();
                     } });
             const correctionArea = node('div'); (documentTarget || container).append(correctionArea);
             const correctionEditor = window.createAdmissionChangeRequests({ node, request, task }).mount(correctionArea, applicationId,
                 { toggleTarget: container, label,
                     beforeOpen: () => documentEditor.beforeLeave() && offerEditor.beforeLeave() && withdrawalEditor.beforeLeave() });
+            retireOnExit(content, () => {
+                generation++; expanded = false; denied = true; toggle.disabled = true; content.replaceChildren(); content.hidden = true;
+            });
             return { beforeLeave: () => documentEditor.beforeLeave() && offerEditor.beforeLeave() && withdrawalEditor.beforeLeave() && correctionEditor.beforeLeave(),
                 openNextSteps: async () => { if (!expanded) await showNextSteps(); toggle.focus(); } };
         }
         function queue(container, openApplication, initial = null) {
             const state = initial || { scope: 'all', due: false, after: '', stack: [] };
-            let accepted = { ...state, stack: [...state.stack] }, nextAfter = null, busy = false;
+            let accepted = { ...state, stack: [...state.stack] }, nextAfter = null, busy = false, denied = false;
             const filters = node('form', { class: 'admission-queue-filter' });
             const fields = node('div', { class: 'admission-queue-fields' });
             const scope = select(fields, 'casework_scope', 'Assignment', state.scope,
@@ -381,7 +516,7 @@
             const changed = () => key(criteria()) !== key(accepted);
             const control = (label, run) => {
                 const item = node('button', { type: 'button', class: 'btn btn-outline-primary' }, label);
-                item.addEventListener('click', () => { if (!busy) task(run); }); return item;
+                item.addEventListener('click', () => { if (!busy && !denied && live(item)) task(run); }); return item;
             };
             const previous = control('Previous', () => load({ ...accepted, after: accepted.stack.at(-1), stack: accepted.stack.slice(0, -1) }, true));
             const next = control('Next', () => load({ ...accepted, after: nextAfter, stack: [...accepted.stack, accepted.after] }, true));
@@ -401,14 +536,15 @@
                 if (changed()) status.textContent = 'Filters changed. Refresh queue to load matching results.';
                 controls();
             }));
+            const active = () => !denied && live(list) && live(filters);
             async function load(candidate = criteria(), focus = false) {
-                if (busy) return;
-                busy = true; controls(); status.textContent = 'Loading follow-up queue…';
+                if (busy || !active()) return;
+                busy = true; controls(); status.setAttribute('role', 'status'); status.textContent = 'Loading follow-up queue…';
                 try {
                     const query = new URLSearchParams({ scope: candidate.scope, due: candidate.due ? '1' : '0' });
                     if (candidate.after) query.set('after', candidate.after);
                     const data = await request(`/sis/admissions/follow-ups/?${query}`);
-                    if (!container.isConnected) return;
+                    if (!active()) return;
                     if (key(candidate) !== key(criteria())) {
                         status.textContent = 'Filters changed. Refresh queue to load matching results.'; return;
                     }
@@ -418,20 +554,23 @@
                         node('p', { class: 'form-text' }, `${item.institutional_id} · ${item.office || 'Office not set'} · ${item.assignee_name || 'Unassigned'}`),
                         node('p', {}, `${item.casework_missing ? window.admissionChangeLabels.case_missing : item.work_status === 'done' ? window.admissionChangeLabels.case_done : item.work_status === 'waiting' ? 'Waiting' : 'Open'}${item.next_due_on ? ' · Follow up: ' + item.next_due_on : ''}`),
                         item.requests_pending ? node('p', { class: 'fw-semibold' }, `${window.admissionChangeLabels.queue_pending}: ${item.requests_pending}`) : null,
-                        button('Open application', () => openApplication({ id: item.application_id, openChangeRequests: item.requests_pending > 0 }, { ...accepted, stack: [...accepted.stack] }))))));
+                        button('Open application', () => !busy && active() && openApplication({ id: item.application_id, openChangeRequests: item.requests_pending > 0 }, { ...accepted, stack: [...accepted.stack] }))))));
                     if (!data.items.length) list.append(node('li', {}, node('p', {}, 'No casework matches these filters.')));
                     status.textContent = `${data.items.length} casework record${data.items.length === 1 ? "" : "s"} · Institution date: ${data.today}`;
                     if (focus) status.focus({ preventScroll: true });
                 } catch (error) {
-                    if (!container.isConnected) return;
-                    if (error.status === 403) {
+                    if (!active()) return;
+                    if ([401, 403, 404].includes(error.status)) {
+                        denied = true;
                         filters.hidden = true; paging.hidden = true; list.replaceChildren();
-                        status.textContent = 'The follow-up queue is no longer available with your current access.';
-                    } else status.textContent = 'Could not refresh the queue. Previous results are still shown.';
-                    throw error;
-                } finally { busy = false; if (container.isConnected) controls(); }
+                        status.textContent = L.queue_denied;
+                    } else status.textContent = L.queue_failed;
+                    status.setAttribute('role', 'alert'); status.focus({ preventScroll: true });
+                } finally { busy = false; if (active()) controls(); }
             }
-            container.append(filters, status, paging, list); task(() => load(state));
+            container.append(filters, status, paging, list);
+            retireOnExit(list, () => { denied = true; list.replaceChildren(); filters.hidden = true; paging.hidden = true; status.textContent = ''; });
+            task(() => load(state));
         }
         function updates(target) {
             const text = (key, fallback) => labels[key] || fallback;

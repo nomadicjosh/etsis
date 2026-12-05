@@ -45,3 +45,11 @@
     .application-columns[data-columns="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .application-columns[data-columns="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* Private checklist recovery and applicant guidance retain readable enlarged text. */
+.casework-recovery, .admission-guidance { min-width: 0; overflow-wrap: anywhere; }
+.casework-recovery :is(form, fieldset, details), .admission-guidance .surface { min-width: 0; }
+.record-drawer .casework-recovery :is(.btn, .form-control, .form-select, .form-label) { font-size: .875rem; }
+.record-drawer .casework-recovery :is(p, summary, legend) { font-size: .875rem; }
+.casework-recovery .btn, .admission-guidance .btn { min-height: 2.75rem; white-space: normal; }
+.casework-current p { white-space: pre-wrap; }

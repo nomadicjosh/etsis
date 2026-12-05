@@ -2,11 +2,18 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const { Element, node, walk } = require('./support/elements.cjs');
+const { Element, node: baseNode, walk } = require('./support/elements.cjs');
+const node = (...args) => { const element = baseNode(...args); element.classList = { add() {} }; return element; };
 
 async function fixture(module, record) {
-    const window = {}, tasks = [];
-    vm.runInNewContext(fs.readFileSync(`public/assets/js/${module}.js`, 'utf8'), { window }, { timeout: 500 });
+    const window = { addEventListener() {}, removeEventListener() {} }, tasks = [];
+    const document = { getElementById: id => ({ textContent: JSON.stringify(id === 'admission-casework-labels' ? require('./support/casework-labels.cjs') : {}) }), addEventListener() {}, removeEventListener() {}, body: {} };
+    class MutationObserver { observe() {} disconnect() {} }
+    const context = { window, document, MutationObserver, structuredClone };
+    vm.runInNewContext(fs.readFileSync('public/assets/js/private-workflow-actions.js', 'utf8'), context, { timeout: 500 });
+    window.privateWorkflowActive = element => element.isConnected;
+    vm.runInNewContext(fs.readFileSync('public/assets/js/private-profile-actions.js', 'utf8'), context, { timeout: 500 });
+    vm.runInNewContext(fs.readFileSync(`public/assets/js/${module}.js`, 'utf8'), context, { timeout: 500 });
     const root = new Element('root');
     const api = { node, request: async () => record, notify() {}, task: callback => {
         const pending = Promise.resolve().then(callback); tasks.push(pending); return pending;
@@ -21,7 +28,7 @@ async function fixture(module, record) {
 
 test('applicant messaging cannot discard edited casework or assignment choices', async () => {
     const f = await fixture('admission-casework', { assignee_name: 'Unassigned', program_id: 'program', new_preset_id: 'preset',
-        case: { version: 0, office: '', work_status: 'open', follow_up_on: '', private_notes: '', next_step: '', items: [] } });
+        case: { application_id: 'fictional', version: 0, office: '', work_status: 'open', follow_up_on: '', private_notes: '', next_step: '', items: [] } });
     assert.equal(f.guard.beforeLeave(), true);
     f.control('private_notes').value = 'Fictional unsaved staff note.';
     assert.equal(f.guard.beforeLeave(), false);

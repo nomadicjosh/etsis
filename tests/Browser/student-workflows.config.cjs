@@ -20,7 +20,7 @@ module.exports = defineConfig({
         'student-program-transition-journey.spec.cjs', 'student-advising-journey.spec.cjs',
         'student-hiatus-journey.spec.cjs', 'student-application-correction-journey.spec.cjs',
         'student-profile-journey.spec.cjs', 'student-education-journey.spec.cjs', 'student-identity-journey.spec.cjs',
-        'student-admission-return-journey.spec.cjs', 'student-admission-offer-journey.spec.cjs', 'student-matriculation-journey.spec.cjs', 'student-admission-withdrawal-journey.spec.cjs', 'student-target-intake-journey.spec.cjs', 'student-admission-evidence-journey.spec.cjs', 'student-load-standing-journey.spec.cjs', 'student-final-grade-journey.spec.cjs', 'student-degree-exception-journey.spec.cjs', 'student-substitution-journey.spec.cjs', 'student-service-fee-journey.spec.cjs', 'student-academic-source-journey.spec.cjs', 'student-ceu-journey.spec.cjs'],
+        'student-admission-return-journey.spec.cjs', 'student-admission-offer-journey.spec.cjs', 'student-matriculation-journey.spec.cjs', 'student-admission-withdrawal-journey.spec.cjs', 'student-target-intake-journey.spec.cjs', 'student-admission-evidence-journey.spec.cjs', 'student-admission-casework-journey.spec.cjs', 'student-load-standing-journey.spec.cjs', 'student-final-grade-journey.spec.cjs', 'student-degree-exception-journey.spec.cjs', 'student-substitution-journey.spec.cjs', 'student-service-fee-journey.spec.cjs', 'student-academic-source-journey.spec.cjs', 'student-ceu-journey.spec.cjs'],
     workers: 1,
     fullyParallel: false,
     retries: 0,

@@ -233,7 +233,13 @@ final readonly class AdmissionCaseworkService
         }
         $rows = $this->permissions->eligibleAccounts(['sis:admissions:manage'], $search, $after);
         $more = count($rows) > 20;
-        $rows = array_slice($rows, 0, 20);
+        $rows = array_map(
+            static fn(array $row): array => array_intersect_key(
+                $row,
+                array_flip(['id', 'given_name', 'family_name', 'institutional_id'])
+            ),
+            array_slice($rows, 0, 20)
+        );
         $this->manager($actor);
         return ['items' => $rows, 'next_after' => $more ? end($rows)['id'] : null, 'search_required' => false];
     }
