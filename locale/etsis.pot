@@ -21872,3 +21872,7 @@ msgstr ""
 #: resources/views/shared/degree-exception-labels.php
 msgid "Progress review recorded."
 msgstr ""
+
+#: resources/views/shared/tuition-refund-labels.php
+msgid "Refresh refund details"
+msgstr ""

@@ -1,0 +1,131 @@
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const { fixture, ownerFixture, id } = require('./support/tuition-refund-fixture.cjs');
+const body = page => page.locator('#drawer-body');
+const button = (page, name) => body(page).getByRole('button', { name, exact: true });
+const reason = 'Fictional private invoice refund evidence.';
+async function setup(page, kind) {
+    const state = await fixture(page);
+    if (['approve', 'decline'].includes(kind)) {
+        await button(page, 'Tuition refund credits').click(); await button(page, 'View refund credit').click();
+        await button(page, kind === 'approve' ? 'Review credit approval' : 'Review decline').click();
+        if (kind === 'approve') await body(page).getByLabel('Amount to credit', { exact: false }).fill('125');
+    } else if (kind === 'assignment') {
+        await button(page, 'Tuition schedules').click(); await button(page, 'Set schedule refund default').click();
+        await body(page).getByLabel('How to handle refunds', { exact: false }).selectOption('policy');
+        await body(page).getByLabel('Refund policy', { exact: true }).selectOption(id(3));
+    } else {
+        await button(page, 'Refund policies').click(); await button(page, kind === 'new' ? 'Create refund policy' : 'Edit refund policy').click();
+        await body(page).getByLabel('Policy name', { exact: false }).fill('Fictional retained policy draft');
+        await body(page).getByLabel('Invoiced flat term fees (prorated by original credits)', { exact: true }).check();
+        await body(page).getByLabel('Credit percentage', { exact: false }).fill('50');
+    }
+    await body(page).getByLabel('Reason for this refund decision', { exact: false }).fill(reason);
+    state.stage = ['approve', 'decline'].includes(kind) ? 'case' : kind === 'assignment' ? 'assignment' : 'policy';
+    return state;
+}
+async function review(page) { await button(page, 'Review refund decision').click(); await expect(button(page, 'Confirm refund decision')).toBeVisible(); }
+for (const kind of ['approve', 'decline', 'policy', 'new', 'assignment']) {
+    for (const accepted of [false, true]) test(`${kind} retains its exact original confirmation through ${accepted ? 'accepted-command current-read conflict' : 'uncertain command'} and keyboard recovery`, async ({ page }) => {
+        const state = await setup(page, kind); await review(page); state.faults[accepted ? state.stage : 'commit'] = accepted ? 409 : 503;
+        await button(page, 'Confirm refund decision').click(); const retry = button(page, 'Retry original request'); await expect(retry).toBeEnabled();
+        await expect(body(page).getByLabel('Reason for this refund decision', { exact: false })).toBeDisabled();
+        await expect(button(page, 'Refresh refund details')).toBeDisabled();
+        await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Close record', exact: true }).click();
+        await expect(page.locator('#record-drawer')).toBeVisible();
+        await page.locator('[data-workspace="people"]').first().dispatchEvent('click'); await expect(retry).toBeVisible();
+        await page.setViewportSize({ width: 320, height: 1000 });
+        const size = await retry.evaluate(e => parseFloat(getComputedStyle(e).fontSize));
+        await page.locator('html').evaluate(e => e.style.setProperty('font-size', '200%', 'important'));
+        await expect.poll(() => retry.evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(size * 2);
+        expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+        expect(await body(page).evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+        if (kind === 'approve' && accepted) { await retry.scrollIntoViewIfNeeded(); await page.screenshot({ path: '/tmp/etsis-invoice-refund-recovery.png' }); }
+        state.faults = {}; await retry.focus(); await page.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
+        const commits = state.calls.filter(c => c.path.endsWith('/confirm/')); expect(commits).toHaveLength(2); expect(commits[1].data).toEqual(commits[0].data);
+        expect(state.errors).toEqual([]);
+    });
+    test(`${kind} keeps its refused draft through a failed fresh read and obtains a new proof`, async ({ page }) => {
+        const state = await setup(page, kind); await review(page); state.faults.commit = 409;
+        await button(page, 'Confirm refund decision').click(); await expect(button(page, 'Confirm refund decision')).toBeDisabled();
+        state.faults[state.stage === 'policy' && kind === 'new' ? 'choices' : state.stage] = 503;
+        await button(page, 'Refresh refund details').click(); await expect(button(page, 'Refresh refund details')).toBeEnabled();
+        await expect(body(page)).toContainText(reason); await expect(button(page, 'Confirm refund decision')).toBeDisabled();
+        await expect(button(page, 'Review refund decision')).toBeDisabled();
+        state.faults = {}; state.version++; state.policy.version++;
+        await button(page, 'Refresh refund details').click(); await expect(button(page, 'Review refund decision')).toBeEnabled();
+        await expect(body(page).getByLabel('Reason for this refund decision', { exact: false })).toHaveValue(reason);
+        if (kind === 'approve') await expect(body(page).getByLabel('Amount to credit', { exact: false })).toHaveValue('125');
+        if (kind === 'decline') await expect(body(page).getByLabel('Amount to credit', { exact: false })).toHaveJSProperty('readOnly', true);
+        if (kind === 'assignment') await expect(body(page).getByLabel('Refund policy', { exact: true })).toHaveValue(id(3));
+        if (['policy', 'new'].includes(kind)) await expect(body(page).getByLabel('Invoiced flat term fees (prorated by original credits)', { exact: true })).toBeChecked();
+        await review(page); await button(page, 'Confirm refund decision').click(); await expect(button(page, 'Confirm refund decision')).toHaveCount(0);
+        const commits = state.calls.filter(c => c.path.endsWith('/confirm/')); expect(commits[1].data).not.toEqual(commits[0].data); expect(state.errors).toEqual([]);
+    });
+    test(`${kind} clears private context after required current access is denied`, async ({ page }) => {
+        const state = await setup(page, kind); await review(page); state.faults[state.stage] = 403;
+        await button(page, 'Confirm refund decision').click(); await expect(body(page)).toContainText('Private workflow details have been cleared');
+        await expect(body(page)).not.toContainText(reason); await expect(body(page).getByRole('textbox')).toHaveCount(0); expect(state.errors).toEqual([]);
+    });
+}
+for (const kind of ['approve', 'policy']) test(`a late ${kind} command cannot read or reopen a replaced task`, async ({ page }) => {
+    const state = await setup(page, kind); await review(page); let release;
+    state.gates.commit = new Promise(resolve => { release = resolve; });
+    await button(page, 'Confirm refund decision').click(); await expect.poll(() => state.calls.some(c => c.path.endsWith('/confirm/'))).toBe(true);
+    const reads = state.calls.length; await body(page).evaluate(e => e.replaceChildren());
+    const returned = page.waitForResponse(r => r.url().endsWith('/confirm/')); release(); await returned; await page.waitForLoadState('networkidle');
+    expect(state.calls.slice(reads).every(c => ['/sis/imports/notices/', '/sis/moodle/grade-imports/notices/'].includes(c.path))).toBe(true); await expect(body(page)).not.toContainText(reason); expect(state.errors).toEqual([]);
+});
+test('a fresh case read pauses new reviews and ignores an earlier pending review', async ({ page }) => {
+    const state = await setup(page, 'approve'); let release;
+    state.gates.review = new Promise(resolve => { release = resolve; });
+    await button(page, 'Review refund decision').click(); await expect.poll(() => state.calls.some(c => c.path.endsWith('/review/'))).toBe(true);
+    state.gates.case = new Promise(() => {}); await button(page, 'Refresh refund details').click();
+    await body(page).locator('form').evaluate(form => form.requestSubmit());
+    const returned = page.waitForResponse(r => r.url().endsWith('/review/')); release(); await returned; await page.waitForLoadState('domcontentloaded');
+    await expect(button(page, 'Confirm refund decision')).toHaveCount(0);
+    await expect(button(page, 'Review refund decision')).toBeDisabled();
+    expect(state.calls.filter(c => c.path.endsWith('/review/'))).toHaveLength(1); expect(state.errors).toEqual([]);
+});
+test('assignment revision retains a later-page policy without duplicating its choice', async ({ page }) => {
+    const state = await setup(page, 'assignment'); state.paged = true;
+    await button(page, 'Refresh refund details').click(); await expect(button(page, 'Review refund decision')).toBeEnabled();
+    await button(page, 'Next page').click(); await body(page).getByLabel('Refund policy', { exact: true }).selectOption(id(13));
+    await review(page); state.faults.commit = 409; await button(page, 'Confirm refund decision').click();
+    await expect(button(page, 'Confirm refund decision')).toBeDisabled(); state.faults = {};
+    await button(page, 'Refresh refund details').click(); await expect(button(page, 'Review refund decision')).toBeEnabled();
+    await expect(body(page).getByLabel('Refund policy', { exact: true })).toHaveValue(id(13));
+    await button(page, 'Next page').click(); await expect(body(page).locator(`option[value="${id(13)}"]`)).toHaveCount(1);
+    await review(page); expect(state.review.policy_id).toBe(id(13)); expect(state.errors).toEqual([]);
+});
+for (const [index, [kind, alter]] of [
+    ['approve', r => ({ ...r, id: id(90) })], ['approve', r => ({ ...r, bill_id: id(90) })],
+    ['approve', r => ({ ...r, currency: 'JPY' })], ['policy', r => ({ ...r, id: id(90) })],
+    ['assignment', r => ({ ...r, scope_id: id(90) })],
+].entries()) test(`a mismatched required refund source clears private context ${kind} ${index}`, async ({ page }) => {
+    const state = await setup(page, kind); await review(page); state.alter = { [state.stage]: alter };
+    await button(page, 'Confirm refund decision').click(); await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(body(page)).not.toContainText(reason); expect(state.errors).toEqual([]);
+});
+for (const stage of ['list', 'detail']) for (const status of [401, 403, 404]) test(`owner ${stage} denial ${status} clears its private refund reader`, async ({ page }) => {
+    const state = await ownerFixture(page); await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'Review term bill', exact: true }).click();
+    state.faults = { [stage]: status }; await page.getByRole('button', { name: 'Withdrawal credits', exact: true }).click();
+    if (stage === 'detail') await page.getByRole('button', { name: 'View refund credit', exact: true }).click();
+    const dialog = page.locator('#campus-dialog-body');
+    if (status === 401) await expect(page).toHaveURL(/\/login\/$/);
+    else await expect(dialog).toContainText('Private workflow details have been cleared');
+    await expect(dialog).not.toContainText('Fictional Student'); await expect(dialog).not.toContainText('Fictional private denial detail'); expect(state.errors).toEqual([]);
+});
+for (const stage of ['list', 'detail']) test(`a late owner ${stage} cannot reopen a closed refund reader`, async ({ page }) => {
+    const state = await ownerFixture(page); await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'Review term bill', exact: true }).click(); let release;
+    state.gates = { [stage]: new Promise(resolve => { release = resolve; }) };
+    await page.getByRole('button', { name: 'Withdrawal credits', exact: true }).click();
+    if (stage === 'detail') await page.getByRole('button', { name: 'View refund credit', exact: true }).click();
+    const path = `/portal/api/tuition/refunds/${stage === 'detail' ? id(1) + '/' : ''}`;
+    await expect.poll(() => state.calls.includes(path)).toBe(true);
+    await page.locator('#campus-dialog').getByRole('button', { name: 'Close details', exact: true }).click();
+    const returned = page.waitForResponse(r => new URL(r.url()).pathname === path); release(); await returned; await page.waitForLoadState('networkidle');
+    await expect(page.locator('#campus-dialog')).not.toBeVisible(); await expect(page.locator('#campus-dialog-body')).not.toContainText('Fictional Student'); expect(state.errors).toEqual([]);
+});

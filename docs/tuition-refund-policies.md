@@ -54,6 +54,14 @@ The original invoice remains the issued document. Its current account statement 
 
 Students see their own proposals and accepted amounts through **My campus → Student accounts → term bill → Withdrawal credits**. They have no approval controls. Ordinary owner responses omit staff reasons, account-source operation identifiers and internal publication references. Having a staff role does not bypass the owner boundary on a portal route.
 
+## Recover a refund decision
+
+Policy publications, schedule/account assignments, credit approvals and declines share the same confirmation recovery. If a reply is interrupted, choose **Retry original request**. The exact original proof and draft remain locked, including amounts, periods, fee choices and policy selection. Return, refresh, native drawer closure and workspace navigation cannot abandon the uncertain confirmation. A successful command must also finish its required current-source read before leaving the review. A conflict or interruption during that read retains the original retry rather than enabling another decision.
+
+A definite refusal disables the old proof. Choose **Refresh refund details** to read the actual proposal, publication or assignment before reviewing again. Failed reads retain the comparison and draft. Successful refresh preserves the reason, per-source amounts, ordered periods, eligible fee choices and selected policy, including a choice from a later page without duplicate options. A proposal already decided by another accepted command returns to its current details. Pending reads pause new reviews/confirmations, and edits or a refresh invalidate earlier pending review responses.
+
+Denied private reads clear the current owner or staff context; an expired owner session uses the portal's sign-in flow. Inactive replies cannot restore private details, initiate a follow-up current read or reopen a closed view. Existing invoice and term-bill return paths remain available. The [connected qualification](student-browser-qualification.md#invoice-withdrawal-proposals-finance-decisions-and-recovery-bundle) covers both reduced approval and deliberate decline through later reinstatement and a separate withdrawal, preserving original invoices and accepted receipts. External cash refunds, retrospective reassessments and institutional acceptance retain their separate scope.
+
 ## Permissions and preservation
 
 Reads require `sis:finance:read` and `sis:student:read`. Reviewing/accepting credits additionally requires `sis:finance:post`; publishing policies and assigning defaults/overrides additionally requires `sis:finance:ledger`. Duties are checked again at confirmation and accepted retries. The feature grants no roles automatically.

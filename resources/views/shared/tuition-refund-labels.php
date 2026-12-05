@@ -47,6 +47,7 @@ return [
     "inherit" => trans("Use schedule default"),
     "select_policy" => trans("Refund policy"),
     "review" => trans("Review refund decision"),
+    "refresh" => trans("Refresh refund details"),
     "confirm" => trans("Confirm refund decision"),
     "review_title" => trans("Review before confirming"),
     "back" => trans("Back"),
