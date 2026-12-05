@@ -38,69 +38,10 @@ window.createTuitionRefunds = function (ui) {
     const currentAssignment = (body, scope, id) => read(body, `assignment/?${new URLSearchParams({ scope, scope_id: id })}`,
         "GET", undefined, r => r.scope === scope && r.scope_id === id);
     function review(body, form, send, describe, done, options) {
-        for (const field of form.querySelectorAll("textarea[name=reason]")) field.maxLength = 2000;
-        const recovery = controls(body), returns = [...body.querySelectorAll("button")];
-        const preview = node("div", { "aria-live": "polite" }), submit = node("button", { type: "submit", class: "btn btn-primary" }, L.review);
-        let revision = 0, confirming = false, refreshing = false, reviewing = false, needsRefresh = false, frozen = null;
-        function lock(locked) {
-            if (locked && !frozen) frozen = [...form.querySelectorAll("input, select, textarea, button")].map(field => [field, field.disabled]);
-            if (locked) frozen.forEach(([field]) => { field.disabled = true; });
-            else if (frozen) { frozen.forEach(([field, disabled]) => { field.disabled = disabled; }); frozen = null; }
-        }
-        const refresh = button(L.refresh, async () => {
-            if (!active(body) || confirming || refreshing) return;
-            const draft = options.capture(); refreshing = true; revision++;
-            lock(true); const buttons = [...preview.querySelectorAll("button")].map(field => [field, field.disabled]);
-            buttons.forEach(([field]) => { field.disabled = true; });
-            try { await options.refresh(draft); }
-            finally {
-                refreshing = false;
-                if (active(body) && form.isConnected) {
-                    lock(false); submit.disabled = needsRefresh;
-                    buttons.forEach(([field, disabled]) => { field.disabled = disabled; });
-                }
-            }
-        }, "arrow-clockwise");
-        form.append(submit); body.append(refresh, form, preview);
-        const invalidate = () => { if (!confirming) { revision++; preview.replaceChildren(); } };
-        form.addEventListener("input", invalidate); form.addEventListener("change", invalidate);
-        recovery.protect();
-        form.addEventListener("submit", e => {
-            e.preventDefault();
-            if (!active(body) || confirming || refreshing || reviewing || needsRefresh || !form.reportValidity()) return;
-            task(async () => {
-                invalidate(); const seq = revision; reviewing = true;
-                let result;
-                submit.disabled = true;
-                try { result = await send(); }
-                finally { reviewing = false; if (active(body) && form.isConnected) submit.disabled = refreshing || confirming || needsRefresh; }
-                if (!active(body) || !form.isConnected || seq !== revision) return;
-                const proof = result.review_token;
-                preview.replaceChildren(card(L.review_title, ...describe(result.definition), text(result.reason)));
-                const confirm = recovery.mount(preview, {
-                    label: L.confirm, revise: [...returns, refresh], beforeConfirm: () => !refreshing,
-                    commit: () => recovery.guard(async () => {
-                        confirming = true; lock(true); body.setAttribute("data-private-confirmation-pending", "");
-                        try {
-                            const accepted = await request(url + "confirm/", "POST", { review_token: proof });
-                            if (!active(body) || !form.isConnected) return null;
-                            try { return await options.current(accepted); }
-                            catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
-                        } catch (error) {
-                            if ([400, 401, 403, 404, 409, 410, 422].includes(error.status)) {
-                                confirming = false; needsRefresh = true; body.removeAttribute("data-private-confirmation-pending");
-                                if (active(body) && form.isConnected) { lock(false); submit.disabled = true; }
-                            }
-                            throw error;
-                        }
-                    }),
-                    saved: async current => {
-                        confirming = false; body.removeAttribute("data-private-confirmation-pending");
-                        if (active(body) && form.isConnected) { ui.notify?.(L.saved); await done(current); }
-                    },
-                });
-                confirm.focus();
-            });
+        window.mountPrivateReviewForm({ node, task, button, root: body, form, controls: controls(body), labels: L,
+            send, comparison: result => [card(L.review_title, ...describe(result.definition), text(result.reason))],
+            commit: proof => request(url + "confirm/", "POST", { review_token: proof }),
+            saved: async current => { ui.notify?.(L.saved); await done(current); }, ...options,
         });
     }
     async function list(back, bill = null, after = null) {

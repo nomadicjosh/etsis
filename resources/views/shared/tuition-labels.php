@@ -39,6 +39,7 @@ return [
     "remove_bracket" => trans("Remove bracket"),
     "up" => trans("Move bracket up"),
     "down" => trans("Move bracket down"),
+    "refresh" => trans("Refresh billing details"),
     "review" => trans("Review billing decision"),
     "review_title" => trans("Review before confirming"),
     "review_help" => trans(

@@ -30,7 +30,7 @@ async function fixture(page) {
         else if (path === `/sis/tuition/plans/templates/${id(3)}/`) result = template;
         else if (path === `/sis/tuition/plans/assignment/${id(9)}/`) result = { label: 'Fictional tuition', record: null };
         else if (path === '/sis/tuition/schedules/') result.items = [{ id: id(9), definition: { name: 'Fictional tuition', currency: 'USD' } }];
-        else if (path === `/sis/tuition/invoices/${id(5)}/`) result = { reference: 'INV-FICTIONAL', recipient: { name: 'Fictional Student' }, term_label: 'Fictional August', currency: 'USD',
+        else if (path === `/sis/tuition/invoices/${id(5)}/`) result = { id: id(5), bill_id: id(2), reference: 'INV-FICTIONAL', recipient: { name: 'Fictional Student' }, term_label: 'Fictional August', currency: 'USD',
             issued_at: '2026-08-10T12:00:00Z', due_on: '2026-08-31', total_minor: 30000, lines: [{ name: 'Fictional tuition', minor: 30000 }] };
         else if (path.includes('/tuition/plans/') && path.endsWith('/review/')) {
             state.review = { path, data }; if (state.hold) await state.hold;

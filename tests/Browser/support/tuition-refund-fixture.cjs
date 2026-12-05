@@ -25,7 +25,7 @@ async function fixture(page) {
             if (state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access changed.' } });
             result.items = [proposal()];
         } else if (path === `/sis/tuition/refunds/${id(1)}/`) result = proposal();
-        else if (path === `/sis/tuition/invoices/${id(5)}/`) result = { reference: 'INV-FICTIONAL',
+        else if (path === `/sis/tuition/invoices/${id(5)}/`) result = { id: id(5), bill_id: id(2), reference: 'INV-FICTIONAL',
             recipient: { name: 'Fictional Student' }, term_label: 'Fictional August', currency: 'USD',
             issued_at: '2026-08-10T12:00:00Z', due_on: '2026-08-31', total_minor: 30000,
             lines: [{ name: 'Fictional tuition', minor: 30000 }] };

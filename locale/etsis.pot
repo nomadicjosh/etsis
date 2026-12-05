@@ -21876,3 +21876,7 @@ msgstr ""
 #: resources/views/shared/tuition-refund-labels.php
 msgid "Refresh refund details"
 msgstr ""
+
+#: resources/views/shared/tuition-labels.php
+msgid "Refresh billing details"
+msgstr ""
