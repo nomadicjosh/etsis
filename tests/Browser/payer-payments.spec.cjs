@@ -1,27 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { recordAction } = require('./support/workspace-actions.cjs');
-const id = n => String(n).padStart(26, '0');
-const token = `${id(1)}.${'a'.repeat(43)}`;
-async function publicFixture(page, currency = 'USD', methods = ['card']) {
-    const state = { calls: [], errors: [], phase: null, collection: 'card', methods, access: true, denied: false };
-    page.on('pageerror', e => state.errors.push(e.message));
-    await page.route('**/payer/api/**', async route => {
-        const req = route.request(), path = new URL(req.url()).pathname;
-        const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : {};
-        state.calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
-        if (state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional expired access.' } });
-        let result = { ready: true };
-        if (path.endsWith('/state/')) result = { access_active: state.access, term_label: state.access ? 'Fictional past term' : null, currency,
-            due_minor: state.access ? 12345 : null, available_minor: 12345, enabled: true, methods: state.methods, can_start: !state.phase && state.access,
-            can_next: state.phase === 'paid' && state.access, can_resume: state.phase === 'open' && state.access, payment: state.phase ? { state: state.phase, collection: state.collection, authorized_minor: 3456, received_minor: state.phase === 'paid' ? 3456 : 0,
-                can_verify: state.phase !== 'paid' } : null, receipts: state.phase === 'paid' ? [{ role: 'payer', status: 'queued' }] : [] };
-        else if (path.endsWith('/checkout/')) { state.phase = 'open'; state.collection = data.collection || state.collection; result = { url: 'https://checkout.stripe.com/c/pay/fictional-payer' }; }
-        else if (path.endsWith('/verify/')) { state.phase = 'paid'; result = { status: 'queued' }; }
-        await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' } });
-    });
-    await page.goto(`/payer/#${token}`); await expect(page.getByLabel('Payment amount', { exact: true })).toBeVisible(); return state;
-}
+const { id, publicFixture, ownerFixture } = require('./support/payer-fixture.cjs');
 test('a shared link is exchanged and stripped from history before a partial hosted checkout', async ({ page }) => {
     const state = await publicFixture(page); expect(new URL(page.url()).hash).toBe('');
     expect(await page.evaluate(() => localStorage.length)).toBe(0);
@@ -136,20 +116,7 @@ test('revoked grants can show only this browser’s earlier payment and verifica
     await expect(page.getByRole('button', { name: 'Start another payment', exact: true })).toHaveCount(0); expect(state.errors).toEqual([]);
 });
 test('owner link management requires consent and rotation replaces the copied link', async ({ page }) => {
-    const calls = [], errors = []; let active = false, version = 0;
-    page.on('pageerror', e => errors.push(e.message));
-    await page.route('**/portal/api/**', async route => {
-        const req = route.request(), path = new URL(req.url()).pathname;
-        const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : {};
-        calls.push({ path, data }); let result = { items: [], next_after: null };
-        if (path === '/portal/api/me/') result = { person: { id: id(2), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' }, contact: { preferred_name: '', phone: '', address: '', version: 0 },
-            students: [], applications: [], restrictions: [], accounts: [{ id: id(1), term_id: id(3), balance_minor: 12345, currency: 'USD' }], transcript_requests: [], news: [] };
-        else if (path.endsWith('/payer-link/')) result = { account_id: id(1), version, status: active ? 'active' : 'none', url: active ? `https://campus.example.invalid/payer/#${id(1)}.${String(version).repeat(43)}` : null };
-        else if (path.endsWith('/payer-link/review/')) result = { action: data.action, review_token: data.action };
-        else if (path.endsWith('/payer-link/confirm/')) { active = data.review_token !== 'revoke'; version++; result = { accepted: true }; }
-        await route.fulfill({ json: result });
-    });
-    await page.goto('/portal/student/accounts/'); await page.getByRole('button', { name: 'Share a payment link', exact: true }).click();
+    const { calls, errors } = await ownerFixture(page);
     await page.getByRole('button', { name: 'Create payer link', exact: true }).click();
     expect(calls.some(c => c.path.endsWith('/payer-link/review/'))).toBe(false);
     await page.getByLabel('I agree to share this limited term-account billing access.', { exact: true }).check();

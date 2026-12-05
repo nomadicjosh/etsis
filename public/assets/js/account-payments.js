@@ -59,7 +59,7 @@ window.createAccountPayments = function (ui) {
                 const seq = revision, chosen = [choices.email_student ? L.student : null, choices.email_payer ? L.payer : null].filter(Boolean);
                 const confirm = button(L.continue, async () => {
                     if (seq !== revision) return;
-                    const r = await send(choices); if (body.isConnected && seq === revision) redirect(r.url);
+                    const r = await send(choices); if (form.isConnected && seq === revision) redirect(r.url);
                 }, "shield-lock");
                 preview.replaceChildren(card(L.review_title, text(L[`method_${choices.collection}`]),
                     text(money(amountMinor, data.currency)), text(choices.collection === 'ach' ? L.bank_help : L.card_help),
@@ -67,35 +67,120 @@ window.createAccountPayments = function (ui) {
             }, review);
         });
     }
-    async function link(account, back) {
-        const body = ui.open(L.link_title); if (back) body.append(button(L.back, back, "arrow-left")); body.append(text(L.scope));
-        let r;
-        try { r = await request(`/portal/api/accounts/${account.id || account}/payer-link/`); }
-        catch (error) { if (body.isConnected) body.replaceChildren(text(L.unavailable)); throw error; }
-        if (!body.isConnected) return;
-        const again = () => link(account, back);
+    async function link(account, back, observed = null, agreed = false) {
+        const body = ui.open(L.link_title), id = account.id || account;
+        const active = () => window.privateWorkflowActive(body);
+        const recovery = window.createPrivateDecisionControls({ node, task, root: body,
+            status: node("p", { role: "status", tabindex: "-1", "aria-live": "polite" }),
+            onDenied: () => body.removeAttribute('data-private-confirmation-pending'),
+        });
+        let term = account.term_id || observed?.term_id || null;
+        const current = async () => {
+            const r = await request(`/portal/api/accounts/${encodeURIComponent(id)}/payer-link/`);
+            let valid = r.account_id === id && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(r.term_id)
+                && (term === null || r.term_id === term) && Number.isInteger(r.version) && r.version >= 0
+                && ['none', 'active', 'revoked'].includes(r.status);
+            if (r.status === 'active') {
+                try {
+                    const url = new URL(r.url);
+                    valid &&= url.protocol === 'https:' && !url.username && !url.password
+                        && url.pathname.endsWith('/payer/') && url.hash.startsWith(`#${id}.`)
+                        && /^[A-Za-z0-9_-]{43}$/.test(url.hash.slice(28));
+                } catch (_) { valid = false; }
+            } else valid &&= r.url === null;
+            if (!valid) throw Object.assign(new Error(recovery.labels.denied), { status: 403 });
+            term = r.term_id; return r;
+        };
+        const modal = body.closest('.modal');
+        modal?.addEventListener('hidden.bs.modal', () => { if (body.isConnected) body.replaceChildren(); }, { once: true });
+        if (modal && !modal.classList.contains('show')) await new Promise(resolve => {
+            const ready = () => {
+                modal.removeEventListener('shown.bs.modal', ready); modal.removeEventListener('hide.bs.modal', ready); resolve();
+            };
+            modal.addEventListener('shown.bs.modal', ready); modal.addEventListener('hide.bs.modal', ready);
+        });
+        const r = observed ?? await recovery.guard(current); if (!active()) return;
+        let confirming = false, refreshing = false, reviewing = false, needsFresh = false, revision = 0, frozen = null;
+        let copy = null;
+        const returns = [], choices = [];
+        const linkButton = (label, run, icon) => {
+            const control = node('button', { type: 'button', class: 'btn btn-outline-primary', onclick: async () => {
+                await task(run, control);
+                if (active()) control.disabled = confirming || refreshing || (choices.includes(control) && (reviewing || needsFresh)) || (control === copy && needsFresh);
+            } }, node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
+            return control;
+        };
+        if (back) { const control = linkButton(L.back, () => { if (!recovery.pending) return back(); }, 'arrow-left'); returns.push(control); body.append(control); }
+        body.append(text(L.scope));
         if (r.url) {
             const input = node("input", { class: "form-control", id: "payer-share-url", type: "url", value: r.url, readOnly: true, autocomplete: "off", spellcheck: false });
             const feedback = node("p", { class: "form-text", role: "status" });
-            body.append(card(L.link, node("label", { for: input.id, class: "form-label" }, L.link), input,
-                button(L.copy, async () => { try { await navigator.clipboard.writeText(r.url); feedback.textContent = L.copied; }
-                    catch (_) { input.focus(); input.select(); feedback.textContent = L.copy_help; } }, "clipboard"), feedback));
+            copy = linkButton(L.copy, async () => {
+                if (confirming || refreshing || needsFresh || !active()) return;
+                try { await navigator.clipboard.writeText(r.url); if (active()) feedback.textContent = L.copied; }
+                catch (_) { if (active()) { input.focus(); input.select(); feedback.textContent = L.copy_help; } }
+            }, "clipboard");
+            body.append(card(L.link, node("label", { for: input.id, class: "form-label" }, L.link), input, copy, feedback));
         }
-        const consent = node("input", { class: "form-check-input", type: "checkbox", id: "payer-share-consent" });
+        const consent = node("input", { class: "form-check-input", type: "checkbox", id: "payer-share-consent", checked: agreed });
         body.append(node("div", { class: "form-check mb-3" }, consent, node("label", { class: "form-check-label", for: consent.id }, L.consent)), text(L.rotation));
-        const preview = node("div", { "aria-live": "polite" }); let revision = 0;
-        consent.addEventListener("change", () => { revision++; preview.replaceChildren(); });
-        async function review(action) {
-            if (action === "regenerate" && !consent.checked) { consent.focus(); consent.setCustomValidity(L.consent); consent.reportValidity(); consent.setCustomValidity(""); return; }
-            const seq = revision, result = await request(`/portal/api/accounts/${r.account_id}/payer-link/review/`, "POST", { version: r.version, action, consent: consent.checked });
-            if (!body.isConnected || seq !== revision) return;
-            const confirm = button(L.confirm_link, async () => { if (seq !== revision) return;
-                await request('/portal/api/payer-link/confirm/', "POST", { review_token: result.review_token });
-                if (body.isConnected) { ui.notify?.(L.link_saved); await again(); } }, "check2-circle");
-            preview.replaceChildren(card(L.review_title, text(action === "revoke" ? L.revoke : L.regenerate), text(L.scope), confirm)); confirm.focus();
+        const preview = node("div", { "aria-live": "polite" });
+        const invalidate = () => { if (!confirming) { revision++; preview.replaceChildren(); } };
+        consent.addEventListener("change", invalidate);
+        function lock(locked) {
+            if (locked && !frozen) frozen = [...body.querySelectorAll('input, button')].filter(control => !preview.contains(control)).map(control => [control, control.disabled]);
+            if (locked) frozen.forEach(([control]) => { control.disabled = true; });
+            else if (frozen) { frozen.forEach(([control, disabled]) => { control.disabled = disabled; }); frozen = null; }
         }
-        body.append(actions(button(r.url ? L.regenerate : L.create, () => review("regenerate"), "link-45deg"),
-            ...(r.url ? [button(L.revoke, () => review("revoke"), "x-circle")] : [])), preview);
+        const refresh = linkButton(L.refresh_link, async () => {
+            if (confirming || refreshing || !active()) return;
+            refreshing = true; revision++; lock(true);
+            const paused = [...preview.querySelectorAll('button')].map(control => [control, control.disabled]); paused.forEach(([control]) => { control.disabled = true; });
+            try {
+                const latest = await recovery.guard(current);
+                if (active()) await link(account, back, latest, consent.checked);
+            } finally {
+                refreshing = false;
+                if (active()) { lock(false); choices.forEach(control => { control.disabled = needsFresh || reviewing; }); if (copy) copy.disabled = needsFresh; paused.forEach(([control, disabled]) => { control.disabled = disabled; }); }
+            }
+        }, 'arrow-clockwise');
+        async function review(action) {
+            if (!active() || confirming || refreshing || reviewing || needsFresh) return;
+            if (action === "regenerate" && !consent.checked) { consent.focus(); consent.setCustomValidity(L.consent); consent.reportValidity(); consent.setCustomValidity(""); return; }
+            invalidate(); const seq = revision; reviewing = true; choices.forEach(control => { control.disabled = true; });
+            let result;
+            try { result = await recovery.guard(() => request(`/portal/api/accounts/${encodeURIComponent(id)}/payer-link/review/`, "POST", { version: r.version, action, consent: consent.checked })); }
+            finally { reviewing = false; if (active()) choices.forEach(control => { control.disabled = confirming || refreshing || needsFresh; }); }
+            if (!active() || seq !== revision) return;
+            preview.replaceChildren(card(L.review_title, text(action === "revoke" ? L.revoke : L.regenerate), text(L.scope)));
+            const proof = result.review_token;
+            const confirm = recovery.mount(preview, {
+                label: L.confirm_link, revise: [...returns, refresh], beforeConfirm: () => !refreshing,
+                commit: () => recovery.guard(async () => {
+                    confirming = true; lock(true); body.setAttribute('data-private-confirmation-pending', '');
+                    try {
+                        await request('/portal/api/payer-link/confirm/', 'POST', { review_token: proof });
+                        if (!active()) return null;
+                        try { return await current(); }
+                        catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
+                    } catch (error) {
+                        if ([400, 401, 403, 404, 409, 410, 422].includes(error.status)) {
+                            confirming = false; needsFresh = true; body.removeAttribute('data-private-confirmation-pending');
+                            if (active()) { lock(false); choices.forEach(control => { control.disabled = true; }); if (copy) copy.disabled = true; }
+                        }
+                        throw error;
+                    }
+                }),
+                saved: async latest => {
+                    confirming = false; body.removeAttribute('data-private-confirmation-pending');
+                    if (active()) { ui.notify?.(L.link_saved); await link(account, back, latest); }
+                },
+            });
+            confirm.focus();
+        }
+        choices.push(linkButton(r.url ? L.regenerate : L.create, () => review('regenerate'), 'link-45deg'));
+        if (r.url) choices.push(linkButton(L.revoke, () => review('revoke'), 'x-circle'));
+        body.append(refresh, actions(...choices), preview); recovery.protect();
     }
     async function ownerPay(account, payment, term, back, pending = null, available = null, methods = []) {
         const body = ui.open(L.payment_title); if (back) body.append(button(L.back, back, "arrow-left"));

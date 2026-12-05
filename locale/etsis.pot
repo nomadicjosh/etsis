@@ -21884,3 +21884,7 @@ msgstr ""
 #: resources/views/shared/aid-labels.php
 msgid "Refresh aid details"
 msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php
+msgid "Refresh payment link details"
+msgstr ""

@@ -77,6 +77,10 @@ try {
         $cipherConfig->setConfigKey('app', ['crypto_key' => $appKey]);
         $sis = new SisFixture($connection, cipher: new DefuseMessageCipher($cipherConfig));
         $academic = [];
+        if (($_GET['payer_links'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentPayerJourneySetup.php';
+            $academic = Tests\Support\StudentPayerJourneySetup::references($sis);
+        }
         if (($_GET['institutional_grants'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentGrantJourneySetup.php';
             $academic = Tests\Support\StudentGrantJourneySetup::references($sis);
@@ -153,6 +157,7 @@ try {
             ($_GET['withdrawal_finance'] ?? '') === '1' || ($_GET['invoice_refund'] ?? '') === '1'
             || ($_GET['invoice_journey'] ?? '') === '1'
             || ($_GET['institutional_grants'] ?? '') === '1'
+            || ($_GET['payer_links'] ?? '') === '1'
         ) {
             $person = Tests\Support\StudentWithdrawalFinanceJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
@@ -282,7 +287,7 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentAdmissionEvidenceJourneySetup::create($sis) + $academic;
         }
-        if (($_GET['withdrawal_finance'] ?? '') === '1') {
+        if (($_GET['withdrawal_finance'] ?? '') === '1' || ($_GET['payer_links'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentWithdrawalFinanceJourneySetup::create($sis) + $academic;
         }
@@ -762,6 +767,12 @@ try {
     $app = Codefy\Framework\Helpers\get_fresh_bootstrap();
     $app->make(Application\Console\Kernel::class)->bootstrap();
     $app->configContainer->setConfigKey('app', ['crypto_key' => $state['app_key']]);
+    if ($state['payer_links'] ?? false) {
+        require_once $root . '/tests/Support/FictionalGatewayPolicy.php';
+        $payerPolicy = new Tests\Support\FictionalGatewayPolicy();
+        $payerPolicy->active = false;
+        $app->delegate(Domain\Payments\Service\GatewayPolicy::class, static fn() => $payerPolicy);
+    }
     $app->configContainer->setConfigKey('transcript', [
         'issuer_name' => 'Fictional University', 'issuer_address' => 'Fictional campus',
     ]);
