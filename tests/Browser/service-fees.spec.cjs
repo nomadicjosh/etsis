@@ -2,55 +2,7 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { recordAction, workspaceTool } = require('./support/workspace-actions.cjs');
-const id = n => String(n).padStart(26, '0');
-const person = id(3), student = id(4), feeId = id(5);
-const program = '01K00000000000000000000001', term = '01K00000000000000000000002';
-async function fixture(page, purpose = 'application') {
-    const state = { calls: [], errors: [], cleared: false, waived: false, used: false, methods: ['card'], pending: null, denied: false, bankReturns: [] };
-    const policy = { revision: 1, minor: 2500, currency: 'USD', waivers: true };
-    const fee = () => ({ required: true, fee_id: feeId, purpose, labels: { title: 'Fictional <b>program</b>', term: purpose === 'application' ? '26/FA' : '' },
-        target: purpose === 'application' ? { program_id: program, term_id: term } : { student_id: student }, policy,
-        cleared: state.cleared, waived: state.waived, net_minor: state.cleared && !state.waived ? 2500 : 0,
-        applied_to: state.used ? id(6) : null, version: state.cleared ? 2 : 1, payments: [], refunds: [], bank_returns: state.bankReturns, methods: state.methods, pending: state.pending, available_minor: state.pending ? 0 : 2500 });
-    page.on('pageerror', error => state.errors.push(error.message));
-    await page.route(/\/(sis|portal\/api)\//, async route => {
-        const r = route.request(), path = new URL(r.url()).pathname;
-        const data = r.postData() ? JSON.parse(new URLSearchParams(r.postData()).get('_workspace_json') || '{}') : {};
-        state.calls.push({ path, data, csrf: r.headers()['x-csrf-token'] });
-        if (state.denied && path.startsWith(`/portal/api/service-fees/${feeId}/`)) {
-            return route.fulfill({ status: 403, json: { error: 'Fictional fee access changed.' } });
-        }
-        let result = { items: [], next_after: null };
-        if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if (path.startsWith('/sis/ui/data/')) {
-            const source = path.split('/')[4];
-            result.items = source === 'people' ? [{ id: person, given_name: 'Fictional', family_name: 'Applicant', institutional_id: 'S-FICTIONAL' }]
-                : source === 'programs' ? [{ id: program, code: 'UG', title: 'Fictional program' }] : source === 'terms' ? [{ id: term, code: '26/FA' }] : [];
-        } else if (path === `/sis/ui/people/${person}/`) result = { person: { id: { value: person }, givenName: 'Fictional', familyName: 'Applicant', institutionalId: { value: 'S-FICTIONAL' }, ownerUserId: { value: id(9) } } };
-        else if (path === '/sis/service-fees/policies/') result = { application: policy, transcript: policy };
-        else if (/^\/sis\/service-fees\/policies\//.test(path)) result = { ...policy, ...data, revision: 2 };
-        else if (path.endsWith('/service-fees/page/')) result = { items: [fee()], next_after: null };
-        else if (path.includes('/payment-activity/')) result = { items: [{ id: id(15), currency: 'USD',
-            authorized_minor: 2500, capture_minor: 2500, received_minor: state.cleared ? 2500 : null,
-            state: state.cleared ? 'paid' : 'reserved', can_retry: !state.cleared }],
-            held_minor: state.cleared ? 0 : 2500, next_after: null };
-        else if (path.endsWith('/service-fees/prepare/')) result = fee();
-        else if (path.endsWith(`/service-fees/${feeId}/`)) result = fee();
-        else if (path.endsWith(`/service-fees/${feeId}/history/`)) result = { items: [{ action: 'assess', recorded_at: '2026-08-10T10:00:00Z', reason: path.startsWith('/sis/') ? 'Fictional assessment.' : null }], next_before: null };
-        else if (path.endsWith(`/service-fees/${feeId}/review/`)) result = { fee_id: feeId, operation_id: id(7), action: data.action, details: data.details,
-            reason: data.reason, revision: 'a'.repeat(64), review_token: 'fictional-fee-review', summary: fee() };
-        else if (path.endsWith(`/service-fees/${feeId}/confirm/`)) { state.cleared = true; state.waived = true; result = { status: 'recorded' }; }
-        else if (path.endsWith(`/service-fees/${feeId}/checkout/`)) result = { url: 'https://checkout.stripe.com/c/pay/fictional', cleared: false };
-        else if (path === '/portal/api/me/') result = { person: { id: person, given_name: 'Fictional', family_name: 'Applicant' }, students: purpose === 'transcript' ? [{ id: student, primary_program_id: program }] : [],
-            applications: [], accounts: [], contact: {}, news: [], transcript_requests: [], request_id: id(10) };
-        else if (path === '/portal/api/applications/') result = { person_id: person, items: [] };
-        else if (path.includes('/forms/programs/')) result = { id: id(8), submission_id: id(11), application_program_id: program, name: 'Fictional application', fields: [{ key: 'statement', label: 'Fictional plans', type: 'textarea', required: true }], layout: [] };
-        else if (path === `/sis/forms/${id(8)}/submissions/`) { state.used = true; result = { status: 'submitted' }; }
-        else if (path === '/portal/api/transcripts/') { state.used = true; result = { status: 'submitted' }; }
-        await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
-    });
-    return state;
-}
+const { fixture, id, person, student, feeId, program, term } = require('./support/service-fee-fixture.cjs');
 async function accessible(page, drawer = false) {
     const scan = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']);
     if (drawer) scan.include('#record-drawer');

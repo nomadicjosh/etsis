@@ -43,6 +43,14 @@ The person drawer lists ten assessments at a time. Select **View fee**, or prepa
 
 Review the decision and confirm it within twenty minutes. A changed balance or lost staff authority requires fresh review. Returning from review preserves the draft fields. Retrying an already accepted decision returns its original receipt without adding another payment, waiver or refund.
 
+### Recover an interrupted staff decision
+
+If a payment, waiver or completed-refund confirmation has an uncertain result, use **Retry original request**. The comparison retains its original operation and reviewed proof. Editing, drawer closure and workspace navigation stay paused until the original result and current fee can be verified. This also applies when the command succeeded but the following current-fee read failed. Repeating this confirmation records no duplicate receipt or refund.
+
+A definite refusal disables the obsolete confirmation. Choose **Back to fee** to refresh the current assessment and revise the retained amount, method, receipt selection, reference and reason before requesting a fresh review. If that refresh fails, the comparison and draft remain available. Losing current fee or person authority clears private details and controls. Late replies after leaving or replacing the task cannot reopen it or restore private values.
+
+See the [connected transcript-fee qualification](student-browser-qualification.md#transcript-fee-receipts-waivers-and-completed-refunds-bundle) for partial payments, refunds before and after acceptance, independent staff duties and original transcript artifacts.
+
 A refund before submission can make an unwaived fee payable again. A refund after acceptance preserves the accepted application/request and its original fee clearance; it does not unsubmit the application, cancel the request, alter academic records or rewrite an issued transcript. Hosted card authorizations capture only the remaining fee balance. If staff already waived or applied the fee before reservation, the server cancels the authorization instead. Once capture is reserved, conflicting staff payments or waivers wait for verification. Earlier actual receipts remain recorded; unexpected external-provider captures retain their received-money evidence for institutional reconciliation.
 
 Staff can review bounded decision history and recorded reasons. Owners receive their own assessments, payment/refund amounts and curated status/history; private staff reasons, receipt references and provider session identifiers are withheld. Relinking a person’s sign-in account does not expose the earlier payer’s assessments to the new account.

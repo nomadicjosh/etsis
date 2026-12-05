@@ -3,6 +3,15 @@ window.createServiceFees = function (ui) {
     "use strict";
     const { node, request, task, labels: l } = ui;
     const gates = new WeakMap();
+    const staffViews = new WeakMap();
+    const active = host => window.privateWorkflowActive(host);
+    function staffControls(host) {
+        if (!staffViews.has(host)) staffViews.set(host, window.createPrivateDecisionControls({ node, task, root: host,
+            status: node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' }),
+            onDenied: () => { host.removeAttribute('data-private-confirmation-pending'); ui.invalidate?.(host); },
+        }));
+        return staffViews.get(host);
+    }
     let serial = 0;
     const button = (label, run, glyph = 'arrow-right') => node('button', { type: 'button',
         class: 'btn btn-outline-primary d-inline-flex align-items-center gap-2', onclick: event => task(run, event.currentTarget) },
@@ -129,8 +138,9 @@ window.createServiceFees = function (ui) {
             list = node('section', { 'data-fee-history': '', class: 'mt-3', 'aria-label': l.history });
             list.append(node('h4', { class: 'h6' }, l.history)); host.append(list);
         }
-        const page = await request(`${channel === 'owner' ? '/portal/api' : '/sis'}/service-fees/${data.fee_id}/history/`, 'POST', { before });
-        if (!host.isConnected) return;
+        const read = () => request(`${channel === 'owner' ? '/portal/api' : '/sis'}/service-fees/${data.fee_id}/history/`, 'POST', { before });
+        const page = channel === 'staff' ? await staffControls(host).guard(read) : await read();
+        if (!host.isConnected || (channel === 'staff' && !active(host)) || !list.isConnected) return;
         for (const item of page.items) list.append(node('p', { class: 'border-top pt-2' },
             `${l[item.action]} · ${item.recorded_at.slice(0, 10)}${item.reason ? ` · ${item.reason}` : ''}`));
         if (page.next_before) {
@@ -161,13 +171,14 @@ window.createServiceFees = function (ui) {
         }
     }
     async function person(personId, back, after = null, host = null) {
-        const page = await request(`/sis/people/${personId}/service-fees/page/`, 'POST', { after });
         if (!host) {
             host = ui.openDrawer(l.title); host.append(button(l.back, back, 'arrow-left'), node('p', { class: 'mt-3' }, l.person_help));
             const actions = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' });
             for (const purpose of ['application', 'transcript']) actions.append(button(l[purpose], () => prepare(personId, purpose, back), 'plus-circle'));
             host.append(actions);
         }
+        const page = await staffControls(host).guard(() => request(`/sis/people/${personId}/service-fees/page/`, 'POST', { after }));
+        if (!active(host)) return;
         for (const data of page.items) {
             const box = summary(data); box.append(button(l.open, () => detail(data.fee_id, () => person(personId, back), back), 'receipt')); host.append(box);
         }
@@ -182,19 +193,20 @@ window.createServiceFees = function (ui) {
         const fields = purpose === 'application' ? [['program_id', l.program, 'lookup', 'programs'], ['term_id', l.term, 'lookup', 'terms']]
             : [['student_id', l.student, 'lookup', 'students']];
         const form = await ui.buildForm(fields);
+        if (!active(host)) return;
         const save = node('button', { type: 'submit', class: 'btn btn-primary' }, l.prepare); form.append(save); host.append(form);
         form.addEventListener('submit', event => { event.preventDefault(); task(async () => {
-            if (!form.reportValidity()) return;
-            const data = await request(`/sis/people/${personId}/service-fees/prepare/`, 'POST', { purpose, ...ui.formData(form, fields) });
-            if (!host.isConnected) return;
+            if (!active(host) || !form.isConnected || !form.reportValidity()) return;
+            const data = await staffControls(host).guard(() => request(`/sis/people/${personId}/service-fees/prepare/`, 'POST', { purpose, ...ui.formData(form, fields) }));
+            if (!active(host)) return;
             if (data.required) return detail(data.fee_id, () => person(personId, back), back);
             host.append(node('p', { role: 'status', class: 'alert alert-info' }, l.free));
         }, save); });
     }
-    async function detail(id, back, recordBack = null, backLabel = l.back_fees) {
+    async function detail(id, back, recordBack = null, backLabel = l.back_fees, observed = null) {
         const host = ui.openDrawer(l.title); host.classList.add('service-fee-workbench');
-        const data = await request(`/sis/service-fees/${id}/`);
-        if (!host.isConnected) return;
+        const data = observed ?? await staffControls(host).guard(() => currentFee(id));
+        if (!active(host)) return;
         if (recordBack) host.append(button(l.back, recordBack, 'arrow-left'));
         host.append(node('section', { class: 'my-3', 'aria-label': backLabel },
             button(backLabel, back, 'arrow-left')), summary(data));
@@ -226,21 +238,40 @@ window.createServiceFees = function (ui) {
         const preset = { ...draft };
         if (preset.minor !== undefined) preset.minor = (preset.minor / 10 ** digits).toFixed(digits);
         const form = await ui.buildForm(fields, preset); form.dataset.currency = data.policy.currency;
-        if (!host.isConnected) return;
+        if (!active(host)) return;
         if (form.elements.minor) {
             const digits = new Intl.NumberFormat(undefined, { style: 'currency', currency: data.policy.currency }).resolvedOptions().maximumFractionDigits;
             form.elements.minor.min = form.elements.minor.step = String(10 ** -digits);
             form.elements.minor.max = String(2000000000 / 10 ** digits);
         }
         form.elements.reason.maxLength = 1000;
+        let revision = 0;
+        form.addEventListener('input', () => { revision++; });
+        form.addEventListener('change', () => { revision++; });
         const review = node('button', { type: 'submit', class: 'btn btn-primary' }, l.review); form.append(review); host.append(form);
         form.addEventListener('submit', event => { event.preventDefault(); task(async () => {
-            if (!form.reportValidity()) return;
+            if (!active(host) || !form.isConnected || !form.reportValidity()) return;
             const values = ui.formData(form, fields), reason = values.reason; delete values.reason;
             if (action === 'payment') values.reference ??= null;
-            const result = await request(`/sis/service-fees/${data.fee_id}/review/`, 'POST', { action, details: values, reason });
-            if (!host.isConnected) return;
-            const confirmHost = ui.openDrawer(l.review); confirmHost.classList.add('service-fee-workbench'); confirmHost.append(button(l.edit, () => decision(data, action, back, { ...values, reason }, recordBack, backLabel), 'arrow-left'), summary(result.summary),
+            const ticket = ++revision, inputs = [...form.querySelectorAll('input, select, textarea')].map(input => [input, input.disabled]);
+            inputs.forEach(([input]) => { input.disabled = true; });
+            let result;
+            try { result = await staffControls(host).guard(async () => {
+                const reviewed = await request(`/sis/service-fees/${data.fee_id}/review/`, 'POST', { action, details: values, reason });
+                if (reviewed.fee_id !== data.fee_id || reviewed.summary.fee_id !== data.fee_id)
+                    throw Object.assign(new Error(staffControls(host).labels.denied), { status: 403 });
+                return reviewed;
+            }); } finally { if (active(host) && form.isConnected) inputs.forEach(([input, disabled]) => { input.disabled = disabled; }); }
+            if (!active(host) || !form.isConnected || ticket !== revision) return;
+            const confirmHost = ui.openDrawer(l.review); confirmHost.classList.add('service-fee-workbench');
+            const controls = staffControls(confirmHost);
+            controls.protect();
+            const revise = button(l.edit, async () => {
+                if (controls.pending || !active(confirmHost)) return;
+                const current = await controls.guard(() => currentFee(data.fee_id));
+                if (active(confirmHost)) await decision(current, action, back, { ...values, reason }, recordBack, backLabel);
+            }, 'arrow-left');
+            confirmHost.append(revise, summary(result.summary),
                 node('p', {}, l.review_help), node('p', { class: 'fw-semibold' }, l[action]), node('p', {}, result.reason));
             if (result.details.minor) confirmHost.append(node('p', {}, money(result.details.minor, data.policy.currency)));
             if (result.details.method) confirmHost.append(node('p', {}, `${l.method}: ${l[result.details.method] || result.details.method}`));
@@ -250,11 +281,33 @@ window.createServiceFees = function (ui) {
             }
             if (result.details.reference) confirmHost.append(node('p', {}, result.details.reference));
             if (action === 'refund') confirmHost.append(node('p', { class: 'alert alert-info' }, l.refund_help));
-            confirmHost.append(button(l.confirm, async () => {
-                await request(`/sis/service-fees/${data.fee_id}/confirm/`, 'POST', result);
-                ui.notify?.(l.recorded); if (confirmHost.isConnected) await detail(data.fee_id, back, recordBack, backLabel);
-            }, 'check2-circle'));
+            controls.mount(confirmHost, {
+                label: l.confirm, revise: [revise],
+                commit: () => controls.guard(async () => {
+                    confirmHost.setAttribute('data-private-confirmation-pending', '');
+                    try {
+                        await request(`/sis/service-fees/${data.fee_id}/confirm/`, 'POST', result);
+                        if (!active(confirmHost)) return null;
+                        try { return await currentFee(data.fee_id); }
+                        catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
+                    } catch (error) {
+                        if ([400, 401, 403, 404, 409, 410, 422].includes(error.status))
+                            confirmHost.removeAttribute('data-private-confirmation-pending');
+                        throw error;
+                    }
+                }),
+                saved: async current => {
+                    confirmHost.removeAttribute('data-private-confirmation-pending');
+                    if (!active(confirmHost)) return;
+                    ui.notify?.(l.recorded); await detail(data.fee_id, back, recordBack, backLabel, current);
+                },
+            });
         }, review); });
+    }
+    async function currentFee(id) {
+        const current = await request(`/sis/service-fees/${id}/`);
+        if (current.fee_id !== id) throw Object.assign(new Error(JSON.parse(document.getElementById('workflow-recovery-labels').textContent).denied), { status: 403 });
+        return current;
     }
     return { policies, person, detail, ownerGate, ownerList, summary };
 };
