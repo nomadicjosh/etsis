@@ -1339,3 +1339,12 @@ h3 { font-size: .9rem; font-weight: 650; }
 
 .internal-transfer-workbench { min-width: 0; overflow-wrap: anywhere; }
 .internal-transfer-workbench .btn { white-space: normal; text-align: start; }
+
+/* Initial student creation keeps readable controls at enlarged text sizes. */
+.record-drawer .matriculation-workflow { min-width: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.record-drawer .matriculation-workflow :is(fieldset, form) { min-width: 0; }
+.record-drawer .matriculation-workflow :is(.btn, .form-control, .form-label) { font-size: .875rem; }
+.record-drawer .matriculation-workflow .form-text { font-size: .8rem; }
+.record-drawer .matriculation-workflow .btn { min-height: 2.75rem; white-space: normal; text-align: start; }
+.record-drawer .matriculation-workflow h3 { font-size: 1.2rem; }
+.record-drawer .matriculation-workflow h4 { font-size: 1rem; }

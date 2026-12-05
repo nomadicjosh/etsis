@@ -22356,3 +22356,135 @@ msgstr ""
 #: resources/views/shared/admission-change-labels.php:106
 msgid "Leave unfinished correction follow-ups? Unsent messages will be discarded."
 msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:8
+msgid "Reason for matriculation"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:11
+msgid "Reviewed reason"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:14
+msgid "The matriculation context changed. Review the application and student setup again."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:17
+msgid "Matriculation information is unavailable with your current access."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:20
+msgid "Matriculate student"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:23
+msgid "ACCEPTED APPLICATION"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:29
+msgid "Review the student’s first program, entry term and cohort before creating their record. The person and institutional ID stay connected."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:33
+msgid "Review matriculation"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:36
+msgid "Confirm matriculation"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:42
+msgid "Revise matriculation"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:45
+msgid "Leave this matriculation review? Your unsaved reason and review will be discarded."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:48
+msgid "Refresh matriculation context"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:51
+msgid "Loading current matriculation context…"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:54
+msgid "This application no longer accepts an initial matriculation. Review its current application and existing student programs."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:58
+msgid "Current matriculation context could not be loaded. Your reason is retained. Refresh the context before reviewing again."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:62
+msgid "The matriculation review could not be loaded. Your reason is retained. Try the review again."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:68
+msgid "Cohort: {year}. Curriculum revision {revision} is available."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:71
+msgid "Cohort: {year}. Curriculum revision {revision} will be created on confirmation."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:74
+msgid "This term has no linked academic year. No cohort will be assigned; review calendar setup separately."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:77
+msgid "The student becomes active on {date}. This records the first program and primary selection together. Degree-audit requirements are assigned separately."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:81
+msgid "Student record created. Initial program and activity history recorded."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:84
+msgid "Matriculation history"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:87
+msgid "ADMISSIONS RECORD"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:90
+msgid "Reload matriculation history"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:93
+msgid "Loading matriculation history…"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:96
+msgid "Matriculation history could not be loaded. Reload this private record to try again."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:99
+msgid "This application’s earlier matriculation was not recorded in the event history. No creation date or first program is inferred from current records."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:103
+msgid "Initial matriculation"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:106
+msgid "Original cohort: {year} · curriculum revision {revision}"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:109
+msgid "No cohort was assigned at matriculation."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:112
+msgid "Confirmed: {date}"
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:115
+msgid "These are the original creation facts. Acceptance is retained in Application history. Later program and activity decisions remain in their respective histories. Protected reasons and actor details are excluded."
+msgstr ""
+
+#: resources/views/shared/matriculation-labels.php:120
+msgid "These are the original creation facts. Later program and activity decisions remain in their respective histories. The preceding acceptance decision is not yet tracked as an academic event. Protected reasons and actor details are excluded."
+msgstr ""

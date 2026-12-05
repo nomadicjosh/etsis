@@ -694,7 +694,9 @@ try {
         return;
     }
     if ($path === '/fixture/admission-return-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-        $name = ($_GET['offers'] ?? '') === '1' ? 'sis:admissions:offers' : 'sis:admissions:withdraw';
+        $name = ($_GET['matriculation'] ?? '') === '1'
+        ? 'sis:admissions:manage'
+        : (($_GET['offers'] ?? '') === '1' ? 'sis:admissions:offers' : 'sis:admissions:withdraw');
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
