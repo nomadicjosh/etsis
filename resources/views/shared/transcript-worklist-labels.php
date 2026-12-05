@@ -45,5 +45,8 @@ return [
     "changed" => trans_html(
         "The request or assignment changed. Reload the assignment before saving; your selection is retained.",
     ),
+    "uncertain" => trans_html(
+        "The save result is uncertain. Reload the current assignment before saving again; your selection is retained."
+    ),
     "failed" => trans_html("The assignment is unavailable. Reload it or reopen the request to try again."),
 ];

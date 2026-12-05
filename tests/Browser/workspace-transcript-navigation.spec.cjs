@@ -24,6 +24,7 @@ async function fixture(page, { status = 'ready', limited = false, check = 'verif
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if ((path === '/sis/ui/data/transcripts/' || path === '/sis/transcript-worklist/')) result.items = [{ id: id(1), status, delivery: 'pickup', version: 7 }];
         else if (path === `/portal/api/transcripts/${id(1)}/`) result = { id: id(1), student_id: id(2), status, recipient: '', delivery: 'pickup' };
+        else if (path.endsWith('/assignment/')) result = { request_id: id(1), version: 0, request_version: 7, status, can_assign: ['pending', 'ready'].includes(status), assignee_id: null, assignee_person_id: null, assignee_name: 'Unassigned', actor_id: id(90), actor_person_id: id(91) };
         else if (path.endsWith('/fulfillment/')) {
             if (delayed === 'request') await pending;
             result = { request_id: id(1), status, version: 7, document: ['ready', 'fulfilled'].includes(status) ? metadata : null };

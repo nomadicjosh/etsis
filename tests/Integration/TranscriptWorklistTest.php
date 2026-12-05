@@ -37,9 +37,11 @@ final class TranscriptWorklistTest extends TestCase
             "sis_access_user_roles",
         ];
         $before = array_map($f->sql->rows(...), $tables);
+        self::assertSame($t->request->value, $service->view($t->request)["request_id"]);
         self::assertSame(0, $service->view($t->request)["version"]);
         self::assertCount(1, $service->page("unassigned")["items"]);
         $saved = $service->save($t->request, 0, 0, $colleague, $person);
+        self::assertSame($t->request->value, $saved["request_id"]);
         self::assertSame(1, $saved["version"]);
         self::assertSame("Fictional Registrar", $saved["assignee_name"]);
         self::assertSame([], $service->page("unassigned")["items"]);

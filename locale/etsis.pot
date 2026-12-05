@@ -21892,3 +21892,7 @@ msgstr ""
 #: resources/views/shared/payment-sharing-labels.php
 msgid "Refresh receipt details"
 msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php
+msgid "The save result is uncertain. Reload the current assignment before saving again; your selection is retained."
+msgstr ""

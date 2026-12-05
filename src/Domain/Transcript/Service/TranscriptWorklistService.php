@@ -223,6 +223,7 @@ final readonly class TranscriptWorklistService
     private function describe(array $request, ?array $assignment, EntityId $actor, EntityId $person): array
     {
         return [
+            "request_id" => $request["id"],
             "version" => (int) ($assignment["version"] ?? 0),
             "request_version" => (int) $request["version"],
             "status" => $request["status"],

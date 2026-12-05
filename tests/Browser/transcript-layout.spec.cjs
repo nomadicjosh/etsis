@@ -40,6 +40,7 @@ test('staff choose a layout, preview it privately and prepare only the newly ack
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if ((path.startsWith('/sis/ui/data/') || path === '/sis/transcript-worklist/')) result = { items: [{ id: requestId, student_id: id(3),
             delivery: 'pickup', status: state.saved ? 'ready' : 'pending', version: state.saved ? 1 : 0 }], next_after: null };
+        else if (path.endsWith('/assignment/')) result = { request_id: requestId, version: 0, request_version: state.saved ? 1 : 0, status: state.saved ? 'ready' : 'pending', can_assign: true, assignee_id: null, assignee_person_id: null, assignee_name: 'Unassigned', actor_id: id(90), actor_person_id: id(91) };
         else if (path.endsWith('/fulfillment/')) result = { request_id: requestId, status: state.saved ? 'ready' : 'pending',
             version: state.saved ? 1 : 0, document: state.saved ? metadata : null };
         else if (path.endsWith('/review/')) {

@@ -1,59 +1,7 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
-const baseFixture = require('./helpers/notification-person.cjs');
-const id = n => String(n).padStart(26, '0');
-const actor = '01K00000000000000000000011', actorPerson = '01K00000000000000000000010';
-async function fixture(page) {
-    const base = await baseFixture(page); const posts = [], queries = [];
-    let version = 0, assignee = null, pin = null, name = 'Unassigned', deny = false, conflict = false;
-    const rows = [{ id: id(100), student_id: id(200), status: 'pending', delivery: 'pickup', requested_at: '2026-11-25T12:00:00Z', version: 0 },
-        { id: id(99), student_id: id(201), status: 'ready', delivery: 'electronic', requested_at: '2026-11-24T12:00:00Z', version: 1 }];
-    const colleagues = Array.from({ length: 25 }, (_, n) => ({ id: id(300+n), person_id: id(400+n),
-        given_name: 'Fictional', family_name: `Registrar ${n+1}`, institutional_id: `STAFF-${n+1}` }));
-    await page.route('**/sis/**', async route => {
-        const req = route.request(), url = new URL(req.url()), path = url.pathname;
-        if (path === '/sis/transcript-worklist/') {
-            queries.push(Object.fromEntries(url.searchParams));
-            const scope = url.searchParams.get('scope'), status = url.searchParams.get('status');
-            const items = rows.filter(row => (scope !== 'mine' || (row.id === id(100) && assignee === actor))
-                && (scope !== 'unassigned' || row.id === id(100) && !assignee)
-                && (status === 'all' || status === 'active' && ['pending','ready'].includes(row.status) || row.status === status));
-            return route.fulfill({ json: { items: items.map(row => ({ ...row, assignee_name: row.id === id(100) ? name : 'Fictional Colleague' })), next_after: null } });
-        }
-        if (path === '/sis/transcript-worklist/assignees/') {
-            const after = url.searchParams.get('after'), search = url.searchParams.get('search') || '';
-            const items = search.length < 2 ? [] : colleagues.filter(row => !after || row.id > after);
-            return route.fulfill({ json: { items: items.slice(0,20), next_after: items.length > 20 ? items[19].id : null, search_required: search.length < 2 } });
-        }
-        if (path.endsWith('/assignment/')) {
-            if (deny) return route.fulfill({ status: 403, json: { error: 'Fictional denied office' } });
-            if (req.method() === 'POST') {
-                const data = JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json'));
-                posts.push(data); expect(req.headers()['x-csrf-token']).toBe('fictional-test-token');
-                if (conflict) { conflict = false; version++; name = 'Fictional Colleague'; return route.fulfill({ status: 409, json: { error: 'Fictional stale assignment' } }); }
-                expect(data.version).toBe(version); expect(data.request_version).toBe(0);
-                version++; assignee = data.assignee_id; pin = data.assignee_person_id;
-                name = assignee === null ? 'Unassigned' : assignee === actor ? 'Fictional Operator'
-                    : `${colleagues.find(row => row.id === assignee).given_name} ${colleagues.find(row => row.id === assignee).family_name}`;
-            }
-            return route.fulfill({ json: { version, request_version: 0, status: 'pending', assignee_id: assignee,
-                assignee_person_id: pin, assignee_name: name, actor_id: actor, actor_person_id: actorPerson, can_assign: true } });
-        }
-        if (path.endsWith('/fulfillment/')) return route.fulfill({ json: { request_id: id(100), status: 'pending', version: 0, document: null } });
-        return route.fallback();
-    });
-    await page.route('**/portal/api/transcripts/**', route => route.fulfill({ json: { id: id(100), student_id: id(200), status: 'pending', delivery: 'pickup', recipient: '' } }));
-    await page.locator('[data-workspace="transcripts"].workspace-nav-link').click();
-    await expect(page.locator('#directory-results')).toContainText('Unassigned');
-    const open = async () => { await page.locator('#directory-results button[aria-label^="Open "]').first().click();
-        await expect(page.getByRole('heading', { name: 'Work assignment', exact: true })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Save assignment', exact: true })).toBeVisible(); };
-    const save = async () => { await page.getByRole('button', { name: 'Save assignment', exact: true }).click(); };
-    return { ...base, posts, queries, open, save, deny: () => { deny = true; }, conflict: () => { conflict = true; },
-        get: () => ({ version, assignee, pin }) };
-}
-
+const { fixture, id, actor, actorPerson } = require('./support/transcript-worklist-fixture.cjs');
 test('the existing transcript directory filters assigned work and saves an explicit claim and clear', async ({ page }) => {
     const f = await fixture(page); await f.open();
     await page.getByRole('button', { name: 'Assign to me', exact: true }).click(); expect(f.posts).toHaveLength(0);

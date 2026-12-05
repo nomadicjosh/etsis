@@ -124,6 +124,10 @@ for (const [academicCheck, dates, gpaMode] of [["verified", true], ["history_gap
                     status,
                     version: saved ? 1 : 0,
                 };
+            else if (path.endsWith("/assignment/"))
+                result = { request_id: request, version: 0, request_version: saved ? 1 : 0, status,
+                    can_assign: ['pending', 'ready'].includes(status), assignee_id: null, assignee_person_id: null,
+                    assignee_name: 'Unassigned', actor_id: id(90), actor_person_id: id(91) };
             else if (path.endsWith("/fulfillment/"))
                 result = { request_id: request, status, version: saved ? 1 : 0, document: saved ? metadata : null };
             else if (path.endsWith("/review/"))

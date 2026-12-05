@@ -77,6 +77,10 @@ try {
         $cipherConfig->setConfigKey('app', ['crypto_key' => $appKey]);
         $sis = new SisFixture($connection, cipher: new DefuseMessageCipher($cipherConfig));
         $academic = [];
+        if (($_GET['transcript_routing'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentTranscriptRoutingJourneySetup.php';
+            $academic = Tests\Support\StudentTranscriptRoutingJourneySetup::references($sis);
+        }
         if (($_GET['payment_receipts'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentPaymentReceiptJourneySetup.php';
             $academic = Tests\Support\StudentPaymentReceiptJourneySetup::references($sis);
@@ -163,6 +167,7 @@ try {
             || ($_GET['institutional_grants'] ?? '') === '1'
             || ($_GET['payer_links'] ?? '') === '1'
             || ($_GET['payment_receipts'] ?? '') === '1'
+            || ($_GET['transcript_routing'] ?? '') === '1'
         ) {
             $person = Tests\Support\StudentWithdrawalFinanceJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
@@ -303,6 +308,10 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentInvoiceRefundJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['transcript_routing'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentTranscriptRoutingJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['institutional_grants'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentGrantJourneySetup::create($sis) + $academic;
@@ -402,6 +411,7 @@ try {
                 'replacement_course', 'replacement_version', 'replacement_code', 'posting_term',
                 'second_graduate_student', 'tuition_schedule', 'next_course_code',
                 'grant_liability', 'second_grant_liability',
+                'transcript_colleague', 'transcript_colleague_person',
             ])),
             JSON_THROW_ON_ERROR
         );
@@ -446,6 +456,10 @@ try {
         $actor = $state['second_graduate_owner'];
         $staffRequest = false;
     }
+    if (($_SERVER['HTTP_X_FICTIONAL_TRANSCRIPT_COLLEAGUE'] ?? '') === '1' && isset($state['transcript_colleague'])) {
+        $actor = $state['transcript_colleague'];
+        $staffRequest = true;
+    }
     if (($_SERVER['HTTP_X_FICTIONAL_GRADE_APPROVER'] ?? '') === '1' && isset($state['grade_approver'])) {
         $actor = $state['grade_approver'];
         $staffRequest = true;
@@ -467,6 +481,23 @@ try {
     $httpSis->clock->time = new DateTimeImmutable($state['now']);
     $httpSis->term = new EntityId($state['term']);
     $httpSis->access->staff = $staffRequest;
+    if ($path === '/fixture/transcript-routing-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (($state['transcript_routing'] ?? false) !== true) {
+            throw new LogicException('The fictional transcript routing fixture is unavailable.');
+        }
+        $permission = $httpSis->sql->rows('sis_access_permissions', [
+            'name' => ($_GET['read'] ?? '') === '1' ? 'sis:student:read' : 'sis:transcript:manage',
+        ], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId(($_GET['candidate'] ?? '') === '1' ? $state['transcript_colleague'] : $state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1',
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     if ($path === '/fixture/account-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $permission = $httpSis->sql->rows('sis_access_permissions', [
             'name' => ($_GET['ledger'] ?? '') === '1' ? 'sis:finance:ledger'

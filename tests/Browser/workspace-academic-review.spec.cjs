@@ -97,7 +97,7 @@ async function transcript(page, { latest = true, changed = false, limited = fals
         else if (path.endsWith('/directory-privacy/')) result = { student_id: id(2), name: 'Alex Example',
             institutional_id: 'S-FICTIONAL', status: 'none_recorded', directory_sharing_restricted: false,
             as_of: '2026-11-20', timezone: 'UTC' };
-        else if (path.endsWith('/assignment/')) result = { can_assign: false, assignee_name: 'Unassigned' };
+        else if (path.endsWith('/assignment/')) result = { request_id: id(10), version: 0, request_version: 1, status: 'ready', can_assign: true, assignee_name: 'Unassigned', assignee_id: null, assignee_person_id: null, actor_id: id(11), actor_person_id: id(12) };
         else if (path === `/portal/api/transcripts/${id(10)}/`) result = { id: id(10), student_id: id(2), status: 'ready', delivery: 'pickup', recipient: '' };
         else if (path.endsWith('/fulfillment/')) result = { request_id: id(10), status: 'ready', version: 1, document: { id: id(11) } };
         else if (path === `/sis/transcript-requests/${id(10)}/documents/${id(11)}/`) result = {
@@ -129,7 +129,7 @@ for (const scenario of [
         await expect(link).toHaveAttribute('rel', 'noopener');
         await expect(page.locator('#drawer-body')).toContainText('Retained course title');
         await expect(page.locator('#drawer-body')).not.toContainText(/\b(null|undefined)\b/u);
-        if (scenario.changed) await expect(page.locator('#drawer-body > .record-task-content .alert-warning')).toContainText('current record no longer matches');
+        if (scenario.changed) await expect(page.locator('#drawer-body > .record-task-content .alert-warning')).toContainText('current academic review differs from this document');
         if (!scenario.latest) await expect(page.locator('#drawer-body .alert-info')).toContainText('superseded');
         await expect(page.getByText('GPA', { exact: true }).locator('..').locator('dd')).toHaveText('4.000');
         await accessible(page);

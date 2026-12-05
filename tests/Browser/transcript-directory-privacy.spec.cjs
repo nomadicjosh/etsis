@@ -46,7 +46,7 @@ async function fixture(page, limited = false) {
             const n = path.split('/')[3] === requestId(1) ? 1 : 2;
             if (path.endsWith('/fulfillment/')) result = { request_id: requestId(n), status: state.status,
                 version: 1, document: metadata(n) };
-            else if (path.endsWith('/assignment/')) result = { can_assign: false, assignee_name: 'Unassigned' };
+            else if (path.endsWith('/assignment/')) result = { request_id: requestId(n), version: 0, request_version: 1, status: state.status, can_assign: ['pending', 'ready'].includes(state.status), assignee_name: 'Unassigned', assignee_id: null, assignee_person_id: null, actor_id: id(11), actor_person_id: id(12) };
             else if (path.endsWith('/delivery-review/')) result = { operation_id: id(51),
                 delivery: { ...data, request_id: requestId(n), document_id: documentId(n) },
                 release_policy: policy, review_token: 'fictional-delivery-proof' };
