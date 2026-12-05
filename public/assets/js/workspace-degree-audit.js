@@ -1,7 +1,69 @@
 /* Reusable course groups, retained degree requirements and current-work review. */
 window.createWorkspaceDegreeAudit = function (ui) {
     "use strict";
-    const { node, request, task } = ui;
+    const { node, request: transport, task } = ui;
+    let studentContext = null, privacy = null, privacyHost = null;
+    const privacyNotice = () => privacy ??= window.createStudentDirectoryPrivacyNotice({
+        node, request: transport, labels: ui.directoryPrivacyLabels,
+    });
+    function denyStudentContext(surface) {
+        if (!studentContext || surface !== dialog || !surface?.open) return;
+        studentContext.denied = true; studentContext.verified = false; studentContext.epoch++;
+        exceptionDecision = null;
+        taskNavigation?.dispose();
+        taskNavigation?.element.remove();
+        taskNavigation = null;
+        if (privacyHost) privacyNotice().unavailable(privacyHost);
+        const body = surface.querySelector('.report-workbench-body');
+        const alert = node('p', { role: 'alert', tabindex: '-1', class: 'alert alert-warning' },
+            ui.recoveryLabels.denied);
+        body.replaceChildren(alert); alert.focus();
+    }
+    async function request(path, ...args) {
+        const scope = studentContext, surface = dialog, epoch = scope?.epoch;
+        const match = path.match(/^\/sis\/students\/([0-7][0-9A-HJKMNP-TV-Z]{25})\//);
+        if (scope && match && match[1] !== scope.student) {
+            denyStudentContext(surface);
+            throw Object.assign(new Error(ui.recoveryLabels.denied), { status: 403 });
+        }
+        const scoped = scope && match?.[1] === scope.student;
+        if (!scoped) return transport(path, ...args);
+        try {
+            const data = await transport(path, ...args);
+            if (scope !== studentContext || scope.epoch !== epoch || surface !== dialog || (surface && !surface.open))
+                throw Object.assign(new Error(ui.recoveryLabels.denied), { inactiveDegreeSurface: true });
+            if (data?.student_id !== undefined && data.student_id !== scope.student)
+                throw Object.assign(new Error(ui.recoveryLabels.denied), { status: 403 });
+            if (!scope.verified) {
+                scope.verified = true; scope.denied = false;
+                if (privacyHost && ui.can?.('sis:student:read')) privacyNotice().mount(privacyHost, scope.student);
+            }
+            return data;
+        } catch (error) {
+            if (scope !== studentContext || scope.epoch !== epoch || surface !== dialog || (surface && !surface.open))
+                error.inactiveDegreeSurface = true;
+            else if ([401, 403, 404].includes(error.status)) {
+                denyStudentContext(surface);
+                error = Object.assign(new Error(ui.recoveryLabels.denied), { status: error.status });
+            }
+            throw error;
+        }
+    }
+    async function studentEntry(student, run) {
+        if (decisionPending()) throw new Error(exceptionDecision.controls.labels.uncertain);
+        close(true);
+        if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(student))
+            throw new Error(ui.recoveryLabels.denied);
+        studentContext = { student, verified: false, denied: false, epoch: 0, host: null, noticeMounted: false };
+        try { return await run(); }
+        catch (error) { if (!error.inactiveDegreeSurface) throw error; }
+    }
+    function referenceEntry(run) {
+        if (decisionPending()) throw new Error(exceptionDecision.controls.labels.uncertain);
+        close(true);
+        return run();
+    }
+    const studentFromPath = base => base.match(/^\/sis\/students\/([0-7][0-9A-HJKMNP-TV-Z]{25})\//)?.[1];
     const workActive = body => dialog?.open === true && body.isConnected && body.closest('dialog') === dialog;
     const decisions = window.createAcademicDecisionControls({ node, task, active: workActive,
         labels: ui.academicWorkLabels });
@@ -34,6 +96,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
     const post = (path, data = {}) => request(path, "POST", data);
     const op = async () => (await request("/sis/ui/operation-id/")).id;
     function fail(error) {
+        if (error.inactiveDegreeSurface) return;
         const target = dialog?.querySelector('[role="alert"]');
         if (!target) throw error;
         target.textContent = [
@@ -66,6 +129,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         if (force !== true && decisionPending()) return;
         taskNavigation?.dispose();
         taskNavigation = null;
+        studentContext = null; privacy?.clear(); privacyHost = null;
         dialog?.close();
         dialog?.remove();
         dialog = null;
@@ -88,6 +152,11 @@ window.createWorkspaceDegreeAudit = function (ui) {
             "aria-labelledby": "degree-audit-title",
         });
         const body = node("div", { class: "report-workbench-body" });
+        privacyHost = null;
+        if (studentContext) {
+            studentContext.host ??= node('div', { class: 'px-3 pt-3' });
+            privacyHost = studentContext.host;
+        }
         taskNavigation = ui.taskNavigation?.(body, title) || null;
         dialog.append(
             node(
@@ -107,6 +176,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 tabindex: "-1",
                 hidden: true,
             }),
+            ...(privacyHost ? [privacyHost] : []),
             taskNavigation?.element,
             body,
         );
@@ -116,9 +186,16 @@ window.createWorkspaceDegreeAudit = function (ui) {
         });
         document.body.append(dialog);
         dialog.showModal();
+        if (privacyHost && !studentContext.noticeMounted) {
+            if (studentContext.denied || !ui.can?.('sis:student:read')) privacyNotice().unavailable(privacyHost);
+            else if (studentContext.verified) privacyNotice().mount(privacyHost, studentContext.student);
+            else privacyNotice().waiting(privacyHost);
+            studentContext.noticeMounted = true;
+        }
         return body;
     }
     window.addEventListener("pagehide", () => close(true));
+    window.addEventListener('etsis:workspace-navigation', () => { if (studentContext && !decisionPending()) close(true); });
     window.addEventListener("beforeunload", event => {
         if (decisionPending()) { event.preventDefault(); event.returnValue = ""; }
     });
@@ -6457,20 +6534,20 @@ window.createWorkspaceDegreeAudit = function (ui) {
         render();
     }
     return {
-        launch,
-        library,
-        studentRequirements,
+        launch: (...args) => referenceEntry(() => launch(...args)),
+        library: (...args) => referenceEntry(() => library(...args)),
+        studentRequirements: (student, ...args) => studentEntry(student, () => studentRequirements(student, ...args)),
         studentProgress: (student, pursuit, back, returnLabel = "Back to student") => {
             const restore = () => { close(); return back(); };
             restore.returnLabel = returnLabel;
-            return degreeProgress(`/sis/students/${student}/programs/${pursuit}/degree-requirements/`, restore);
+            return studentEntry(student, () => degreeProgress(`/sis/students/${student}/programs/${pursuit}/degree-requirements/`, restore));
         },
-        reviewEarlierWork: (student, assignment, back) => workPursuits(student, assignment, () => {
+        reviewEarlierWork: (student, assignment, back) => studentEntry(student, () => workPursuits(student, assignment, () => {
             close();
             return back();
-        }, null, [], { selected: new Map(), reason: "", backLabel: "Back to student" }),
-        gradingScale,
-        specializationExceptions: (base, back) =>
+        }, null, [], { selected: new Map(), reason: "", backLabel: "Back to student" })),
+        gradingScale: (...args) => referenceEntry(() => gradingScale(...args)),
+        specializationExceptions: (base, back) => studentEntry(studentFromPath(base), () =>
             studentExceptions(
                 null,
                 null,
@@ -6479,16 +6556,16 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     return back();
                 },
                 base.replace(/requirements\/$/, "adjustments/"),
-            ),
-        specializationProgress: (base, back) =>
+            )),
+        specializationProgress: (base, back) => studentEntry(studentFromPath(base), () =>
             degreeProgress(base, () => {
                 close();
                 return back();
-            }),
-        inspectRequirements: (item, back) =>
+            })),
+        inspectRequirements: (item, back) => referenceEntry(() =>
             preview(item, "degree", () => {
                 close();
                 return back();
-            }),
+            })),
     };
 };

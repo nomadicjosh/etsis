@@ -52,7 +52,7 @@ test("a denied academic-work page clears earlier records and offers an accessibl
     await expect(studio.getByRole("alert")).toBeVisible();
     await expect(studio).not.toContainText("MATH.101");
     await expect(studio).not.toContainText("Voided award");
-    await expect(studio.getByRole("status")).toContainText("Academic records are unavailable");
+    await expect(studio.getByRole("status").filter({ hasText: "Academic records are unavailable" })).toBeVisible();
     await expect(studio).not.toContainText("Loading academic records");
     await expect(studio.getByRole("alert")).toBeFocused();
     await page.setViewportSize({ width: 640, height: 1000 });

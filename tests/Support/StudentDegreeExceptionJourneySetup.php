@@ -12,6 +12,18 @@ use SisFixture;
 /** Canonical accounts and explicit duties; student exceptions and observations belong to actual HTTP commands. */
 final class StudentDegreeExceptionJourneySetup
 {
+    public static function references(SisFixture $sis): array
+    {
+        require_once __DIR__ . '/OfferingCreditFixture.php';
+        $offering = new OfferingCreditFixture($sis, fee: 10000);
+        $version = $offering->bind();
+        $offering->select($offering->publish());
+        return ['substitute_section' => $offering->section->id->value,
+            'substitute_course' => $offering->section->courseId->value,
+            'substitute_version' => $version->value,
+            'substitute_code' => $sis->registration->course($offering->section->courseId)->code];
+    }
+
     public static function owner(SisFixture $sis): Person
     {
         return self::account($sis, 'Browser Student', 'student');

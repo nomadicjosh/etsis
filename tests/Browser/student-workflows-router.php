@@ -116,6 +116,9 @@ try {
         if (($_GET['degree_exceptions'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentDegreeExceptionJourneySetup.php';
             $sis->clock->time = new DateTimeImmutable('2027-08-20T10:00:00-07:00');
+            if (($_GET['substitutions'] ?? '') === '1') {
+                $academic = Tests\Support\StudentDegreeExceptionJourneySetup::references($sis) + $academic;
+            }
         }
         $authentication = ($_GET['authentication'] ?? '') === '1';
         if ($authentication) {
@@ -316,7 +319,8 @@ try {
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
                 'required_course', 'planning_section', 'target_program', 'target_term', 'deferred_term',
                 'equivalency', 'institution', 'course_version', 'next_program', 'prior_credits', 'advisor_person',
-                'next_section', 'next_course_code', 'follow_sections',
+                'next_section', 'next_course_code', 'follow_sections', 'substitute_section',
+                'substitute_course', 'substitute_version', 'substitute_code',
             ])),
             JSON_THROW_ON_ERROR
         );

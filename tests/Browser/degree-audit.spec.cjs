@@ -185,6 +185,8 @@ async function fixture(page, options = {}) {
             path = new URL(req.url()).pathname,
             raw = req.postData(),
             body = raw ? JSON.parse(new URLSearchParams(raw).get("_workspace_json")) : null;
+        if (req.method() === 'GET' && ['/sis/imports/notices/', '/sis/moodle/grade-imports/notices/'].includes(path))
+            return route.fulfill({ json: { items: [], next_after: null }, headers: { 'Cache-Control': 'private, no-store' } });
         calls.push({ path, body, csrf: req.headers()["x-csrf-token"] });
         let response;
         if (
@@ -344,7 +346,7 @@ async function fixture(page, options = {}) {
             code: "BSCS", title: "Computing", description: null, classifications: {department:null,academic_level:null,award:null},
         } };
         else if (path === `/sis/programs/${program}/specializations/page/`) response = {
-            program:{id:program,code:"BSCS",title:"Computing"}, items:[{...(options.combinedTrials ? {id:id(209),code:"DATA",title:"Data <b>fictional</b>"}:specialization),active:true,revision:1}],next_after:null,
+            program:{id:program,code:"BSCS",title:"Computing"}, items:[{...(options.combinedTrials ? {id:id(209),code:"DATA",title:"Data <b>fictional</b>",kind:"specialization"}:specialization),active:true,revision:1}],next_after:null,
         };
         else if (options.combinedTrials && path === `/sis/programs/${program}/specializations/${id(209)}/degree-audits/page/`)
             response = {items:[{id:id(210),academic_year_id:year}],next_after:null};
@@ -423,7 +425,7 @@ async function fixture(page, options = {}) {
                     progress.mode="combined_component";
                     progress.context={...progress.context,mode:"combined_component",kind:index?"specialization":"degree",
                         name:index?"Data <b>fictional</b> requirements":progress.context.name,
-                        specialization:index?{code:"DATA",title:"Data <b>fictional</b>"}:null,
+                        specialization:index?{code:"DATA",title:"Data <b>fictional</b>",kind:"specialization"}:null,
                         test_source:choice?.source || body.source,version:choice?.source === "publication"?2:null};
                     progress.sources=[{name:"General education",source:choice?.source || body.source,revision:1}];
                     progress.allocation.outcome=outcome;
@@ -745,6 +747,8 @@ test("degree composer selects pinned blocks, keeps unsaved fields while editing 
     ).toBe(true);
 });
 test("dragging published blocks and courses has the same result as keyboard selection", async ({ page }) => {
+    // Keep both native drag endpoints visible; the expanded rule editor exceeds a short viewport.
+    await page.setViewportSize({ width: 1440, height: 2200 });
     const f = await fixture(page, { existing: true });
     await openDegree(page, true);
     await page.getByRole("button", { name: "Remove block 1", exact: true }).click();
@@ -755,7 +759,8 @@ test("dragging published blocks and courses has the same result as keyboard sele
     await page.getByRole("button", { name: "Add requirement", exact: true }).click();
     await page.locator(".audit-source-card > summary").click();
     // Use the visible card header; the entire card can extend beyond the dialog viewport.
-    await page.locator(".audit-version-card").dragTo(page.getByRole("button", { name: "Select requirement 2", exact: true }));
+    await page.locator(".audit-version-card").dragTo(page.getByRole("button", { name: "Select requirement 2", exact: true }),
+        { sourcePosition: { x: 8, y: 8 }, targetPosition: { x: 8, y: 8 } });
     await expect(page.locator(".audit-rule-card").nth(1)).toContainText("MATH.101 · Algebra");
     await expect(page.locator(".audit-rule-card").nth(1)).not.toContainText("null");
     await page.getByRole("button", { name: "Save group draft", exact: true }).click();
@@ -1758,14 +1763,14 @@ test("specialization requirements reuse the audit builder, preserve scope and te
     await page.getByRole("button",{name:"Majors, minors & specializations",exact:true}).click();
     await page.getByRole("button",{name:"Requirements for DATA",exact:true}).click();
     await expect(page.getByRole("heading",{name:"Specialization audit builder",exact:true})).toBeVisible();
-    await expect(page.getByRole("dialog")).toContainText("Data <b>fictional</b>");
+    await expect(page.locator("dialog.degree-audit-studio")).toContainText("Data <b>fictional</b>");
     await page.getByRole("button",{name:"Edit 2027-2028 requirements",exact:true}).click();
     await page.getByLabel("Requirement title",{exact:true}).fill("Data pathway requirements");
     await page.getByLabel("Highest earned award per course", {exact:true}).check();
     await page.getByLabel("All eligible graded attempts", {exact:true}).check();
     await page.getByLabel("Exclude transfer awards", {exact:true}).check();
     await page.getByRole("button",{name:"Requirements preview",exact:true}).click();
-    await expect(page.getByRole("dialog")).toContainText("Specialization requirements · DATA");
+    await expect(page.locator("dialog.degree-audit-studio")).toContainText("Specialization requirements · DATA");
     await page.getByRole("button",{name:"Back to builder",exact:true}).click();
     await page.getByRole("button",{name:"Test with a student",exact:true}).click();
     await expect(page.getByRole("heading",{name:"Test a specialization audit",exact:true})).toBeVisible();
@@ -1775,7 +1780,7 @@ test("specialization requirements reuse the audit builder, preserve scope and te
     await page.getByRole("button",{name:"Computing · 27/FA · active",exact:true}).click();
     await page.getByRole("button",{name:"Run temporary audit",exact:true}).click();
     await expect(page.getByRole("heading",{name:"Temporary specialization audit result",exact:true})).toBeVisible();
-    await expect(page.getByRole("dialog")).toContainText("Specialization only · DATA");
+    await expect(page.locator("dialog.degree-audit-studio")).toContainText("Specialization only · DATA");
     expect(f.calls.some(c=>/\/(save|publish|review|assign)\/$/.test(c.path))).toBe(false);
     await page.getByRole("button",{name:"Back to test setup",exact:true}).click();
     await page.getByRole("button",{name:"Return to specialization builder",exact:true}).click();
@@ -1785,7 +1790,7 @@ test("specialization requirements reuse the audit builder, preserve scope and te
     await page.getByRole("button",{name:"Save & review publication",exact:true}).click();
     await page.getByLabel("Reason for publication",{exact:true}).fill("Fictional specialization approval.");
     await page.getByRole("button",{name:"Prepare publication",exact:true}).click();
-    await expect(page.getByRole("dialog")).toContainText("Specialization requirements · DATA");
+    await expect(page.locator("dialog.degree-audit-studio")).toContainText("Specialization requirements · DATA");
     await page.getByRole("button",{name:"Publish reviewed version",exact:true}).click();
     await page.getByRole("button",{name:"Clone version 1 to another academic year",exact:true}).click();
     await page.getByRole("button",{name:"Use 2028-2029",exact:true}).click();

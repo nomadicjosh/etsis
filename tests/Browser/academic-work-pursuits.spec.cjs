@@ -257,7 +257,7 @@ test('an empty history explains unknown attribution and a late response cannot r
     await page.getByRole('button', { name: 'Work attribution & reuse', exact: true }).click();
     const studio = page.locator('dialog.degree-audit-studio');
     await studio.getByRole('button', { name: 'Attribution & reuse history', exact: true }).click();
-    await expect(studio.getByRole('status')).toContainText('No pursuit decisions have been recorded');
+    await expect(studio.getByRole('status').filter({ hasText: 'No pursuit decisions have been recorded' })).toBeVisible();
     await studio.getByRole('button', { name: 'Refresh decision history', exact: true }).click();
     await waiting;
     await studio.getByRole('button', { name: 'Close builder', exact: true }).click();
