@@ -1,0 +1,118 @@
+const { test, expect } = require('@playwright/test');
+const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const staff = { 'X-Fictional-Staff': '1' };
+const region = page => page.getByRole('region', { name: 'Admission offer', exact: true });
+const button = (page, name) => region(page).getByRole('button', { name, exact: true });
+const payload = req => JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json'));
+test.use({ timezoneId: 'UTC' });
+async function json(page, path, data, headers = {}, status = 200) {
+    const response = data === undefined ? await page.request.get(path, { headers: { Accept: 'application/json', ...headers } }) : await post(page, path, data, headers);
+    expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
+}
+async function officeView(office) {
+    await office.goto('/admin/workspace/applications/'); await office.getByLabel('Search this workspace', { exact: true }).fill('Fictional');
+    await office.getByLabel('Search this workspace', { exact: true }).press('Enter'); await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+}
+async function setup(page) {
+    const errors = []; page.on('pageerror', e => errors.push(e.message)); const ids = await start(page, '?applicant=1&admission_return=1');
+    await page.goto('/portal/apply/'); await page.getByLabel('Choose your academic program').selectOption(ids.program);
+    await page.getByLabel('When would you like to begin?').selectOption(ids.term); await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Your study plans', exact: true }).fill('Fictional original plans retained across admission offers.');
+    await page.getByRole('button', { name: 'Review answers', exact: true }).click(); await page.getByRole('button', { name: 'Submit application', exact: true }).click();
+    const application = (await json(page, '/portal/api/applications/')).items[0].id;
+    const office = await page.context().newPage(); office.on('pageerror', e => errors.push(e.message)); await office.setExtraHTTPHeaders(staff); await officeView(office);
+    const base = `/sis/applications/${application}/decision/`, reviewed = await json(office, base + 'review/', { decision: 'accept', reason: 'Fictional independently authorized admissions decision.', documents: [] }, staff);
+    await json(office, base + 'commit/', { review_token: reviewed.review_token }, staff); await officeView(office);
+    return { ids, application, office, errors, base: `/sis/applications/${application}/offer/`, owner: `/portal/api/applications/${application}/offer/` };
+}
+async function openOwner(page) {
+    await page.goto('/portal/student/applications/'); await page.getByRole('button', { name: /^Admission offer for / }).click();
+    await expect(button(page, 'Refresh admission offer')).toBeVisible();
+}
+async function issueReview(office, title, action = 'Issue offer') {
+    await office.getByRole('button', { name: 'Admission offer', exact: true }).click(); await button(office, action).click();
+    await region(office).getByLabel('Letter title', { exact: true }).fill(title);
+    await region(office).getByLabel('Offer letter', { exact: true }).fill('Fictional original private admission wording.');
+    await region(office).getByLabel('Response deadline', { exact: true }).fill('2026-12-31');
+    await region(office).getByLabel('Reason', { exact: true }).fill('Fictional retained independent office reason.');
+    await button(office, 'Review').click(); await expect(button(office, 'Confirm')).toBeEnabled();
+}
+async function recover(page, base) {
+    let original, receipt, attempts = 0, failRead = false;
+    await page.route(`**${base}`, route => {
+        if (failRead) { failRead = false; return route.fulfill({ status: 409, json: { error: 'Fictional interrupted required current read.' } }); }
+        return route.continue();
+    });
+    await page.route(`**${base}commit/`, async route => {
+        const command = payload(route.request()); attempts++;
+        if (attempts === 1) {
+            original = command; const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); return route.abort('failed');
+        }
+        expect(command).toEqual(original); if (attempts === 2) failRead = true; await route.continue();
+    });
+    await button(page, 'Confirm').click(); const retry = button(page, 'Retry original request'); await expect(retry).toBeEnabled();
+    await expect(button(page, 'Revise')).toBeDisabled(); await expect(button(page, 'Refresh admission offer')).toBeDisabled();
+    const old = page.url(); await page.locator('a[href]').first().dispatchEvent('click'); expect(page.url()).toBe(old);
+    expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
+    await page.keyboard.press('Escape'); await expect(retry).toBeVisible(); await retry.press('Enter'); await expect(retry).toBeEnabled(); await retry.press('Enter');
+    await expect(retry).toHaveCount(0); expect(attempts).toBe(3); await page.unroute(`**${base}`); await page.unroute(`**${base}commit/`);
+    return { command: original, receipt };
+}
+async function apiIssue(s, title) {
+    const review = await json(s.office, s.base + 'review/', { action: 'issue', title, message: 'Fictional separately reviewed replacement letter.',
+        respond_by: '', reason: 'Fictional separate authorized letter.' }, staff);
+    const command = { review_token: review.review_token }, receipt = await json(s.office, s.base + 'commit/', command, staff); return { command, receipt };
+}
+async function matriculate(page, s) {
+    const base = `/sis/applications/${s.application}/matriculate/`, review = await json(s.office, base + 'review/', { reason: 'Fictional separate matriculation after the current accepted offer.' }, staff);
+    await json(s.office, base + 'commit/', { review_token: review.review_token }, staff, 201); await register(page);
+    const result = await facts(page); expect(result).toMatchObject({ persons: 2, students: 1, credits: 1, balance_minor: 10000 }); return result;
+}
+test('staff issue and owner acceptance recover original proofs through required reads before one matriculation and charged registration', async ({ page }) => {
+    test.setTimeout(180000); const s = await setup(page); await issueReview(s.office, 'Fictional original reviewed offer');
+    const issued = await recover(s.office, s.base); await expect(region(s.office)).toContainText('Offer pending');
+    const afterIssue = await facts(page); expect(afterIssue.students).toBe(0); await openOwner(page);
+    await button(page, 'Accept offer').click(); await button(page, 'Review').click(); const accepted = await recover(page, s.owner);
+    await expect(region(page)).toContainText('Offer accepted'); expect((await facts(page)).students).toBe(0);
+    expect((await json(page, s.owner)).offer.id).toBe(issued.receipt.offer.id);
+    const registered = await matriculate(page, s);
+    expect(await json(s.office, s.base + 'commit/', issued.command, staff)).toEqual(issued.receipt);
+    expect(await json(page, s.owner + 'commit/', accepted.command)).toEqual(accepted.receipt); expect(await facts(page)).toEqual(registered);
+    const answers = await json(page, `/portal/api/applications/${s.application}/answers/?original=1`);
+    expect(answers.answers.statement).toBe('Fictional original plans retained across admission offers.');
+    expect((await post(page, s.owner + 'commit/', accepted.command, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await page.request.get(s.owner, { headers: { 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
+    expect(await facts(page)).toEqual(registered); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0); expect(s.errors).toEqual([]);
+});
+test('decline, competing replacement and cancellation retain draft and later history under original offer receipts', async ({ page }) => {
+    test.setTimeout(240000); const s = await setup(page), initial = await apiIssue(s, 'Fictional earlier admission offer');
+    await openOwner(page); await button(page, 'Decline offer').click(); await button(page, 'Review').click(); const declined = await recover(page, s.owner);
+    await expect(region(page)).toContainText('Offer declined'); expect((await facts(page)).students).toBe(0);
+    await officeView(s.office); await issueReview(s.office, 'Fictional retained replacement title', 'Replace offer');
+    const competing = await apiIssue(s, 'Fictional genuinely competing letter');
+    const refused = s.office.waitForResponse(r => r.url().endsWith('/offer/commit/') && r.request().method() === 'POST');
+    await button(s.office, 'Confirm').click(); expect((await refused).status()).toBe(409); await expect(button(s.office, 'Confirm')).toBeDisabled();
+    await s.office.route(`**${s.base}`, route => route.fulfill({ status: 503, json: { error: 'Fictional unavailable refresh.' } }), { times: 1 });
+    await button(s.office, 'Revise').click(); await expect(region(s.office)).toContainText('Your draft is retained');
+    await expect(region(s.office).getByLabel('Offer letter', { exact: true })).toHaveValue('Fictional original private admission wording.');
+    await button(s.office, 'Revise').click(); await expect(region(s.office)).toContainText('Fictional genuinely competing letter');
+    await expect(region(s.office).getByLabel('Letter title', { exact: true })).toHaveValue('Fictional retained replacement title');
+    await expect(region(s.office).getByLabel('Response deadline', { exact: true })).toHaveValue('2026-12-31');
+    await expect(region(s.office).getByLabel('Reason', { exact: true })).toHaveValue('Fictional retained independent office reason.');
+    await button(s.office, 'Review').click(); const replaced = await recover(s.office, s.base);
+    expect(replaced.receipt.offer.id).not.toBe(competing.receipt.offer.id); await button(s.office, 'Cancel offer').click();
+    await region(s.office).getByLabel('Reason', { exact: true }).fill('Fictional unauthorized cancellation must be refused.'); await button(s.office, 'Review').click();
+    const before = await facts(page); await page.request.post('/fixture/admission-return-authority/?offers=1'); await button(s.office, 'Confirm').click();
+    await expect(region(s.office)).toContainText('Private workflow details have been cleared'); await expect(region(s.office).getByRole('textbox')).toHaveCount(0); expect(await facts(page)).toEqual(before);
+    await page.request.post('/fixture/admission-return-authority/?offers=1&restore=1'); await officeView(s.office);
+    await s.office.getByRole('button', { name: 'Admission offer', exact: true }).click(); await button(s.office, 'Cancel offer').click();
+    await region(s.office).getByLabel('Reason', { exact: true }).fill('Fictional independently authorized cancellation.'); await button(s.office, 'Review').click();
+    const cancelled = await recover(s.office, s.base); await openOwner(page); await expect(region(page)).toContainText('Offer cancelled');
+    await expect(button(page, 'Accept offer')).toHaveCount(0); expect((await post(s.office, `/sis/applications/${s.application}/matriculate/review/`, { reason: 'Fictional cancelled-offer refusal.' }, staff)).status()).toBe(422);
+    await apiIssue(s, 'Fictional final current offer'); const response = await json(page, s.owner + 'review/', { action: 'accept' });
+    await json(page, s.owner + 'commit/', { review_token: response.review_token }); const registered = await matriculate(page, s);
+    for (const saved of [initial, competing, replaced, cancelled]) expect(await json(s.office, s.base + 'commit/', saved.command, staff)).toEqual(saved.receipt);
+    expect(await json(page, s.owner + 'commit/', declined.command)).toEqual(declined.receipt); expect(await facts(page)).toEqual(registered);
+    expect((await json(page, s.owner)).offer.status).toBe('accepted'); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0); expect(s.errors).toEqual([]);
+});

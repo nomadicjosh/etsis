@@ -21976,3 +21976,159 @@ msgstr ""
 #: resources/views/backend/workspace/transcript-design-labels.php
 msgid "Transcript calculation profile"
 msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Admission offer"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Admission offer for {application}"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Leave the unfinished admission offer form?"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Offer {status}"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Applicant acceptance is required before matriculation."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Applicant acceptance is optional under this offer’s policy."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Respond by: {date}"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Loading admission offer…"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "The offer could not be loaded. Close and reopen it to try again."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Refresh admission offer"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "The current offer is unavailable. Your draft is retained; refresh before reviewing again."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Offer refreshed. Review the current details before confirming another action."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "This action is no longer available. The current offer is shown."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "No current offer has been issued."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "An offer becomes available after the admissions decision."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Admissions must review the changed intake before this offer can be used. Contact admissions for help."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "A withdrawal request is awaiting review. Resolve it before issuing or responding to an offer."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "This offer is no longer open for a response. Contact admissions for help."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Issue admission offer"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Accept offer"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Decline offer"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Cancel offer"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Letter title"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Offer letter"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Response deadline"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "The deadline is optional and includes the full day in the institution’s timezone. A replacement keeps the earlier letter and responses in history."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "The review shows the acceptance policy for this offer."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Documented response and reason"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Record an applicant’s response received outside the portal. History identifies this as a staff-recorded response."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Review your response before confirming it. This does not withdraw your application or create a student record."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Action: {action}."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Confirm"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Review could not be completed. Check the details and try again."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Admission offer updated."
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Issue offer"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Replace offer"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Record acceptance"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Record decline"
+msgstr ""
+
+#: resources/views/shared/admission-offer-labels.php
+msgid "Admissions policy"
+msgstr ""

@@ -8,6 +8,7 @@ for (const staff of [false, true]) {
         await page.setContent('<!doctype html><html lang="en"><head><title>Fictional admission offer</title></head><body><main class="container py-4"><h1>Fictional application</h1><div id="offer"></div></main></body></html>');
         await page.addStyleTag({ path: path.resolve('public/assets/vendor/bootstrap.min.css') });
         await recovery(page);
+        await require('./support/admission-offer-labels.cjs')(page);
         await page.addScriptTag({ path: path.resolve('public/assets/js/admission-offers.js') });
         await page.evaluate(staff => {
             const node = (tag, attributes = {}, ...children) => {

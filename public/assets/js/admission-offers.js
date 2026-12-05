@@ -1,26 +1,37 @@
-/* Private admission letters and responses. One editor for staff and applicant routes; no browser storage. */
+/* Private admission letters and responses share original-proof recovery and current-state revision. */
 (() => {
     'use strict';
     let sequence = 0;
     window.createAdmissionOffers = ({ node, request, task, notify }) => ({
         mount(container, application, { staff = false, canIssue = false, canPolicy = false, toggleTarget = null, label = '', beforeChange = () => true } = {}) {
-            const base = `${staff ? '/sis' : '/portal/api'}/applications/${application}/offer/`;
+            const L = JSON.parse(document.getElementById('admission-offer-labels').textContent);
+            const base = `${staff ? '/sis' : '/portal/api'}/applications/${encodeURIComponent(application)}/offer/`;
             const id = `admission-offer-${++sequence}`;
-            const content = node('section', { id, hidden: true, class: 'record-section admission-workbench mt-3', 'aria-label': 'Admission offer' });
-            const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', class: 'form-text mt-2' });
+            const content = node('section', { id, hidden: true, class: 'record-section admission-workbench mt-3', 'aria-label': L.title });
+            const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite', 'aria-atomic': 'true', class: 'form-text mt-2' });
             const body = node('div'); content.append(status, body);
-            const toggle = node('button', { type: 'button', class: 'btn btn-outline-secondary',
-                'aria-expanded': 'false', 'aria-controls': id, ...(label ? { 'aria-label': `Admission offer for ${label}` } : {}) }, 'Admission offer');
+            const toggle = node('button', { type: 'button', class: 'btn btn-outline-secondary', 'aria-expanded': 'false', 'aria-controls': id,
+                ...(label ? { 'aria-label': L.for_application.replace('{application}', label) } : {}) }, L.title);
             (toggleTarget || container).append(toggle); container.append(content);
             let expanded = false, busy = false, dirty = false, generation = 0, policyPanel = null;
-            const decisions = window.createPrivateDecisionControls({ node, task, root: body, status,
-                onDenied: () => { generation++; busy = false; dirty = false; policyPanel = null; toggle.disabled = false; } });
-            const alive = ticket => ticket === generation && window.privateWorkflowActive(container);
-            const leave = () => !busy && !decisions.pending && (!dirty || window.confirm('Leave the unfinished admission offer form?')) && (policyPanel?.beforeLeave() ?? true);
+            let confirming = false, needsRefresh = false, capture = () => null, protectedView = false;
+            const decisions = window.createPrivateDecisionControls({ node, task, root: body, status, onDenied: () => {
+                generation++; busy = false; dirty = false; confirming = false; needsRefresh = false; policyPanel = null;
+                capture = () => null; body.removeAttribute('data-private-confirmation-pending'); toggle.disabled = false;
+            } });
+            const alive = ticket => expanded && ticket === generation && window.privateWorkflowActive(container);
+            const leave = () => !busy && !confirming && !decisions.pending
+                && (!dirty || window.confirm(L.unsaved)) && (policyPanel?.beforeLeave() ?? true);
             const button = (text, action, style = 'btn-outline-secondary') => {
-                const b = node('button', { type: 'button', class: `btn ${style}` }, text);
-                b.addEventListener('click', () => { if (!busy) task(action); }); return b;
+                const control = node('button', { type: 'button', class: `btn ${style}` }, text);
+                control.addEventListener('click', () => {
+                    if (control.isConnected && alive(generation) && !busy && !confirming) task(action);
+                }); return control;
             };
+            function message(text, error = false) {
+                status.textContent = text; status.setAttribute('role', error ? 'alert' : 'status');
+                if (error) status.focus();
+            }
             const field = (form, name, text, { textarea = false, value = '', ...attributes } = {}) => {
                 const identity = `offer-field-${++sequence}`;
                 const input = node(textarea ? 'textarea' : 'input', { id: identity, name, class: 'form-control', ...attributes });
@@ -29,113 +40,160 @@
             };
             const summary = (target, offer) => {
                 target.append(node('h3', { class: 'h5 text-break' }, offer.title),
-                    node('p', { class: 'badge text-bg-light' }, `Offer ${offer.status}`),
+                    node('p', { class: 'badge text-bg-light' }, L.offer_status.replace('{status}', offer.status)),
                     node('p', { class: 'private-text text-break', style: 'white-space: pre-wrap' }, offer.message),
-                    node('p', { class: 'form-text' }, offer.require_acceptance
-                        ? 'Applicant acceptance is required before matriculation.' : 'Applicant acceptance is optional under this offer’s policy.'));
-                if (offer.respond_by) target.append(node('p', { class: 'form-text' }, `Respond by: ${offer.respond_by}`));
+                    node('p', { class: 'form-text' }, offer.require_acceptance ? L.required : L.optional));
+                if (offer.respond_by) target.append(node('p', { class: 'form-text' }, L.deadline.replace('{date}', offer.respond_by)));
             };
-            async function load() {
-                const restoreFocus = !!body.querySelector(':focus');
-                const ticket = ++generation; busy = true; toggle.disabled = true;
-                status.textContent = 'Loading admission offer…';
-                try {
-                    const data = await decisions.guard(() => request(base));
-                    if (!alive(ticket)) return;
-                    render(data); status.textContent = '';
-                    if (restoreFocus) body.querySelector('h2')?.focus();
-                } catch (error) {
-                    if (alive(ticket)) status.textContent = 'The offer could not be loaded. Close and reopen it to try again.';
-                    throw error;
-                } finally { if (alive(ticket)) { busy = false; toggle.disabled = false; } }
+            async function current() {
+                const data = await request(base);
+                if (typeof data?.application_status !== 'string' || typeof data.response_open !== 'boolean'
+                    || data.offer !== null && (typeof data.offer?.id !== 'string' || typeof data.offer.title !== 'string'
+                        || typeof data.offer.message !== 'string' || typeof data.offer.status !== 'string')) throw new Error();
+                return data;
             }
-            function render(data) {
-                dirty = false; policyPanel = null; body.replaceChildren(node('h2', { class: 'h5', tabindex: '-1' }, 'Admission offer'));
-                const current = node('div'); body.append(current);
-                if (data.offer) summary(current, data.offer);
-                else current.append(node('p', {}, data.application_status === 'accepted'
-                    ? 'No current offer has been issued.' : 'An offer becomes available after the admissions decision.'));
-                if (data.entry_review_required) current.append(node('p', { class: 'alert alert-info' }, 'Admissions must review the changed intake before this offer can be used. Contact admissions for help.'));
-                if (data.withdrawal_pending) current.append(node('p', { class: 'alert alert-info' }, 'A withdrawal request is awaiting review. Resolve it before issuing or responding to an offer.'));
-                if (data.offer?.status === 'pending' && !data.response_open && !data.withdrawal_pending && !data.entry_review_required) current.append(
-                    node('p', { class: 'form-text' }, 'This offer is no longer open for a response. Contact admissions for help.'));
+            async function load() {
+                const ticket = ++generation; busy = true; toggle.disabled = true; message(L.loading);
+                try {
+                    const data = await decisions.guard(current); if (!alive(ticket) || !data) return;
+                    render(data); message(''); body.querySelector('h2')?.focus();
+                } catch { if (alive(ticket)) message(L.load_error, true); }
+                finally { if (alive(ticket)) { busy = false; toggle.disabled = false; } }
+            }
+            const availableIn = (data, action) => data.application_status === 'accepted' && ({
+                issue: staff && canIssue && !data.entry_review_required && !data.withdrawal_pending,
+                accept: data.response_open && (!staff || canIssue), decline: data.response_open && (!staff || canIssue),
+                cancel: staff && canIssue && ['pending', 'accepted'].includes(data.offer?.status),
+            })[action];
+            function render(data, retained = null) {
+                dirty = false; needsRefresh = false; policyPanel = null; capture = () => null;
+                body.replaceChildren(node('h2', { class: 'h5', tabindex: '-1' }, L.title));
+                const present = node('div'); body.append(present);
+                if (data.offer) summary(present, data.offer);
+                else present.append(node('p', {}, data.application_status === 'accepted' ? L.no_offer : L.not_accepted));
+                if (data.entry_review_required) present.append(node('p', { class: 'alert alert-info' }, L.entry_review));
+                if (data.withdrawal_pending) present.append(node('p', { class: 'alert alert-info' }, L.withdrawal));
+                if (data.offer?.status === 'pending' && !data.response_open && !data.withdrawal_pending && !data.entry_review_required)
+                    present.append(node('p', { class: 'form-text' }, L.closed));
                 const editor = node('div', { class: 'mt-3' }), actions = node('div', { class: 'd-flex flex-wrap gap-2 mt-3' });
                 body.append(actions, editor);
-                const start = action => {
-                    if (!beforeChange() || !leave()) return;
-                    dirty = false; editor.replaceChildren(); status.textContent = '';
-                    const form = node('form', { class: 'record-form' }), controls = node('fieldset', { class: 'record-form-section' }), preview = node('div', { class: 'mt-3' });
-                    controls.append(node('legend', { class: 'h6' }, ({ issue: 'Issue admission offer', accept: 'Accept offer', decline: 'Decline offer', cancel: 'Cancel offer' })[action]));
-                    const fields = {};
+                const available = action => availableIn(data, action);
+                let confirm = null;
+                async function refresh() {
+                    if (busy || confirming || decisions.pending || policyPanel?.beforeLeave() === false) return;
+                    const draft = capture(), ticket = generation; busy = true; needsRefresh = true;
+                    const controls = [...body.querySelectorAll('input,select,textarea,button'), toggle]
+                        .map(control => [control, control.disabled]);
+                    controls.forEach(([control]) => { control.disabled = true; }); message(L.loading);
+                    try {
+                        const fresh = await decisions.guard(current); if (!alive(ticket) || !fresh) return;
+                        render(fresh, draft); message(draft && !availableIn(fresh, draft.action) ? L.unavailable_action : L.refreshed);
+                        body.querySelector('h2')?.focus();
+                    } catch { if (alive(ticket)) message(L.refresh_error, true); }
+                    finally {
+                        if (alive(ticket)) {
+                            busy = false; controls.forEach(([control, disabled]) => { if (control.isConnected) control.disabled = disabled; });
+                            if (needsRefresh) { if (confirm?.isConnected) confirm.disabled = true;
+                                const review = editor.querySelector('button[type="submit"]'); if (review) review.disabled = true;
+                                actions.querySelectorAll('button').forEach(control => { control.disabled = control !== refreshButton; }); }
+                        }
+                    }
+                }
+                const start = (action, values = null) => {
+                    if (!available(action) || needsRefresh || !values && (!beforeChange() || !leave())) return;
+                    dirty = !!values; editor.replaceChildren(); message('');
+                    const form = node('form', { class: 'record-form' }), fields = {}, controls = node('fieldset', { class: 'record-form-section' });
+                    const preview = node('div', { class: 'mt-3' });
+                    controls.append(node('legend', { class: 'h6' }, L[action]));
                     if (action === 'issue') {
-                        fields.title = field(controls, 'title', 'Letter title', { value: data.offer?.title || 'Admission offer', required: true, maxlength: 120 });
-                        fields.message = field(controls, 'message', 'Offer letter', { textarea: true, value: data.offer?.message || '', rows: 8, required: true, maxlength: 10000 });
-                        fields.respond_by = field(controls, 'respond_by', 'Response deadline', { type: 'date' });
-                        controls.append(node('p', { class: 'form-text' }, 'The deadline is optional and includes the full day in the institution’s timezone. A replacement keeps the earlier letter and responses in history.'),
-                            node('p', { class: 'form-text' }, 'The review shows the acceptance policy for this offer.'));
+                        fields.title = field(controls, 'title', L.letter_title, { value: values?.title ?? data.offer?.title ?? L.title, required: true, maxlength: 120 });
+                        fields.message = field(controls, 'message', L.letter, { textarea: true, value: values?.message ?? data.offer?.message ?? '', rows: 8, required: true, maxlength: 10000 });
+                        fields.respond_by = field(controls, 'respond_by', L.response_deadline, { type: 'date', value: values?.respond_by ?? '' });
+                        controls.append(node('p', { class: 'form-text' }, L.deadline_help), node('p', { class: 'form-text' }, L.policy_help));
                     }
                     if (staff) {
-                        fields.reason = field(controls, 'reason', action === 'accept' || action === 'decline' ? 'Documented response and reason' : 'Reason',
-                            { textarea: true, rows: 3, required: true, maxlength: 10000 });
-                        if (action === 'accept' || action === 'decline') controls.append(node('p', { class: 'form-text' }, 'Record an applicant’s response received outside the portal. History identifies this as a staff-recorded response.'));
-                    } else controls.append(node('p', {}, 'Review your response before confirming it. This does not withdraw your application or create a student record.'));
-                    const review = node('button', { type: 'submit', class: 'btn btn-primary' }, 'Review');
+                        fields.reason = field(controls, 'reason', ['accept', 'decline'].includes(action) ? L.response_reason : L.reason,
+                            { textarea: true, rows: 3, value: values?.reason ?? '', required: true, maxlength: 10000 });
+                        if (['accept', 'decline'].includes(action)) controls.append(node('p', { class: 'form-text' }, L.staff_response));
+                    } else controls.append(node('p', {}, L.owner_response));
+                    capture = () => ({ action, values: Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.value])) });
+                    const review = node('button', { type: 'submit', class: 'btn btn-primary' }, L.review);
                     controls.append(review); form.append(controls, preview); editor.append(form);
                     form.addEventListener('submit', event => {
-                        event.preventDefault(); if (busy || controls.disabled || !form.reportValidity()) return;
-                        const ticket = generation, values = { action };
-                        Object.entries(fields).forEach(([key, input]) => { values[key] = input.value; });
-                        busy = true; dirty = true; controls.disabled = true; status.textContent = 'Preparing your review…';
+                        event.preventDefault();
+                        if (!alive(generation) || !form.isConnected || busy || confirming || needsRefresh || controls.disabled || !form.reportValidity()) return;
+                        const ticket = generation, payload = { action, ...capture().values };
+                        busy = true; dirty = true; controls.disabled = true; message(L.reviewing);
                         task(async () => {
                             try {
-                                const reviewed = await decisions.guard(() => request(`${base}review/`, 'POST', values));
-                                if (!alive(ticket) || !form.isConnected) return;
-                                preview.replaceChildren(node('h3', { class: 'h6' }, 'Review before confirming'));
-                                summary(preview, reviewed.offer);
-                                preview.append(node('p', {}, `Action: ${reviewed.action}.`));
-                                const revise = button('Revise', () => { preview.replaceChildren(); controls.disabled = false; review.focus(); });
-                                preview.append(revise);
-                                const confirm = decisions.mount(preview, { label: 'Confirm',
-                                    beforeConfirm: () => decisions.pending || beforeChange(),
+                                const reviewed = await decisions.guard(() => request(`${base}review/`, 'POST', payload));
+                                if (!alive(ticket) || !form.isConnected || !reviewed) return;
+                                if (reviewed.action !== action || typeof reviewed.review_token !== 'string' || !reviewed.offer) throw new Error();
+                                preview.replaceChildren(node('h3', { class: 'h6' }, L.comparison)); summary(preview, reviewed.offer);
+                                preview.append(node('p', {}, L.action.replace('{action}', L[action])));
+                                const revise = button(L.revise, refresh); preview.append(revise);
+                                confirm = decisions.mount(preview, { label: L.confirm,
+                                    beforeConfirm: () => alive(ticket) && form.isConnected
+                                        && (decisions.pending || !busy && !confirming && !needsRefresh && beforeChange()),
                                     revise: [revise, toggle, ...actions.querySelectorAll('button')],
-                                    commit: async () => {
-                                        await request(`${base}commit/`, 'POST', { review_token: reviewed.review_token });
-                                        if (!alive(ticket) || !form.isConnected) return null;
-                                        return request(base);
-                                    }, saved: saved => {
-                                        if (!alive(ticket) || !form.isConnected) return;
-                                        dirty = false; render(saved); toggle.disabled = false; status.textContent = ''; notify('Admission offer updated.');
-                                        body.querySelector('h2')?.focus();
+                                    commit: () => decisions.guard(async () => {
+                                        confirming = true; body.setAttribute('data-private-confirmation-pending', ''); message('');
+                                        try {
+                                            await request(`${base}commit/`, 'POST', { review_token: reviewed.review_token });
+                                            if (!alive(ticket) || !form.isConnected) return null;
+                                            try { return await current(); }
+                                            catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
+                                        } catch (error) {
+                                            if ([400, 401, 403, 404, 409, 410, 422].includes(error.status)) {
+                                                confirming = false; needsRefresh = true; body.removeAttribute('data-private-confirmation-pending');
+                                            }
+                                            throw error;
+                                        }
+                                    }),
+                                    saved: saved => {
+                                        if (!alive(ticket) || !form.isConnected || !saved) return;
+                                        confirming = false; body.removeAttribute('data-private-confirmation-pending');
+                                        render(saved); toggle.disabled = false; message(''); notify(L.saved); body.querySelector('h2')?.focus();
                                     },
                                 });
-                                status.textContent = 'Review ready. Confirm to save.'; confirm.focus();
-                            } catch (error) {
-                                if (alive(ticket)) { controls.disabled = false; status.textContent = 'Review could not be completed. Check the details and try again.'; }
-                                throw error;
-                            } finally { if (alive(ticket)) busy = false; }
+                                message(L.ready); confirm.focus();
+                            } catch { if (alive(ticket) && form.isConnected) { controls.disabled = false; message(L.review_error, true); } }
+                            finally { if (alive(ticket)) busy = false; }
                         });
                     });
                 };
-                if (data.application_status === 'accepted') {
-                    if (staff && canIssue) actions.append(button(data.offer ? 'Replace offer' : 'Issue offer', () => start('issue'), 'btn-primary'));
-                    if (data.response_open && (!staff || canIssue)) {
-                        actions.append(button(staff ? 'Record acceptance' : 'Accept offer', () => start('accept'), 'btn-primary'),
-                            button(staff ? 'Record decline' : 'Decline offer', () => start('decline')));
-                    }
-                    if (staff && canIssue && ['pending', 'accepted'].includes(data.offer?.status)) actions.append(button('Cancel offer', () => start('cancel')));
-                }
-                if (staff && canPolicy) actions.append(button('Admissions policy', () => {
-                    if (!beforeChange() || !leave()) return;
-                    dirty = false; editor.replaceChildren();
+                const refreshButton = button(L.refresh, refresh); actions.append(refreshButton);
+                if (available('issue')) actions.append(button(data.offer ? L.replace : L.issue_button, () => start('issue'), 'btn-primary'));
+                if (available('accept')) actions.append(button(staff ? L.staff_accept : L.accept, () => start('accept'), 'btn-primary'),
+                    button(staff ? L.staff_decline : L.decline, () => start('decline')));
+                if (available('cancel')) actions.append(button(L.cancel, () => start('cancel')));
+                if (staff && canPolicy) actions.append(button(L.policy, () => {
+                    if (needsRefresh || !beforeChange() || !leave()) return;
+                    dirty = false; capture = () => null; editor.replaceChildren();
                     policyPanel = window.createAdmissionPolicy({ node, request, task, notify }).mount(editor);
                 }));
+                if (retained && available(retained.action)) start(retained.action, retained.values);
             }
+            const cleanup = () => { document.removeEventListener('click', navigating, true); window.removeEventListener('beforeunload', unloading); };
+            const navigating = event => {
+                if (!container.isConnected) { cleanup(); return; }
+                if (alive(generation) && (confirming || decisions.pending) && event.target.closest?.('a[href]')) {
+                    event.preventDefault(); event.stopImmediatePropagation();
+                    (body.querySelector('[role="alert"], [role="status"]') || status).focus();
+                }
+            };
+            const unloading = event => {
+                if (!container.isConnected) { cleanup(); return; }
+                if (alive(generation) && (confirming || decisions.pending)) { event.preventDefault(); event.returnValue = ''; }
+            };
+            document.addEventListener('click', navigating, true); window.addEventListener('beforeunload', unloading);
             toggle.addEventListener('click', () => {
                 if (!leave()) return;
                 if (expanded) { generation++; dirty = false; expanded = false; body.replaceChildren(); content.hidden = true; toggle.setAttribute('aria-expanded', 'false'); return; }
-                expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true'); task(load);
+                expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true');
+                if (!protectedView) { decisions.protect(); protectedView = true; } task(load);
             });
-            return { beforeLeave: leave, refresh: () => expanded && !busy && !dirty && !decisions.pending && !policyPanel ? load() : Promise.resolve() };
+            return { beforeLeave: leave, refresh: () => expanded && !busy && !dirty && !confirming && !decisions.pending && !policyPanel ? load() : Promise.resolve() };
         },
     });
 })();

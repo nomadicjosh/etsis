@@ -22,8 +22,9 @@ test('applicants read their next steps and acknowledge an update without loading
             writes.push(JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')));
             read = true; json = { unread: false };
         } else if (path === '/portal/api/notification-preferences/') json = {};
-        else if (/^\/portal\/api\/(academic|standing|transcript|registration|advising|enrollment)-updates\/$/.test(path)) json = { items: [], next: null };
+        else if (/^\/portal\/api\/(academic|standing|transcript|registration|advising|enrollment|graduation)-updates\/$/.test(path)) json = { items: [], next: null };
         else if (path === '/portal/api/announcements/') json = { items: [], next_after: null };
+        else if (path === '/portal/api/registration-open/') json = { items: [], next_after: null };
         else throw new Error(`Unexpected request: ${path}`);
         await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
     });
