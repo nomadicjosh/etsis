@@ -24,6 +24,16 @@ For example, an accepted offering of 1.250 CEUs can support an explicit earned a
 
 The drawer uses the shared white inset panels, Bootstrap controls/icons, keyboard access and record returns. Entered values survive history paging, changing a review and ordinary failures. **Reload current academic evidence** preserves the proposed inputs while loading current versions. Authority loss clears private editor content. Late responses cannot replace a returned record. Drafts and review grants stay only in page memory.
 
+## Recover an interrupted CEU confirmation
+
+After a lost reply or an unavailable current read, use **Retry original request**. The drawer retains the exact reviewed command and proof until acceptance and the subsequent current read are known. Change, record return, task/workspace navigation, Escape and close remain blocked during this recovery; a browser departure receives the normal unsaved-work warning. The named student privacy notice stays visible while the protected task remains open. A successful retry reads current CEUs, so an original receipt cannot present an earlier award as today's value.
+
+A definite refusal disables that proof. Choose **Change CEU decision** to read actual current evidence before preparing a new review. The quantity or revocation choice, verified completion date, effective date, reason and acknowledgement survive. A failed refresh leaves the original comparison available for another explicit refresh. Reloading evidence also preserves proposed inputs; it does not automatically resubmit them. History failures preserve the editor, and inputs remain editable after a superseded review finishes.
+
+Denied or missing private sources clear CEU comparisons, drafts, decision controls and named directory-privacy context. A safe record return remains available. Delayed view, review, confirmation and history replies cannot replace another task or start a private follow-up read after the task has been removed. Recovery uses existing translated private-workflow labels and stores no proof or draft in browser storage.
+
+The [connected CEU bundle](student-browser-qualification.md#independent-ceu-records-removal-and-reinstatement-bundle) follows ungraded owner registration through separate CEU records, explicit zero, revocation, early removal/charge reversal and tracked late-withdrawal reinstatement. Removed-attempt reconciliation and wider institutional policies remain separate work.
+
 ## Correct or revoke an award
 
 Open the same attempt and record a new reasoned decision. A corrected value retains the original award. **Revoke the recorded CEU award** explicitly records no earned units; it does not erase history. Zero is a recorded numeric quantity and remains distinct from both revocation and no earlier CEU decision.

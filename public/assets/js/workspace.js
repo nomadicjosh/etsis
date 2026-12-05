@@ -4,6 +4,9 @@
     const config = JSON.parse(document.getElementById('workspace-config').textContent);
     const $one = (selector, root = document) => root.querySelector(selector);
     const $all = (selector, root = document) => [...root.querySelectorAll(selector)];
+    const recoveryLabels = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
+    const privateConfirmationPending = () => $all('[data-private-confirmation-pending]').some(window.privateWorkflowActive);
+    const canLeaveWorkspace = () => !privateConfirmationPending() && teachingStudio.canLeave();
     const can = permission => config.permissions.includes(permission);
     const csrf = () => $one('#csrf-store input').value;
     const number = value => new Intl.NumberFormat().format(Number(value || 0));
@@ -349,7 +352,7 @@
     const paymentActivity = window.createPaymentActivity({ node, request, task, labels: config.payment_activity_labels,
         receiptLabels: config.payment_sharing_labels, canResend: () => can("sis:finance:post") && can("sis:student:read"),
         prefix: "/sis", open: title => openDrawer(title, config.payment_activity_labels.title, { record: null }) });
-    const operations = window.createWorkspaceOperations({ attendanceBudgets: () => attendanceBudgets, costLabels: config.attendance_cost_labels, institutionalAid: () => institutionalAid, aidLabels: config.aid_labels, settlements: () => settlements, settlementLabels: config.settlement_labels, serviceFees: () => serviceFees, paymentActivity: () => paymentActivity, paymentActivityLabels: config.payment_activity_labels, paymentGateways: () => paymentGateways, gatewayLabels: config.payment_gateway_labels, ledger: () => studentLedger, ledgerLabels: config.accounting_labels, graduate: () => graduateRegistration, graduateLabels: config.graduate_registration_labels, discoveryLabels: config.program_discovery_labels, ceuLabels: config.ceu_labels, creditLabels: config.credit_policy_labels, notificationLabels: config.notification_labels, auditingLabels: config.course_auditing_labels, programEligibilityLabels: config.section_program_labels, reportingLabels: config.section_reporting_labels, waitlists: () => waitlistStudio, historyChecks: () => historyChecks, node, request, task, can, table, badge, money, moneyInput, recordSummary, actionMenu, disposeActionMenus, buildForm, formData, openDrawer, notify, openRecord, createRecord, navigate, datasets, courseDrops: () => courseDropStudio, catalog: () => catalogStudio, classifications: () => classificationStudio, prerequisites: () => prerequisiteStudio, programs: () => programStudio, degreeAudit: () => degreeAuditStudio, calendar: () => academicCalendarStudio, batchRegistration: () => batchRegistration, teaching: () => teachingStudio, restrictions: () => restrictionStudio, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
+    const operations = window.createWorkspaceOperations({ invalidate: invalidateStudentPrivacy, attendanceBudgets: () => attendanceBudgets, costLabels: config.attendance_cost_labels, institutionalAid: () => institutionalAid, aidLabels: config.aid_labels, settlements: () => settlements, settlementLabels: config.settlement_labels, serviceFees: () => serviceFees, paymentActivity: () => paymentActivity, paymentActivityLabels: config.payment_activity_labels, paymentGateways: () => paymentGateways, gatewayLabels: config.payment_gateway_labels, ledger: () => studentLedger, ledgerLabels: config.accounting_labels, graduate: () => graduateRegistration, graduateLabels: config.graduate_registration_labels, discoveryLabels: config.program_discovery_labels, ceuLabels: config.ceu_labels, creditLabels: config.credit_policy_labels, notificationLabels: config.notification_labels, auditingLabels: config.course_auditing_labels, programEligibilityLabels: config.section_program_labels, reportingLabels: config.section_reporting_labels, waitlists: () => waitlistStudio, historyChecks: () => historyChecks, node, request, task, can, table, badge, money, moneyInput, recordSummary, actionMenu, disposeActionMenus, buildForm, formData, openDrawer, notify, openRecord, createRecord, navigate, datasets, courseDrops: () => courseDropStudio, catalog: () => catalogStudio, classifications: () => classificationStudio, prerequisites: () => prerequisiteStudio, programs: () => programStudio, degreeAudit: () => degreeAuditStudio, calendar: () => academicCalendarStudio, batchRegistration: () => batchRegistration, teaching: () => teachingStudio, restrictions: () => restrictionStudio, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const courseDropStudio = window.createWorkspaceCourseDrops({ refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money,
         ceuLabels: config.ceu_labels, node, request, task, openDrawer, notify, buildForm, formData });
     const academicCalendarStudio = window.createWorkspaceAcademicCalendar({ node, request, task, buildForm, formData, openDrawer, table, badge, notify, recordSummary, refreshTerms: async () => { drawer.hide(); if (datasets[current]) await loadDirectory(); } });
@@ -502,7 +505,7 @@
     }
 
     async function navigate(section, push = true) {
-        if (!teachingStudio.canLeave()) return;
+        if (!canLeaveWorkspace()) return;
         if (dirty && current === 'forms' && section !== 'forms') { pendingNavigation = () => navigate(section, push); leaveModal.show(); return; }
         if (section !== 'sso') ssoSettings.leave();
         if (section !== 'moodle') moodleStudio.leave();
@@ -568,7 +571,7 @@
     window.addEventListener('popstate', () => task(() => navigate(location.pathname.match(/workspace\/([^/]+)/)?.[1] || 'overview', false)));
     window.addEventListener('pagehide', () => { cleanupFormConditions(); formLayoutEditor.cleanup(); disposeActionMenus(document); $one('#drawer-body').replaceChildren(); $one('#directory-results').replaceChildren(); listRows = []; importStudio.clear(); formDraft = { id: null, version: null, status: 'draft', fields: [], layout: [] }; collapsedFormFields.clear(); expandedFormSettings.clear(); collapsedContainerSettings.clear(); formPresentation = formPreferences.transient(); formDisplayTouched = false; formEdits.past = []; formEdits.future = []; formEdits.current = null; formEdits.group = null; $one('#workspace-main').replaceChildren(); $one('#person-search-results').replaceChildren(); });
     window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
-    window.addEventListener('beforeunload', event => { if (dirty || !teachingStudio.canLeave()) { event.preventDefault(); event.returnValue = ''; } });
+    window.addEventListener('beforeunload', event => { if (dirty || !canLeaveWorkspace()) { event.preventDefault(); event.returnValue = ''; } });
     listen('#discard-draft', 'click', async () => {
         const destination = pendingNavigation; pendingNavigation = null;
         resetFormStudio(false); leaveModal.hide(); await destination?.();
@@ -909,7 +912,8 @@
     }
 
     function openDrawer(title, eyebrow = 'CONNECTED RECORD', options = {}) {
-        if (!teachingStudio.canLeave()) throw new Error('Save or discard your worksheet changes before opening another task.');
+        if (privateConfirmationPending()) throw new Error(recoveryLabels.uncertain);
+        if (!canLeaveWorkspace()) throw new Error('Save or discard your worksheet changes before opening another task.');
         notifications.stopPreview();
         cleanupFormConditions();
         relationalStudio?.cleanup();
@@ -948,7 +952,7 @@
         return content;
     }
     $one('#record-drawer').addEventListener('hide.bs.offcanvas', event => {
-        if (!teachingStudio.canLeave()) event.preventDefault();
+        if (!canLeaveWorkspace()) event.preventDefault();
         else { directoryPrivacy.clear(); directoryRequests.clear(); drawerPrivacyScope = null; }
     });
     $one('#record-drawer').addEventListener('hidden.bs.offcanvas', () => {

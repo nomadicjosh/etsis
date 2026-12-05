@@ -780,7 +780,7 @@ window.createWorkspaceTeaching = function (ui) {
             "aria-label": "Related academic reviews",
         });
         if (ui.can('sis:student:read')) related.append(button(ui.ceuLabels?.earned_title || 'Earned CEUs',
-            () => window.createEarnedCeus({ node, request, task, openDrawer, labels: ui.ceuLabels })
+            () => window.createEarnedCeus({ node, request, task, openDrawer, invalidate: ui.studentPrivacy.invalidate, labels: ui.ceuLabels })
                 .open(student, sectionRow.id, choices.enrollment_id,
                     () => recordFinalGrade(sectionRow, student, back, assignment, null, queue))));
         if (choices.can_accept_course || choices.can_correct_course)

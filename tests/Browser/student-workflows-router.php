@@ -77,6 +77,10 @@ try {
         $cipherConfig->setConfigKey('app', ['crypto_key' => $appKey]);
         $sis = new SisFixture($connection, cipher: new DefuseMessageCipher($cipherConfig));
         $academic = [];
+        if (($_GET['ceus'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentCeuJourneySetup.php';
+            $academic = Tests\Support\StudentCeuJourneySetup::references($sis);
+        }
         if (($_GET['target_intake'] ?? '') === '1') {
             require_once $root . '/tests/Support/AcademicCalendarFixture.php';
             require_once $root . '/tests/Support/StudentTargetIntakeJourneySetup.php';
@@ -118,6 +122,9 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentAuthenticationJourneySetup.php';
             $person = Tests\Support\StudentAuthenticationJourneySetup::create($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['ceus'] ?? '') === '1') {
+            $person = Tests\Support\StudentCeuJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['degree_exceptions'] ?? '') === '1') {
             $person = Tests\Support\StudentDegreeExceptionJourneySetup::owner($sis);
@@ -226,6 +233,10 @@ try {
         if (($_GET['admission_evidence'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentAdmissionEvidenceJourneySetup::create($sis) + $academic;
+        }
+        if (($_GET['ceus'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentCeuJourneySetup::create($sis) + $academic;
         }
         if (($_GET['degree_exceptions'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -363,6 +374,20 @@ try {
     $httpSis->clock->time = new DateTimeImmutable($state['now']);
     $httpSis->term = new EntityId($state['term']);
     $httpSis->access->staff = $staffRequest;
+    if ($path === '/fixture/ceu-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows('sis_access_permissions', [
+            'name' => ($_GET['closed'] ?? '') === '1' ? 'sis:gradebook:closed' : 'sis:academic:ceus:amend',
+        ], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     if ($path === '/fixture/degree-exception-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:degree-audit:adjust'], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(

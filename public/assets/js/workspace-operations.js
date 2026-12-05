@@ -309,7 +309,7 @@ window.createWorkspaceOperations = function (ui) {
                               button("Drop / withdraw", () => ui.courseDrops().review(row.id, item.section_id, back)),
                               ...(item.basis !== 'audit' && can('sis:student:read') && (item.id || item.enrollment_id) ? [
                                   button(ui.ceuLabels?.earned_title || 'Earned CEUs',
-                                      () => window.createEarnedCeus({ node, request, task, openDrawer, labels: ui.ceuLabels })
+                                      () => window.createEarnedCeus({ node, request, task, openDrawer, invalidate: ui.invalidate, labels: ui.ceuLabels })
                                           .open(row.id, item.section_id, item.enrollment_id || item.id, back)),
                               ] : []),
                           )

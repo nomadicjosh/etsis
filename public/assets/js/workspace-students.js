@@ -785,7 +785,7 @@ window.createWorkspaceStudents = function (ui) {
         if (can('sis:aid:sap:read') && can('sis:student:read'))
             extra.push(button(ui.sapLabels.title, () => ui.sapAssessments().list(id, back)));
         if (can('sis:student:read')) extra.push(button(ui.ceuLabels?.earned_records || 'Earned CEU records',
-            () => window.createEarnedCeus({ node, request, task, openDrawer, labels: ui.ceuLabels }).records(id, back)));
+            () => window.createEarnedCeus({ node, request, task, openDrawer, invalidate: ui.invalidate, labels: ui.ceuLabels }).records(id, back)));
 
         if (can('sis:history:verify') && can('sis:audit:read') && can('sis:student:read'))
             extra.push(button('Check academic history', () => ui.historyChecks().open('student', id, back)));

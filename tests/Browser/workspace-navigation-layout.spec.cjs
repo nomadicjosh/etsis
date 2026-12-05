@@ -133,7 +133,9 @@ test('layout changes preserve an unsaved form and resizing preserves its open pr
     await expect(page.locator('#drawer-title')).toHaveText('Fictional preserved draft');
     await page.getByRole('button', { name: 'Close record', exact: true }).click();
     await expect(page.locator('#form-name')).toHaveValue('Fictional preserved draft');
-    expect(f.requests.slice(before)).toEqual([]);
+    // Existing background notices may refresh while the layout changes; no form/task request is allowed.
+    const notices = ['/sis/imports/notices/', '/sis/moodle/grade-imports/notices/'];
+    expect(f.requests.slice(before).filter(request => request.method !== 'GET' || !notices.includes(request.path))).toEqual([]);
     expect(f.errors).toEqual([]);
 });
 

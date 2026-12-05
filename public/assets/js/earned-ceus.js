@@ -11,17 +11,24 @@ window.createEarnedCeus = function (ui) {
         class: 'btn btn-outline-primary d-inline-flex align-items-center gap-2',
         onclick: event => task(run, event.currentTarget) },
     node('i', { class: `bi bi-${icon}`, 'aria-hidden': 'true' }), label);
-    async function open(student, section, enrollment, back, preset = null, returnLabel = null) {
+    async function open(student, section, enrollment, back, preset = null, returnLabel = null, observed = null) {
         const body = openDrawer(text('earned_title', 'Earned CEUs'));
         const panel = node('section', { 'aria-label': text('earned_title', 'Earned CEUs') });
-        body.append(panel, button(returnLabel || text('back', 'Back to record'), 'arrow-left', back));
+        const backButton = button(returnLabel || text('back', 'Back to record'), 'arrow-left', back);
+        body.append(panel, backButton);
+        let epoch = 0, draft = preset;
+        const controls = window.createPrivateDecisionControls({ node, task, root: body,
+            status: node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' }),
+            onDenied: () => { epoch++; draft = null; body.removeAttribute('data-private-confirmation-pending');
+                ui.invalidate?.(body); backButton.disabled = false; body.append(backButton); },
+        });
+        controls.protect();
         panel.append(node('p', { role: 'status' }, text('earned_loading', 'Loading earned CEU evidence…')));
         const base = `/sis/students/${student}/sections/${section}/enrollments/${enrollment}/earned-ceus/`;
-        const data = await request(base + 'view/', 'POST', {});
-        if (!panel.isConnected) return;
-        let epoch = 0;
-        const current = ticket => panel.isConnected && ticket === epoch;
-        const draft = preset || { mode: 'value', value: data.earned_ceus?.earned_milli === null
+        const data = observed ?? await controls.guard(() => request(base + 'view/', 'POST', {}));
+        if (!window.privateWorkflowActive(body) || !panel.isConnected) return;
+        const current = ticket => window.privateWorkflowActive(body) && panel.isConnected && ticket === epoch;
+        draft = preset ? { ...preset } : { mode: 'value', value: data.earned_ceus?.earned_milli === null
             || !data.earned_ceus ? '' : String(data.earned_ceus.earned_milli / 1000),
         effective: data.today, completion: data.earned_ceus?.completed_on || data.completed_on || '', reason: '', acknowledged: false };
         const details = (pairs) => node('dl', { class: 'detail-list' }, pairs.map(([label, value]) =>
@@ -34,7 +41,13 @@ window.createEarnedCeus = function (ui) {
                 data.earned_ceus?.completed_on || text('earned_date_unknown', 'Not recorded')]]),
             ...(data.withdrawn ? [node('p', { class: 'alert alert-info' }, text('earned_withdrawn',
                 'Withdrawn academic attempt. Record CEUs only for independently verified completed continuing education. The CEU completion date belongs to this award; enrollment stays withdrawn and academic earned credit stays zero.'))] : []));
-        const purge = error => { if ([401, 403].includes(error.status)) panel.replaceChildren(); throw error; };
+        const fresh = async keepDraft => {
+            if (controls.pending || !window.privateWorkflowActive(body)) return;
+            const ticket = ++epoch;
+            const currentData = await controls.guard(() => request(base + 'view/', 'POST', {}));
+            if (current(ticket)) return open(student, section, enrollment, back,
+                keepDraft ? draft : null, returnLabel, currentData);
+        };
         function edit() {
             ++epoch;
             panel.replaceChildren(context(), node('p', { class: 'form-text' }, text('earned_help',
@@ -52,7 +65,7 @@ window.createEarnedCeus = function (ui) {
                 node('legend', {}, text('earned_mode', 'Earned CEU decision')));
             const field = (label, element) => { fields.append(node('div', { class: 'mb-3' },
                 node('label', { for: element.id, class: 'form-label' }, label), element)); return element; };
-            const mode = field(text('earned_mode', 'Earned CEU decision'), node('select', { id: 'earned-ceu-mode', class: 'form-select' },
+            const mode = field(text('earned_mode', 'Earned CEU decision'), node('select', { id: 'earned-ceu-mode', class: 'form-select', required: true },
                 node('option', { value: 'value' }, text('earned_value_mode', 'Record earned CEUs')),
                 ...(data.earned_ceus ? [node('option', { value: 'revoke' }, text('earned_revoke', 'Revoke the recorded CEU award'))] : [])));
             mode.value = draft.mode;
@@ -78,17 +91,20 @@ window.createEarnedCeus = function (ui) {
                 text('earned_ack', 'I verified the institutional evidence and the separate academic-credit and billing consequences.'))));
             const update = () => { amount.disabled = mode.value === 'revoke'; };
             mode.addEventListener('change', update); update();
-            form.addEventListener('input', () => Object.assign(draft, { mode: mode.value, value: amount.value,
-                effective: effective.value, completion: completion?.value || '', reason: reason.value, acknowledged: ack.checked }));
+            const retain = () => { if (!window.privateWorkflowActive(body) || !form.isConnected) return;
+                epoch++; Object.assign(draft, { mode: mode.value, value: amount.value,
+                effective: effective.value, completion: completion.value, reason: reason.value, acknowledged: ack.checked }); };
+            form.addEventListener('input', retain);
+            form.addEventListener('change', retain);
             const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, text('earned_review', 'Review earned CEUs'));
             form.append(fields, node('div', { class: 'inline-actions' }, submit,
                 button(text('earned_history', 'Earned CEU history'), 'clock-history', () => history()),
                 button(text('earned_reload', 'Reload current academic evidence'), 'arrow-clockwise',
-                    () => open(student, section, enrollment, back, draft, returnLabel))));
+                    () => fresh(true))));
             form.addEventListener('submit', event => {
                 event.preventDefault();
                 void task(async () => {
-                    if (!form.reportValidity()) return;
+                    if (!window.privateWorkflowActive(body) || !form.isConnected || !form.reportValidity()) return;
                     const ticket = ++epoch;
                     const raw = amount.value.trim();
                     let milli = null;
@@ -100,12 +116,12 @@ window.createEarnedCeus = function (ui) {
                     }
                     fields.disabled = true;
                     try {
-                        const reviewed = await request(base + 'review/', 'POST', { expected_version: data.expected_version,
+                        const reviewed = await controls.guard(() => request(base + 'review/', 'POST', { expected_version: data.expected_version,
                             expected_position: data.expected_position, earned_milli: milli, effective_on: effective.value,
                             reason: reason.value, acknowledged: ack.checked,
-                            completed_on: completion.value });
+                            completed_on: completion.value }));
                         if (current(ticket)) review(reviewed);
-                    } catch (error) { purge(error); } finally { fields.disabled = false; }
+                    } finally { if (window.privateWorkflowActive(body) && form.isConnected) fields.disabled = false; }
                 }, submit);
             });
             panel.append(form);
@@ -122,59 +138,74 @@ window.createEarnedCeus = function (ui) {
                 [text('earned_effective', 'Effective date of this CEU decision'), reviewed.command.effective_on],
                 [text('earned_reason', 'Reason and institutional completion evidence'), reviewed.command.reason],
             ]));
-            panel.append(button(text('earned_confirm', 'Confirm CEU decision'), 'check2', async () => {
-                try {
-                    await request(base + 'confirm/', 'POST', { command: reviewed.command, review_token: reviewed.review_token });
+            const revise = button(text('earned_edit', 'Change CEU decision'), 'pencil', () => fresh(true));
+            panel.append(revise);
+            controls.mount(panel, {
+                label: text('earned_confirm', 'Confirm CEU decision'), revise: [revise, backButton],
+                commit: () => controls.guard(async () => {
+                    body.setAttribute('data-private-confirmation-pending', '');
+                    try {
+                        await request(base + 'confirm/', 'POST', { command: reviewed.command, review_token: reviewed.review_token });
+                        if (!current(ticket)) return null;
+                        try { return await request(base + 'view/', 'POST', {}); }
+                        catch (error) {
+                            if (![401, 403, 404].includes(error.status)) error.status = 503;
+                            throw error;
+                        }
+                    } catch (error) {
+                        if ([400, 401, 403, 404, 409, 410, 422].includes(error.status)) body.removeAttribute('data-private-confirmation-pending');
+                        throw error;
+                    }
+                }),
+                saved: async observed => {
+                    body.removeAttribute('data-private-confirmation-pending');
                     if (!current(ticket)) return;
-                    ++epoch;
-                    panel.replaceChildren(node('p', { role: 'status', class: 'alert alert-success' }, text('earned_saved',
-                        'Earned CEU decision recorded. Earlier decisions remain in protected history.')),
-                    button(text('earned_reload', 'Reload current academic evidence'), 'arrow-clockwise',
-                        () => open(student, section, enrollment, back, null, returnLabel)),
-                    button(text('earned_history', 'Earned CEU history'), 'clock-history', () => history()));
-                } catch (error) { purge(error); }
-            }), button(text('earned_edit', 'Change CEU decision'), 'pencil', edit));
+                    const restored = await open(student, section, enrollment, back, null, returnLabel, observed);
+                    if (restored && window.privateWorkflowActive(restored)) restored.prepend(node('p', {
+                        role: 'status', class: 'alert alert-success',
+                    }, text('earned_saved', 'Earned CEU decision recorded. Earlier decisions remain in protected history.')));
+                },
+            });
             heading.focus();
         }
         async function history(cursor = null, stack = []) {
             const ticket = ++epoch;
-            panel.replaceChildren(node('p', { role: 'status' }, text('earned_history_loading', 'Loading earned CEU decisions…')),
-                button(text('earned_return', 'Return to CEU decision'), 'arrow-left', edit));
-            try {
-                const result = await request(base + 'history/', 'POST', cursor ? { cursor } : {});
-                if (!current(ticket)) return;
-                const cards = result.items.map(item => node('section', { class: 'record-form-section' }, details([
-                    [text('earned_before', 'Previously recorded CEUs'), quantity(item.before)],
-                    [text('earned_previous_completion', 'Previously recorded CEU completion date'),
-                        item.before?.completed_on || text('earned_date_unknown', 'Not recorded')],
-                    [text('earned_after', 'Reviewed earned CEUs'), quantity(item.after)],
-                    [text('earned_ceu_completion', 'Verified CEU completion date'), item.after.completed_on || text('earned_date_unknown', 'Not recorded')],
-                    [text('earned_effective_at', 'Effective at'), dateTime(item.effective_at)],
-                    [text('earned_recorded', 'Recorded at'), dateTime(item.recorded_at)],
-                    [text('earned_actor', 'Recorded by (current name)'), item.actor_name
-                        || text('earned_actor_unknown', 'Staff account name unavailable')],
-                    [text('earned_reason', 'Reason and institutional completion evidence'), item.reason],
-                ])));
-                panel.replaceChildren(node('h3', { class: 'h5' }, text('earned_history', 'Earned CEU history')),
-                    ...cards, ...(cards.length ? [] : [node('p', { role: 'status' }, text('earned_history_empty',
-                        'No earned CEU decisions appear on this history page.'))]),
-                    node('div', { class: 'inline-actions' },
-                        ...(stack.length ? [button(text('earned_previous', 'Previous history page'), 'arrow-left',
-                            () => history(stack.at(-1), stack.slice(0, -1)))] : []),
-                        ...(result.next_cursor ? [button(text('earned_more', 'Older history'), 'arrow-right',
-                            () => history(result.next_cursor, [...stack, cursor]))] : []),
-                        button(text('earned_return', 'Return to CEU decision'), 'arrow-left', edit)));
-            } catch (error) { purge(error); }
+            const result = await controls.guard(() => request(base + 'history/', 'POST', cursor ? { cursor } : {}));
+            if (!current(ticket)) return;
+            const cards = result.items.map(item => node('section', { class: 'record-form-section' }, details([
+                [text('earned_before', 'Previously recorded CEUs'), quantity(item.before)],
+                [text('earned_previous_completion', 'Previously recorded CEU completion date'),
+                    item.before?.completed_on || text('earned_date_unknown', 'Not recorded')],
+                [text('earned_after', 'Reviewed earned CEUs'), quantity(item.after)],
+                [text('earned_ceu_completion', 'Verified CEU completion date'), item.after.completed_on || text('earned_date_unknown', 'Not recorded')],
+                [text('earned_effective_at', 'Effective at'), dateTime(item.effective_at)],
+                [text('earned_recorded', 'Recorded at'), dateTime(item.recorded_at)],
+                [text('earned_actor', 'Recorded by (current name)'), item.actor_name
+                    || text('earned_actor_unknown', 'Staff account name unavailable')],
+                [text('earned_reason', 'Reason and institutional completion evidence'), item.reason],
+            ])));
+            panel.replaceChildren(node('h3', { class: 'h5' }, text('earned_history', 'Earned CEU history')),
+                ...cards, ...(cards.length ? [] : [node('p', { role: 'status' }, text('earned_history_empty',
+                    'No earned CEU decisions appear on this history page.'))]),
+                node('div', { class: 'inline-actions' },
+                    ...(stack.length ? [button(text('earned_previous', 'Previous history page'), 'arrow-left',
+                        () => history(stack.at(-1), stack.slice(0, -1)))] : []),
+                    ...(result.next_cursor ? [button(text('earned_more', 'Older history'), 'arrow-right',
+                        () => history(result.next_cursor, [...stack, cursor]))] : []),
+                    button(text('earned_return', 'Return to CEU decision'), 'arrow-left', edit)));
         }
         edit();
+        return body;
     }
     async function records(student, back, after = null, stack = []) {
         const body = openDrawer(text('earned_records', 'Earned CEU records'));
         const panel = node('section');
         body.append(panel, button(text('back', 'Back to record'), 'arrow-left', back));
         panel.append(node('p', { role: 'status' }, text('earned_loading', 'Loading earned CEU evidence…')));
-        const result = await request(`/sis/students/${student}/earned-ceus/records/`, 'POST', after ? { after } : {});
-        if (!panel.isConnected) return;
+        const controls = window.createPrivateDecisionControls({ node, task, root: body,
+            status: node('p', { role: 'status', tabindex: '-1' }), onDenied: () => ui.invalidate?.(body) });
+        const result = await controls.guard(() => request(`/sis/students/${student}/earned-ceus/records/`, 'POST', after ? { after } : {}));
+        if (!window.privateWorkflowActive(body) || !panel.isConnected) return;
         panel.replaceChildren(...result.items.map(item => node('section', { class: 'record-form-section' },
             button(`${item.course_code} · ${item.course_title}`, 'award', () => open(student,
                 item.section_id, item.enrollment_id, () => records(student, back, after, stack), null,

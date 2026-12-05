@@ -1,62 +1,8 @@
 const { test, expect } = require('@playwright/test');
-const { recordAction } = require('./support/workspace-actions.cjs');
+const { fixture } = require('./support/earned-ceu-fixture.cjs');
 const AxeBuilder = require('@axe-core/playwright').default;
 const id = n => String(n).padStart(26, '0');
 
-async function fixture(page, options = {}) {
-    const student = id(1), section = id(2), enrollment = id(3), calls = [], errors = [];
-    const base = `/sis/students/${student}/sections/${section}/enrollments/${enrollment}/earned-ceus/`;
-    let award = null, reject = options.reject, command = null, release;
-    const pending = new Promise(resolve => { release = resolve; });
-    page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/sis/**', async route => {
-        const path = new URL(route.request().url()).pathname;
-        const raw = route.request().postData();
-        const data = raw ? JSON.parse(new URLSearchParams(raw).get('_workspace_json')) : null;
-        let result = { items: [], next_after: null };
-        if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, person_id: id(9), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: 1 }], next_after: null };
-        else if ([ `/sis/students/${student}/`, `/sis/students/${student}/record/` ].includes(path)) result = { id: student, person_id: id(9), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: id(8), code: 'ARTS-UG', title: 'Fictional Arts' }, entry_term: { id: id(7), code: '26/FA' }, revision: 'student' };
-        else if (path.includes('/context/enrollments/')) result = { items: [{ id: enrollment, section_id: section,
-            course_code: 'CE.101', section_code: 'CE.101.A', status: 'A' }], next_after: null };
-        else if (path.endsWith('/earned-ceus/records/')) result = { items: data.after ? [] : [{ id: id(10),
-            enrollment_id: enrollment, section_id: section, course_code: 'CE.101', course_title: 'Fictional continuing education' }],
-            next_after: data.after ? null : id(10) };
-        else if (path.startsWith(base)) {
-            calls.push({ path, data, csrf: route.request().headers()['x-csrf-token'] });
-            if (path.endsWith('/view/')) {
-                if (options.delayed) await pending;
-                result = { course_code: 'CE.101', course_title: 'Fictional continuing education', offered_milli: 1250,
-                    earned_ceus: award, completed_on: options.withdrawn || options.ungraded ? null
-                        : options.academicDate || '2026-08-01',
-                    expected_version: 2, expected_position: 3,
-                    withdrawn: !!options.withdrawn,
-                    can_record: !options.readOnly, can_manage: !options.readOnly, today: '2026-08-10' };
-            } else if (path.endsWith('/review/')) {
-                if (options.denied) return route.fulfill({ status: 403, json: { error: 'Fictional authority ended.' } });
-                command = { operation_id: id(4), expected_version: data.expected_version, expected_position: data.expected_position,
-                    previous_award: award, award: { earned_milli: data.earned_milli, offered_milli: 1250,
-                        section_version_id: id(5), completed_on: data.completed_on || '2026-08-01' }, effective_on: data.effective_on,
-                    reason: data.reason, acknowledged: data.acknowledged };
-                result = { command, review_token: 'fictional-earned-ceu-review' };
-            } else if (path.endsWith('/confirm/')) {
-                if (reject) { reject = false; return route.fulfill({ status: 409, json: { error: 'Fictional CEU review changed.' } }); }
-                award = command.award; result = { operation_id: command.operation_id };
-            } else if (path.endsWith('/history/')) result = { items: data.cursor ? [{ before: null,
-                after: { earned_milli: 750 }, effective_at: '2026-08-01T00:00:00-07:00', recorded_at: '2026-08-10T17:00:00Z',
-                reason: 'Fictional earlier evidence.' }] : [], next_cursor: data.cursor ? null : 'fictional-older' };
-        }
-        return route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
-    });
-    await page.goto(options.list && options.readOnly ? '/admin/student-read-fixture/' : '/admin/');
-    await page.locator('.workspace-nav-link[data-workspace="students"]').click();
-    await page.getByLabel('Search this workspace').fill('Alex');
-    await page.getByLabel('Search this workspace').press('Enter');
-    await page.getByRole('button', { name: 'Alex Example', exact: true }).click();
-    if (options.list) await recordAction(page, 'Earned CEU records');
-    else await page.getByRole('button', { name: 'Earned CEUs', exact: true }).click();
-    return { calls, errors, release };
-}
 
 async function enter(page) {
     await page.getByLabel('Earned continuing education units (CEUs)', { exact: true }).fill('1.234');
@@ -98,7 +44,11 @@ test('earned CEU review keeps drafts through paged history, revision and a rejec
     await expect(page.getByLabel('Reason and institutional completion evidence', { exact: true })).toHaveValue('Fictional reviewed completion evidence.');
     await review.click();
     await page.getByRole('button', { name: 'Confirm CEU decision', exact: true }).click();
-    await expect(page.locator('#drawer-body')).toContainText('Fictional CEU review changed.');
+    await expect(page.locator('#drawer-body')).toContainText('This review is no longer current');
+    await expect(page.getByRole('button', { name: 'Confirm CEU decision', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Change CEU decision', exact: true }).click();
+    await expect(page.getByLabel('Earned continuing education units (CEUs)', { exact: true })).toHaveValue('1.234');
+    await page.getByRole('button', { name: 'Review earned CEUs', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm CEU decision', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Earned CEU decision recorded.');
     expect(f.calls.find(c => c.path.endsWith('/review/')).data).toMatchObject({ earned_milli: 1234, expected_version: 2,
