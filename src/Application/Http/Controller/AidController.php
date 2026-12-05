@@ -30,6 +30,10 @@ final readonly class AidController
             ),
         );
     }
+    public function fund(string $id): ResponseInterface
+    {
+        return $this->json($this->service->fund(new EntityId($id)));
+    }
     public function chart(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());

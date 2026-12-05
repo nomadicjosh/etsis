@@ -21880,3 +21880,7 @@ msgstr ""
 #: resources/views/shared/tuition-labels.php
 msgid "Refresh billing details"
 msgstr ""
+
+#: resources/views/shared/aid-labels.php
+msgid "Refresh aid details"
+msgstr ""

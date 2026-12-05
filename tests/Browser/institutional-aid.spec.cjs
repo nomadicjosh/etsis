@@ -1,60 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { recordAction } = require('./support/workspace-actions.cjs');
-const id = n => String(n).padStart(26, '0');
-async function fixture(page, portal = false, status = 'offered') {
-    const account = { id: id(1), student_id: id(2), term_id: id(3), currency: 'USD', balance_minor: 12345,
-        institutional_id: 'FICT.001', title: 'Fictional account' };
-    const liability = { id: id(4), code: 'AID', title: 'Fictional grant liability', kind: 'liability', currency: 'USD' };
-    const fund = { id: id(5), version: 1, event_id: id(15), definition: { name: 'Fictional institutional grant',
-        currency: 'USD', source: 'institutional_grant', liability: { id: liability.id, code: liability.code, title: liability.title },
-        verify_enrollment: true, active: true } };
-    const state = { calls: [], errors: [], status, version: status === 'accepted' ? 2 : 1, denied: false, stale: false, late: false, fund, account };
-    const definition = () => ({ account_id: account.id, title: 'Fictional fall aid', terms: 'Fictional terms <script>stay plain text</script>',
-        currency: 'USD', total_minor: 3000, deadline: '2026-09-01', available_on: '2026-08-10', status: state.status,
-        lines: portal ? [{ name: fund.definition.name, minor: 3000 }] : [{ fund_id: fund.id, fund: fund.definition, minor: 3000 }] });
-    page.on('pageerror', e => state.errors.push(e.message));
-    await page.route(/\/(sis|portal\/api)\//, async route => {
-        const req = route.request(), u = new URL(req.url()), path = u.pathname;
-        const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json') || '{}') : {};
-        state.calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
-        if (path.includes('/aid/') && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access changed.' } });
-        let result = { items: [], next_after: null };
-        if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if (path === '/sis/ui/data/accounts/') result = { items: [account], next_after: null };
-        else if (path === `/sis/accounts/${account.id}/`) result = { ...account, entries: state.status === 'disbursed'
-            ? [{ operation_id: id(20), type: 'payment', minor: 3000, currency: 'USD', aid_package_id: id(6), reversed: false }] : [], position: 2 };
-        else if (path === '/portal/api/me/') result = { person: { id: id(8), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
-            contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [],
-            accounts: [account], transcript_requests: [], news: [] };
-        else if (path.endsWith('/aid/funds/')) result.items = [fund];
-        else if (path.endsWith('/aid/chart/')) result.items = [liability];
-        else if (path.endsWith(`/aid/accounts/${account.id}/`)) result = { items: [{ id: id(6), version: state.version, definition: definition() }],
-            next_after: null, currency: 'USD', term_code: 'Fictional fall', account_id: account.id };
-        else if (path.endsWith(`/aid/packages/${id(6)}/`)) result = { id: id(6), version: state.version, definition: definition(),
-            term_code: 'Fictional fall', balance_minor: 12345, history: [{ version: state.version, status: state.status, recorded_on: '2026-08-10' }] };
-        else if (path.includes('/aid/') && (path.endsWith('/review/') || path.endsWith('/offer/'))) {
-            if (state.late) await new Promise(resolve => setTimeout(resolve, 150));
-            state.action = path.includes('/funds/') ? 'funds' : path.endsWith('/offer/') ? 'offer' : data.action;
-            const d = state.action === 'funds' ? { ...fund.definition, name: data.name } : { ...definition(), status: ({ accept: 'accepted', decline: 'declined', cancel: 'cancelled', disburse: 'disbursed', return: 'returned' })[state.action] || 'offered' };
-            result = { id: id(6), definition: d, review_token: 'fictional-aid-review', basis: ['disburse', 'return'].includes(state.action)
-                ? { balance_minor: 12345, sources: { accounting: { posted_on: '2026-08-10' } } } : {} };
-        } else if (path.endsWith('/aid/confirm/')) {
-            if (state.stale) { state.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional source changed.' } }); }
-            state.status = ({ accept: 'accepted', decline: 'declined', cancel: 'cancelled', disburse: 'disbursed', return: 'returned' })[state.action] || 'offered';
-            ++state.version; result = { id: id(6), version: state.version, event_id: id(16) };
-        }
-        await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
-    });
-    if (portal) {
-        await page.goto('/portal/student/accounts/');
-        await page.getByRole('button', { name: 'Institutional financial aid', exact: true }).click();
-    } else {
-        await page.goto('/admin/workspace/accounts/'); await page.locator('.record-link').first().click();
-        await recordAction(page, 'Institutional financial aid');
-    }
-    return state;
-}
+const { fixture, id } = require('./support/institutional-aid-fixture.cjs');
 async function openPackage(page) {
     await page.getByRole('button', { name: 'View aid package', exact: true }).click();
 }
@@ -87,7 +34,7 @@ test('stale confirmation clears authority while preserving the ordinary staff dr
     const state = await fixture(page, false, 'accepted'); await staffDisbursement(page);
     await page.getByRole('button', { name: 'Review aid decision', exact: true }).click(); state.stale = true;
     await page.getByRole('button', { name: 'Confirm reviewed aid decision', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Confirm reviewed aid decision', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Confirm reviewed aid decision', exact: true })).toBeDisabled();
     await expect(page.getByLabel('Funding verification reference', { exact: true })).toHaveValue('FICTIONAL.FUNDING.001');
     expect(state.status).toBe('accepted'); expect(state.errors).toEqual([]);
 });
@@ -143,7 +90,7 @@ test('owner access loss clears the package and an in-flight staff review cannot 
     await page.getByLabel('I reviewed the amounts and terms and confirm this decision', { exact: true }).check();
     state.denied = true;
     await page.getByRole('button', { name: 'Review aid decision', exact: true }).click();
-    await expect(page.locator('#campus-dialog-body')).toContainText('Aid access is unavailable.');
+    await expect(page.locator('#campus-dialog-body')).toContainText('Private workflow details have been cleared');
     await expect(page.locator('#campus-dialog-body')).not.toContainText('Fictional terms');
     expect(state.errors).toEqual([]);
 });

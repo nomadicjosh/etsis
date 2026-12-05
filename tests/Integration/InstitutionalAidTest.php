@@ -17,6 +17,36 @@ final class InstitutionalAidTest extends TestCase
         require_once dirname(__DIR__) . "/Support/AidFixture.php";
     }
 
+    public function testSelectedFundReadPreservesHistoryAndEarlierOffersAndRequiresCurrentDuties(): void
+    {
+        $f = new AidFixture();
+        $offer = $f->offer();
+        $input = $f->fundInput;
+        $input["name"] = "Fictional revised grant";
+        $review = $f->service->reviewFund($f->fund, 1, $input, "  Fictional revised publication.  ");
+        self::assertSame("Fictional revised publication.", $review["reason"]);
+        $f->service->confirm($review["review_token"]);
+        $digest = \EventStoreFixture::historyDigest($f->g->sis->sql);
+        $record = $f->service->fund($f->fund);
+        self::assertSame($f->fund->value, $record["id"]);
+        self::assertSame(2, $record["version"]);
+        self::assertSame($input["name"], $record["definition"]["name"]);
+        self::assertSame(
+            "Fictional institutional grant",
+            $f->service->show(new EntityId($offer["id"]))["definition"]["lines"][0]["fund"]["name"],
+        );
+        self::assertSame($digest, \EventStoreFixture::historyDigest($f->g->sis->sql));
+        $permission = $f->g->sis->sql->one("sis_access_permissions", ["name" => "sis:aid:read"]);
+        $f->g->roles->assign(
+            \Domain\Access\Enum\GrantKind::UserPermission,
+            $f->staff,
+            new EntityId($permission["id"]),
+            false,
+        );
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $f->service->fund($f->fund);
+    }
+
     public function testStudentAcceptancePrecedesAtomicDisbursementAndSourceLinkedReturn(): void
     {
         $f = new AidFixture();

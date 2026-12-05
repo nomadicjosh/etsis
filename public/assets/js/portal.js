@@ -317,6 +317,8 @@
 
     function dialog(title, ...children) {
         if (pageLeaving) return;
+        const pending = [...document.querySelectorAll('[data-private-confirmation-pending]')].find(window.privateWorkflowActive);
+        if (pending) { pending.querySelector('[role="alert"], [role="status"]')?.focus(); return; }
         portalDialogGeneration++;
         if (!dialogOpener?.isConnected) dialogOpener = document.activeElement;
         one('#campus-dialog-title').textContent = title;

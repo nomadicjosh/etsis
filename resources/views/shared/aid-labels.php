@@ -91,6 +91,7 @@ return [
     ),
     "reason" => trans("Private staff reason"),
     "review" => trans("Review aid decision"),
+    "refresh" => trans("Refresh aid details"),
     "confirm" => trans("Confirm reviewed aid decision"),
     "effects" => trans("Reviewed accounting effects"),
     "posted_on" => trans("Accounting date"),

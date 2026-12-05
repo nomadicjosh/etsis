@@ -169,7 +169,15 @@ final readonly class AidService
             "review_token" => $this->cipher->seal(
                 json_encode($p, JSON_THROW_ON_ERROR),
             ),
-        ];
+        ] + ($mode === "staff" ? ["reason" => $p["reason"]] : []);
+    }
+
+    public function fund(EntityId $id): array
+    {
+        $actor = $this->actor();
+        $record = $this->aid->load("funds", $id) ?? throw new RecordNotFoundException();
+        $this->actor(expected: $actor);
+        return $record;
     }
 
     public function funds(?EntityId $after = null): array

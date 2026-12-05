@@ -1,0 +1,154 @@
+const { test, expect } = require('@playwright/test');
+const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const { recordAction } = require('./support/workspace-actions.cjs');
+const staff = { 'X-Fictional-Staff': '1' };
+const body = page => page.locator('#drawer-body, #campus-dialog-body').filter({ visible: true });
+const button = (page, name) => body(page).getByRole('button', { name, exact: true });
+const reason = 'Fictional confidential institutional grant evidence.';
+const reference = 'FICTIONAL.VERIFIED.FUNDING.001';
+const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
+const identity = f => ({ persons: f.persons, students: f.students, enrollment: f.enrollment_id, credit: f.credit_id, credits: f.credits });
+test.use({ timezoneId: 'UTC' });
+async function json(page, path, data, headers = staff, status = 200) {
+    const response = data === undefined ? await page.request.get(path, { headers: { Accept: 'application/json', ...headers } }) : await post(page, path, data, headers);
+    expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
+}
+async function aid(s, denied = false) {
+    const p = s.office; await p.goto('/admin/workspace/accounts/'); await p.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await recordAction(p, 'Institutional financial aid'); if (!denied) await expect(body(p)).toContainText('institutional grant offers');
+}
+async function recover(page, owner = false, failedRead = false, current = 'packages/*/') {
+    const base = (owner ? '/portal/api' : '/sis') + '/aid/'; let command, receipt, attempts = 0, interrupt = false;
+    if (failedRead) await page.route('**' + base + current, async route => {
+        if (interrupt) { interrupt = false; return route.fulfill({ status: 409, json: { error: 'Fictional interrupted current aid read.' } }); }
+        await route.continue();
+    });
+    await page.route('**' + base + 'confirm/', async route => {
+        const data = payload(route.request());
+        if (++attempts === 1) {
+            command = data; const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json();
+            if (!failedRead) return route.abort('failed'); interrupt = true; return route.fulfill({ response });
+        }
+        expect(data).toEqual(command); await route.continue();
+    });
+    await button(page, 'Confirm reviewed aid decision').click(); const retry = button(page, 'Retry original request'); await expect(retry).toBeEnabled();
+    await expect(button(page, 'Refresh aid details')).toBeDisabled();
+    await expect(body(page).locator('form input, form textarea').first()).toBeDisabled(); await page.keyboard.press('Escape'); await expect(retry).toBeVisible();
+    await retry.focus(); await page.keyboard.press('Enter'); await expect(retry).toHaveCount(0); expect(attempts).toBe(2);
+    await page.unroute('**' + base + 'confirm/'); if (failedRead) await page.unroute('**' + base + current);
+    return { path: base + 'confirm/', command, receipt, owner };
+}
+async function publish(s, name, liability, existing = null) {
+    const p = s.office; await aid(s); await button(p, 'Institutional award types').click();
+    if (existing) await body(p).locator('section.card').filter({ has: p.getByRole('heading', { name: existing, exact: true }) }).getByRole('button', { name: 'Revise award type', exact: true }).click();
+    else await button(p, 'Publish an award type').click();
+    await body(p).getByLabel('Award type name', { exact: true }).fill(name); await button(p, 'Load liability accounts').click();
+    await body(p).getByLabel('Award liability account', { exact: true }).selectOption(liability);
+    await body(p).getByLabel('Private staff reason', { exact: true }).fill(reason);
+    await button(p, 'Review aid decision').click(); await expect(button(p, 'Confirm reviewed aid decision')).toBeVisible();
+    const accepted = await recover(p, false, true, 'funds/*/'); return { ...accepted, name, id: accepted.receipt.id };
+}
+async function setup(page) {
+    const ids = await start(page, '?institutional_grants=1'); await page.clock.setFixedTime(new Date('2026-08-10T17:00:00Z')); await register(page);
+    const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await office.goto('/admin/workspace/accounts/');
+    await office.getByRole('button', { name: 'Tuition and invoices', exact: false }).click(); await button(office, 'Review term bill').click();
+    await button(office, 'Review and issue invoice').click(); await body(office).getByLabel('Invoice due date', { exact: false }).fill('2026-08-31');
+    await body(office).getByLabel('Reason for this billing decision', { exact: false }).fill(reason);
+    await button(office, 'Review billing decision').click(); await button(office, 'Confirm billing decision').click(); await expect(body(office)).toContainText('INV-');
+    const print = await body(office).getByRole('link', { name: /print/i }).getAttribute('href');
+    const originalInvoice = await (await office.request.get(print)).text(), before = await facts(page); expect(before.balance_minor).toBe(40001);
+    const s = { ids, office, before, print, originalInvoice };
+    s.first = await publish(s, 'Fictional original first grant', ids.grant_liability);
+    s.second = await publish(s, 'Fictional second grant', ids.second_grant_liability); return s;
+}
+async function offer(s, title, two = true) {
+    const p = s.office; await aid(s); await button(p, 'Offer an aid package').click();
+    await body(p).getByLabel('Aid package title', { exact: true }).fill(title);
+    await body(p).getByLabel('Terms shown to the student', { exact: true }).fill('Fictional grant for the current institutional term charges.');
+    await body(p).getByLabel('Acceptance deadline (UTC)', { exact: true }).fill('2026-08-31');
+    await body(p).getByLabel('Earliest disbursement date', { exact: true }).fill('2026-08-10');
+    await body(p).getByLabel('Award type', { exact: true }).first().selectOption(s.first.id);
+    await body(p).getByLabel('Award amount (USD)', { exact: true }).first().fill('100');
+    if (two) {
+        await button(p, 'Add an award').click(); await body(p).getByLabel('Award type', { exact: true }).last().selectOption(s.second.id);
+        await body(p).getByLabel('Award amount (USD)', { exact: true }).last().fill('50');
+    }
+    await body(p).getByLabel('Private staff reason', { exact: true }).fill(reason); await button(p, 'Review aid decision').click();
+    await expect(button(p, 'Confirm reviewed aid decision')).toBeVisible(); return { ...await recover(p), title };
+}
+async function show(s, page, pkg, owner = false) {
+    if (owner) {
+        await page.goto('/portal/student/accounts/'); await page.getByRole('button', { name: 'Institutional financial aid', exact: true }).click();
+    } else await aid(s);
+    await body(page).locator('section.card').filter({ has: page.getByRole('heading', { name: pkg.title, exact: true }) }).getByRole('button', { name: 'View aid package', exact: true }).click();
+}
+async function action(s, page, pkg, kind, owner = false) {
+    await show(s, page, pkg, owner);
+    const labels = { accept: 'Accept aid package', decline: 'Decline aid package', cancel: 'Withdraw this offer', disburse: 'Disburse accepted aid', return: 'Return disbursed aid' };
+    await button(page, labels[kind]).click();
+    if (owner) await body(page).getByLabel('I reviewed the amounts and terms and confirm this decision', { exact: true }).check();
+    else await body(page).getByLabel('Private staff reason', { exact: true }).fill(reason);
+    if (kind === 'disburse') {
+        await body(page).getByLabel('Funding verification reference', { exact: true }).fill(reference);
+        await body(page).getByLabel('I verified institutional eligibility, award conditions and available funding', { exact: true }).check();
+    }
+    await button(page, 'Review aid decision').click(); await expect(button(page, 'Confirm reviewed aid decision')).toBeVisible();
+}
+async function ownerRecord(s, page, pkg, status) {
+    await show(s, page, pkg, true); const data = await json(page, `/portal/api/aid/packages/${pkg.receipt.id}/`, undefined, {});
+    expect(data.definition.status).toBe(status); expect(JSON.stringify(data)).not.toMatch(/confidential|VERIFIED.FUNDING|liability|actor_id|fund_id|review_token/);
+    await expect(button(page, 'Disburse accepted aid')).toHaveCount(0); return data;
+}
+async function originals(s, page, accepted, final) {
+    for (const item of accepted) expect(await json(item.owner ? page : s.office, item.path, item.command, item.owner ? {} : staff)).toEqual(item.receipt);
+    expect(await facts(page)).toEqual(final); expect(await (await s.office.request.get(s.print)).text()).toBe(s.originalInvoice);
+    for (const view of [page, s.office]) expect(await view.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+}
+test('actual owner acceptance precedes two-source grant disbursement and return using retained liabilities after a later award publication', async ({ page }) => {
+    test.setTimeout(240000); const s = await setup(page), p = s.office, pkg = await offer(s, 'Fictional first package');
+    expect((await facts(page)).financial_digest).toBe(s.before.financial_digest);
+    const republished = await publish(s, 'Fictional revised first grant', s.ids.second_grant_liability, s.first.name);
+    await ownerRecord(s, page, pkg, 'offered'); await expect(body(page)).toContainText(s.first.name);
+    await action(s, page, pkg, 'accept', true); const accepted = await recover(page, true, true); expect((await facts(page)).financial_digest).toBe(s.before.financial_digest);
+    const id = pkg.receipt.id; await json(p, `/portal/api/aid/packages/${id}/review/`, { version: 2, action: 'accept' }, staff, 403);
+    await action(s, p, pkg, 'disburse'); const paid = await recover(p, false, true);
+    const posted = await facts(page); expect(posted.balance_minor).toBe(25001); expect(identity(posted)).toEqual(identity(s.before));
+    const record = await json(p, `/sis/aid/packages/${id}/`); expect(record.definition.lines.map(l => l.fund.liability.id)).toEqual([s.ids.grant_liability, s.ids.second_grant_liability]);
+    await ownerRecord(s, page, pkg, 'disbursed'); const account = `/sis/accounts/${s.before.account_id}/`, statement = await json(p, account);
+    const entries = statement.entries.filter(e => e.aid_package_id === id); expect(entries).toHaveLength(2);
+    for (const entry of entries) await json(p, account + `entries/${entry.operation_id}/reverse/review/`, { position: statement.position, currency: 'USD', reason }, staff, 409);
+    expect(await facts(page)).toEqual(posted); await action(s, p, pkg, 'return'); const returned = await recover(p);
+    expect((await facts(page)).balance_minor).toBe(40001); expect((await ownerRecord(s, page, pkg, 'returned')).history.map(h => h.status)).toEqual(['offered', 'accepted', 'disbursed', 'returned']);
+    const replacement = await offer(s, 'Fictional later declined package', false); await action(s, page, replacement, 'decline', true); const declined = await recover(page, true);
+    const final = await facts(page); expect(identity(final)).toEqual(identity(s.before)); expect(final.balance_minor).toBe(40001);
+    await originals(s, page, [s.first, s.second, republished, pkg, accepted, paid, returned, replacement, declined], final);
+    expect((await post(page, paid.path, paid.command)).status()).toBe(403);
+    expect((await post(p, returned.path, returned.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await page.request.get(`/portal/api/aid/packages/${id}/`, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
+    expect(await facts(page)).toEqual(final);
+});
+test('a competing payment and independent disbursement or award-duty loss require fresh grant work without proxy acceptance or partial money effects', async ({ page }) => {
+    test.setTimeout(240000); const s = await setup(page), p = s.office, pkg = await offer(s, 'Fictional current funding package');
+    await action(s, page, pkg, 'accept', true); const accepted = await recover(page, true); await action(s, p, pkg, 'disburse');
+    const account = `/sis/accounts/${s.before.account_id}/`, current = await json(p, account);
+    const paymentReview = await json(p, account + 'entries/review/', { type: 'payment', amount_minor: 1000, currency: 'USD', position: current.position, reason });
+    const payment = { review_token: paymentReview.review_token }; await json(p, account + 'entries/commit/', payment); const competing = await facts(page);
+    await button(p, 'Confirm reviewed aid decision').click(); await expect(button(p, 'Confirm reviewed aid decision')).toBeDisabled(); expect(await facts(page)).toEqual(competing);
+    await button(p, 'Refresh aid details').click(); await expect(button(p, 'Review aid decision')).toBeEnabled();
+    await expect(body(p).getByLabel('Funding verification reference', { exact: true })).toHaveValue(reference);
+    await expect(body(p).getByLabel('I verified institutional eligibility, award conditions and available funding', { exact: true })).toBeChecked();
+    await button(p, 'Review aid decision').click(); await expect(button(p, 'Confirm reviewed aid decision')).toBeVisible(); await page.request.post('/fixture/grant-authority/');
+    await button(p, 'Confirm reviewed aid decision').click(); await expect(body(p)).toContainText('Private workflow details have been cleared'); expect(await facts(page)).toEqual(competing);
+    await page.request.post('/fixture/grant-authority/?restore=1'); await action(s, p, pkg, 'disburse'); const paid = await recover(p, false, true); expect((await facts(page)).balance_minor).toBe(24001);
+    await page.request.post('/fixture/grant-authority/?kind=read'); await button(p, 'Back to aid packages').click(); await expect(body(p)).toContainText('Private workflow details have been cleared');
+    await page.request.post('/fixture/grant-authority/?kind=read&restore=1'); await action(s, p, pkg, 'return'); const returned = await recover(p);
+    const next = await offer(s, 'Fictional separately withdrawn package', false); await action(s, page, next, 'accept', true); const nextAccepted = await recover(page, true);
+    await action(s, p, next, 'cancel'); const beforeCancel = await facts(page); await page.request.post('/fixture/grant-authority/?kind=award');
+    await button(p, 'Confirm reviewed aid decision').click(); await expect(body(p)).toContainText('Private workflow details have been cleared'); expect(await facts(page)).toEqual(beforeCancel);
+    await page.request.post('/fixture/grant-authority/?kind=award&restore=1'); await action(s, p, next, 'cancel'); const cancelled = await recover(p);
+    expect((await ownerRecord(s, page, next, 'cancelled')).history.map(h => h.status)).toEqual(['offered', 'accepted', 'cancelled']);
+    const final = await facts(page); expect(final.balance_minor).toBe(39001); expect(identity(final)).toEqual(identity(s.before));
+    await originals(s, page, [s.first, s.second, pkg, accepted, paid, returned, next, nextAccepted, cancelled], final);
+    await json(p, account + 'entries/commit/', payment); expect(await facts(page)).toEqual(final);
+});

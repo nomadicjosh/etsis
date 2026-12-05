@@ -1640,6 +1640,7 @@ return static function (Psr7Router $router): void {
         'confirm'])->name('sis.attendance_budgets.confirm');
     $router->map(['GET'], '/sis/attendance-budgets/{id}/', [$costs, 'show'])->name('sis.attendance_budgets.show');
     $router->map(['GET'], '/sis/aid/funds/', [$aid, 'funds'])->name('sis.aid.funds');
+    $router->map(['GET'], '/sis/aid/funds/{id}/', [$aid, 'fund'])->name('sis.aid.fund');
     $router->map(['GET'], '/sis/aid/chart/', [$aid, 'chart'])->name('sis.aid.chart');
     $router->map(['POST'], '/sis/aid/funds/review/', [$aid, 'reviewFund'])->name('sis.aid.funds.review');
     $router->map(['GET'], '/sis/aid/accounts/{account}/', [$aid, 'packages'])->name('sis.aid.packages');

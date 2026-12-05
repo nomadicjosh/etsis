@@ -18,12 +18,30 @@ window.createPrivateDecisionControls = function (options) {
         get pending() { return pending; },
         guard: run => decisions.guard(root, run),
         protect(leave = () => !pending) {
-            const drawer = root.closest?.('.offcanvas');
+            const surface = root.closest?.('.offcanvas, .modal');
+            const eventName = surface?.classList.contains('modal') ? 'hide.bs.modal' : 'hide.bs.offcanvas';
+            const cleanup = () => {
+                surface?.removeEventListener(eventName, leaving);
+                document.removeEventListener('click', navigating, true); window.removeEventListener('beforeunload', unloading);
+            };
             const leaving = event => {
-                if (!root.isConnected) { drawer?.removeEventListener('hide.bs.offcanvas', leaving); return; }
+                if (!root.isConnected) { cleanup(); return; }
                 if (!leave()) event.preventDefault();
             };
-            drawer?.addEventListener('hide.bs.offcanvas', leaving);
+            const navigating = event => {
+                if (!root.isConnected) { cleanup(); return; }
+                if (window.privateWorkflowActive(root) && !leave() && event.target.closest?.('a[href]')) {
+                    event.preventDefault(); event.stopImmediatePropagation();
+                }
+            };
+            const unloading = event => {
+                if (!root.isConnected) { cleanup(); return; }
+                if (window.privateWorkflowActive(root) && !leave()) { event.preventDefault(); event.returnValue = ''; }
+            };
+            surface?.addEventListener(eventName, leaving);
+            if (surface?.classList.contains('modal')) {
+                document.addEventListener('click', navigating, true); window.addEventListener('beforeunload', unloading);
+            }
         },
         mount(preview, options) {
             return decisions.mount(preview, { ...options,

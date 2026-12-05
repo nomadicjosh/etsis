@@ -39,6 +39,10 @@ if ($app->router->match($withoutCsrf)->getStatusCode() !== 403) {
     throw new RuntimeException("Aid offer lost CSRF.");
 }
 $aidDecode($aidRead("/sis/aid/funds/"));
+$fundRecord = $aidDecode($aidRead("/sis/aid/funds/" . $aidFixture->fund->value . "/"));
+if ($fundRecord["id"] !== $aidFixture->fund->value || $fundRecord["version"] !== 1) {
+    throw new RuntimeException("The selected award-type reader lost its current identity.");
+}
 $review = $aidDecode($teachingPost($path, $input));
 $offered = $aidDecode(
     $teachingPost("/sis/aid/confirm/", [
@@ -95,6 +99,9 @@ if (
     throw new RuntimeException("Aid history lost the student decision.");
 }
 $aidFixture->g->sis->access->actor = $aidFixture->g->sis->user();
+if ($aidRead("/sis/aid/funds/" . $aidFixture->fund->value . "/")->getStatusCode() !== 403) {
+    throw new RuntimeException("The selected award-type reader lost independent authority.");
+}
 if (
     $aidRead("/portal/api/aid/packages/" . $id . "/")->getStatusCode() !== 403
 ) {

@@ -77,6 +77,10 @@ try {
         $cipherConfig->setConfigKey('app', ['crypto_key' => $appKey]);
         $sis = new SisFixture($connection, cipher: new DefuseMessageCipher($cipherConfig));
         $academic = [];
+        if (($_GET['institutional_grants'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentGrantJourneySetup.php';
+            $academic = Tests\Support\StudentGrantJourneySetup::references($sis);
+        }
         if (($_GET['invoice_journey'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentInvoiceJourneySetup.php';
             $academic = Tests\Support\StudentInvoiceJourneySetup::references($sis);
@@ -148,6 +152,7 @@ try {
         } elseif (
             ($_GET['withdrawal_finance'] ?? '') === '1' || ($_GET['invoice_refund'] ?? '') === '1'
             || ($_GET['invoice_journey'] ?? '') === '1'
+            || ($_GET['institutional_grants'] ?? '') === '1'
         ) {
             $person = Tests\Support\StudentWithdrawalFinanceJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
@@ -285,6 +290,10 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentInvoiceRefundJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['institutional_grants'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentGrantJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['group_graduation'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentGroupGraduationJourneySetup::create($sis) + $academic;
@@ -379,6 +388,7 @@ try {
                 'substitute_course', 'substitute_version', 'substitute_code',
                 'replacement_course', 'replacement_version', 'replacement_code', 'posting_term',
                 'second_graduate_student', 'tuition_schedule', 'next_course_code',
+                'grant_liability', 'second_grant_liability',
             ])),
             JSON_THROW_ON_ERROR
         );
@@ -454,6 +464,22 @@ try {
             new EntityId($state['staff']),
             new EntityId($permission['id']),
             ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
+    if ($path === '/fixture/grant-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $name = match ($_GET['kind'] ?? 'disburse') {
+            'read' => 'sis:aid:read', 'manage' => 'sis:aid:manage', 'award' => 'sis:aid:award',
+            default => 'sis:aid:disburse',
+        };
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1',
         );
         header('Cache-Control: private, no-store');
         echo '{}';
