@@ -16,7 +16,7 @@ use SisFixture;
 /** Fictional reference catalog and independent registrar; the browser records every transfer award. */
 final class StudentTransferJourneySetup
 {
-    public static function create(SisFixture $sis, array $academic): array
+    public static function create(SisFixture $sis, array $academic, bool $lifecycle = false): array
     {
         $section = $sis->registration->section(new EntityId($academic['section']));
         $course = $sis->registration->courseForSection($section);
@@ -43,6 +43,20 @@ final class StudentTransferJourneySetup
             3000,
             'B',
         ));
+        if ($lifecycle) {
+            require_once __DIR__ . '/OfferingCreditFixture.php';
+            $follow = [];
+            for ($index = 0; $index < 2; $index++) {
+                $next = $sis->section(fee: 10000);
+                $sis->registration->addPrerequisite($next->courseId, $course->id);
+                $offering = new OfferingCreditFixture($sis, section: $next);
+                $offering->bind();
+                $offering->select($offering->publish());
+                $follow[] = ['id' => $next->id->value,
+                    'course_code' => $sis->registration->course($next->courseId)->code];
+            }
+            $academic = ['section' => $follow[0]['id'], 'follow_sections' => $follow] + $academic;
+        }
         $staff = $sis->registrationService()->register(
             EntityId::generate(),
             'Fictional',

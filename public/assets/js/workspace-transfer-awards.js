@@ -36,6 +36,7 @@ window.createWorkspaceTransferAwards = function (ui) {
         if (active(body)) {
             const message = node('p', { role: 'alert', tabindex: '-1', class: 'alert alert-warning' },
                 ui.privacyLabels.unavailable);
+            body.removeAttribute('data-private-confirmation-pending');
             body.replaceChildren(message);
             message.focus();
             ui.studentPrivacy.invalidate(body);
@@ -52,14 +53,35 @@ window.createWorkspaceTransferAwards = function (ui) {
             throw error;
         }
     }
+    function reviewForm(body, form) {
+        let revision = 0;
+        const changed = () => { revision++; };
+        form.addEventListener('input', changed);
+        form.addEventListener('change', changed);
+        return async run => {
+            if (!active(body) || !form.isConnected || !form.reportValidity()) return null;
+            const ticket = ++revision;
+            const fields = [...form.querySelectorAll('input, select, textarea')].map(field => [field, field.disabled]);
+            fields.forEach(([field]) => { field.disabled = true; });
+            try {
+                const result = await guarded(body, run);
+                return active(body) && form.isConnected && revision === ticket ? result : null;
+            } finally {
+                if (active(body) && form.isConnected) fields.forEach(([field, disabled]) => { field.disabled = disabled; });
+            }
+        };
+    }
     async function panel(student, award, title, eyebrow, options = {}) {
-        const body = openDrawer(title, eyebrow, { ...options, pendingPrivacy: true });
-        let value;
-        try {
-            value = await request(endpoint(student, award));
-        } catch (error) {
-            if (!active(body)) return null;
-            invalidContext(body, error.status);
+        const { observed = null, ...drawerOptions } = options;
+        const body = openDrawer(title, eyebrow, { ...drawerOptions, pendingPrivacy: true });
+        let value = observed;
+        if (value === null) {
+            try {
+                value = await request(endpoint(student, award));
+            } catch (error) {
+                if (!active(body)) return null;
+                invalidContext(body, error.status);
+            }
         }
         if (!active(body)) return null;
         if (value?.id !== award || value.student_id !== student
@@ -79,6 +101,7 @@ window.createWorkspaceTransferAwards = function (ui) {
         };
         const denied = () => {
             status.className = 'alert alert-danger';
+            body.removeAttribute('data-private-confirmation-pending');
             body.replaceChildren(status);
             message('denied');
             ui.studentPrivacy.invalidate(body);
@@ -87,8 +110,28 @@ window.createWorkspaceTransferAwards = function (ui) {
         const update = () => {
             submit.disabled = busy || rejected;
             revise.disabled = busy || uncertain || unavailable;
-            currentAward.disabled = busy;
+            currentAward.disabled = busy || uncertain;
             if (check) check.disabled = busy || !attempted || rejected;
+        };
+        const finish = async receipt => {
+            if (!active(body)) return;
+            if (receipt?.award_id && receipt.award_id !== award) {
+                denied();
+                return;
+            }
+            let current;
+            try { current = await request(endpoint(student, award)); }
+            catch (error) {
+                if (!privateFailure(error)) error.status = 503;
+                throw error;
+            }
+            if (!active(body)) return;
+            if (current.id !== award || current.student_id !== student || current.source_kind === 'same_institution') {
+                denied();
+                return;
+            }
+            body.removeAttribute('data-private-confirmation-pending');
+            await task(() => options.saved(receipt, current));
         };
         const revise = control(options.reviseLabel, async () => {
             if (busy || uncertain || unavailable || !active(body)) return;
@@ -125,9 +168,10 @@ window.createWorkspaceTransferAwards = function (ui) {
             attempted = true;
             update();
             status.textContent = recoveryLabels.saving;
+            body.setAttribute('data-private-confirmation-pending', '');
             try {
                 const receipt = await options.commit();
-                if (active(body)) await task(() => options.saved(receipt));
+                await finish(receipt);
             } catch (error) {
                 if (!active(body)) return;
                 if (privateFailure(error)) {
@@ -135,6 +179,7 @@ window.createWorkspaceTransferAwards = function (ui) {
                 } else if ([400, 409, 410, 422].includes(error.status)) {
                     rejected = true;
                     uncertain = false;
+                    body.removeAttribute('data-private-confirmation-pending');
                     message('changed');
                 } else {
                     uncertain = true;
@@ -150,20 +195,27 @@ window.createWorkspaceTransferAwards = function (ui) {
             if (busy || !attempted || rejected || !active(body)) return;
             busy = true;
             update();
+            let received = false;
+            body.setAttribute('data-private-confirmation-pending', '');
             try {
                 const receipt = await options.check();
-                if (active(body)) await task(() => options.saved(receipt));
+                received = true;
+                await finish(receipt);
             } catch (error) {
                 if (!active(body)) return;
-                if ([401, 403].includes(error.status)) denied();
-                else message('read_failed');
+                if ([401, 403].includes(error.status) || (received && error.status === 404)) denied();
+                else {
+                    uncertain = true;
+                    submit.textContent = recoveryLabels.retry;
+                    message('read_failed');
+                }
             } finally {
                 busy = false;
                 if (active(body)) update();
             }
         }) : null;
         const currentAward = control(recoveryLabels.current, () => {
-            if (!busy && active(body)) task(() => record(student, award));
+            if (!busy && !uncertain && active(body)) task(() => record(student, award));
         });
         controls.append(submit, revise, ...check ? [check] : [], currentAward);
         if (options.operation) body.append(node('p', { class: 'form-text' },
@@ -219,8 +271,9 @@ window.createWorkspaceTransferAwards = function (ui) {
             "Transfer correction comparison",
         );
     }
-    async function record(student, award) {
+    async function record(student, award, observed = null) {
         const context = await panel(student, award, "Posted transfer credit", "REGISTRAR REVIEW", {
+            observed,
             record: { key: `transfer-award:${student}:${award}`, label: "Posted transfer credit", run: () => record(student, award) },
         });
         if (!context) return;
@@ -290,8 +343,8 @@ window.createWorkspaceTransferAwards = function (ui) {
         }
         actions.append(actionMenu("More", more, { context: "More transfer award actions" }));
     }
-    async function editCourse(student, award, value, target = null, draft = null) {
-        const context = await panel(student, award, "Accepted course definition", "REASONED TRANSFER REVIEW");
+    async function editCourse(student, award, value, target = null, draft = null, observed = null) {
+        const context = await panel(student, award, "Accepted course definition", "REASONED TRANSFER REVIEW", { observed });
         if (!context) return;
         const { body } = context;
         value = context.value;
@@ -490,17 +543,18 @@ window.createWorkspaceTransferAwards = function (ui) {
         );
         form.append(submit);
         body.append(form);
+        const prepareReview = reviewForm(body, form);
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             task(async () => {
                 if (!active(body) || !form.reportValidity()) return;
                 const data = formData(form, fields);
-                const review = await guarded(body, () => request(base + "review/", "POST", {
+                const review = await prepareReview(() => request(base + "review/", "POST", {
                     ...data,
                     course_id: selected.id,
                     version: value.credit.version,
                 }));
-                if (!form.isConnected || !active(body)) return;
+                if (!review || !form.isConnected || !active(body)) return;
                 const context = await panel(student, award, "Confirm accepted course", "PRESERVE ORIGINAL ACCEPTANCE");
                 if (!context) return;
                 const confirm = context.body;
@@ -547,9 +601,9 @@ window.createWorkspaceTransferAwards = function (ui) {
                 const draft = draftValues();
                 confirmationControls(confirm, student, award, {
                     confirmLabel: 'Confirm course acceptance', reviseLabel: 'Revise accepted course',
-                    revise: current => editCourse(student, award, current, selected, draft),
+                    revise: current => editCourse(student, award, current, selected, draft, current),
                     commit: () => request(base + 'commit/', 'POST', { review_token: review.review_token }),
-                    saved: () => record(student, award),
+                    saved: (receipt, current) => record(student, award, current),
                 });
             }, submit);
         });
@@ -606,8 +660,8 @@ window.createWorkspaceTransferAwards = function (ui) {
             );
         body.append(actions);
     }
-    async function editDetails(student, award, value, draft = null) {
-        const context = await panel(student, award, "Transfer academic details", "REVIEWED SENDING-INSTITUTION FACT");
+    async function editDetails(student, award, value, draft = null, observed = null) {
+        const context = await panel(student, award, "Transfer academic details", "REVIEWED SENDING-INSTITUTION FACT", { observed });
         if (!context) return;
         const { body } = context;
         value = context.value;
@@ -662,13 +716,14 @@ window.createWorkspaceTransferAwards = function (ui) {
         const submit = node("button", { type: "submit", class: "btn btn-primary" }, "Review details");
         form.append(submit);
         body.append(form);
+        const prepareReview = reviewForm(body, form);
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             task(async () => {
                 if (!active(body) || !form.reportValidity()) return;
                 const data = formData(form, fields);
                 const base = endpoint(student, award) + "source-period/";
-                const review = await guarded(body, () => request(base + "review/", "POST", {
+                const review = await prepareReview(() => request(base + "review/", "POST", {
                     term_id: data.term_id,
                     academic_on: data.academic_on || null,
                     completed_on: data.completed_on,
@@ -676,7 +731,7 @@ window.createWorkspaceTransferAwards = function (ui) {
                     reason: data.reason,
                     version: value.credit.version,
                 }));
-                if (!form.isConnected || !active(body)) return;
+                if (!review || !form.isConnected || !active(body)) return;
                 const context = await panel(student, award, "Confirm academic details", "PRESERVE EARLIER SOURCE EVIDENCE");
                 if (!context) return;
                 const confirm = context.body;
@@ -710,9 +765,9 @@ window.createWorkspaceTransferAwards = function (ui) {
                 );
                 confirmationControls(confirm, student, award, {
                     confirmLabel: 'Confirm details', reviseLabel: 'Revise details',
-                    revise: current => editDetails(student, award, current, data),
+                    revise: current => editDetails(student, award, current, data, current),
                     commit: () => request(base + 'commit/', 'POST', { review_token: review.review_token }),
-                    saved: () => record(student, award),
+                    saved: (receipt, current) => record(student, award, current),
                 });
             }, submit);
         });
@@ -787,8 +842,8 @@ window.createWorkspaceTransferAwards = function (ui) {
             );
         body.append(actions);
     }
-    async function edit(student, award, value, action, preset = null) {
-        const context = await panel(student, award, title(action), "REVIEW → CONFIRM → SAVED RECEIPT");
+    async function edit(student, award, value, action, preset = null, observed = null) {
+        const context = await panel(student, award, title(action), "REVIEW → CONFIRM → SAVED RECEIPT", { observed });
         if (!context) return;
         const { body } = context;
         value = context.value;
@@ -847,15 +902,14 @@ window.createWorkspaceTransferAwards = function (ui) {
                 button("Back to award", () => record(student, award)),
             ),
         );
-        let reviewSequence = 0;
+        const prepareReview = reviewForm(body, form);
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             task(async () => {
                 if (!active(body) || !form.reportValidity()) return;
                 const data = { ...formData(form, fields), action };
-                const sequence = ++reviewSequence;
-                const review = await guarded(body, () => request(endpoint(student, award) + "preview/", "POST", data));
-                if (form.isConnected && active(body) && sequence === reviewSequence) await confirm(student, award, review);
+                const review = await prepareReview(() => request(endpoint(student, award) + "preview/", "POST", data));
+                if (review && form.isConnected && active(body)) await confirm(student, award, review);
             }, submit);
         });
         body.append(form);
@@ -894,14 +948,14 @@ window.createWorkspaceTransferAwards = function (ui) {
             confirmLabel: 'Confirm academic correction', reviseLabel: 'Change correction',
             available: current => review.request.action === 'reinstate'
                 ? current.credit.status === 'V' : ['A', 'N'].includes(current.credit.status),
-            revise: current => edit(student, award, current, review.request.action, review.request),
+            revise: current => edit(student, award, current, review.request.action, review.request, current),
             commit: () => request(endpoint(student, award) + 'confirm/', 'POST', payload),
             check: () => request(endpoint(student, award) + `changes/${operation}/`),
-            saved: receipt => saved(student, award, receipt),
+            saved: (receipt, current) => saved(student, award, receipt, current),
         });
     }
-    async function saved(student, award, receipt) {
-        const context = await panel(student, award, "Transfer correction saved", "ACADEMIC RECEIPT");
+    async function saved(student, award, receipt, observed) {
+        const context = await panel(student, award, "Transfer correction saved", "ACADEMIC RECEIPT", { observed });
         if (!context) return;
         const { body } = context;
         if (receipt?.award_id !== award) invalidContext(body);

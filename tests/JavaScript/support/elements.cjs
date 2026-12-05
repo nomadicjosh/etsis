@@ -27,6 +27,7 @@ class Element {
     getAttribute(name) { return this.attributes[name] ?? null; }
     reportValidity() { return true; }
     setAttribute(name, value) { this.attributes[name] = value; }
+    removeAttribute(name) { delete this.attributes[name]; }
     addEventListener(name, callback) { this.events[name] = callback; }
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
     focus() { this.focused = true; }

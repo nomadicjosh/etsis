@@ -214,7 +214,11 @@ try {
         if (($_GET['transfer'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentTransferJourneySetup.php';
-            $academic = Tests\Support\StudentTransferJourneySetup::create($sis, $academic);
+            $academic = Tests\Support\StudentTransferJourneySetup::create(
+                $sis,
+                $academic,
+                ($_GET['transfer_lifecycle'] ?? '') === '1'
+            );
         }
         if (($_GET['payment_plan'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -312,7 +316,7 @@ try {
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
                 'required_course', 'planning_section', 'target_program', 'target_term', 'deferred_term',
                 'equivalency', 'institution', 'course_version', 'next_program', 'prior_credits', 'advisor_person',
-                'next_section', 'next_course_code',
+                'next_section', 'next_course_code', 'follow_sections',
             ])),
             JSON_THROW_ON_ERROR
         );
@@ -374,6 +378,18 @@ try {
     $httpSis->clock->time = new DateTimeImmutable($state['now']);
     $httpSis->term = new EntityId($state['term']);
     $httpSis->access->staff = $staffRequest;
+    if ($path === '/fixture/transfer-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:transfer:manage'], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     if ($path === '/fixture/ceu-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $permission = $httpSis->sql->rows('sis_access_permissions', [
             'name' => ($_GET['closed'] ?? '') === '1' ? 'sis:gradebook:closed' : 'sis:academic:ceus:amend',
