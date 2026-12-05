@@ -21896,3 +21896,27 @@ msgstr ""
 #: resources/views/shared/transcript-worklist-labels.php
 msgid "The save result is uncertain. Reload the current assignment before saving again; your selection is retained."
 msgstr ""
+
+#: resources/views/shared/owner-transcript-labels.php
+msgid "Request official transcript"
+msgstr ""
+
+#: resources/views/shared/owner-transcript-labels.php
+msgid "Refresh transcript requests"
+msgstr ""
+
+#: resources/views/shared/owner-transcript-labels.php
+msgid "Check cancellation status"
+msgstr ""
+
+#: resources/views/shared/owner-transcript-labels.php
+msgid "Checking and saving your transcript request…"
+msgstr ""
+
+#: resources/views/shared/owner-transcript-labels.php
+msgid "Transcript requests are unavailable. Your delivery choices are retained."
+msgstr ""
+
+#: resources/views/shared/owner-transcript-labels.php
+msgid "Refresh transcript requests before trying again. Your delivery choices are retained."
+msgstr ""

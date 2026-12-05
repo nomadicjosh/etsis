@@ -31,6 +31,16 @@ A cleared fee is consumed by one official request. The registrar still reviews t
 
 Unofficial record controls remain available while an official-request fee is outstanding. Academic and CEU transcript purposes remain separate. [Institutional transcript layouts](transcript-layouts.md) have their own reviewed design and publication workflow; fee clearance neither publishes a layout nor prepares a document. External signatures and automatic delivery integrations remain separate work.
 
+### Recover an owner request or cancellation
+
+An interrupted official request keeps its original student, delivery method, recipient and request reference. When a fee applies, that reference remains the same cleared assessment. Use **Retry original request** until the original submission and a current owner read can be verified. Recovery does not prepare another fee, create another request or restore an earlier request status over later preparation, delivery or cancellation. Delivery choices, other transcript actions and navigation remain locked while the outcome is uncertain; the retry remains keyboard accessible. The browser keeps this intent only in memory.
+
+A definite refusal requires **Refresh transcript requests** before another submission. Refresh keeps the selected student and delivery draft when that student remains available. Failed refresh leaves the draft visible and submission paused. Editing the student, delivery method or recipient discards an older fee panel, including a late clearance reply after changing a value and changing it back. Choose **Request official transcript** again to obtain the current assessment for those choices. An inner payment review stays in its fee checkout preview without submitting the parent transcript form.
+
+**Cancel request** is available only for pending requests. If cancellation has an uncertain outcome, use **Check cancellation status**. This reads the actual request first: an already cancelled request needs no further write, while a prepared, delivered or newer pending revision replaces the obsolete cancellation. Only an unchanged pending revision permits retrying the original cancellation. Failed status reads keep recovery locked. This uses the existing expected-version status contract; it does not manufacture an original-result cancellation receipt. Cancelling does not refund the fee or alter academic facts or retained documents.
+
+Current reads verify the signed-in person, student and exact request context before replacing the workspace. Denied, missing or mismatched context clears private fields; sign-in expiry follows the normal login flow. Replies received after leaving or replacing the view cannot restore the draft or start another current read. Recipient details, request intent and checkout credentials stay out of browser storage. See the [connected owner request qualification](student-browser-qualification.md#owner-transcript-requests-fee-clearance-and-cancellation-recovery-bundle).
+
 ## Staff receipts, waivers and completed refunds
 
 Open the **Person record → More → Application and transcript fees**. Staff need both `sis:fees:manage` and the existing `sis:person:manage` permission. Configuring fees does not grant access to individual financial records, and owning an account does not grant staff authority. No roles receive these new permissions automatically.

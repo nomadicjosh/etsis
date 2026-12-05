@@ -2,6 +2,8 @@
 
 Use **Transcript requests** in the staff workspace. The existing queue now supports current work assignment; it does not create a separate queue for each processing step.
 
+Students submit and recover their own official requests through [Transcripts and its fee gate](service-fees.md#recover-an-owner-request-or-cancellation). An uncertain owner cancellation reads current status before retrying, so independent office preparation or delivery survives recovery. Office assignment remains separate from that owner decision.
+
 ## Find the office work
 
 **Assigned work** offers **All**, **My work** and **Unassigned**. **Request status** starts with **Active requests** (pending or prepared); choose **Pending**, **Prepared**, **Finished requests** or **All** when needed. Finished includes delivered and cancelled requests. The ordinary search matches request references, delivery methods and status. Filters apply before the twenty-row page limit; **Load more** keeps the accepted filters.

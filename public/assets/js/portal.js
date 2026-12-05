@@ -2490,7 +2490,9 @@
 
     const transcriptCopies = window.createTranscriptCopies({ node: el, request, labels: config.transcript_design_labels });
 
-    function transcripts(container) {
+    function transcripts(container, retainedDraft = null) {
+        const labels = config.owner_transcript_labels;
+        let ownerActions;
         if (!me.students.length) {
             container.append(
                 empty(
@@ -2617,37 +2619,10 @@
             el(
                 'button',
                 { class: 'btn campus-button', type: 'submit' },
-                'Request official transcript',
+                labels.request,
             ),
         );
-        form.addEventListener('submit', (event) => {
-            event.preventDefault();
-            task(
-                async () => {
-                    if (!form.reportValidity()) return;
-                    const selectedStudent = student.value;
-                    const fee = await request('/portal/api/service-fees/prepare/', 'POST', { purpose: 'transcript', student_id: selectedStudent });
-                    if (student.value !== selectedStudent || !form.isConnected) return;
-                    const send = async currentFee => {
-                    if (student.value !== selectedStudent || !form.isConnected) return;
-                    await request('/portal/api/transcripts/', 'POST', {
-                        request_id: currentFee.required ? currentFee.fee_id : me.request_id,
-                        student_id: student.value,
-                        delivery: delivery.value,
-                        recipient: recipient.disabled ? '' : recipient.value,
-                    });
-                    notice(
-                        feedbackText('transcript_requested', 'Your request is with the registrar. Follow its progress below.'),
-                    );
-                    await renderService();
-                    };
-                    await serviceFees.ownerGate(feeHost, fee, send);
-                },
-                one('[type="submit"]', form),
-            );
-        });
         const feeHost = el('section', { class: 'mt-3', 'aria-live': 'polite' });
-        student.addEventListener('change', () => feeHost.replaceChildren());
         form.append(feeHost);
         container.append(surface('Request an official transcript', form));
         const feeHistory = el('section', { class: 'mt-4' }); container.append(feeHistory);
@@ -2665,24 +2640,32 @@
                                 : 'Electronic',
                             chip(item.status),
                             item.status === 'pending'
-                                ? button('Cancel request', async () => {
-                                      await request(
-                                          `/portal/api/transcripts/${item.id}/status/`,
-                                          'POST',
-                                          {
-                                              status: 'cancelled',
-                                              version: Number(item.version),
-                                          },
-                                      );
-                                      notice(feedbackText('transcript_cancelled', 'Transcript request cancelled.'));
-                                      await renderService();
-                                  })
+                                ? (() => {
+                                    const cancel = el('button', { type: 'button', class: 'btn campus-button-outline', 'data-transcript-cancel': '',
+                                        onclick: () => ownerActions.cancel(item, cancel) }, labels.cancel);
+                                    return cancel;
+                                })()
                                 : '—',
                         ]),
                         'Your transcript requests',
                     ),
                 ),
             );
+        if (retainedDraft && me.students.some(item => item.id === retainedDraft.student_id)) {
+            student.value = retainedDraft.student_id; delivery.value = retainedDraft.delivery;
+            recipient.value = retainedDraft.recipient; const electronic = delivery.value === 'electronic';
+            recipient.closest('.mb-4').hidden = !electronic; recipient.disabled = !electronic; recipient.required = electronic;
+        }
+        ownerActions = window.createOwnerTranscriptRequests({ node: el, root: container, form, student, delivery, recipient, feeHost,
+            submit: one('[type="submit"]', form), request, labels, person: me.person.id, requestId: me.request_id,
+            active: () => !pageLeaving, ownerGate: (host, fee, accept) => serviceFees.ownerGate(host, fee, accept),
+            render: (snapshot, draft = null) => renderService(snapshot, draft),
+            denied: () => { portalDialogGeneration++; },
+            saved: (kind, status) => {
+                if (kind === 'request' && status === 'pending') notice(feedbackText('transcript_requested', 'Your request is with the registrar. Follow its progress below.'));
+                if (kind === 'cancel' && status === 'cancelled') notice(feedbackText('transcript_cancelled', 'Transcript request cancelled.'));
+            },
+        });
     }
 
     function accounts(container) {
@@ -2945,7 +2928,7 @@
         await load(null);
     }
 
-    async function renderService() {
+    async function renderService(observed = null, transcriptDraft = null) {
         const container = one('#campus-service-content');
         if (!container || pageLeaving) return;
         if (!config.signedIn) {
@@ -2957,7 +2940,9 @@
             const context = await readApplicationContext();
             if (pageLeaving) return;
             me = { person: { id: context.person_id }, applications: context.items };
-        } else if (!['timetable', 'bookings', 'admissionsupdates'].includes(config.section)) await refreshMe();
+        } else if (!['timetable', 'bookings', 'admissionsupdates'].includes(config.section)) {
+            if (observed !== null) me = observed; else await refreshMe();
+        }
         const restoreFocus = container.contains(document.activeElement);
         const content = el('div');
         const actions = {
@@ -2968,7 +2953,7 @@
             progress,
             advising,
             registration,
-            transcripts,
+            transcripts: content => transcripts(content, transcriptDraft),
             accounts,
             updates,
             bookings: bookingUpdates,

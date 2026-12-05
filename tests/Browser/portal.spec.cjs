@@ -121,6 +121,7 @@ async function mockServices(page, options = {}) {
             result = data ? { status: 'saved' } : emergency;
         }
         else if (path === '/portal/api/contact/') { me.contact = { ...data, version: 1 }; result = { status: 'saved' }; }
+        else if (path === '/portal/api/service-fees/prepare/') result = { required: false, fee_id: null };
         else if (path === '/portal/api/transcripts/') { me.transcript_requests = [{ id: requestId, student_id: student, delivery: data.delivery, status: 'pending', requested_at: '2026-11-06T12:00:00Z', version: 0 }]; result = { id: requestId }; }
         else if (path.endsWith('/status/') && path.includes('/transcripts/')) { me.transcript_requests[0].status = data.status; result = { status: 'changed' }; }
         else if (path === '/portal/api/payments/status/') result = { enabled: false };
@@ -359,7 +360,7 @@ test('owners order and clear emergency contacts using the shared accessible edit
     await page.getByRole('button', { name: 'Move earlier: contact 2', exact: true }).press('Enter');
     await expect(page.locator('[data-emergency-list] fieldset').first().getByLabel('Name', { exact: true })).toHaveValue('Fictional Friend');
     await page.getByRole('button', { name: 'Save emergency contacts', exact: true }).click();
-    await expect(page.locator('#campus-error')).toContainText('This record changed');
+    await expect(page.locator('#campus-service-content').getByRole('alert')).toContainText('This record changed');
     await expect(page.locator('[data-emergency-list] fieldset').first().getByLabel('Phone number', { exact: true })).toHaveValue('005678');
     await page.getByRole('button', { name: 'Save emergency contacts', exact: true }).click();
     await expect.poll(() => mutations.filter(item => item.path === '/portal/api/emergency-contacts/').length).toBe(2);

@@ -2,7 +2,7 @@ const id = n => String(n).padStart(26, '0');
 const person = id(3), student = id(4), feeId = id(5);
 const program = '01K00000000000000000000001', term = '01K00000000000000000000002';
 async function fixture(page, purpose = 'application') {
-    const state = { calls: [], errors: [], cleared: false, waived: false, used: false, methods: ['card'], pending: null, denied: false, bankReturns: [], faults: {}, gates: {}, payments: [], refunds: [], receipts: new Set(), netMinor: null, version: 1, reviews: 0 };
+    const state = { calls: [], errors: [], cleared: false, waived: false, used: false, methods: ['card'], pending: null, denied: false, bankReturns: [], faults: {}, gates: {}, payments: [], refunds: [], receipts: new Set(), netMinor: null, version: 1, reviews: 0, transcriptRequests: [] };
     const policy = { revision: 1, minor: 2500, currency: 'USD', waivers: true };
     const fee = () => ({ required: true, fee_id: feeId, purpose, labels: { title: 'Fictional <b>program</b>', term: purpose === 'application' ? '26/FA' : '' },
         target: purpose === 'application' ? { program_id: program, term_id: term } : { student_id: student }, policy,
@@ -57,11 +57,11 @@ async function fixture(page, purpose = 'application') {
         }
         else if (path.endsWith(`/service-fees/${feeId}/checkout/`)) result = { url: 'https://checkout.stripe.com/c/pay/fictional', cleared: false };
         else if (path === '/portal/api/me/') result = { person: { id: person, given_name: 'Fictional', family_name: 'Applicant' }, students: purpose === 'transcript' ? [{ id: student, primary_program_id: program }] : [],
-            applications: [], accounts: [], contact: {}, news: [], transcript_requests: [], request_id: id(10) };
+            applications: [], accounts: [], contact: {}, news: [], transcript_requests: state.transcriptRequests, request_id: id(10) };
         else if (path === '/portal/api/applications/') result = { person_id: person, items: [] };
         else if (path.includes('/forms/programs/')) result = { id: id(8), submission_id: id(11), application_program_id: program, name: 'Fictional application', fields: [{ key: 'statement', label: 'Fictional plans', type: 'textarea', required: true }], layout: [] };
         else if (path === `/sis/forms/${id(8)}/submissions/`) { state.used = true; result = { status: 'submitted' }; }
-        else if (path === '/portal/api/transcripts/') { state.used = true; result = { status: 'submitted' }; }
+        else if (path === '/portal/api/transcripts/') { state.used = true; state.transcriptRequests = [{ id: data.request_id, student_id: data.student_id, delivery: data.delivery, status: 'pending', requested_at: '2026-08-10T17:00:00Z', version: 0 }]; result = { status: 'submitted' }; }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     return state;
