@@ -22,10 +22,10 @@ function page(assignments = null) {
 }
 
 function fixture(request) {
-    const window = {};
+    const window = { privateWorkflowActive: element => element.isConnected };
     vm.runInNewContext(fs.readFileSync('public/assets/js/transcript-copies.js', 'utf8'), { window });
-    const create = window.createTranscriptCopies({ node, request, labels: {
-        print: 'Print or download', loading: 'Loading', load_error: 'Unavailable', posted_calculation: 'Posted',
+    const create = window.createTranscriptCopies({ node: (...args) => Object.assign(node(...args), { closest: () => null }), request, labels: {
+        print: 'Print or download', loading: 'Loading', load_error: 'Unavailable', copy_retry: 'Reload choices', record_denied: 'Unavailable', posted_calculation: 'Posted',
         view_copy: 'Printable copy', download_pdf: 'PDF', choose_copy: 'Layout', copy_hint: 'Private copy',
         choose_calculation: 'Calculation', calculation_hint: 'Included work',
         pursuit: { all: 'All work', scope: 'Pursuit', help: 'Original ownership', current_choices: 'Current labels',
@@ -62,7 +62,7 @@ test('scope loading clears old links, resets calculations and ignores an older c
 });
 
 test('failed or mismatched scope replies leave no private links or pursuit details', async () => {
-    for (const reply of [() => Promise.reject(new Error('Denied')), () => Promise.resolve(page('next'))]) {
+    for (const [reply, denied] of [[() => Promise.reject(new Error('Unavailable')), false], [() => Promise.resolve(page('next')), true]]) {
         const f = fixture(path => path.includes('assignment_ids[]=prior') ? reply() : Promise.resolve(page()));
         await f.button.events.click();
         f.scope().value = 'prior';
@@ -71,7 +71,7 @@ test('failed or mismatched scope replies leave no private links or pursuit detai
         assert.equal(f.scope(), undefined);
         assert.doesNotMatch(f.host.textContent, /Fictional earlier program/);
         assert.match(f.host.textContent, /Unavailable/);
-        assert.equal(f.button.disabled, false);
+        assert.equal(walk(f.host).filter(item => item.tag === 'button').length, denied ? 0 : 1);
     }
 });
 

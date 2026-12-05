@@ -1,0 +1,158 @@
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const { fixture: owner, id, student } = require('./support/owner-transcript-fixture.cjs');
+const dialog = page => page.locator('#campus-dialog');
+const academic = page => page.getByRole('button', { name: /^View unofficial record ·/ });
+const ceu = page => page.getByRole('button', { name: 'View CEU record', exact: true });
+const gate = () => { let release; const promise = new Promise(resolve => { release = resolve; }); return { promise, release }; };
+async function setup(page) {
+    const ownerState = await owner(page), s = { calls: [], faults: {}, gates: {}, wrongScope: false };
+    await page.route('**/portal/api/students/*/transcript/**', async route => {
+        const url = new URL(route.request().url()), stage = url.pathname.endsWith('/layouts/') ? 'choices' : 'record';
+        const purpose = url.searchParams.get('purpose') || 'academic', selected = url.searchParams.getAll('assignment_ids[]');
+        s.calls.push({ stage, purpose, selected, path: url.pathname + url.search });
+        if (s.gates[stage]) await s.gates[stage];
+        if (s.faults[stage]) return route.fulfill({ status: s.faults[stage], json: { error: 'Fictional private diagnostic that must not appear.' } });
+        const result = stage === 'record' ? { items: [{ course_code: purpose === 'academic' ? 'FICT.A' : 'FICT.CEU',
+            course_title: purpose === 'academic' ? 'Fictional academic work' : 'Fictional independent CEU work',
+            completed_milli: 3000, grade_code: 'P', earned_ceus: { earned_milli: 1250, completed_on: '2026-08-09' } }] }
+            : { assignment_ids: s.wrongScope ? [id(99)] : selected, default: 'classic-letter',
+                items: [{ code: 'classic-letter', label: 'Classic · Letter' }, { code: 'modern-a4', label: 'Modern · A4' }],
+                calculation_profiles: purpose === 'academic' ? [{ id: id(80), code: 'FICT', label: 'Fictional comparison' }] : [],
+                pursuits: purpose === 'academic' ? [{ id: id(81), code: 'OLD', title: 'Fictional earlier pursuit', entry_term_code: '26/FA', status: 'closed' },
+                    { id: id(82), code: 'NEXT', title: 'Fictional later pursuit', entry_term_code: '27/FA', status: 'active' }] : [] };
+        await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
+    });
+    s.errors = ownerState.errors; return s;
+}
+async function open(page, purpose = 'academic') {
+    await (purpose === 'academic' ? academic(page) : ceu(page)).click();
+    await expect(dialog(page)).toBeVisible();
+}
+async function choices(page, purpose = 'academic') {
+    await open(page, purpose);
+    await dialog(page).getByRole('button', { name: purpose === 'academic' ? 'Print or download' : 'Print or download CEU record', exact: true }).click();
+    await expect(dialog(page).getByLabel('Choose an unofficial layout', { exact: true })).toBeVisible();
+}
+for (const purpose of ['academic', 'continuing_education']) {
+    test(`${purpose} record failure stays local and keyboard reload repeats the same private read`, async ({ page }) => {
+        const s = await setup(page); s.faults.record = 503; await open(page, purpose);
+        await expect(dialog(page).getByRole('alert')).toBeFocused(); await expect(dialog(page)).not.toContainText('Fictional private diagnostic');
+        await expect(page.locator('#campus-error')).toBeHidden(); s.faults = {};
+        await dialog(page).getByRole('button', { name: 'Reload unofficial record', exact: true }).press('Enter');
+        await expect(dialog(page)).toContainText(purpose === 'academic' ? 'FICT.A' : 'FICT.CEU');
+        expect(s.calls.map(c => c.path)).toEqual([s.calls[0].path, s.calls[0].path]); expect(s.errors).toEqual([]);
+    });
+    for (const code of [403, 404]) test(`${purpose} denied record ${code} clears private details without a stale retry`, async ({ page }) => {
+        const s = await setup(page); s.faults.record = code; await open(page, purpose);
+        await expect(dialog(page).getByRole('alert')).toContainText('Private transcript details have been cleared');
+        await expect(dialog(page).getByRole('alert')).toBeFocused(); await expect(dialog(page).getByRole('button', { name: 'Reload unofficial record', exact: true })).toHaveCount(0);
+        await expect(dialog(page)).not.toContainText('FICT.001'); await expect(dialog(page)).not.toContainText('Fictional private diagnostic'); expect(s.errors).toEqual([]);
+    });
+    test(`${purpose} expired record follows normal sign-in navigation`, async ({ page }) => {
+        const s = await setup(page); s.faults.record = 401; await open(page, purpose).catch(() => {});
+        await expect(page).toHaveURL(/\/login\/$/); expect(s.errors).toEqual([]);
+    });
+    for (const code of [null, 403]) test(`${purpose} late ${code || 'success'} after native close cannot restore a record`, async ({ page }) => {
+        const s = await setup(page), g = gate(); s.gates.record = g.promise;
+        await open(page, purpose); await expect.poll(() => s.calls.length).toBe(1); await page.keyboard.press('Escape'); await expect(dialog(page)).toBeHidden();
+        if (code) s.faults.record = code; const response = page.waitForResponse(r => r.url().includes(`/students/${student}/transcript/`)); g.release(); await response;
+        await page.waitForLoadState('networkidle'); await expect(page.locator('#campus-dialog-body')).toBeEmpty(); await expect(page.locator('#campus-error')).toBeHidden();
+        s.faults = {}; s.gates = {}; await open(page, purpose); await expect(dialog(page).getByRole('table')).toContainText(purpose === 'academic' ? 'FICT.A' : 'FICT.CEU'); expect(s.errors).toEqual([]);
+    });
+    test(`${purpose} pagehide suppresses pending records and preserves no private browser storage`, async ({ page }) => {
+        const s = await setup(page), g = gate(); s.gates.record = g.promise; await open(page, purpose);
+        await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide'))); g.release(); await page.waitForLoadState('networkidle');
+        await expect(page.locator('#campus-dialog-body')).toBeEmpty(); await expect(page.locator('#campus-service-content')).toContainText('Sign in');
+        expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0); expect(s.errors).toEqual([]);
+    });
+    test(`${purpose} closed chooser ignores its delayed layout reply`, async ({ page }) => {
+        const s = await setup(page); await open(page, purpose); const g = gate(); s.gates.choices = g.promise;
+        await dialog(page).getByRole('button', { name: purpose === 'academic' ? 'Print or download' : 'Print or download CEU record', exact: true }).click();
+        await expect.poll(() => s.calls.filter(c => c.stage === 'choices').length).toBe(1); await page.keyboard.press('Escape'); await expect(dialog(page)).toBeHidden();
+        g.release(); await page.waitForLoadState('networkidle'); await expect(page.locator('#campus-dialog-body')).toBeEmpty(); expect(s.errors).toEqual([]);
+    });
+}
+for (const code of [null, 403]) test(`a replaced academic record ignores earlier ${code || 'success'} without changing the CEU view`, async ({ page }) => {
+    const s = await setup(page), g = gate(); s.gates.record = g.promise; await open(page); await expect.poll(() => s.calls.length).toBe(1);
+    s.gates = {}; await ceu(page).dispatchEvent('click'); await expect(dialog(page)).toContainText('FICT.CEU');
+    if (code) s.faults.record = code; g.release(); await page.waitForLoadState('networkidle');
+    await expect(dialog(page)).toContainText('FICT.CEU'); await expect(dialog(page)).not.toContainText('FICT.A'); await expect(dialog(page).getByRole('alert')).toHaveCount(0); expect(s.errors).toEqual([]);
+});
+for (const code of [403, 404]) test(`denied copy choices ${code} clear the surrounding named record`, async ({ page }) => {
+    const s = await setup(page); await choices(page); s.faults.choices = code;
+    await dialog(page).getByLabel('Academic work to include', { exact: true }).selectOption(id(81));
+    await expect(dialog(page).getByRole('alert')).toContainText('Private transcript details have been cleared');
+    await expect(dialog(page)).not.toContainText('FICT.001'); await expect(dialog(page).getByRole('table')).toHaveCount(0);
+    await expect(dialog(page).getByRole('link')).toHaveCount(0); await expect(dialog(page).getByRole('alert')).toBeFocused(); expect(s.errors).toEqual([]);
+});
+test('copy-choice retry retains the exact pursuit set while old links and calculations stay cleared', async ({ page }) => {
+    const s = await setup(page); await choices(page); await dialog(page).getByLabel('Transcript calculation profile', { exact: true }).selectOption(id(80));
+    s.faults.choices = 503; await dialog(page).getByLabel('Academic work to include', { exact: true }).selectOption(id(81));
+    await expect(dialog(page).getByRole('link')).toHaveCount(0); await expect(dialog(page).getByRole('alert')).toBeFocused(); s.faults = {};
+    await dialog(page).getByRole('button', { name: 'Reload copy choices', exact: true }).press('Enter');
+    await expect(dialog(page).getByLabel('Academic work to include', { exact: true })).toHaveValue(id(81));
+    await expect(dialog(page).getByLabel('Transcript calculation profile', { exact: true })).toHaveValue('');
+    expect(s.calls.filter(c => c.stage === 'choices').slice(-2).map(c => c.selected)).toEqual([[id(81)], [id(81)]]);
+    await expect(dialog(page).getByRole('link', { name: 'View printable copy', exact: true })).toHaveAttribute('href', new RegExp(`assignment_ids\\[\\]=${id(81)}$`)); expect(s.errors).toEqual([]);
+});
+test('mismatched copy scope clears both the chooser and the surrounding record', async ({ page }) => {
+    const s = await setup(page); await choices(page); s.wrongScope = true;
+    await dialog(page).getByLabel('Academic work to include', { exact: true }).selectOption(id(81));
+    await expect(dialog(page).getByRole('alert')).toContainText('Private transcript details have been cleared');
+    await expect(dialog(page).getByRole('table')).toHaveCount(0); await expect(dialog(page).getByRole('link')).toHaveCount(0); expect(s.errors).toEqual([]);
+});
+test('unofficial record and copy recovery reflow at 320 pixels with twice the text size and return keyboard focus', async ({ page }) => {
+    const s = await setup(page); s.faults.record = 503; await open(page);
+    const retry = dialog(page).getByRole('button', { name: 'Reload unofficial record', exact: true }); await expect(retry).toBeVisible();
+    const size = await retry.evaluate(e => parseFloat(getComputedStyle(e).fontSize));
+    await page.setViewportSize({ width: 320, height: 1000 }); await page.locator('html').evaluate(e => e.style.setProperty('font-size', '200%', 'important'));
+    expect(await retry.evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(size * 2);
+    expect((await new AxeBuilder({ page }).include('#campus-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await dialog(page).evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    await page.screenshot({ path: '/tmp/etsis-unofficial-record-recovery.png' }); s.faults = {}; await retry.press('Enter');
+    await expect(dialog(page).getByRole('table')).toContainText('FICT.A'); await page.keyboard.press('Escape'); await expect(academic(page)).toBeFocused(); expect(s.errors).toEqual([]);
+});
+
+async function staffSetup(page) {
+    const state = { faults: {}, gates: {}, calls: [] };
+    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    await page.route('**/sis/**', async route => {
+        const path = new URL(route.request().url()).pathname;
+        const stage = path.endsWith('/transcript/layouts/') ? 'choices' : path.endsWith('/transcript/') ? 'record' : null;
+        if (stage) {
+            state.calls.push(stage); if (state.gates[stage]) await state.gates[stage];
+            if (state.faults[stage]) return route.fulfill({ status: state.faults[stage], json: { error: 'Fictional private source diagnostic.' } });
+        }
+        let json = { items: [], next_after: null };
+        if (path === '/sis/ui/metrics/') json = { cards: [], intake: [], pipeline: [], queue: [] };
+        else if (path === '/sis/ui/data/students/') json.items = [{ id: student, person_id: id(1), given_name: 'Fictional', family_name: 'Record', institutional_id: 'FICT.001', active: true }];
+        else if (path.endsWith('/record/')) json = { id: student, person_id: id(1), given_name: 'Fictional', family_name: 'Record', institutional_id: 'FICT.001', active: true,
+            primary_program: { code: 'FICT', title: 'Fictional program' }, entry_term: { code: '26/FA' } };
+        else if (path.endsWith('/directory-privacy/')) json = { student_id: student, name: 'Fictional Record', institutional_id: 'FICT.001',
+            status: 'restricted', directory_sharing_restricted: true, as_of: '2026-08-10', timezone: 'UTC' };
+        else if (path.endsWith('/transcript/')) json = { credits: [{ course_code: 'FICT.A', course_title: 'Fictional academic work', term_code: '26/FA', grade_code: 'P' }] };
+        await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
+    });
+    await page.goto('/admin/workspace/students/'); await page.getByLabel('Search this workspace', { exact: true }).fill('Fictional');
+    await page.getByLabel('Search this workspace', { exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Fictional Record', exact: true }).click();
+    state.errors = errors; return state;
+}
+for (const stage of ['record', 'choices']) for (const code of [403, 404]) test(`staff ${stage} denial ${code} clears the transcript and its named privacy notice`, async ({ page }) => {
+    const s = await staffSetup(page); s.faults[stage] = code;
+    await page.getByRole('button', { name: 'View transcript', exact: true }).click();
+    if (stage === 'choices') {
+        await expect(page.locator('#drawer-body')).toContainText('FICT.A'); await page.getByRole('button', { name: 'Print or download', exact: true }).click();
+    }
+    await expect(page.locator('#drawer-body').getByRole('alert')).toContainText('Private transcript details have been cleared');
+    await expect(page.locator('#drawer-body').getByRole('alert')).toBeFocused(); await expect(page.locator('#drawer-body')).not.toContainText('FICT.001');
+    await expect(page.locator('#drawer-body')).not.toContainText('FICT.A'); await expect(page.locator('#drawer-body')).not.toContainText('Fictional private source'); expect(s.errors).toEqual([]);
+});
+for (const code of [null, 403]) test(`staff closed transcript ignores its late ${code || 'success'} without reopening the drawer`, async ({ page }) => {
+    const s = await staffSetup(page), g = gate(); s.gates.record = g.promise;
+    await page.getByRole('button', { name: 'View transcript', exact: true }).click(); await expect.poll(() => s.calls.length).toBe(1);
+    await page.keyboard.press('Escape'); await expect(page.locator('#record-drawer')).toBeHidden(); if (code) s.faults.record = code;
+    g.release(); await page.waitForLoadState('networkidle'); await expect(page.locator('#record-drawer')).toBeHidden();
+    await expect(page.locator('#drawer-body')).toBeEmpty(); expect(s.errors).toEqual([]);
+});

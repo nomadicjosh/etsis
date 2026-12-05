@@ -21920,3 +21920,59 @@ msgstr ""
 #: resources/views/shared/owner-transcript-labels.php
 msgid "Refresh transcript requests before trying again. Your delivery choices are retained."
 msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "Your academic record"
+msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "View an unofficial record here, or request an official transcript for registrar review."
+msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "View unofficial record"
+msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "Unofficial academic record"
+msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "Credits earned"
+msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "Not yet graded"
+msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "Unofficial transcript"
+msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "For personal reference. Official transcripts are issued by the registrar."
+msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "Loading unofficial record…"
+msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "Reload unofficial record"
+msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "This unofficial record is unavailable. Reload it to try again."
+msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "Private transcript details have been cleared. Reopen the record after access is restored."
+msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "Reload copy choices"
+msgstr ""
+
+#: resources/views/backend/workspace/transcript-design-labels.php
+msgid "Transcript calculation profile"
+msgstr ""

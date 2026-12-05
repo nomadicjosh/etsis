@@ -100,7 +100,7 @@ test('owner chooses a default unofficial design and private HTML or PDF links ke
             students: [{ id: student, primary_program_id: program, entry_term_id: id(84), enrollments: [] }],
             contact: { preferred_name: 'Alex', phone: '', address: '', version: 0 }, news: [], applications: [], restrictions: [], accounts: [], transcript_requests: [], request_id: id(85) };
         else if (path === '/portal/api/programs/') json = { items: [{ id: program, code: 'ARTS-UG', title: 'Arts' }] };
-        else if (path.endsWith('/transcript/layouts/')) json = { default: 'institution-arts', items: [{ code: 'classic-letter', label: 'Classic · Letter' }, { code: 'institution-arts', label: 'Arts transcript' }] };
+        else if (path.endsWith('/transcript/layouts/')) json = { assignment_ids: [], default: 'institution-arts', items: [{ code: 'classic-letter', label: 'Classic · Letter' }, { code: 'institution-arts', label: 'Arts transcript' }] };
         await route.fulfill({ json });
     });
     await page.goto('/portal/student/transcripts/');

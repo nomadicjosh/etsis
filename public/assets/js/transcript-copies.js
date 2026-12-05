@@ -1,27 +1,86 @@
 /* Private, explicit unofficial output; no browser persistence or official release authority. */
+window.createPrivateTranscriptRecord = function (ui) {
+    'use strict';
+    const { node, request, labels: l, active } = ui;
+    return function ({ path, rows, render }) {
+        const root = node('section', { tabindex: '-1' }), status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
+        const retry = node('button', { type: 'button', class: 'btn btn-outline-primary' }, l.record_retry);
+        let busy = false, closed = false, blocked = false, surface = null;
+        const live = () => !closed && active() && window.privateWorkflowActive(root);
+        const focus = () => { if (live() && status.isConnected) status.focus(); };
+        const deny = () => {
+            if (!live()) return;
+            blocked = true;
+            status.textContent = l.record_denied; status.setAttribute('role', 'alert'); root.replaceChildren(status); focus();
+            surface?.addEventListener('shown.bs.modal', focus, { once: true });
+            surface?.addEventListener('shown.bs.offcanvas', focus, { once: true }); ui.denied?.();
+        };
+        const close = () => {
+            closed = true; root.replaceChildren(); surface?.removeEventListener('hide.bs.modal', close);
+            surface?.removeEventListener('hide.bs.offcanvas', close);
+        };
+        async function load() {
+            if (busy || blocked || closed || !active() || !root.isConnected) return;
+            surface ??= root.closest('.modal, #record-drawer');
+            surface?.addEventListener('hide.bs.modal', close, { once: true });
+            surface?.addEventListener('hide.bs.offcanvas', close, { once: true });
+            if (surface && !surface.classList.contains('show')) {
+                surface.addEventListener('shown.bs.modal', load, { once: true });
+                surface.addEventListener('shown.bs.offcanvas', load, { once: true }); return;
+            }
+            if (!live()) return;
+            busy = true; status.setAttribute('role', 'status'); status.textContent = l.record_loading; root.replaceChildren(status);
+            focus();
+            try {
+                const response = await request(path); if (!live()) return;
+                const items = rows(response); if (!Array.isArray(items)) throw new Error();
+                root.replaceChildren(); render(items, root, deny); root.focus();
+            } catch (error) {
+                if (!live()) return;
+                if ([401, 403, 404].includes(error.status)) { deny(); return; }
+                status.textContent = l.record_error; status.setAttribute('role', 'alert'); root.replaceChildren(status, retry); focus();
+                surface?.addEventListener('shown.bs.modal', focus, { once: true });
+                surface?.addEventListener('shown.bs.offcanvas', focus, { once: true });
+            } finally { busy = false; }
+        }
+        status.textContent = l.record_loading; root.append(status);
+        retry.addEventListener('click', load); return { root, load };
+    };
+};
+
 window.createTranscriptCopies = function (ui) {
     'use strict';
     const { node, request, labels: l } = ui;
-    return function (student, ceu = false, prefix = '/portal/api') {
+    return function (student, ceu = false, prefix = '/portal/api', onDenied = null) {
         const host = node('section', { class: 'record-section bg-white border rounded-3 p-3 my-3' });
         const button = node('button', { type: 'button', class: 'btn btn-outline-primary' },
             node('i', { class: 'bi bi-printer me-2', 'aria-hidden': 'true' }), ceu ? l.print_ceu : l.print);
-        const status = node('p', { class: 'form-text', role: 'status' });
-        let generation = 0;
+        const status = node('p', { class: 'form-text', role: 'status', tabindex: '-1', 'aria-live': 'polite' });
+        let generation = 0, closed = false, surface = null, selectedScope = [];
+        const live = () => !closed && window.privateWorkflowActive(host);
+        const close = () => {
+            closed = true; generation++; host.replaceChildren();
+            surface?.removeEventListener('hide.bs.modal', close); surface?.removeEventListener('hide.bs.offcanvas', close);
+        };
         async function open(assignments = []) {
-            if (!host.isConnected) return;
+            if (!live()) return;
+            surface ??= host.closest('.modal, #record-drawer');
+            surface?.addEventListener('hide.bs.modal', close, { once: true });
+            surface?.addEventListener('hide.bs.offcanvas', close, { once: true });
             assignments = [...assignments].sort();
+            selectedScope = assignments;
             const current = ++generation;
-            button.disabled = true; status.textContent = l.loading;
-            host.replaceChildren(status);
+            button.disabled = true; status.setAttribute('role', 'status'); status.textContent = l.loading;
+            host.replaceChildren(status); status.focus();
             try {
                 const purpose = ceu ? 'continuing_education' : 'academic';
                 const base = `${prefix}/students/${encodeURIComponent(student)}/transcript/`;
                 const selected = assignments.map(id => `&assignment_ids[]=${encodeURIComponent(id)}`).join('');
                 const page = await request(`${base}layouts/?purpose=${purpose}${selected}`);
-                if (!host.isConnected || current !== generation) return;
-                if (JSON.stringify(page.assignment_ids || []) !== JSON.stringify(assignments))
-                    throw new Error('Changed transcript scope.');
+                if (!live() || current !== generation) return;
+                if (!Array.isArray(page.assignment_ids) || JSON.stringify(page.assignment_ids) !== JSON.stringify(assignments)
+                    || assignments.some(id => !page.pursuits?.some(item => item.id === id)))
+                    throw Object.assign(new Error(), { status: 403 });
                 const select = node('select', { id: `unofficial-layout-${student}-${purpose}`, class: 'form-select my-2' });
                 page.items.forEach(item => select.append(node('option', { value: item.code }, item.label)));
                 if (page.items.some(item => item.code === page.default)) select.value = page.default;
@@ -81,13 +140,22 @@ window.createTranscriptCopies = function (ui) {
                     node('p', { class: 'form-text' }, l.copy_hint),
                     ...page.calculation_profiles?.length ? [node('label', { for: profile.id, class: 'form-label' },
                         l.choose_calculation), profile, node('p', { class: 'form-text' }, l.calculation_hint)] : [], links);
-            } catch {
-                if (!host.isConnected || current !== generation) return;
-                status.textContent = l.load_error; button.disabled = false;
-                host.replaceChildren(button, status);
+                (scope.querySelector('select') || select).focus();
+            } catch (error) {
+                if (!live() || current !== generation) return;
+                status.setAttribute('role', 'alert');
+                if ([401, 403, 404].includes(error.status)) {
+                    closed = true; status.textContent = l.record_denied; host.replaceChildren(status);
+                    onDenied?.();
+                } else {
+                    status.textContent = l.load_error; button.disabled = false;
+                    button.replaceChildren(node('i', { class: 'bi bi-printer me-2', 'aria-hidden': 'true' }), l.copy_retry);
+                    host.replaceChildren(button, status);
+                }
+                status.focus();
             }
         }
-        button.addEventListener('click', () => open());
+        button.addEventListener('click', () => open(selectedScope));
         host.append(button, status); return host;
     };
 };

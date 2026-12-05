@@ -804,126 +804,133 @@ window.createWorkspaceStudents = function (ui) {
         if (can("sis:student:read"))
             actions.append(
                 button("View transcript", async () => {
-                    const response = await request(
-                        `/sis/students/${id}/transcript/`,
-                    );
                     const transcript = openDrawer(
                         "Academic transcript",
                         "STUDENT RECORD",
                     );
-                    transcript.append(
-                        button("Back to student", back),
-                        transcriptCopies(id, false, "/sis"),
-                        transcriptCopies(id, true, "/sis"),
-                        grid(
-                            ["Course", "Title", "Academic term", "Grade", "Action"],
-                            (response.rows || response.credits || []).map(
-                                (item) => [
-                                    item.course_code,
-                                    item.course_title,
-                                    item.term_code || "Unknown",
-                                    item.grade_code || "—",
-                                    item.credit_type === "transfer" &&
-                                    item.source_id &&
-                                    can("sis:transfer:manage") &&
-                                    can("sis:student:read")
-                                        ? button("Review transfer award", () =>
-                                              ui
-                                                  .transferAwards()
-                                                  .record(id, item.source_id),
-                                          )
-                                        : item.credit_type ===
-                                                "institutional" &&
-                                            item.section_id
-                                          ? node(
-                                                "div",
-                                                { class: "inline-actions" },
-                                                can("sis:gradebook:amend") &&
-                                                    can("sis:student:read") &&
-                                                    (["A", "N"].includes(item.status) ||
-                                                        (item.status === "W" &&
-                                                            item.grade_id &&
-                                                            Number(item.completed_milli) === 0 &&
-                                                            can("sis:gradebook:closed")))
-                                                    ? button("Course publication", () =>
-                                                          ui.teaching().reviewCoursePublication(
-                                                              {
-                                                                  id: item.section_id,
-                                                                  code: item.section_code,
-                                                                  course_code: item.course_code,
-                                                              },
-                                                              {
-                                                                  student_id: id,
-                                                                  given_name: record.given_name,
-                                                                  family_name: record.family_name,
-                                                                  institutional_id: record.institutional_id,
-                                                              },
-                                                              back,
-                                                          ),
-                                                      )
-                                                    : null,
-                                                button("Grade history", () =>
-                                                    ui
-                                                        .teaching()
-                                                        .gradeHistory(
-                                                            {
-                                                                id: item.section_id,
-                                                            },
-                                                            { student_id: id },
-                                                            back,
-                                                        ),
-                                                ),
-                                                can("sis:gradebook:amend") &&
-                                                    can("sis:student:read") &&
-                                                    (item.grade_code || item.status === "W" ||
-                                                        can(
-                                                            "sis:gradebook:manage",
-                                                        )) &&
-                                                    (["A", "N"].includes(
-                                                        item.status,
-                                                    ) ||
-                                                        (item.status === "W" &&
-                                                            can("sis:gradebook:closed")))
-                                                    ? button(
-                                                          item.status === "W"
-                                                              ? item.grade_id
-                                                                  ? "Correct withdrawn grade"
-                                                                  : "Resolve withdrawn grade"
-                                                              : "Review final grade",
-                                                          () =>
-                                                              ui
-                                                                  .teaching()
-                                                                  .recordFinalGrade(
+                    const viewer = window.createPrivateTranscriptRecord({ node, request, labels: ui.transcriptDesignLabels,
+                        active: () => ui.active(transcript), denied: () => ui.invalidate(transcript) });
+                    const transcriptRecord = viewer({
+                        path: `/sis/students/${id}/transcript/`,
+                        rows: response => response.credits,
+                        render: (items, content, denied) => {
+                            content.append(
+                                button("Back to student", back),
+                                transcriptCopies(id, false, "/sis", denied),
+                                transcriptCopies(id, true, "/sis", denied),
+                                grid(
+                                    ["Course", "Title", "Academic term", "Grade", "Action"],
+                                    items.map(
+                                        (item) => [
+                                            item.course_code,
+                                            item.course_title,
+                                            item.term_code || "Unknown",
+                                            item.grade_code || "—",
+                                            item.credit_type === "transfer" &&
+                                            item.source_id &&
+                                            can("sis:transfer:manage") &&
+                                            can("sis:student:read")
+                                                ? button("Review transfer award", () =>
+                                                      ui
+                                                          .transferAwards()
+                                                          .record(id, item.source_id),
+                                                  )
+                                                : item.credit_type ===
+                                                        "institutional" &&
+                                                    item.section_id
+                                                  ? node(
+                                                        "div",
+                                                        { class: "inline-actions" },
+                                                        can("sis:gradebook:amend") &&
+                                                            can("sis:student:read") &&
+                                                            (["A", "N"].includes(item.status) ||
+                                                                (item.status === "W" &&
+                                                                    item.grade_id &&
+                                                                    Number(item.completed_milli) === 0 &&
+                                                                    can("sis:gradebook:closed")))
+                                                            ? button("Course publication", () =>
+                                                                  ui.teaching().reviewCoursePublication(
                                                                       {
                                                                           id: item.section_id,
-                                                                          code:
-                                                                              item.section_code,
-                                                                          course_code:
-                                                                              item.course_code,
+                                                                          code: item.section_code,
+                                                                          course_code: item.course_code,
                                                                       },
                                                                       {
-                                                                          student_id:
-                                                                              id,
-                                                                          given_name:
-                                                                              record.given_name,
-                                                                          family_name:
-                                                                              record.family_name,
-                                                                          institutional_id:
-                                                                              record.institutional_id,
-                                                                          grade_code:
-                                                                              item.grade_code,
+                                                                          student_id: id,
+                                                                          given_name: record.given_name,
+                                                                          family_name: record.family_name,
+                                                                          institutional_id: record.institutional_id,
                                                                       },
                                                                       back,
                                                                   ),
-                                                      )
-                                                    : null,
-                                            )
-                                          : "—",
-                                ],
-                            ),
-                            "Academic transcript",
-                        ),
-                    );
+                                                              )
+                                                            : null,
+                                                        button("Grade history", () =>
+                                                            ui
+                                                                .teaching()
+                                                                .gradeHistory(
+                                                                    {
+                                                                        id: item.section_id,
+                                                                    },
+                                                                    { student_id: id },
+                                                                    back,
+                                                                ),
+                                                        ),
+                                                        can("sis:gradebook:amend") &&
+                                                            can("sis:student:read") &&
+                                                            (item.grade_code || item.status === "W" ||
+                                                                can(
+                                                                    "sis:gradebook:manage",
+                                                                )) &&
+                                                            (["A", "N"].includes(
+                                                                item.status,
+                                                            ) ||
+                                                                (item.status === "W" &&
+                                                                    can("sis:gradebook:closed")))
+                                                            ? button(
+                                                                  item.status === "W"
+                                                                      ? item.grade_id
+                                                                          ? "Correct withdrawn grade"
+                                                                          : "Resolve withdrawn grade"
+                                                                      : "Review final grade",
+                                                                  () =>
+                                                                      ui
+                                                                          .teaching()
+                                                                          .recordFinalGrade(
+                                                                              {
+                                                                                  id: item.section_id,
+                                                                                  code:
+                                                                                      item.section_code,
+                                                                                  course_code:
+                                                                                      item.course_code,
+                                                                              },
+                                                                              {
+                                                                                  student_id:
+                                                                                      id,
+                                                                                  given_name:
+                                                                                      record.given_name,
+                                                                                  family_name:
+                                                                                      record.family_name,
+                                                                                  institutional_id:
+                                                                                      record.institutional_id,
+                                                                                  grade_code:
+                                                                                      item.grade_code,
+                                                                              },
+                                                                              back,
+                                                                          ),
+                                                              )
+                                                            : null,
+                                                    )
+                                                  : "—",
+                                        ],
+                                    ),
+                                    "Academic transcript",
+                                ),
+                            );
+                        },
+                    });
+                    transcript.append(transcriptRecord.root);
+                    await transcriptRecord.load();
                 }),
             );
         if (can("sis:registration:manage"))

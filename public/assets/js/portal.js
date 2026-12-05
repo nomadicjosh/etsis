@@ -2502,68 +2502,40 @@
             );
             return;
         }
-        container.append(
-            surface(
-                'Your academic record',
-                el(
-                    'p',
-                    { class: 'campus-muted' },
-                    'View an unofficial record here, or request an official transcript for registrar review.',
-                ),
-                me.students.map(student => button(ceuLabels.ceu_record || 'View CEU record', async () => {
-                    const result = await request(`/portal/api/students/${student.id}/transcript/?purpose=continuing_education`);
-                    dialog(ceuLabels.ceu_unofficial || 'Unofficial continuing education record',
-                        table([ceuLabels.record_course || 'Course', ceuLabels.record_title || 'Title', ceuLabels.earned_completion || 'Verified actual completion',
-                            ceuLabels.earned_title || 'Earned CEUs'], result.items.map(item => [item.course_code,
-                            item.course_title, item.earned_ceus.completed_on, earnedCeuText(item.earned_ceus)]),
-                        ceuLabels.ceu_transcript || 'Continuing education transcript'),
-                        ...(result.items.length ? [] : [el('p', { role: 'status' }, ceuLabels.ceu_empty
-                            || 'No earned CEU awards are recorded for this transcript.')]),
-                        transcriptCopies(student.id, true),
-                        el('p', { class: 'campus-muted mt-3' }, ceuLabels.ceu_record_help
-                            || 'For personal reference. Request an official CEU transcript from the records office.'));
-                })),
-                me.students.map((student) =>
-                    button(
-                        `View unofficial record · ${programName(student.primary_program_id)}`,
-                        async () => {
-                            const result = await request(
-                                `/portal/api/students/${student.id}/transcript/`,
-                            );
-                            dialog(
-                                'Unofficial academic record',
-                                el(
-                                    'p',
-                                    {},
-                                    `${me.person.given_name} ${me.person.family_name} · ${me.person.institutional_id}`,
-                                ),
-                                table(
-                                    [
-                                        'Course',
-                                        'Title',
-                                        'Credits earned',
-                                        'Grade',
-                                    ],
-                                    result.items.map((item) => [
-                                        item.course_code,
-                                        item.course_title,
-                                        Number(item.completed_milli) / 1000,
-                                        item.grade_code || 'Not yet graded',
-                                    ]),
-                                    'Unofficial transcript',
-                                ),
-                                el(
-                                    'p',
-                                    { class: 'campus-muted mt-3' },
-                                    'For personal reference. Official transcripts are issued by the registrar.',
-                                ),
-                                transcriptCopies(student.id),
-                            );
-                        },
-                    ),
-                ),
-            ),
-        );
+        const copyLabels = config.transcript_design_labels;
+        const openRecord = (student, ceu = false) => {
+            const identity = `${me.person.given_name} ${me.person.family_name} · ${me.person.institutional_id}`;
+            let turn;
+            const viewer = window.createPrivateTranscriptRecord({ node: el, request, labels: copyLabels,
+                active: () => !pageLeaving && container.isConnected && turn === portalDialogGeneration });
+            const record = viewer({ path: `/portal/api/students/${encodeURIComponent(student.id)}/transcript/`
+                + (ceu ? '?purpose=continuing_education' : ''),
+                rows: response => response.items,
+                render: (items, root, denied) => {
+                    if (ceu) root.append(
+                        table([ceuLabels.record_course, ceuLabels.record_title, ceuLabels.earned_completion, ceuLabels.earned_title],
+                            items.map(item => [item.course_code, item.course_title, item.earned_ceus.completed_on,
+                                earnedCeuText(item.earned_ceus)]), ceuLabels.ceu_transcript),
+                        ...(items.length ? [] : [el('p', { role: 'status' }, ceuLabels.ceu_empty)]),
+                        transcriptCopies(student.id, true, '/portal/api', denied),
+                        el('p', { class: 'campus-muted mt-3' }, ceuLabels.ceu_record_help));
+                    else root.append(el('p', {}, identity),
+                        table([copyLabels.record_course, copyLabels.record_title, copyLabels.record_credits, copyLabels.record_grade],
+                            items.map(item => [item.course_code, item.course_title, Number(item.completed_milli) / 1000,
+                                item.grade_code || copyLabels.record_ungraded]), copyLabels.record_table),
+                        el('p', { class: 'campus-muted mt-3' }, copyLabels.record_reference),
+                        transcriptCopies(student.id, false, '/portal/api', denied));
+                },
+            });
+            dialog(ceu ? ceuLabels.ceu_unofficial : copyLabels.record_academic, record.root);
+            turn = portalDialogGeneration;
+            return record.load();
+        };
+        container.append(surface(copyLabels.record_heading,
+            el('p', { class: 'campus-muted' }, copyLabels.record_intro),
+            me.students.map(student => button(ceuLabels.ceu_record, () => openRecord(student, true))),
+            me.students.map(student => button(`${copyLabels.record_open} · ${programName(student.primary_program_id)}`,
+                () => openRecord(student)))));
         const form = el('form');
         const student = control(
             form,
