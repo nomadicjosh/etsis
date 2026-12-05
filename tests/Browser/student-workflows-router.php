@@ -77,6 +77,10 @@ try {
         $cipherConfig->setConfigKey('app', ['crypto_key' => $appKey]);
         $sis = new SisFixture($connection, cipher: new DefuseMessageCipher($cipherConfig));
         $academic = [];
+        if (($_GET['withdrawal_finance'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentWithdrawalFinanceJourneySetup.php';
+            $academic = Tests\Support\StudentWithdrawalFinanceJourneySetup::references($sis);
+        }
         if (($_GET['ceus'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentCeuJourneySetup.php';
             $academic = Tests\Support\StudentCeuJourneySetup::references($sis);
@@ -132,6 +136,9 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentAuthenticationJourneySetup.php';
             $person = Tests\Support\StudentAuthenticationJourneySetup::create($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['withdrawal_finance'] ?? '') === '1') {
+            $person = Tests\Support\StudentWithdrawalFinanceJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['group_graduation'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentGroupGraduationJourneySetup.php';
@@ -258,6 +265,10 @@ try {
         if (($_GET['admission_evidence'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentAdmissionEvidenceJourneySetup::create($sis) + $academic;
+        }
+        if (($_GET['withdrawal_finance'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentWithdrawalFinanceJourneySetup::create($sis) + $academic;
         }
         if (($_GET['group_graduation'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -418,6 +429,20 @@ try {
     $httpSis->clock->time = new DateTimeImmutable($state['now']);
     $httpSis->term = new EntityId($state['term']);
     $httpSis->access->staff = $staffRequest;
+    if ($path === '/fixture/account-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows('sis_access_permissions', [
+            'name' => ($_GET['read'] ?? '') === '1' ? 'sis:finance:read' : 'sis:finance:post',
+        ], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     if ($path === '/fixture/graduation-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $permission = $httpSis->sql->rows('sis_access_permissions', [
             'name' => ($_GET['review'] ?? '') === '1' ? 'sis:graduation:review' : 'sis:graduation:confer',

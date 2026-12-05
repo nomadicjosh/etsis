@@ -324,14 +324,22 @@ window.createWorkspaceOperations = function (ui) {
     async function roster(body, row, sectionName) {
         return ui.teaching().section(body, row, sectionName);
     }
-    async function openAccount(id, back, backLabel = "Back to finance task") {
+    const accountViews = new WeakMap();
+    function accountControls(root) {
+        if (!accountViews.has(root)) accountViews.set(root, window.createPrivateDecisionControls({ node, task, root,
+            status: node("p", { role: "status", tabindex: "-1", "aria-live": "polite" }),
+            onDenied: () => { root.removeAttribute('data-private-confirmation-pending'); ui.invalidate?.(root); },
+        }));
+        return accountViews.get(root);
+    }
+    async function openAccount(id, back, backLabel = "Back to finance task", observed = null) {
         const body = openDrawer("Student account", "FINANCE OFFICE");
         body.append(button(backLabel, back, "btn-link"));
-        await account(body, { id }, () => openAccount(id, back, backLabel));
+        await account(body, { id }, current => openAccount(id, back, backLabel, current), observed);
     }
-    async function account(body, row, reopen = null) {
-        const data = await request(`/sis/accounts/${row.id}/`);
-        if (!body.isConnected) return;
+    async function account(body, row, reopen = null, observed = null) {
+        const data = observed ?? await accountControls(body).guard(() => request(`/sis/accounts/${row.id}/`));
+        if (!window.privateWorkflowActive(body)) return;
         const back = reopen || (() => openRecord("accounts", row));
         body.append(
             section(
@@ -456,6 +464,8 @@ window.createWorkspaceOperations = function (ui) {
                     "Correct the refund amount or its payment allocations together. The original decision remains in history. This does not send money.";
             }
             const entryBody = openDrawer(copy.title, "STUDENT ACCOUNT");
+            const recovery = accountControls(entryBody);
+            const returnButton = button("Back to account statement", () => { if (!recovery.pending) return back(); }, "btn-link");
             const descriptors = [
                 ...(!correcting ? [["type", "Transaction type", "choice", ["charge", "payment", "refund"]]] : []),
                 ...(!receiptOnly && !reversing
@@ -488,11 +498,11 @@ window.createWorkspaceOperations = function (ui) {
                 ["reason", copy.reason, "textarea"],
             ];
             const loading = node("p", { role: "status" }, "Opening transaction…");
-            entryBody.append(button("Back to account statement", back, "btn-link"), loading);
+            entryBody.append(returnButton, loading);
             const receipt = receiptOnly
-                ? await request(`/sis/accounts/${row.id}/entries/${item.operation_id}/receipt/`, "POST", {})
+                ? await recovery.guard(() => request(`/sis/accounts/${row.id}/entries/${item.operation_id}/receipt/`, "POST", {}))
                 : null;
-            if (!loading.isConnected) return;
+            if (!window.privateWorkflowActive(entryBody) || !loading.isConnected) return;
             // Opening another drawer while a private read is pending must never render these details there.
             if (receipt && receipt.position !== data.position) {
                 entryBody.append(
@@ -514,7 +524,7 @@ window.createWorkspaceOperations = function (ui) {
                       }
                     : {},
             );
-            if (!loading.isConnected) return;
+            if (!window.privateWorkflowActive(entryBody) || !loading.isConnected) return;
             loading.remove();
             const method = form.elements.namedItem("payment_method");
             if (method) method.options[0].textContent = "Not recorded";
@@ -770,8 +780,26 @@ window.createWorkspaceOperations = function (ui) {
             });
             let reviewed = null,
                 confirming = false,
+                refreshing = false,
+                confirmationButton = null,
                 revision = 0;
+            let frozen = null;
+            function lock(locked) {
+                if (locked && !frozen) frozen = [...form.querySelectorAll("input, textarea, select, button")].map(control => [control, control.disabled]);
+                if (locked) frozen.forEach(([control]) => { control.disabled = true; });
+                else if (frozen) {
+                    frozen.forEach(([control, disabled]) => { control.disabled = disabled; }); frozen = null;
+                    toggleReceipt(); renderAllocation();
+                }
+            }
+            async function currentAccount() {
+                const current = await request(`/sis/accounts/${row.id}/`);
+                if (current.id !== row.id || current.currency !== data.currency)
+                    throw Object.assign(new Error(recovery.labels.denied), { status: 403 });
+                return current;
+            }
             const clear = () => {
+                if (confirming) return;
                 revision++;
                 reviewed = null;
                 preview.hidden = true;
@@ -784,17 +812,17 @@ window.createWorkspaceOperations = function (ui) {
             form.addEventListener("submit", (event) => {
                 event.preventDefault();
                 task(async () => {
-                    if (confirming || !form.reportValidity()) return;
+                    if (!window.privateWorkflowActive(entryBody) || confirming || refreshing || !form.reportValidity()) return;
                     clear();
                     const entered = values(),
                         signature = JSON.stringify(entered),
                         epoch = revision;
-                    const result = await request(`${base}review/`, "POST", {
+                    const result = await recovery.guard(() => request(`${base}review/`, "POST", {
                         ...entered,
                         currency: data.currency,
                         position: data.position,
-                    });
-                    if (!form.isConnected || epoch !== revision || signature !== JSON.stringify(values())) return;
+                    }));
+                    if (!window.privateWorkflowActive(entryBody) || !form.isConnected || epoch !== revision || signature !== JSON.stringify(values())) return;
                     reviewed = result;
                     preview.hidden = false;
                     preview.replaceChildren(
@@ -896,52 +924,45 @@ window.createWorkspaceOperations = function (ui) {
                                 : node("p", { class: "text-break" }, receiptText(result.payment_details)),
                             node("p", { class: "text-break", style: "white-space: pre-wrap" }, result.reason),
                             node("p", { class: "form-text" }, copy.explanation),
-                            button(
-                                copy.confirm,
-                                async () => {
-                                    if (confirming || !reviewed) return;
-                                    const accepted = reviewed;
-                                    confirming = true;
-                                    form.querySelectorAll("input, textarea, select, button").forEach(
-                                        (control) => (control.disabled = true),
-                                    );
-                                    try {
-                                        await request(`${base}commit/`, "POST", {
-                                            review_token: accepted.review_token,
-                                        });
-                                        if (!entryBody.isConnected || !form.isConnected) return;
-                                        await back();
-                                    } finally {
-                                        confirming = false;
-                                        if (form.isConnected) {
-                                            form.querySelectorAll("input, textarea, select, button").forEach(
-                                                (control) => (control.disabled = false),
-                                            );
-                                            toggleReceipt();
-                                            renderAllocation();
-                                        }
-                                    }
-                                },
-                                "btn-primary",
-                            ),
                         ].filter(Boolean),
                     );
+                    recovery.protect();
+                    const accepted = reviewed;
+                    confirmationButton = recovery.mount(preview, {
+                        label: copy.confirm, revise: [returnButton, refresh],
+                        beforeConfirm: () => !refreshing,
+                        commit: () => recovery.guard(async () => {
+                            confirming = true; lock(true);
+                            entryBody.setAttribute('data-private-confirmation-pending', '');
+                            try {
+                                await request(`${base}commit/`, "POST", { review_token: accepted.review_token });
+                                if (!window.privateWorkflowActive(entryBody)) return null;
+                                try { return await currentAccount(); }
+                                catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
+                            } catch (error) {
+                                if ([400, 401, 403, 404, 409, 410, 422].includes(error.status)) {
+                                    confirming = false; entryBody.removeAttribute('data-private-confirmation-pending');
+                                    if (window.privateWorkflowActive(entryBody) && form.isConnected) lock(false);
+                                }
+                                throw error;
+                            }
+                        }),
+                        saved: async current => {
+                            confirming = false; entryBody.removeAttribute('data-private-confirmation-pending');
+                            if (window.privateWorkflowActive(entryBody) && form.isConnected) await back(current);
+                        },
+                    });
                 }, submit);
             });
-            entryBody.append(
-                node(
-                    "p",
-                    {},
-                    correcting
-                        ? `${data.institutional_id} · ${item.type.replaceAll("_", " ")} · ${money(item.minor, item.currency)} · ${item.operation_id.slice(-8)}`
-                        : `${data.institutional_id} · ${data.currency}`,
-                ),
-                node("p", { class: "form-text" }, copy.introduction),
-                button("Refresh account balance", async () => {
-                    if (confirming) return;
+            const refresh = button("Refresh account balance", async () => {
+                if (confirming || refreshing) return;
+                refreshing = true; revision++;
+                const paused = [submit, confirmationButton].filter(Boolean).map(control => [control, control.disabled]);
+                paused.forEach(([control]) => { control.disabled = true; });
+                try {
+                    const latest = await recovery.guard(currentAccount);
+                    if (!window.privateWorkflowActive(entryBody) || !form.isConnected) return;
                     clear();
-                    const latest = await request(`/sis/accounts/${row.id}/`);
-                    if (!form.isConnected) return;
                     data.position = latest.position;
                     data.balance_minor = latest.balance_minor;
                     data.entries = latest.entries;
@@ -954,7 +975,21 @@ window.createWorkspaceOperations = function (ui) {
                             `Current balance: ${money(latest.balance_minor, latest.currency)}. Review ${correcting ? "the correction" : "the transaction"} again.`,
                         ),
                     );
-                }),
+                } finally {
+                    refreshing = false;
+                    if (window.privateWorkflowActive(entryBody)) paused.forEach(([control, disabled]) => { control.disabled = disabled; });
+                }
+            });
+            entryBody.append(
+                node(
+                    "p",
+                    {},
+                    correcting
+                        ? `${data.institutional_id} · ${item.type.replaceAll("_", " ")} · ${money(item.minor, item.currency)} · ${item.operation_id.slice(-8)}`
+                        : `${data.institutional_id} · ${data.currency}`,
+                ),
+                node("p", { class: "form-text" }, copy.introduction),
+                refresh,
                 form,
                 preview,
             );
@@ -969,11 +1004,11 @@ window.createWorkspaceOperations = function (ui) {
                 button("Refresh entry history", () => entryHistory(operation)),
                 panel,
             );
-            const result = await request(`/sis/accounts/${row.id}/entries/${operation}/history/`, "POST", {
+            const result = await accountControls(historyBody).guard(() => request(`/sis/accounts/${row.id}/entries/${operation}/history/`, "POST", {
                 after,
                 ...(through === null ? {} : { through_position: through }),
-            });
-            if (!panel.isConnected) return;
+            }));
+            if (!window.privateWorkflowActive(historyBody) || !panel.isConnected) return;
             const current = result.entry;
             panel.replaceChildren(
                 ...[
