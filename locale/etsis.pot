@@ -21888,3 +21888,7 @@ msgstr ""
 #: resources/views/shared/payment-sharing-labels.php
 msgid "Refresh payment link details"
 msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php
+msgid "Refresh receipt details"
+msgstr ""

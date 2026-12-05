@@ -12,7 +12,7 @@ On **My campus → Student accounts**, **Credit balance** means the credit remai
 - **Portal:** open **Student accounts → Payment activity**. Only the signed-in account's own student accounts are available, including when that person also has staff duties.
 - **Application and transcript fees:** use **Payment activity** beside the outstanding fee or inside its detail drawer. Staff use the existing person and service-fee management duties; owners can see only their own assessments.
 
-The activity drawer has a return control, twenty-item pages, **Refresh payment activity**, and **Request verification** for unresolved attempts. Requesting verification queues work on the server. It does not contact the provider in the browser or authorize another capture amount.
+The activity drawer has a return control, twenty-item pages, **Refresh payment activity**, and **Request verification** for unresolved attempts. Requesting verification queues work on the server. It does not contact the provider in the browser or authorize another capture amount. Denied activity or verification clears earlier private details. Closed/replaced views ignore delayed reads and queue replies; closing removes their displayed details. An unavailable initial read provides a fresh read of the selected page. Receipt delivery uses the separate [reviewed resend recovery](third-party-payments.md#recover-a-receipt-resend).
 
 | Status | Meaning and next step |
 | --- | --- |

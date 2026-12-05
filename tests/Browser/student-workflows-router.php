@@ -77,6 +77,10 @@ try {
         $cipherConfig->setConfigKey('app', ['crypto_key' => $appKey]);
         $sis = new SisFixture($connection, cipher: new DefuseMessageCipher($cipherConfig));
         $academic = [];
+        if (($_GET['payment_receipts'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentPaymentReceiptJourneySetup.php';
+            $academic = Tests\Support\StudentPaymentReceiptJourneySetup::references($sis);
+        }
         if (($_GET['payer_links'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentPayerJourneySetup.php';
             $academic = Tests\Support\StudentPayerJourneySetup::references($sis);
@@ -158,6 +162,7 @@ try {
             || ($_GET['invoice_journey'] ?? '') === '1'
             || ($_GET['institutional_grants'] ?? '') === '1'
             || ($_GET['payer_links'] ?? '') === '1'
+            || ($_GET['payment_receipts'] ?? '') === '1'
         ) {
             $person = Tests\Support\StudentWithdrawalFinanceJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
@@ -287,7 +292,10 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentAdmissionEvidenceJourneySetup::create($sis) + $academic;
         }
-        if (($_GET['withdrawal_finance'] ?? '') === '1' || ($_GET['payer_links'] ?? '') === '1') {
+        if (
+            ($_GET['withdrawal_finance'] ?? '') === '1' || ($_GET['payer_links'] ?? '') === '1'
+            || ($_GET['payment_receipts'] ?? '') === '1'
+        ) {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentWithdrawalFinanceJourneySetup::create($sis) + $academic;
         }
@@ -773,6 +781,20 @@ try {
         $payerPolicy->active = false;
         $app->delegate(Domain\Payments\Service\GatewayPolicy::class, static fn() => $payerPolicy);
     }
+    if ($state['payment_receipts'] ?? false) {
+        require_once $root . '/tests/Support/FictionalGatewayClient.php';
+        require_once $root . '/tests/Support/FictionalGatewayPolicy.php';
+        require_once $root . '/tests/Support/FictionalReceiptMail.php';
+        $receiptClient = new Tests\Support\FictionalGatewayClient();
+        $receiptPolicy = new Tests\Support\FictionalGatewayPolicy();
+        $receiptMail = new Tests\Support\FictionalReceiptMail(
+            $directory . '/fictional-mail-hashes.json',
+            ($_GET['mail'] ?? '') !== 'accepted',
+        );
+        $app->delegate(Domain\Payments\Service\GatewayClient::class, static fn() => $receiptClient);
+        $app->delegate(Domain\Payments\Service\GatewayPolicy::class, static fn() => $receiptPolicy);
+        $app->delegate(Domain\Communications\Service\MailTransport::class, static fn() => $receiptMail);
+    }
     $app->configContainer->setConfigKey('transcript', [
         'issuer_name' => 'Fictional University', 'issuer_address' => 'Fictional campus',
     ]);
@@ -792,6 +814,24 @@ try {
             });
     }
     require $root . '/tests/Support/SisHttpFixture.php';
+    if ($path === '/fixture/payment-workers/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (($state['payment_receipts'] ?? false) !== true) {
+            throw new LogicException('The fictional payment workers are unavailable.');
+        }
+        header('Cache-Control: private, no-store');
+        header('Content-Type: application/json');
+        $result = ($_GET['kind'] ?? '') === 'mail'
+        ? $app->make(Domain\Payments\Service\PaymentReceiptWorker::class)->run()
+        : $app->make(Domain\Payments\Service\CaptureWorker::class)->run();
+        $result['mail_hashes'] = is_file($directory . '/fictional-mail-hashes.json')
+        ? json_decode(
+            file_get_contents($directory . '/fictional-mail-hashes.json'),
+            true,
+            flags: JSON_THROW_ON_ERROR
+        ) : [];
+        echo json_encode($result, JSON_THROW_ON_ERROR);
+        return;
+    }
     if ($path === '/fixture/admission-evidence-worker/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         if (($state['admission_evidence'] ?? false) !== true) {
             throw new LogicException('The fictional document worker is unavailable.');

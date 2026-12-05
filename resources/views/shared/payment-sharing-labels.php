@@ -29,6 +29,7 @@ return [
     "resume" => trans("Resume original checkout"),
     "resume_help" => trans("Continue the original payment with its retained amount and receipt choices."),
     "share" => trans("Share a payment link"),
+    "refresh_receipt" => trans("Refresh receipt details"),
     "refresh_link" => trans("Refresh payment link details"),
     "link_title" => trans("Payer link for this term account"),
     "scope" => trans(

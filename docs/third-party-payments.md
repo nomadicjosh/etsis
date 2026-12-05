@@ -55,6 +55,16 @@ There is no automatic resend after an uncertain result. An expired worker lease 
 
 Reading staff activity requires `sis:finance:read`; receipt resending additionally requires both `sis:student:read` and `sis:finance:post`. Confirmation and retries recheck current authority. Review proofs are bound to the operator and expire after twenty minutes. Recipient addresses and email bodies are withheld from activity responses and ordinary audit metadata.
 
+## Recover a receipt resend
+
+If **Confirm receipt resend** or its required current-activity read is interrupted, use **Retry original request**. Keep the original proof: the private reason, new review and refresh stay locked until acceptance and the current read finish. Close, task return, record replacement, navigation and page departure are protected while the result is uncertain. Confirmation queues an explicit delivery attempt; it does not send email in the browser or post another payment.
+
+A definitely refused or stale confirmation requires **Refresh receipt details** before another review. Failed refresh retains the reason and rejected comparison. A successful read keeps the reason for a fresh eligible review, or returns to current activity if that receipt is already queued or is no longer on the selected page. Refresh and confirmation preserve that page's cursor; the screen does not scan an unbounded history to find a receipt. Editing the reason invalidates an earlier comparison. Pending refresh prevents another review/confirmation.
+
+An accepted retry for the same delivery attempt can return its current status after worker processing or review expiry, without scheduling another send. A later separately reviewed resend replaces that operational attempt; an older proof is then stale and cannot replace it. This is separate from financial operation receipts and protected original checkout choices. Resending after a later account charge still uses the original recipient, recorded time and received amount. A requested resend can duplicate an earlier email, including one whose delivery acknowledgment was lost.
+
+Denied reads/reviews/confirmations and mismatched receipt/payment/recipient-role sources clear private controls and the reason. Closed or replaced activity/editors ignore late replies. Owner activity remains read-only for receipt delivery; only staff with the existing independent duties can review a resend. An unavailable initial activity read offers **Refresh payment activity** for that selected page without exposing server diagnostics.
+
 ## Server setup and operation
 
 Apply migration `20261128000005_CreateSisPaymentSharing.php`. It adds three ULID support tables and two nullable checkout references. Existing paid checkouts and their original sealed configuration remain intact; earlier payments do not gain invented payer grants or retrospective receipt choices.

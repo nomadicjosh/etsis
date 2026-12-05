@@ -1,0 +1,106 @@
+const { test, expect } = require('@playwright/test');
+const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const { recordAction } = require('./support/workspace-actions.cjs');
+const staff = { 'X-Fictional-Staff': '1' }, reason = 'Fictional reviewed private receipt evidence.';
+const body = page => page.locator('#drawer-body');
+const button = (page, name) => body(page).getByRole('button', { name, exact: true });
+const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
+const identity = f => ({ persons: f.persons, students: f.students, enrollment: f.enrollment_id, credit: f.credit_id, credits: f.credits });
+async function json(page, path, data, headers = {}, status = 200) {
+    const response = data === undefined ? await page.request.get(path, { headers: { Accept: 'application/json', ...headers } }) : await post(page, path, data, headers);
+    expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
+}
+async function worker(page, kind = 'capture', accepted = false) {
+    const response = await page.request.post(`/fixture/payment-workers/?kind=${kind}${accepted ? '&mail=accepted' : ''}`);
+    expect(response.status()).toBe(200); return response.json();
+}
+async function setup(page) {
+    await start(page, '?payment_receipts=1'); await register(page); const before = await facts(page);
+    expect(before).toMatchObject({ persons: 2, students: 1, credits: 1, balance_minor: 10001 });
+    await page.goto('/portal/student/accounts/'); await page.getByRole('button', { name: 'Pay bill', exact: true }).click();
+    await page.getByLabel('Payment amount', { exact: true }).fill('30'); await page.getByLabel('Email a receipt to the student', { exact: true }).check();
+    await page.getByRole('button', { name: 'Review payment', exact: true }).click();
+    await page.route('https://checkout.stripe.com/**', route => route.fulfill({ contentType: 'text/html', body: '<h1>Fictional hosted provider</h1>' }));
+    await page.getByRole('button', { name: 'Continue to secure checkout', exact: true }).click(); await expect(page).toHaveURL('https://checkout.stripe.com/c/pay/fictional');
+    await page.goto('/portal/student/accounts/'); await page.getByRole('button', { name: 'Payment activity', exact: true }).click();
+    await expect(page.locator('#campus-dialog-body')).toContainText('Checkout open');
+    await page.getByRole('button', { name: 'Request verification', exact: true }).click(); await expect(page.locator('#campus-dialog-body')).toContainText('Verification is queued');
+    expect((await worker(page)).done).toBe(1); const paid = await facts(page); expect(paid.balance_minor).toBe(7001); expect(identity(paid)).toEqual(identity(before));
+    const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff);
+    const s = { before, paid, office, path: `/sis/payment-activity/account/${paid.account_id}/`, ownerPath: `/portal/api/payment-activity/account/${paid.account_id}/` };
+    const initial = await json(office, s.path, undefined, staff); expect(initial.items).toHaveLength(1); expect(initial.items[0].state).toBe('paid');
+    expect(initial.items[0].receipts).toHaveLength(1); expect(initial.items[0].receipts[0]).toMatchObject({ role: 'student', status: 'queued' });
+    s.receipt = initial.items[0].receipts[0]; s.payment = initial.items[0].id;
+    const uncertain = await worker(page, 'mail'); expect(uncertain.review).toBe(1); expect(uncertain.mail_hashes).toHaveLength(1); s.hash = uncertain.mail_hashes[0];
+    expect((await worker(page, 'mail')).examined).toBe(0); await activity(s); return s;
+}
+async function activity(s) {
+    const p = s.office; await p.goto('/admin/workspace/accounts/'); await p.locator('.record-link').first().click(); await recordAction(p, 'Payment activity');
+    await expect(button(p, 'Refresh payment activity')).toBeVisible();
+}
+async function review(s) {
+    await activity(s); await button(s.office, 'Review receipt resend').click();
+    await body(s.office).getByLabel('Reason for resending this receipt', { exact: true }).fill(reason);
+    await button(s.office, 'Review receipt resend').click(); await expect(button(s.office, 'Confirm receipt resend')).toBeVisible();
+}
+async function recover(s, failedRead = false) {
+    const p = s.office; let command, attempts = 0, interrupt = false;
+    if (failedRead) await p.route('**' + s.path, route => { if (interrupt) { interrupt = false; return route.abort('failed'); } return route.continue(); });
+    await p.route('**/sis/payment-receipts/confirm/', async route => {
+        const data = payload(route.request());
+        if (++attempts === 1) {
+            command = data; const response = await route.fetch(); expect(response.status()).toBe(200);
+            if (!failedRead) return route.abort('failed'); interrupt = true; return route.fulfill({ response });
+        }
+        expect(data).toEqual(command); await route.continue();
+    });
+    await button(p, 'Confirm receipt resend').click(); const retry = button(p, 'Retry original request'); await expect(retry).toBeEnabled();
+    await expect(body(p).getByLabel('Reason for resending this receipt', { exact: true })).toBeDisabled(); await expect(button(p, 'Refresh receipt details')).toBeDisabled();
+    await pageEscape(p); await retry.focus(); await p.keyboard.press('Enter'); await expect(retry).toHaveCount(0); expect(attempts).toBe(2);
+    await p.unroute('**/sis/payment-receipts/confirm/'); if (failedRead) await p.unroute('**' + s.path); return command;
+}
+async function pageEscape(p) { await p.keyboard.press('Escape'); await expect(p.locator('#record-drawer')).toBeVisible(); }
+async function privateOwner(s, page, status) {
+    await page.goto('/portal/student/accounts/'); await page.getByRole('button', { name: 'Payment activity', exact: true }).click();
+    await expect(page.locator('#campus-dialog-body')).toContainText(status);
+    await expect(page.getByRole('button', { name: 'Review receipt resend', exact: true })).toHaveCount(0);
+    const r = await json(page, s.ownerPath); expect(JSON.stringify(r)).not.toMatch(/sk_test_|whsec_|cs_test_|pi_test_|withdrawal\.|example.invalid|reason/);
+    expect((await post(page, '/sis/payment-receipts/confirm/', { review_token: 'fictional-owner-denied' })).status()).toBe(403);
+    expect((await page.request.get(s.ownerPath, { headers: { 'X-Fictional-Outsider': '1' } })).status()).toBe(404);
+    expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+}
+test('genuine owner checkout and recorded payment retain one original receipt through uncertain mail, reviewed resends, later account activity and exact retries', async ({ page }) => {
+    test.setTimeout(180000); const s = await setup(page); await privateOwner(s, page, 'Delivery outcome needs review');
+    await review(s); const first = await recover(s); await expect(body(s.office)).toContainText('Queued for email');
+    expect(await facts(page)).toEqual(s.paid); const sent = await worker(page, 'mail', true); expect(sent.sent).toBe(1); expect(sent.mail_hashes).toEqual([s.hash, s.hash]);
+    expect(await json(s.office, '/sis/payment-receipts/confirm/', first, staff)).toEqual({ status: 'sent' });
+    await privateOwner(s, page, 'Accepted by mail transport');
+    const account = `/sis/accounts/${s.paid.account_id}/`, current = await json(s.office, account, undefined, staff);
+    const r = await json(s.office, account + 'entries/review/', { position: current.position, currency: 'USD', type: 'charge', amount_minor: 500, reason: 'Fictional later legitimate charge.' }, staff);
+    await json(s.office, account + 'entries/commit/', { review_token: r.review_token }, staff); const later = await facts(page); expect(later.balance_minor).toBe(7501); expect(identity(later)).toEqual(identity(s.before));
+    await review(s); const second = await recover(s, true); const delivered = await worker(page, 'mail', true); expect(delivered.mail_hashes).toEqual([s.hash, s.hash, s.hash]);
+    await json(s.office, '/sis/payment-receipts/confirm/', first, staff, 409); expect(await facts(page)).toEqual(later);
+    await page.request.post('/fixture/advance/'); expect(await json(s.office, '/sis/payment-receipts/confirm/', second, staff)).toEqual({ status: 'sent' });
+    expect(await facts(page)).toEqual(later); expect((await worker(page, 'mail', true)).examined).toBe(0);
+    expect((await post(s.office, '/sis/payment-receipts/confirm/', second, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+});
+test('a competing resend and independently revoked finance duties refuse unfinished work while explicit refresh preserves the private reason', async ({ page }) => {
+    test.setTimeout(180000); const s = await setup(page), p = s.office; await review(s);
+    const row = (await json(p, s.path, undefined, staff)).items[0].receipts[0];
+    const competing = await json(p, `/sis/payment-receipts/${row.id}/review/`, { version: row.version, reason: 'Fictional independent resend.' }, staff);
+    await json(p, '/sis/payment-receipts/confirm/', { review_token: competing.review_token }, staff);
+    await button(p, 'Confirm receipt resend').click(); await expect(button(p, 'Confirm receipt resend')).toBeDisabled();
+    let interrupt = true; await p.route('**' + s.path, route => { if (interrupt) { interrupt = false; return route.abort('failed'); } return route.continue(); });
+    await button(p, 'Refresh receipt details').click(); await expect(button(p, 'Refresh receipt details')).toBeEnabled();
+    await expect(body(p).getByLabel('Reason for resending this receipt', { exact: true })).toHaveValue(reason); await expect(button(p, 'Confirm receipt resend')).toBeDisabled();
+    await p.unroute('**' + s.path); await button(p, 'Refresh receipt details').click(); await expect(body(p)).toContainText('Queued for email'); await expect(button(p, 'Confirm receipt resend')).toHaveCount(0);
+    expect((await worker(page, 'mail')).review).toBe(1);
+    for (const query of ['', '?read=1']) {
+        await review(s); await page.request.post('/fixture/account-authority/' + query); await button(p, 'Confirm receipt resend').click();
+        await expect(body(p)).toContainText('Private workflow details have been cleared'); await expect(body(p).getByRole('textbox')).toHaveCount(0); expect(await facts(page)).toEqual(s.paid);
+        await page.request.post('/fixture/account-authority/' + (query ? '?read=1&restore=1' : '?restore=1'));
+    }
+    await review(s); const recovered = await recover(s, true); const sent = await worker(page, 'mail', true); expect(sent.sent).toBe(1); expect(sent.mail_hashes).toEqual([s.hash, s.hash, s.hash]);
+    expect(await json(p, '/sis/payment-receipts/confirm/', recovered, staff)).toEqual({ status: 'sent' }); await privateOwner(s, page, 'Accepted by mail transport'); expect(await facts(page)).toEqual(s.paid);
+});
