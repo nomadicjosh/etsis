@@ -48,7 +48,7 @@ test('registrar graduation survives a lost response and owners retain original e
         await route.abort('failed');
     });
     await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Retry original graduation decision', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Revise review', exact: true })).toBeDisabled();
     const conferred = await facts(page);
     expect(conferred.events).toBeGreaterThan(before.events);
@@ -59,7 +59,7 @@ test('registrar graduation survives a lost response and owners retain original e
     expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await page.unroute(`**${base}confirm/`);
     const retry = page.waitForRequest(r => new URL(r.url()).pathname === `${base}confirm/`);
-    await page.getByRole('button', { name: 'Retry original graduation decision', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
     expect(JSON.parse(new URLSearchParams((await retry).postData()).get('_workspace_json'))).toEqual(reviewed);
     await expect(page.getByRole('button', { name: 'Correct title or honors', exact: true })).toBeVisible();
     expect(await facts(page)).toEqual(conferred);

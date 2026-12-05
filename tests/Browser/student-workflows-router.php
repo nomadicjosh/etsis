@@ -98,6 +98,7 @@ try {
             || ($_GET['degree_exceptions'] ?? '') === '1'
             || ($_GET['fees'] ?? '') === '1'
             || ($_GET['academic_sources'] ?? '') === '1'
+            || ($_GET['group_graduation'] ?? '') === '1'
         ) {
             require_once $root . '/tests/Support/ReusableGroupFixture.php';
             require_once $root . '/tests/Support/ProgramPublicationFixture.php';
@@ -131,6 +132,10 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentAuthenticationJourneySetup.php';
             $person = Tests\Support\StudentAuthenticationJourneySetup::create($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['group_graduation'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentGroupGraduationJourneySetup.php';
+            $person = Tests\Support\StudentGroupGraduationJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['academic_sources'] ?? '') === '1') {
             $person = Tests\Support\StudentAcademicSourceJourneySetup::owner($sis);
@@ -254,6 +259,10 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentAdmissionEvidenceJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['group_graduation'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentGroupGraduationJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['academic_sources'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentAcademicSourceJourneySetup::create($sis) + $academic;
@@ -343,6 +352,7 @@ try {
                 'next_section', 'next_course_code', 'follow_sections', 'substitute_section',
                 'substitute_course', 'substitute_version', 'substitute_code',
                 'replacement_course', 'replacement_version', 'replacement_code', 'posting_term',
+                'second_graduate_student',
             ])),
             JSON_THROW_ON_ERROR
         );
@@ -383,6 +393,10 @@ try {
     EventStoreFixture::shareConfig($connection->queryBuilder(), $config);
     $staffRequest = ($_SERVER['HTTP_X_FICTIONAL_STAFF'] ?? '') === '1';
     $actor = $staffRequest ? $state['staff'] : $state['owner'];
+    if (($_SERVER['HTTP_X_FICTIONAL_SECOND_GRADUATE'] ?? '') === '1' && isset($state['second_graduate_owner'])) {
+        $actor = $state['second_graduate_owner'];
+        $staffRequest = false;
+    }
     if (($_SERVER['HTTP_X_FICTIONAL_GRADE_APPROVER'] ?? '') === '1' && isset($state['grade_approver'])) {
         $actor = $state['grade_approver'];
         $staffRequest = true;
@@ -404,6 +418,20 @@ try {
     $httpSis->clock->time = new DateTimeImmutable($state['now']);
     $httpSis->term = new EntityId($state['term']);
     $httpSis->access->staff = $staffRequest;
+    if ($path === '/fixture/graduation-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows('sis_access_permissions', [
+            'name' => ($_GET['review'] ?? '') === '1' ? 'sis:graduation:review' : 'sis:graduation:confer',
+        ], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     if ($path === '/fixture/academic-source-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $name = match ($_GET['kind'] ?? 'course') {
             'placement' => 'sis:academic:placement:amend',

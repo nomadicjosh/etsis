@@ -8,7 +8,7 @@ module.exports = defineConfig({
     testDir: './tests/Browser',
     testIgnore: ['student-workflows.spec.cjs', 'student-registration-journeys.spec.cjs',
         'student-privacy-grade-journey.spec.cjs', 'student-authentication-journeys.spec.cjs',
-        'student-transcript-calculation-journey.spec.cjs', 'student-graduation-journey.spec.cjs',
+        'student-transcript-calculation-journey.spec.cjs', 'student-graduation-journey.spec.cjs', 'student-group-graduation-journey.spec.cjs',
         'student-transfer-journey.spec.cjs', 'student-transfer-lifecycle-journey.spec.cjs', 'student-payment-plan-journey.spec.cjs',
         'student-program-transition-journey.spec.cjs', 'student-advising-journey.spec.cjs',
         'student-hiatus-journey.spec.cjs', 'student-application-correction-journey.spec.cjs',

@@ -1,0 +1,171 @@
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const { recordAction } = require('./support/workspace-actions.cjs');
+const staff = { 'X-Fictional-Staff': '1' }, peer = { 'X-Fictional-Second-Graduate': '1' };
+const body = page => page.locator('#drawer-body');
+const button = (page, name) => body(page).getByRole('button', { name, exact: true });
+const reason = 'Fictional confidential verified ceremony and clearance evidence.';
+const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
+const preserved = f => ({ persons: f.persons, students: f.students, enrollment: f.enrollment_id,
+    credit: f.credit_id, credits: f.credits, balance: f.balance_minor, financial: f.financial_digest });
+async function json(page, path, data, headers = staff, status = 200) {
+    const response = data === undefined ? await page.request.get(path, { headers: { Accept: 'application/json', ...headers } }) : await post(page, path, data, headers);
+    expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
+}
+async function setup(page) {
+    const ids = await start(page, '?group_graduation=1'); await register(page);
+    const other = await page.context().newPage(); await other.setExtraHTTPHeaders(peer); await register(other);
+    await page.request.post('/fixture/advance/');
+    const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await office.goto('/admin/');
+    const candidates = [];
+    for (const [owner, headers, student, title] of [[page, {}, ids.student, 'Fictional first completion certificate'],
+        [other, peer, ids.second_graduate_student, 'Fictional second completion certificate']]) {
+        const pursuit = (await json(office, `/sis/students/${student}/programs/`, {})).items[0].id;
+        const programBase = `/sis/students/${student}/programs/${pursuit}/`;
+        const requirements = await json(office, programBase + 'degree-requirements/review/', { template_id: ids.degree,
+            requirements_version_id: ids.requirements_version, pursuit_started_on: '2027-08-10', reason });
+        await json(office, programBase + 'degree-requirements/assign/', { review_token: requirements.review_token });
+        const gradeBase = `/sis/sections/${ids.section}/`;
+        const choices = await json(office, gradeBase + `students/${student}/grade-choices/`, {});
+        const grade = await json(office, gradeBase + 'final-grades/review/', { student_id: student, enrollment_id: choices.enrollment_id,
+            grade_id: choices.items.find(row => row.code === 'A').id, version: 0, initial_only: true });
+        await json(office, gradeBase + 'final-grades/commit/', { student_id: student, review_token: grade.review_token });
+        const completion = await json(office, gradeBase + `students/${student}/completion-date/review/`, {
+            enrollment_id: choices.enrollment_id, completed_on: '2027-12-15', version: 1, reason });
+        await json(office, gradeBase + `students/${student}/completion-date/commit/`, { review_token: completion.review_token });
+        const base = programBase + 'graduation/';
+        const review = await json(office, base + 'review/', { action: 'eligibility', request: {
+            proposal: { title, awarded_on: '2027-12-20', term_id: ids.term, honors: '' }, attested: true, history_acknowledged: true }, reason });
+        const receipt = await json(office, base + 'confirm/', review);
+        const me = await json(owner, '/portal/api/me/', undefined, headers);
+        expect(me.students).toHaveLength(1); expect(me.students[0].id).toBe(student);
+        const account = me.accounts[0].id;
+        const statement = await json(owner, `/portal/api/accounts/${account}/`, undefined, headers);
+        const transcript = await json(owner, `/portal/api/students/${student}/transcript/`, undefined, headers);
+        candidates.push({ owner, headers, student, pursuit, base, title, eligibility: review, receipt, account, statement, transcript });
+    }
+    const before = await facts(page); expect(before).toMatchObject({ persons: 3, students: 2, credits: 2, balance_minor: 10000 });
+    return { ids, office, other, candidates, before };
+}
+async function record(s) {
+    const { office } = s; await office.goto('/admin/workspace/students/');
+    await office.locator('#directory-search').fill('Fictional'); await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click(); await recordAction(office, 'Graduation & credentials');
+}
+async function group(s) {
+    const { office } = s; await record(s); await button(office, 'Group conferral queue').click();
+    await expect(body(office).getByRole('checkbox')).toHaveCount(2);
+    for (const check of await body(office).getByRole('checkbox').all()) await check.check();
+    await body(office).getByLabel('Reason and supporting evidence', { exact: false }).fill(reason);
+    await button(office, 'Review selected conferrals').click(); await expect(button(office, 'Confer selected group')).toBeVisible();
+}
+async function recover(s, path, label, readPath, lostRead = false) {
+    const { office } = s; let command, receipt, attempts = 0, interrupt = false;
+    if (lostRead) await office.route('**' + readPath, async route => {
+        if (interrupt) { interrupt = false; return route.fulfill({ status: 409, json: { error: 'Fictional interrupted current graduation read.' } }); }
+        await route.continue();
+    });
+    await office.route('**' + path, async route => {
+        const data = payload(route.request());
+        if (++attempts === 1) {
+            command = data; const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json();
+            if (!lostRead) return route.abort('failed');
+            interrupt = true; return route.fulfill({ response });
+        }
+        expect(data).toEqual(command); await route.continue();
+    });
+    await button(office, label).click(); const retry = button(office, 'Retry original request'); await expect(retry).toBeEnabled();
+    await expect(button(office, 'Revise review')).toBeDisabled(); await expect(button(office, 'Check current graduation record')).toBeDisabled();
+    await office.keyboard.press('Escape'); await expect(office.locator('#record-drawer')).toBeVisible();
+    await retry.focus(); await office.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
+    expect(attempts).toBe(2); await office.unroute('**' + path); if (lostRead) await office.unroute('**' + readPath);
+    return { command, receipt };
+}
+async function unchanged(s, page) {
+    expect(preserved(await facts(page))).toEqual(preserved(s.before));
+    for (const c of s.candidates) {
+        expect(await json(c.owner, `/portal/api/accounts/${c.account}/`, undefined, c.headers)).toEqual(c.statement);
+        expect(await json(c.owner, `/portal/api/students/${c.student}/transcript/`, undefined, c.headers)).toEqual(c.transcript);
+    }
+}
+async function artifacts(s, path) {
+    const html = await s.office.request.get(path + 'view/', { headers: staff }); expect(html.status()).toBe(200);
+    expect(html.headers()['cache-control']).toContain('no-store');
+    const pdf = await post(s.office, path + 'pdf/', {}, staff); expect(pdf.status()).toBe(200);
+    const bytes = await pdf.body(); expect(bytes.subarray(0, 5).toString()).toBe('%PDF-'); return { html: await html.body(), pdf: bytes };
+}
+
+test('two owners retain separate credentials and academic accounts through recovered group conferral, wording correction and revocation', async ({ page }) => {
+    test.setTimeout(180000); const s = await setup(page), { office, candidates } = s;
+    await group(s); await office.setViewportSize({ width: 320, height: 1000 });
+    expect((await new AxeBuilder({ page: office }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await body(office).evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    const conferred = await recover(s, '/sis/graduation-conferral/confirm/', 'Confer selected group', '/sis/graduation-conferral/page/', true);
+    expect(conferred.command.reviews).toHaveLength(2); expect(conferred.receipt.items).toHaveLength(2); await unchanged(s, page);
+    const awards = [];
+    for (const c of candidates) {
+        const current = await json(c.owner, c.base.replace('/sis/', '/portal/api/'), undefined, c.headers);
+        expect(current.credential.proposal.title).toBe(c.title); awards.push(current.credential.id);
+        expect((await json(office, `/sis/students/${c.student}/programs/`, {})).items[0].status).toBe('closed');
+    }
+    expect(new Set(awards).size).toBe(2);
+    await page.goto('/portal/student/transcripts/'); await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('pending');
+    const requestId = (await json(page, '/portal/api/me/', undefined, {})).transcript_requests[0].id;
+    const requestBase = `/sis/transcript-requests/${requestId}/`, review = await json(office, requestBase + 'review/', {});
+    const prepare = { operation_id: review.operation_id, revision: review.revision, review_token: review.review_token, layout_code: review.layout.code, release_reviewed: true };
+    const document = await json(office, requestBase + 'prepare/', prepare, staff, 201);
+    const documentBase = requestBase + `documents/${document.id}/`, bytes = await artifacts(s, documentBase);
+    expect(bytes.html.toString()).toContain(candidates[0].title);
+    await office.setViewportSize({ width: 1280, height: 900 }); await record(s); await button(office, 'Correct title or honors').click();
+    await body(office).getByLabel('Credential title', { exact: false }).fill('Fictional corrected first certificate');
+    await body(office).getByLabel('Honors (optional)', { exact: true }).fill('Fictional distinction');
+    await body(office).getByLabel('Reason and supporting evidence', { exact: false }).fill(reason);
+    await button(office, 'Review decision').click(); const corrected = await recover(s, candidates[0].base + 'confirm/', 'Confirm decision', candidates[0].base, true);
+    await button(office, 'Revoke credential').click(); await body(office).getByLabel('Reason and supporting evidence', { exact: false }).fill(reason);
+    await button(office, 'Review decision').click(); const revoked = await recover(s, candidates[0].base + 'confirm/', 'Confirm decision', candidates[0].base);
+    const final = await facts(page); await unchanged(s, page);
+    expect((await json(page, candidates[0].base.replace('/sis/', '/portal/api/'), undefined, {})).credential).toBeNull();
+    expect((await json(s.other, candidates[1].base.replace('/sis/', '/portal/api/'), undefined, peer)).credential.id).toBe(awards[1]);
+    expect((await json(office, `/sis/students/${candidates[0].student}/programs/`, {})).items[0].status).toBe('closed');
+    expect(await json(office, '/sis/graduation-conferral/confirm/', conferred.command)).toEqual(conferred.receipt);
+    for (const accepted of [corrected, revoked]) expect(await json(office, candidates[0].base + 'confirm/', accepted.command)).toEqual(accepted.receipt);
+    expect(await facts(page)).toEqual(final); expect(await artifacts(s, documentBase)).toEqual(bytes);
+    await json(office, requestBase + 'prepare/', prepare, staff, 201); expect(await facts(page)).toEqual(final);
+    await page.goto('/portal/student/progress/'); await page.getByRole('button', { name: 'Graduation & credentials', exact: true }).click();
+    await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Recorded graduation evaluation', exact: true })).toBeVisible();
+    await expect(page.locator('main')).toContainText(candidates[0].title); await expect(page.locator('main')).not.toContainText('confidential');
+    expect((await s.other.request.get(candidates[0].base.replace('/sis/', '/portal/api/'), { headers: { Accept: 'application/json', ...peer } })).status()).toBe(403);
+    expect((await post(page, '/sis/graduation-conferral/confirm/', conferred.command)).status()).toBe(403);
+    expect((await post(office, '/sis/graduation-conferral/confirm/', conferred.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(await facts(page)).toEqual(final); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('one changed candidate and revoked conferral authority refuse the whole group while original eligibility receipts preserve later awards', async ({ page }) => {
+    test.setTimeout(180000); const s = await setup(page), { office, candidates } = s; await group(s);
+    const changed = await json(office, candidates[1].base + 'review/', { action: 'eligibility', request: {
+        ...candidates[1].eligibility.request, proposal: { ...candidates[1].eligibility.request.proposal, honors: 'Fictional newly reviewed honors' } }, reason });
+    const receipt = await json(office, candidates[1].base + 'confirm/', changed); const before = await facts(page);
+    await button(office, 'Confer selected group').click(); await expect(button(office, 'Confer selected group')).toBeDisabled(); expect(await facts(page)).toEqual(before);
+    for (const c of candidates) expect((await json(office, c.base)).credential).toBeNull();
+    await button(office, 'Revise review').click(); await expect(body(office).getByLabel('Reason and supporting evidence', { exact: false })).toHaveValue(reason);
+    for (const check of await body(office).getByRole('checkbox').all()) await expect(check).toBeChecked();
+    await button(office, 'Review selected conferrals').click(); await page.request.post('/fixture/graduation-authority/');
+    await button(office, 'Confer selected group').click(); await expect(body(office)).toContainText('Private workflow details have been cleared');
+    await expect(body(office)).not.toContainText(reason); await expect(body(office)).not.toContainText(candidates[0].title); expect(await facts(page)).toEqual(before);
+    await page.request.post('/fixture/graduation-authority/?restore=1'); await group(s);
+    const accepted = await recover(s, '/sis/graduation-conferral/confirm/', 'Confer selected group', '/sis/graduation-conferral/page/');
+    const final = await facts(page); await unchanged(s, page);
+    expect(await json(office, candidates[1].base + 'confirm/', changed)).toEqual(receipt);
+    for (const c of candidates) {
+        expect(await json(office, c.base + 'confirm/', c.eligibility)).toEqual(c.receipt);
+        expect((await json(office, c.base)).credential).not.toBeNull();
+        expect((await json(office, `/sis/students/${c.student}/programs/`, {})).items[0].status).toBe('closed');
+    }
+    expect(await json(office, '/sis/graduation-conferral/confirm/', accepted.command)).toEqual(accepted.receipt);
+    expect(await facts(page)).toEqual(final);
+});
