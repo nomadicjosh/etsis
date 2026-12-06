@@ -103,3 +103,7 @@
 .advising-workspace, .advising-workspace :is(section, form, article, nav) { min-width: 0; overflow-wrap: anywhere; }
 .advising-workspace .btn { min-height: 2.75rem; white-space: normal; }
 .advising-workspace input { min-width: 0; max-width: 100%; }
+
+/* Owned pursuit choices and review recovery remain usable with enlarged text. */
+.student-progress-workspace, .student-progress-workspace :is(section, article, nav) { min-width: 0; overflow-wrap: anywhere; }
+.student-progress-workspace .btn { min-height: 2.75rem; white-space: normal; }

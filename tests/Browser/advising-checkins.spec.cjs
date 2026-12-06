@@ -30,6 +30,7 @@ async function fixture(page, channel = 'staff', { invalidCreate = false } = {}) 
         else if (path.endsWith('/programs/') || path.endsWith('/degree-programs/')) result = { items: [{ id: pursuit, program_id: program, program_code: 'BS.CS', program_title: 'Computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
         else if (path === '/portal/api/me/') result = { students: channel === 'owner' ? [{ id: student, primary_program_id: program }] : [] };
         else if (path === '/portal/api/advising/') result = { items: [{ student_id: student, pursuit_id: pursuit, name: 'Alex Example', institutional_id: 'S-FICTIONAL', program: { code: 'BS.CS', title: 'Computing' }, entry_term: { code: '26/FA' } }], next_after: null };
+        else if (path.endsWith('/advisors/')) result = { items: [], as_of: '2026-08-10', pursuit_status: 'active' };
         else if (path.endsWith('/standing/')) result = { items: [], as_of: '2026-08-10' };
         else if (path.endsWith('/progress/') || path.endsWith('/degree-progress/')) return route.fulfill({ status: 409, json: { error: 'Fictional degree review unavailable.' } });
         else if (path.endsWith('/checkins/list/')) result = { items: items.filter(i => data.finished ? ['closed', 'cancelled'].includes(i.status) : ['open', 'responded'].includes(i.status)).map(i => {

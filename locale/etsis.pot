@@ -23492,3 +23492,123 @@ msgstr ""
 #: resources/views/shared/advising-workspace-labels.php
 msgid "Enrollment load is unavailable. Reopen this advising review to try again."
 msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Your program pursuits"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Choose a program to review its retained requirements. A progress review does not certify graduation eligibility."
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Your academic journey is taking shape."
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Degree progress becomes available once you have a student record and a program pursuit."
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "No program pursuit is available. Contact the registrar to confirm your program setup."
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Loading your program pursuits…"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Refresh program pursuits"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Retry program pursuit read"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Previous program pursuits"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Active pursuit"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Closed pursuit"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Catalog year not available"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Review progress · {program} · {term}"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Recorded reviews · {program} · {term}"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Your program pursuits could not be read. Retry this read or refresh the list."
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Selected program pursuit"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Back to program pursuits"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Refresh program review"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Reviewing your recorded work…"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Loading your recorded advisors…"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Loading your recorded academic standing…"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Retry advisor information"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "This degree review is unavailable. Retry degree progress or contact the registrar."
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Advisor information is unavailable. Retry this read or contact the registrar."
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Standing information is unavailable. Retry this read or contact the registrar."
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Loading the selected program record…"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "The selected program record could not be read. Retry this view when ready."
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Retry selected program view"
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Current program access is unavailable. Your pursuit choices and selected private details have been cleared. Refresh program pursuits to check your current access."
+msgstr ""
+
+#: resources/views/shared/student-progress-labels.php
+msgid "Enrollment load is unavailable. Reopen this program review to try again."
+msgstr ""

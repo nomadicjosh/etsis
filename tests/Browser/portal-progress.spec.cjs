@@ -262,7 +262,7 @@ test('no student and denied owner reads leave no academic result or browser stor
     await page.unroute('**/portal/api/**');
     f=await fixture(page,{deny:true});
     await page.getByRole('button',{name:'Review progress · BSCS · 26/FA',exact:true}).click();
-    await expect(page.getByRole('alert').filter({hasText:'valid sign-in or additional access'})).toBeVisible();
+    await expect(page.getByRole('alert').filter({hasText:'pursuit choices and selected private details have been cleared'})).toBeVisible();
     await expect(page.locator('.portal-progress-value')).toHaveCount(0);
     expect(await page.evaluate(()=>localStorage.length+sessionStorage.length)).toBe(0);
     expect(f.errors).toEqual([]);

@@ -126,8 +126,9 @@ async function fixture(page, channel = 'staff', options = {}) {
                 result = { id: item.id, status: 'scheduled', version: 0 }; booked.set(item.id, result);
             }
         }
+        else if (path.endsWith('/advisors/')) result = { items: [], as_of: '2026-08-10', pursuit_status: 'active' };
         else if (path.endsWith('/standing/')) result = { items: [], as_of: '2026-08-10' };
-        else if (path.endsWith('/progress/')) return route.fulfill({ status: 409, json: { error: 'Fictional degree review unavailable.' } });
+        else if (path.endsWith('/progress/') || path.endsWith('/degree-progress/')) return route.fulfill({ status: 409, json: { error: 'Fictional degree review unavailable.' } });
         else if (path === '/portal/api/timetable/context/') {
             if (options.classFailure) return route.fulfill({ status: 409, json: { error: 'Fictional class timetable failure.' } });
             result = { today: '2026-08-11', timezone: 'America/Los_Angeles', recommended_term: null, terms: [], next_after: null };
@@ -429,7 +430,7 @@ test('lost access removes displayed private facts and drafts', async ({ page }) 
     f.deny(); await page.getByRole('button', { name: 'Refresh appointments', exact: true }).click();
     await expect(page.locator('#campus-service-content')).not.toContainText('Fictional <b>meeting</b> instructions.');
     await expect(page.getByRole('textbox', { name: 'Appointment details or reason visible to the student', exact: true })).toHaveCount(0);
-    await expect(page.locator('#campus-service-content')).toContainText('Appointment access is unavailable.');
+    await expect(page.locator('#campus-service-content')).toContainText('pursuit choices and selected private details have been cleared');
 });
 
 test('staff time form reflows at 320 pixels and 200 percent text with keyboard controls', async ({ page }) => {

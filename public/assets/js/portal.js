@@ -1224,14 +1224,6 @@
         container.append(open, host);
     }
 
-    function enrollmentLoadAction(container, student, pursuit, advisor = false) {
-        const host = el("div");
-        container.append(host);
-        window.createEnrollmentLoadReview({ node: el, request, task: run => run().catch(error => {
-            if (!pageLeaving && host.isConnected) host.replaceChildren(el("p", { role: "status" }, error.message || "The review is unavailable. Contact the registrar."));
-        }) })(host, `/portal/api/${advisor ? "advising/" : ""}students/${student}/programs/${pursuit}/load/`);
-    }
-
     const graduateRegistration = window.createGraduateRegistration?.({ node: el, request, task,
         labels: config.graduate_registration_labels, prefix: '/portal/api',
         openDrawer: title => { const body = el('div'); dialog(title, body); return body; } });
@@ -1296,125 +1288,53 @@
             el("h3", {}, row.name), el("p", {}, row.role === "primary" ? "Primary advisor" : "Additional advisor"),
             el("p", { class: "campus-muted" }, `${row.starts_on} through ${row.ends_on || "open"}`)));
     }
-    async function progress(container) {
-        if (!me.students.length) {
-            container.append(
-                empty(
-                    "Your academic journey is taking shape.",
-                    "Degree progress becomes available once you have a student record and a program pursuit.",
-                ),
-            );
-            return;
-        }
-        container.append(
-            el(
-                "p",
-                { class: "campus-muted" },
-                "Choose a program to review its retained requirements. A progress review does not certify graduation eligibility.",
-            ),
-        );
-        const choices = el("div", { class: "portal-progress-cards", "aria-label": "Your program pursuits" });
-        const result = el("div", { "aria-live": "polite" }), advisors = el("section", { class: "mb-4", "aria-label": "Academic advisors" });
-        const standing = el("section", { class: "mb-4", "aria-label": "Academic standing" });
-        const checkins = el("section");
-        container.append(choices, advisors, standing, checkins, result);
-        let generation = 0;
-        async function review(student, pursuit) {
-            if (!(checkins.checkInEditor?.beforeLeave() ?? true)) return;
-            if (!(checkins.appointmentEditor?.beforeLeave() ?? true)) return;
-            const current = ++generation;
-            checkins.replaceChildren();
-            checkInAction(checkins, student, pursuit);
-            appointmentAction(checkins, student, pursuit);
-            advisors.replaceChildren(); standing.replaceChildren();
-            result.replaceChildren(el("p", { role: "status" }, "Reviewing your recorded work…"));
-            try {
-                const responses = await Promise.allSettled([
-                    request(`/portal/api/students/${student}/programs/${pursuit}/degree-progress/`, "POST", {}),
-                    request(`/portal/api/students/${student}/programs/${pursuit}/advisors/`, "POST", {}),
-                    request(`/portal/api/students/${student}/programs/${pursuit}/standing/`, "POST", {}),
-                ]);
-                if (pageLeaving || current !== generation || !result.isConnected) return;
-                renderStanding(standing, responses[2].status === "fulfilled" ? responses[2].value : null);
-                if (responses[1].status === "fulfilled") renderAdvisors(advisors, responses[1].value);
-                else advisors.replaceChildren(el("p", {}, "Advisor information is unavailable. Contact the registrar."));
-                if (responses[0].status === "rejected") throw responses[0].reason;
-                renderPortalProgress(result, responses[0].value, () => review(student, pursuit));
-                enrollmentLoadAction(result, student, pursuit);
-            } catch (error) {
-                if (pageLeaving || current !== generation || !result.isConnected) return;
-                result.replaceChildren(
-                    el("p", {}, "This review is unavailable. Try again or contact the registrar."),
-                );
-                throw error;
+    function progress(container) {
+        const labels = JSON.parse(document.getElementById('student-progress-labels').textContent);
+        const scopedRequest = (guard, message) => async (...args) => {
+            if (!guard.active()) throw Object.assign(new Error(message), { status: 409 });
+            try { return await request(...args); }
+            catch (error) {
+                if (guard.active()) {
+                    if ([401, 403, 404].includes(error.status)) guard.denied();
+                    else guard.failed?.();
+                }
+                throw Object.assign(new Error(message), { status: error.status });
             }
-        }
-        for (const student of me.students) {
-            const list = el(
-                "section",
-                { class: "portal-progress-card" },
-                el("h2", {}, programName(student.primary_program_id)),
-            );
-            list.append(button(config.eligibility_labels.title, () => window.createAidEligibility({ node: el, request, task,
-                staff: false, labels: config.eligibility_labels,
-                open: title => { const body = el('div'); dialog(title, body); return body; }
-            }).list(student.id, () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide())));
-            list.append(button(config.sap_labels.title, () => window.createSapAssessments({ node: el, request, task,
-                staff: false, labels: config.sap_labels,
-                open: title => { const body = el('div'); dialog(title, body); return body; }
-            }).list(student.id, () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide())));
-            choices.append(list);
-            let more = null;
-            async function page(after = null) {
-                const data = await request(`/portal/api/students/${student.id}/degree-programs/`, "POST", {
-                    after,
-                });
-                more?.remove();
-                data.items.forEach((pursuit) =>
-                    list.append(
-                        el(
-                            "article",
-                            { class: "mb-3" },
-                            el("h3", {}, `${pursuit.program_code} · ${pursuit.program_title}`),
-                            el(
-                                "p",
-                                { class: "campus-muted" },
-                                `${pursuit.status === "closed" ? "Closed pursuit" : "Active pursuit"} · Entry term ${pursuit.term_code} · ${pursuit.catalog_year || "Catalog year not available"}`,
-                            ),
-                            button(
-                                `Review progress · ${pursuit.program_code} · ${pursuit.term_code}`,
-                                () => review(student.id, pursuit.id),
-                                true,
-                            ),
-                            button(config.graduation_labels.title, () => {
-                                ++generation;
-                                window.createGraduation({ node: el, request, labels: config.graduation_labels,
-                                    task: run => run().catch(error => notice(error.message)), buttonClass: "campus-button-outline" })
-                                    .owner(result, `/portal/api/students/${student.id}/programs/${pursuit.id}/graduation/`)
-                                    .catch(error => notice(error.message));
-                            }),
-                            button(`Recorded reviews · ${pursuit.program_code} · ${pursuit.term_code}`, () => {
-                                ++generation;
-                                const records = window.createRecordedDegreeProgress({ node: el, request, buttonClass: "campus-button-outline" }, `/portal/api/students/${student.id}/programs/${pursuit.id}/degree-progress-records/`);
-                                result.replaceChildren(records.element);
-                                records.start();
-                            }),
-                        ),
-                    ),
-                );
-                if (!data.items.length && !after)
-                    list.append(
-                        el(
-                            "p",
-                            {},
-                            "No program pursuit is available. Contact the registrar to confirm your program setup.",
-                        ),
-                    );
-                more = data.next_after ? button("More program pursuits", () => page(data.next_after)) : null;
-                if (more) list.append(more);
-            }
-            await page();
-        }
+        };
+        return window.createStudentProgressWorkspace({ node: el, request, labels, active: () => !pageLeaving,
+            renderProgress: renderPortalProgress, renderAdvisors, renderStanding,
+            graduationLabel: config.graduation_labels.title,
+            actions: (host, student, pursuit, guard) => {
+                checkInAction(host, student, pursuit, false, guard.denied);
+                appointmentAction(host, student, pursuit, false, guard.denied);
+            },
+            afterProgress: (host, student, pursuit, guard) => {
+                window.createEnrollmentLoadReview({ node: el, request: scopedRequest(guard, labels.load_failed), task: run => run().catch(() => {
+                    if (guard.active() && host.isConnected) host.replaceChildren(el('p', { role: 'status' }, labels.load_failed));
+                }) })(host, `/portal/api/students/${student}/programs/${pursuit}/load/`);
+            },
+            views: {
+                graduation: (host, student, pursuit, guard) => window.createGraduation({ node: el,
+                    request: scopedRequest(guard, labels.view_failed), labels: config.graduation_labels,
+                    invalidate: guard.denied, task: run => run().catch(() => { if (guard.active()) guard.failed(); }), buttonClass: 'btn campus-button-outline' })
+                    .owner(host, `/portal/api/students/${student}/programs/${pursuit}/graduation/`),
+                records: (host, student, pursuit, guard) => {
+                    const records = window.createRecordedDegreeProgress({ node: el, request: scopedRequest(guard, labels.view_failed), buttonClass: 'campus-button-outline' },
+                        `/portal/api/students/${student}/programs/${pursuit}/degree-progress-records/`);
+                    host.replaceChildren(records.element); return records.start();
+                },
+            },
+            otherActions: (host, student) => {
+                host.append(button(config.eligibility_labels.title, () => window.createAidEligibility({ node: el, request, task,
+                    staff: false, labels: config.eligibility_labels,
+                    open: title => { const body = el('div'); dialog(title, body); return body; }
+                }).list(student.id, () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide())));
+                host.append(button(config.sap_labels.title, () => window.createSapAssessments({ node: el, request, task,
+                    staff: false, labels: config.sap_labels,
+                    open: title => { const body = el('div'); dialog(title, body); return body; }
+                }).list(student.id, () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide())));
+            },
+        }).mount(container, me.students);
     }
 
     function renderPortalProgress(container, data, refresh, selectedGroup = null) {
