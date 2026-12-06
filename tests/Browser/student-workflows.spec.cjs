@@ -519,3 +519,81 @@ test('discovery recovery clears a refused owned pursuit while a real accepted co
     const registered = await facts(page); expect(registered).toMatchObject({ persons: before.persons, students: before.students, credits: 1, balance_minor: 10000 });
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
+
+async function registerDropPair(page) {
+    const ids = await start(page, '?progress_registration=1'); await page.goto('/portal/student/registration/');
+    const adds = page.getByRole('button', { name: 'Add to schedule', exact: true }); await expect(adds).toHaveCount(2);
+    for (const control of await adds.all()) await control.click();
+    await page.getByLabel('Program pursuit for this schedule', { exact: true }).selectOption(ids.target_pursuit);
+    await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm schedule', exact: true }).click(); await expect(page.getByRole('dialog')).toBeHidden();
+    const registered = await facts(page); expect(registered).toMatchObject({ credits: 2, balance_minor: 20000 }); return { ids, registered };
+}
+async function reviewDropPair(page) {
+    await page.getByRole('button', { name: 'Drop selected courses', exact: true }).click();
+    const choices = page.locator('.registration-drops').getByRole('checkbox'); await expect(choices).toHaveCount(2);
+    for (const control of await choices.all()) await control.check();
+    await page.getByRole('button', { name: 'Review selected drops', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm selected drops', exact: true })).toBeEnabled();
+}
+
+test('drop-plan recovery keeps its original uncertain receipt after a genuine replacement registration without dropping it', async ({ page }) => {
+    test.setTimeout(180000); const { ids, registered } = await registerDropPair(page); let choicesFailed = false;
+    await page.route('**/portal/api/drop-plan/choices/', route => {
+        if (!choicesFailed) { choicesFailed = true; return route.fulfill({ status: 409, json: { error: 'Fictional interrupted owned course choices.' } }); }
+        return route.continue();
+    });
+    await page.getByRole('button', { name: 'Drop selected courses', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry course choices', exact: true }).click();
+    const choices = page.locator('.registration-drops').getByRole('checkbox'); await expect(choices).toHaveCount(2);
+    for (const control of await choices.all()) await control.check();
+    expect(await facts(page)).toEqual(registered); await page.getByRole('button', { name: 'Review selected drops', exact: true }).click();
+    let original, receipt, commits = 0;
+    await page.route('**/portal/api/drop-plan/commit/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++commits === 1) { original = command; const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); return route.abort('failed'); }
+        expect(command).toEqual(original); return route.continue();
+    });
+    await page.getByRole('button', { name: 'Confirm selected drops', exact: true }).click();
+    const retry = page.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Change selection', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toBeVisible();
+    const dropped = await facts(page); expect(dropped).toMatchObject({ persons: registered.persons, students: registered.students, credits: 0, balance_minor: 0 });
+    const replacement = await page.context().newPage(); await replacement.goto('/portal/student/registration/');
+    await replacement.getByRole('button', { name: 'Review & register', exact: true }).first().click();
+    await replacement.getByLabel('Program pursuit for this registration', { exact: true }).selectOption(ids.target_pursuit);
+    await replacement.getByRole('button', { name: 'Confirm registration', exact: true }).click(); await expect(replacement.getByRole('dialog')).toBeHidden();
+    const later = await facts(page); expect(later).toMatchObject({ persons: registered.persons, students: registered.students, credits: 1, balance_minor: 10000 });
+    await retry.focus(); await page.keyboard.press('Enter'); await expect(page.locator('.registration-drops')).toContainText('2 removed during drop/add; 0 withdrawn');
+    expect(await facts(page)).toEqual(later); expect(commits).toBe(2);
+    const again = await post(page, '/portal/api/drop-plan/commit/', original); expect(again.status()).toBe(200); expect(await again.json()).toEqual(receipt); expect(await facts(page)).toEqual(later);
+    await page.getByRole('button', { name: 'Return to registrations', exact: true }).click(); await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByRole('table', { name: 'Your course registrations', exact: true }).getByRole('row')).toHaveCount(2);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('drop-plan recovery retains an accepted command through failed receipt reads and clears a genuinely refused private result', async ({ page }) => {
+    test.setTimeout(180000); const { registered } = await registerDropPair(page); await reviewDropPair(page);
+    let original, receipt, receiptReads = 0;
+    await page.route('**/portal/api/drop-plan/commit/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (!original) original = command; else expect(command).toEqual(original);
+        const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); return route.fulfill({ response });
+    });
+    await page.route('**/portal/api/drop-plan/receipts/**', async route => {
+        if (++receiptReads === 1) return route.fulfill({ status: 409, json: { error: 'Fictional interrupted required saved-result read.' } });
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'X-Fictional-Outsider': '1' } }); expect(response.status()).toBe(403);
+        expect(response.headers()['cache-control']).toContain('no-store'); expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return route.fulfill({ response });
+    });
+    await page.getByRole('button', { name: 'Confirm selected drops', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    const dropped = await facts(page); expect(dropped).toMatchObject({ persons: registered.persons, students: registered.students, credits: 0, balance_minor: 0 });
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Private registration details and your schedule draft have been cleared');
+    await expect(page.getByRole('button', { name: 'Confirm selected drops', exact: true })).toHaveCount(0); expect(await facts(page)).toEqual(dropped);
+    await page.getByRole('button', { name: 'Close details', exact: true }).click(); await page.unroute('**/portal/api/drop-plan/receipts/**'); await page.reload();
+    await page.getByRole('button', { name: 'Drop selected courses', exact: true }).click();
+    await expect(page.locator('.registration-drops')).toContainText('No ungraded active registrations match');
+    const result = await page.request.get(`/portal/api/drop-plan/receipts/${original.operation_id}/`); expect(result.status()).toBe(200); expect(await result.json()).toEqual(receipt);
+    expect(await facts(page)).toEqual(dropped); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});

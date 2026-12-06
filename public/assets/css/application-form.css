@@ -118,3 +118,5 @@
 .student-registration-workspace, .registration-discovery, .student-registration-workspace :is(form, section, article) { min-width: 0; overflow-wrap: anywhere; }
 .student-registration-workspace .btn, .registration-discovery .btn { min-height: 2.75rem; white-space: normal; }
 .student-registration-workspace .campus-table { min-width: 32rem; overflow-wrap: normal; }
+.registration-drops, .registration-drops :is(form, section, fieldset) { min-width: 0; overflow-wrap: anywhere; }
+.registration-drops .btn { min-height: 2.75rem; white-space: normal; }

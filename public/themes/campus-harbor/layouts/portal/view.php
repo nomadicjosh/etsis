@@ -131,6 +131,10 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
         <script defer src="/assets/js/academic-timetable.js"></script>
         <script defer src="/assets/js/public-events.js"></script>
         <script defer src="/assets/js/registration-schedule.js"></script>
+        <script id="registration-drop-labels" type="application/json"><?= json_encode(
+            require dirname(__DIR__, 5) . '/resources/views/shared/registration-drop-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
+        ) ?></script>
         <script defer src="/assets/js/registration-drops.js"></script>
         <script defer src="/assets/js/gradebook-calculation.js"></script>
         <script id="admission-withdrawal-labels" type="application/json"><?= json_encode(

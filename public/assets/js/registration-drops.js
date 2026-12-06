@@ -1,125 +1,266 @@
-/* Shared owner/staff selection and one reviewed atomic drop confirmation. */
+/* Exact reviewed drops share recovery; the server retains each academic and financial decision. */
 window.createRegistrationDrops = function (ui) {
-    "use strict";
+    'use strict';
     const { node, request, task, open, prefix } = ui;
-    const creditNotice = summary => summary && node('p', { class: 'alert alert-info' }, summary.minor > 0
-        ? (ui.creditLabels?.review || 'Scheduled account credit: {amount}. This reduces registration charges; it does not issue a cash refund.')
-            .replace('{amount}', ui.money(summary.minor, summary.currency))
-        : (ui.creditLabels?.none || 'No additional registration-charge credit is due under this schedule.'));
-    const active = ui.active || (body => body.isConnected && !!body.closest('.show,.showing'));
-    const button = (label, run, style = 'btn-outline-primary') => node('button', {
-        type: 'button', class: `btn ${style}`, onclick: event => task(run, event.currentTarget),
-    }, label);
+    const t = ui.labels || JSON.parse(document.getElementById('registration-drop-labels').textContent);
+    const R = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
+    const text = value => typeof value === 'string' && value.length <= 2000;
+    const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+    const credit = value => value && Number.isSafeInteger(value.minor) && value.minor >= 0 && value.minor <= 2000000000
+        && (value.minor === 0 || typeof value.currency === 'string' && /^[A-Z]{3}$/.test(value.currency));
+    let session = null;
     async function start(student, back, seed = []) {
-        if (new Set(seed).size > 10) throw new Error('These linked courses exceed the ten-course limit. Ask the registrar to review the full set.');
-        const selected = new Map(seed.map(id => [id, { id, code: "Linked course", course_code: "Selected registration" }]));
+        if (!id(student) || seed.some(value => !id(value)) || new Set(seed).size > 10) throw new Error(t.limit);
+        if (session && !session.beforeLeave()) return;
+        session?.dispose();
+        const root = open(t.title); root.classList.add('registration-drops');
+        const parentActive = ui.context?.() || (() => true);
+        const selected = new Map([...new Set(seed)].map(value => [value, { id: value, code: t.seed_section, course_code: t.seed_course }]));
+        const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', tabindex: '-1', class: 'form-text text-break' });
+        let disposed = false, started = false, phase = 'choices', generation = 0, busy = false, reading = false, ready = false, reviewing = false;
+        let view = { search: '', after: null, stack: [] }, page = [], failed = null, plan = null, controls = null, receiptPending = false;
+        let search, selection, results, review, retry, previous, more, refresh, check, confirmationControl;
+        let blockedReview = false, refused = false, releaseProof = null;
+        const live = () => !disposed && root.isConnected && parentActive() && window.privateWorkflowActive(root)
+            && !root.closest('[hidden], [inert]') && (!ui.active || ui.active(root));
+        const current = turn => live() && generation === turn;
         const fingerprint = () => [...selected.keys()].sort().join('|');
-        let query = '';
-        async function choose(after = null, stack = []) {
-            const body = open('Drop selected courses');
-            const search = node('input', { type: 'search', id: 'drop-plan-search', maxlength: 80,
-                value: query, class: 'form-control' });
-            const form = node('form', { class: 'mb-3' }, node('label', { for: search.id, class: 'form-label' }, 'Find a registered course'),
-                search, node('button', { type: 'submit', class: 'btn btn-outline-primary mt-2' }, 'Search courses'));
-            form.addEventListener('submit', event => { event.preventDefault(); query = search.value.trim(); task(() => choose()); });
-            const selection = node('div', { class: 'mb-3', 'aria-label': 'Selected courses' });
-            const status = node('p', { class: 'form-text', role: 'status' });
-            let notice = '';
-            const review = node('button', { type: 'button', class: 'btn btn-primary' }, 'Review selected drops');
-            review.addEventListener('click', () => { task(async () => {
-                const submitted = fingerprint();
-                const plan = await request(prefix + 'review/', 'POST', { student_id: student, section_ids: [...selected.keys()] });
-                if (!active(body)) return;
-                if (fingerprint() !== submitted) { notice = 'Your selection changed. Review the selected courses again.'; return; }
-                confirm(plan);
-            }, review).finally(() => { if (active(body)) update(); }); });
-            const results = node('div');
-            let page = [];
-            function update() {
-                status.textContent = notice || `${selected.size} of 10 courses selected. Nothing changes until confirmation.`;
-                review.disabled = selected.size < 1;
-                selection.replaceChildren(...[...selected.values()].map(row => node('div', { class: 'd-flex flex-wrap gap-2 align-items-center mb-2' },
-                    node('span', { class: 'text-break' }, `${row.course_code} · ${row.code}`),
-                    button('Remove', () => { selected.delete(row.id); draw(); }, 'btn-link btn-sm'))));
-            }
-            function draw() {
-                update();
-                results.replaceChildren(...page.map(row => {
-                    const input = node('input', { type: 'checkbox', class: 'form-check-input', id: `drop-course-${row.id}`,
-                        checked: selected.has(row.id), disabled: selected.size >= 10 && !selected.has(row.id) });
-                    input.addEventListener('change', () => {
-                        notice = '';
-                        if (input.checked && selected.size < 10) selected.set(row.id, row);
-                        else selected.delete(row.id);
-                        draw();
-                        results.querySelector(`#drop-course-${row.id}`)?.focus({ preventScroll: true });
-                    });
-                    return node('div', { class: 'form-check border rounded p-3 mb-2' }, input,
-                        node('label', { for: input.id, class: 'form-check-label text-break' }, `${row.course_code} · ${row.course_title} · ${row.code} · ${row.term_code}`));
-                }));
-                if (!page.length) results.append(node('p', {}, 'No ungraded active registrations match. Posted grades need registrar review.'));
-            }
-            body.append(node('p', {}, 'Select up to ten courses. Review each drop/add deadline, transcript effect and charge treatment before changing anything.'),
-                form, selection, status, results, node('div', { class: 'inline-actions d-flex flex-wrap gap-2' }, review, button('Back', back)));
-            update();
-            const data = await request(prefix + 'choices/', 'POST', { student_id: student, search: query, ...(after ? { after } : {}) });
-            if (!active(body)) return;
-            page = data.items;
-            for (const row of page) if (selected.has(row.id)) selected.set(row.id, row);
-            draw();
-            body.append(node('div', { class: 'inline-actions d-flex flex-wrap gap-2 mt-3' },
-                ...(stack.length ? [button('Previous courses', () => choose(stack.at(-1), stack.slice(0, -1)))] : []),
-                ...(data.next_after ? [button('More courses', () => choose(data.next_after, [...stack, after]))] : [])));
+        const pending = () => busy || receiptPending || !!controls?.pending;
+        function announce(message, alert = false) { status.textContent = message; status.setAttribute('role', alert ? 'alert' : 'status'); if (alert && live()) status.focus({ preventScroll: true }); }
+        function button(label, run, style = 'btn-outline-primary') {
+            const control = node('button', { type: 'button', class: `btn ${style} mw-100 text-wrap` }, label);
+            control.addEventListener('click', () => {
+                if (!live() || !control.isConnected || control.disabled || control.hidden) return;
+                Promise.resolve().then(run).catch(() => { if (live()) announce(t.failed, true); });
+            }); return control;
         }
-        function confirm(plan) {
-            const body = open('Review selected drops');
-            const required = [...new Set(plan.courses.flatMap(row => row.corequisites?.required_sections || []))];
-            const blocked = plan.courses.some(row => row.corequisites?.blocked);
-            const warnings = plan.courses.some(row => row.corequisites?.warning);
-            const confirmButton = button('Confirm selected drops', async () => {
-                const saved = await request(prefix + 'commit/', 'POST', command);
-                if (active(body)) receipt(saved);
-            }, 'btn-danger');
-            confirmButton.disabled = blocked;
-            const include = button('Include linked courses', async () => {
-                for (const id of required) if (!selected.has(id)) selected.set(id,
-                    { id, course_code: 'Selected registration', code: 'Linked course' });
-                await choose();
-            }, 'btn-primary');
+        function sync() {
+            if (!live()) return;
+            root.toggleAttribute('data-private-confirmation-pending', pending());
+            if (review) review.disabled = !ready || reviewing || !selected.size || pending();
+            if (check) { check.hidden = !receiptPending; check.disabled = busy; }
+            if (confirmationControl) confirmationControl.disabled = busy || refused || blockedReview;
+        }
+        function deny() {
+            if (disposed) return;
+            generation++; plan = null; failed = null; page = []; selected.clear(); controls = null; receiptPending = busy = false;
+            root.removeAttribute('data-private-confirmation-pending'); root.replaceChildren(status); announce(R.denied, true);
+            ui.onDenied?.(); dispose(false);
+        }
+        function beforeLeave() {
+            if (!live()) return true;
+            if (pending()) { announce(t.pending, true); return false; }
+            return !selected.size || window.confirm(t.leave);
+        }
+        function leave() { if (beforeLeave()) { dispose(); ui.close?.(); back?.(); } }
+        function update() {
+            if (!live() || phase !== 'choices') return;
+            selection.replaceChildren(...[...selected.values()].map(row => node('div', { class: 'd-flex flex-wrap gap-2 align-items-center mb-2' },
+                node('span', { class: 'text-break' }, `${row.course_code} · ${row.code}`), button(t.remove, () => { if (pending()) return; selected.delete(row.id); draw(); }, 'btn-link btn-sm'))));
+            if (!reading && !reviewing && !failed && ready) announce(t.count.replace('{count}', selected.size));
+            sync();
+        }
+        function draw() {
+            if (!live()) return;
+            update(); results.replaceChildren(...page.map(row => {
+                const input = node('input', { type: 'checkbox', class: 'form-check-input', id: `drop-course-${row.id}`,
+                    checked: selected.has(row.id), disabled: selected.size >= 10 && !selected.has(row.id) });
+                input.addEventListener('change', () => {
+                    if (!live() || !input.isConnected || pending()) return;
+                    if (input.checked && selected.size < 10) selected.set(row.id, row); else selected.delete(row.id);
+                    draw(); results.querySelector(`#drop-course-${row.id}`)?.focus({ preventScroll: true });
+                });
+                return node('div', { class: 'form-check border rounded p-3 mb-2' }, input,
+                    node('label', { for: input.id, class: 'form-check-label text-break' }, `${row.course_code} · ${row.course_title} · ${row.code} · ${row.term_code}`));
+            }));
+            if (!page.length && ready) results.append(node('p', {}, t.empty));
+        }
+        function validChoices(data, source) {
+            const next = data?.next_after ?? null;
+            return data && Array.isArray(data.items) && data.items.length <= 20
+                && (next === null || id(next) && next !== source.after && !source.stack.includes(next) && data.items.length > 0)
+                && new Set(data.items.map(row => row?.id)).size === data.items.length
+                && data.items.every(row => row && id(row.id) && ['code', 'course_code', 'course_title', 'term_code'].every(key => text(row[key])));
+        }
+        async function readChoices(source, turn) {
+            if (!current(turn) || phase !== 'choices' || reading || pending()) return;
+            reading = true; ready = false; failed = null; retry.hidden = true; previous.disabled = more.disabled = true; announce(t.loading); sync();
+            try {
+                const data = await request(prefix + 'choices/', 'POST', { student_id: student, search: source.search, ...(source.after ? { after: source.after } : {}) });
+                if (!current(turn) || phase !== 'choices') return;
+                if (!validChoices(data, source)) { deny(); return; }
+                page = data.items; view = source; ready = true;
+                for (const row of page) if (selected.has(row.id)) selected.set(row.id, row);
+                previous.hidden = !source.stack.length; more.hidden = !data.next_after; more.dataset.after = data.next_after || '';
+                announce(t.count.replace('{count}', selected.size)); draw();
+            } catch (error) {
+                if (!current(turn)) return;
+                if ([401, 403, 404].includes(error.status)) deny(); else { failed = source; retry.hidden = false; announce(t.failed, true); }
+            } finally { if (current(turn)) { reading = false; previous.disabled = more.disabled = false; sync(); } }
+        }
+        function choose(source = view) {
+            if (!live() || pending()) return;
+            if (source.stack.length >= 50) { announce(t.page_limit, true); return; }
+            view = { ...source, stack: [...source.stack] };
+            releaseProof?.(); releaseProof = null;
+            const turn = ++generation; phase = 'choices'; plan = null; controls = null; confirmationControl = null; failed = null; ready = false; reading = reviewing = false; page = [];
+            blockedReview = refused = false;
+            search = node('input', { type: 'search', id: 'drop-plan-search', maxlength: 80, class: 'form-control', value: source.search });
+            const form = node('form', { class: 'mb-3' }, node('label', { for: search.id, class: 'form-label' }, t.search_label), search,
+                node('button', { type: 'submit', class: 'btn btn-outline-primary mt-2' }, t.search));
+            form.addEventListener('submit', event => { event.preventDefault(); if (live() && !pending()) choose({ search: search.value.trim(), after: null, stack: [] }); });
+            selection = node('section', { class: 'mb-3', 'aria-label': t.selection }); results = node('div');
+            review = button(t.review, reviewSelection, 'btn-primary'); refresh = button(t.refresh, () => choose(view));
+            retry = button(t.retry_read, () => { if (failed) return readChoices(failed, generation); }); retry.hidden = true;
+            previous = button(t.previous, () => choose({ ...view, after: view.stack.at(-1), stack: view.stack.slice(0, -1) }));
+            more = button(t.more, () => choose({ ...view, after: more.dataset.after, stack: [...view.stack, view.after] }));
+            previous.hidden = more.hidden = true;
+            root.replaceChildren(node('p', {}, t.intro), form, selection, status, retry, results,
+                node('div', { class: 'd-flex flex-wrap gap-2' }, review, refresh, button(t.back, leave), previous, more));
+            update(); void readChoices({ ...source, stack: [...source.stack] }, turn);
+        }
+        function validPlan(data, submitted) {
+            return data && data.student_id === student && id(data.operation_id) && /^[a-f0-9]{64}$/.test(data.revision)
+                && typeof data.review_token === 'string' && data.review_token.length > 0 && data.review_token.length <= 20000
+                && data.student && ['given_name', 'family_name', 'institutional_id'].every(key => text(data.student[key]))
+                && Array.isArray(data.courses) && data.courses.length === selected.size && data.courses.length <= 10
+                && data.courses.every(row => row && id(row.section_id) && text(row.section_code) && selected.has(row.section_id) && date(row.effective_on)
+                    && row.outcome && typeof row.outcome.delete_records === 'boolean' && text(row.outcome.term_code) && date(row.outcome.grace_ends_on)
+                    && (row.outcome.grade_code === null || text(row.outcome.grade_code)) && typeof row.outcome.counts_gpa === 'boolean'
+                    && (row.outcome.delete_records || text(row.outcome.grade_code) && row.outcome.grade_code.length > 0)
+                    && (row.withdrawal_credit == null || credit(row.withdrawal_credit))
+                    && (row.has_earned_ceus === undefined || typeof row.has_earned_ceus === 'boolean')
+                    && (!row.corequisites || Array.isArray(row.corequisites.required_sections) && row.corequisites.required_sections.length <= 1000 && row.corequisites.required_sections.every(id)))
+                && new Set(data.courses.map(row => row.section_id)).size === data.courses.length && fingerprint() === submitted;
+        }
+        async function reviewSelection() {
+            if (!live() || !ready || reviewing || pending() || !selected.size) return;
+            const turn = generation, submitted = fingerprint(); reviewing = true; announce(t.reviewing); sync();
+            try {
+                const data = await request(prefix + 'review/', 'POST', { student_id: student, section_ids: [...selected.keys()] });
+                if (!current(turn)) return;
+                if (fingerprint() !== submitted) { announce(t.changed, true); return; }
+                if (!validPlan(data, submitted)) { deny(); return; }
+                try { confirm(data); } catch { if (live()) deny(); }
+            } catch (error) {
+                if (!current(turn)) return;
+                if ([401, 403, 404].includes(error.status)) deny();
+                else if ([400, 409, 410, 422].includes(error.status)) { ready = false; announce(t.fresh, true); }
+                else announce(t.review_failed, true);
+            } finally { if (current(turn)) { reviewing = false; sync(); } }
+        }
+        function validReceipt(data, command) {
+            return data && data.drop_plan_id === command.operation_id && data.student_id === student
+                && Number.isInteger(data.removed) && data.removed >= 0 && Number.isInteger(data.withdrawn) && data.withdrawn >= 0
+                && data.removed + data.withdrawn === command.section_ids.length && Array.isArray(data.drops) && data.drops.length === command.section_ids.length
+                && new Set(data.drops.map(row => row?.section_id)).size === data.drops.length
+                && data.drops.every(row => row && command.section_ids.includes(row.section_id) && id(row.operation_id));
+        }
+        function receipt(data) {
+            if (!live()) return;
+            generation++; phase = 'done'; receiptPending = busy = false; controls = null; selected.clear(); plan = null;
+            releaseProof?.(); releaseProof = null; confirmationControl = check = refresh = null;
+            root.removeAttribute('data-private-confirmation-pending');
+            root.replaceChildren(node('h3', { class: 'h5' }, t.done), status,
+                node('p', {}, t.reference, node('code', {}, data.drop_plan_id)), button(t.return, leave, 'btn-primary'));
+            announce(t.result.replace('{removed}', data.removed).replace('{withdrawn}', data.withdrawn)); status.focus({ preventScroll: true });
+        }
+        function confirm(data) {
+            if (!live()) return;
+            const turn = ++generation; phase = 'review'; plan = data; review = null;
+            let command = structuredClone({ student_id: student, section_ids: data.courses.map(row => row.section_id),
+                operation_id: data.operation_id, revision: data.revision, review_token: data.review_token });
+            releaseProof = () => { command = null; };
+            const blocked = data.courses.some(row => row.corequisites?.blocked), required = [...new Set(data.courses.flatMap(row => row.corequisites?.required_sections || []))];
+            blockedReview = blocked; refused = false;
+            const revise = button(t.change, () => { if (!pending()) choose(view); });
+            refresh = button(t.refresh, () => { if (!pending()) choose(view); });
+            const include = button(t.include, () => { if (pending()) return; for (const value of required) if (!selected.has(value)) selected.set(value, { id: value, code: t.seed_section, course_code: t.seed_course }); choose(view); }, 'btn-primary');
             include.disabled = new Set([...selected.keys(), ...required]).size > 10;
-            const command = { student_id: student, section_ids: plan.courses.map(row => row.section_id),
-                operation_id: plan.operation_id, revision: plan.revision, review_token: plan.review_token };
-            body.append(plan.student ? node('h3', { class: 'h5' }, `${plan.student.given_name} ${plan.student.family_name} · ${plan.student.institutional_id}`) : null,
-                node('p', { class: 'alert alert-info' }, 'All selected drops are saved together. If any course cannot be changed, none of these drops are saved. No cash refund is issued.'),
-                warnings ? node('div', { role: 'status', class: blocked ? 'alert alert-danger' : 'alert alert-warning' },
-                    node('p', {}, blocked ? 'A selected drop would leave a required co-requisite unsupported. Include the linked courses, then review all drops together.' :
-                        'This leaves a required co-requisite unsupported. Institutional policy permits proceeding with this warning.'),
-                    blocked ? include : null, blocked && include.disabled ? node('p', {}, 'This exceeds the ten-course selection limit. Ask the registrar to review these dependencies.') : null) : null,
-                ...plan.courses.map(row => node('section', { class: 'border rounded p-3 mb-3', 'aria-label': row.section_code },
-                    node('h3', { class: 'h5' }, `${row.section_code} · ${row.outcome.term_code}`),
-                    node('p', {}, `Effective ${row.effective_on}. Drop/add ends ${row.outcome.grace_ends_on}.`),
-                    node('p', {}, row.outcome.delete_records
-                        ? 'Remove the current enrollment and academic credit. Reverse the original course charge if present.'
-                        : `Keep the attempted course with grade ${row.outcome.grade_code} and no earned credit. Keep its charge. GPA: ${row.outcome.counts_gpa ? 'included' : 'excluded'}.`),
-                    ...(row.tuition_refund ? [window.tuitionRefundNotice(node, row.tuition_refund, ui.refundLabels, ui.money)] : []),
-                    ...(row.withdrawal_credit ? [creditNotice(row.withdrawal_credit)] : []),
-                    ...(row.has_earned_ceus === true ? [node('p', { class: 'alert alert-info' },
-                        ui.ceuLabels?.withdrawal_preserves || 'This academic withdrawal preserves the independently recorded CEUs. Any CEU correction or revocation requires a separate reviewed decision.')] : []))),
-                node('p', { class: 'form-text' }, 'Reviews expire after 20 minutes. Any account credit is considered separately for a refund; other institutional fees stay unchanged.'),
-                node('div', { class: 'inline-actions d-flex flex-wrap gap-2' },
-                    button('Change selection', () => choose()),
-                    confirmButton,
-                    button('Check saved drops', async () => {
-                        const saved = await request(prefix + `receipts/${plan.operation_id}/`);
-                        if (active(body)) receipt(saved);
-                    })));
-            function receipt(saved) {
-                const result = open('Course drops completed');
-                result.append(node('p', { role: 'status' }, `${saved.removed} removed during drop/add; ${saved.withdrawn} withdrawn with retained grades and charges.`),
-                    node('p', {}, 'Reference: ', node('code', {}, saved.drop_plan_id)), button('Return to registrations', back, 'btn-primary'));
-            }
+            const creditNotice = summary => node('p', { class: 'alert alert-info' }, summary.minor > 0
+                ? (ui.creditLabels?.review || t.credit_review).replace('{amount}', ui.money(summary.minor, summary.currency)) : (ui.creditLabels?.none || t.credit_none));
+            const preview = node('div');
+            check = button(t.check, async () => {
+                if (!current(turn) || busy || !receiptPending) return;
+                busy = true; announce(t.checking); sync();
+                try {
+                    const saved = await request(prefix + `receipts/${command.operation_id}/`);
+                    if (!current(turn)) return;
+                    if (!validReceipt(saved, command)) { deny(); return; } receipt(saved);
+                } catch (error) {
+                    if (!current(turn)) return;
+                    if ([401, 403].includes(error.status)) deny();
+                    else if (error.status === 404) {
+                        try { const access = await request(prefix + 'choices/', 'POST', { student_id: student, search: '', after: null });
+                            if (current(turn)) { if (!validChoices(access, { after: null, stack: [] })) deny(); else announce(t.check_failed, true); }
+                        } catch (failure) { if (current(turn)) { if ([401, 403, 404].includes(failure.status)) deny(); else announce(t.check_failed, true); } }
+                    } else announce(t.check_failed, true);
+                } finally { if (current(turn)) { busy = false; sync(); } }
+            }); check.hidden = true;
+            root.replaceChildren(node('h3', { class: 'h5' }, t.preview), status);
+            if (data.student) root.append(node('p', {}, `${data.student.given_name} ${data.student.family_name} · ${data.student.institutional_id}`));
+            root.append(node('p', { class: 'alert alert-info' }, t.all_or_none));
+            if (data.courses.some(row => row.corequisites?.warning)) root.append(node('div', { role: 'status', class: blocked ? 'alert alert-danger' : 'alert alert-warning' },
+                node('p', {}, blocked ? t.blocked : t.warning), ...(blocked ? [include, ...(include.disabled ? [node('p', {}, t.linked_limit)] : [])] : [])));
+            for (const row of data.courses) root.append(node('section', { class: 'border rounded p-3 mb-3', 'aria-label': row.section_code },
+                node('h3', { class: 'h5' }, `${row.section_code} · ${row.outcome.term_code}`),
+                node('p', {}, t.dates.replace('{effective}', row.effective_on).replace('{deadline}', row.outcome.grace_ends_on)),
+                node('p', {}, row.outcome.delete_records ? t.early : t.late.replace('{grade}', row.outcome.grade_code)
+                    .replace('{gpa}', row.outcome.counts_gpa ? t.included : t.excluded)),
+                ...(row.tuition_refund ? [window.tuitionRefundNotice(node, row.tuition_refund, ui.refundLabels, ui.money)] : []),
+                ...(row.withdrawal_credit ? [creditNotice(row.withdrawal_credit)] : []),
+                ...(row.has_earned_ceus ? [node('p', { class: 'alert alert-info' }, ui.ceuLabels?.withdrawal_preserves || t.ceu_preserved)] : [])));
+            root.append(node('p', { class: 'form-text' }, t.expiry), revise, refresh, check, preview);
+            controls = window.createPrivateDecisionControls({ node, task, root, status, onDenied: deny });
+            const confirmation = controls.mount(preview, { label: t.confirm, revise: [revise, refresh, include], beforeConfirm: () => current(turn) && !blocked && !busy,
+                commit: async () => {
+                    if (!current(turn)) return null;
+                    busy = true; receiptPending = true; sync();
+                    try {
+                        const accepted = await controls.guard(() => request(prefix + 'commit/', 'POST', structuredClone(command)));
+                        if (!current(turn)) return null;
+                        if (!validReceipt(accepted, command)) { deny(); return null; }
+                        try {
+                            const saved = await request(prefix + `receipts/${command.operation_id}/`);
+                            if (!current(turn)) return null;
+                            if (!validReceipt(saved, command)) { deny(); return null; }
+                            return saved;
+                        } catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
+                    } catch (error) {
+                        if ([400, 401, 403, 404, 409, 410, 422].includes(error.status)) { receiptPending = false; refused = true; }
+                        throw error;
+                    } finally { busy = false; if (current(turn)) sync(); }
+                }, saved: saved => { if (saved && current(turn)) receipt(saved); },
+            });
+            confirmationControl = confirmation;
+            confirmation.disabled = blocked; announce(''); confirmation.focus({ preventScroll: true }); sync();
         }
-        await choose();
+        const surface = root.closest('dialog, #record-drawer, .modal');
+        const leaving = event => { if (live() && !beforeLeave()) event.preventDefault(); };
+        const navigating = event => { if (live() && event.target.closest?.('a[href]') && !beforeLeave()) { event.preventDefault(); event.stopImmediatePropagation(); } };
+        const unloading = event => { if (live() && (pending() || selected.size)) { event.preventDefault(); event.returnValue = ''; } };
+        function dispose(clear = true) {
+            if (disposed) return;
+            disposed = true; generation++; selected.clear(); page = []; plan = failed = controls = null; busy = receiptPending = false;
+            if (search) search.value = '';
+            view = { search: '', after: null, stack: [] };
+            releaseProof?.(); releaseProof = null;
+            search = selection = results = review = retry = previous = more = refresh = check = confirmationControl = null;
+            root.removeAttribute('data-private-confirmation-pending'); if (clear) root.replaceChildren(); observer.disconnect();
+            surface?.removeEventListener('hide.bs.modal', leaving); surface?.removeEventListener('hide.bs.offcanvas', leaving);
+            surface?.removeEventListener('shown.bs.modal', begin); surface?.removeEventListener('shown.bs.offcanvas', begin);
+            document.removeEventListener('click', navigating, true); window.removeEventListener('beforeunload', unloading); window.removeEventListener('pagehide', exited);
+        }
+        const exited = () => dispose();
+        const observer = new MutationObserver(() => { if (started && !live()) dispose(); });
+        function begin() { if (started || !live()) return; started = true; choose(); }
+        session = { beforeLeave, dispose };
+        surface?.addEventListener('hide.bs.modal', leaving); surface?.addEventListener('hide.bs.offcanvas', leaving);
+        surface?.addEventListener('shown.bs.modal', begin); surface?.addEventListener('shown.bs.offcanvas', begin);
+        document.addEventListener('click', navigating, true); window.addEventListener('beforeunload', unloading); window.addEventListener('pagehide', exited);
+        observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert', 'open'] });
+        if (!surface || surface.tagName === 'DIALOG' || surface.classList.contains('show') && !surface.classList.contains('showing')) requestAnimationFrame(begin);
     }
     return { start };
 };

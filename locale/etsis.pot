@@ -24008,3 +24008,175 @@ msgstr ""
 #: resources/views/shared/registration-discovery-labels.php:54
 msgid "Select at most ten sections."
 msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:8
+msgid "Drop selected courses"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:9
+msgid "Find a registered course"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:11
+msgid "Selected courses"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:12
+msgid "Select up to ten courses. Review each drop/add deadline, transcript effect and charge treatment before changing anything."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:16
+msgid "{count} of 10 courses selected. Nothing changes until confirmation."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:18
+msgid "Review selected drops"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:19
+msgid "Reviewing the selected course drops…"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:20
+msgid "The drop review could not be read. Your selection is retained; review it again."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:21
+msgid "Your selection changed. Review the selected courses again."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:22
+msgid "Current drop details are required. Refresh the courses, compare your choices and review again."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:25
+msgid "Refresh drop choices"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:26
+msgid "Loading the selected student’s current registrations…"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:27
+msgid "Course choices could not be read. Retry this search and page; your selection is retained."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:28
+msgid "Retry course choices"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:29
+msgid "No ungraded active registrations match. Posted grades need registrar review."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:30
+msgid "Previous courses"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:33
+msgid "Course drops"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:34
+msgid "These linked courses exceed the ten-course limit. Ask the registrar to review the full set."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:37
+msgid "The course page limit was reached. Narrow the search or contact the registrar."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:38
+msgid "Selected registration"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:39
+msgid "Linked course"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:41
+msgid "Confirm selected drops"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:42
+msgid "Change selection"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:43
+msgid "Check saved drops"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:44
+msgid "Checking the original saved drop result…"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:45
+msgid "The saved result could not be verified. Retry the original request or check again."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:46
+msgid "Resolve the original drop confirmation before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:47
+msgid "Discard this unfinished course drop selection and leave?"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:48
+msgid "All selected drops are saved together. If any course cannot be changed, none of these drops are saved. No cash refund is issued."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:52
+msgid "A selected drop would leave a required co-requisite unsupported. Include the linked courses, then review all drops together."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:56
+msgid "This leaves a required co-requisite unsupported. Institutional policy permits proceeding with this warning."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:59
+msgid "Include linked courses"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:60
+msgid "This exceeds the ten-course selection limit. Ask the registrar to review these dependencies."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:63
+msgid "Effective {effective}. Drop/add ends {deadline}."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:64
+msgid "Remove the current enrollment and academic credit. Reverse the original course charge if present."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:67
+msgid "Keep the attempted course with grade {grade} and no earned credit. Keep its charge. GPA: {gpa}."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:70
+msgid "included"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:71
+msgid "excluded"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:80
+msgid "Reviews expire after 20 minutes. Any account credit is considered separately for a refund; other institutional fees stay unchanged."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:84
+msgid "Course drops completed"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:85
+msgid "{removed} removed during drop/add; {withdrawn} withdrawn with retained grades and charges."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:88
+msgid "Reference: "
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:89
+msgid "Return to registrations"
+msgstr ""
