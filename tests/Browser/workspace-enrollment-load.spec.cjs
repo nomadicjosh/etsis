@@ -16,9 +16,9 @@ test('load bands review, preserve a draft, publish and review selected student r
         calls.push({ path, data, csrf: route.request().headers()['x-csrf-token'] });
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if (path === '/sis/enrollment-load/policy/view/') result = { state: { definition, position }, global: { definition }, revision, program: null };
-        else if (path === '/sis/enrollment-load/policy/review/') result = { ...data, before: definition, after: data.definition, operation_id: id(20), review_token: 'fictional-load-proof' };
-        else if (path === '/sis/enrollment-load/policy/publish/') { definition = data.definition; revision = 'b'.repeat(64); position++; result = { status: 'published' }; }
+        else if (path === '/sis/enrollment-load/policy/view/') result = { program_id: null, state: { definition, position, operation_id: position ? id(20) : null }, global: { definition, position, operation_id: position ? id(20) : null }, revision, program: null };
+        else if (path === '/sis/enrollment-load/policy/review/') result = { ...data, program: null, before: definition, after: data.definition, fallback: { definition, position, operation_id: position ? id(20) : null }, operation_id: id(20), review_token: 'fictional-load-proof' };
+        else if (path === '/sis/enrollment-load/policy/publish/') { definition = data.definition; revision = 'b'.repeat(64); position++; result = { status: 'published', operation_id: data.operation_id, version: position }; }
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }], next_after: null };
         else if (path === `/sis/students/${student}/`) result = { id: student, person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: program, code: 'BS.CS', title: 'Fictional computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
         else if (path.endsWith('/programs/')) result = { items: [{ id: pursuit, program_id: program, program_code: 'BS.CS', program_title: 'Fictional computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };

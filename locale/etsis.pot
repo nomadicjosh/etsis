@@ -25427,3 +25427,195 @@ msgstr ""
 #: resources/views/shared/enrollment-load-labels.php
 msgid "The load determination review could not be completed. Your reason and policy choice are retained; review again or refresh the evidence."
 msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Enrollment load policy"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Institution policy"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Program policies"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Program load policies"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "No programs match."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Loading protected load-policy evidence…"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Retry load-policy read"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Load-policy evidence could not be loaded. Retry this scope and page or return."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "The load policy changed or this page is unavailable. Reload policy evidence and compare again."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "The policy page limit was reached. Refine the program search or reopen the policy workspace."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Define your institution's credit bands. Start at zero; each next minimum ends the previous band. Published changes apply to working reviews and do not rewrite earlier academic decisions."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Classify enrollment load"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Use separate program bands"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Institution fallback bands"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "No separate credit bands"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "{label}: {min} to under {max} credits"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "{label}: {min} or more credits"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Band {number}"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Code"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Minimum credits"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Add band"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Remove band"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Review load policy"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Current bands"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Proposed bands"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Publication {version}"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "No policy publication in this scope yet."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Reload policy evidence"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Use zero to 1000 credits with at most three decimal places."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Use one to twelve uniquely coded bands with increasing minimums from zero, up to 1000 credits."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Back to editing"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Stop assigning a load classification."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Use the institution's policy."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Use these credit bands for working reviews."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "This review expires after twenty minutes. Existing determinations, academic awards and charges remain separate facts."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Retry load-policy review"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Checking the reviewed policy scope, bands and fallback…"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "The policy comparison could not be read. Retry this draft or return to editing."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Resolve the original policy publication before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "The original load-policy publication was accepted."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Publication {version} confirms the original instruction. Later policies may already exist. Read current policy evidence separately."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Review current policy"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "The original policy was published. Reopen this scope to read current evidence."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Load policy history"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "These are retained publications in the selected scope. Later changes do not replace earlier bands or reasons."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "No published policy yet."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Previous policy publications"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-policy-labels.php
+msgid "Refresh policy publications"
+msgstr ""

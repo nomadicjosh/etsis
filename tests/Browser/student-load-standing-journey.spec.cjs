@@ -287,3 +287,134 @@ test('owner load terms and retained history recover independently after genuine 
     expect((await post(page, ownerBase + 'determinations/', { term_id: ids.term }, { 'X-Fictional-Outsider': '1' })).status()).toBe(403);
     expect(await facts(page)).toEqual(beforeReads);
 });
+
+const policyBase = '/sis/enrollment-load/policy/';
+const policyBands = minimum => ({ bands: [
+    { code: 'PART', label: 'Fictional part time', min_credits_milli: 0 },
+    { code: 'FULL', label: 'Fictional full time', min_credits_milli: minimum },
+] });
+async function policyOffice(office, program = null) {
+    await office.goto('/admin/workspace/students/');
+    await office.getByRole('button', { name: 'Configure enrollment load policies', exact: true }).click();
+    if (program) {
+        await office.getByRole('button', { name: 'Program policies', exact: true }).click();
+        await office.getByLabel('Find a program', { exact: true }).fill(program.program_code); await office.getByLabel('Find a program', { exact: true }).press('Enter');
+        await office.getByRole('button', { name: `${program.program_code} · ${program.program_title}`, exact: true }).click();
+    }
+}
+async function changePolicy(office, minimum, reason) {
+    await office.getByRole('group', { name: 'Band 2', exact: true }).getByLabel('Minimum credits', { exact: true }).fill(minimum);
+    await office.getByLabel('Reason for change', { exact: true }).fill(reason);
+    await office.getByRole('button', { name: 'Review policy', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Publish policy', exact: true })).toBeEnabled();
+}
+async function publishPolicy(office, program, definition, reason) {
+    const view = await json(office, policyBase + 'view/', { program_id: program });
+    const reviewed = await json(office, policyBase + 'review/', { program_id: program, definition, revision: view.revision, reason });
+    const command = Object.fromEntries(['program_id', 'operation_id', 'definition', 'revision', 'reason', 'review_token'].map(key => [key, reviewed[key]]));
+    return json(office, policyBase + 'publish/', command);
+}
+
+test('institution policy recovery preserves a later publication and distinct earlier load determinations after a lost accepted reply', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, ids, base } = state;
+    await loadReview(office); await loadProof(office); await office.getByRole('button', { name: 'Confirm load determination', exact: true }).click();
+    await expect(office.getByRole('heading', { name: 'Recorded enrollment load · 27/FA', exact: true })).toBeVisible();
+    const retained = (await json(office, base + '/load/determinations/', { term_id: ids.term })).items[0], before = await facts(page);
+    await policyOffice(office); await changePolicy(office, '4', 'Fictional first separately reviewed institutional bands.');
+    let original, accepted, attempts = 0;
+    await office.route('**/enrollment-load/policy/publish/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++attempts === 1) {
+            original = command; const response = await route.fetch(); expect(response.status()).toBe(200); accepted = await response.json(); return route.abort('failed');
+        }
+        expect(command).toEqual(original); await route.continue();
+    });
+    await office.getByRole('button', { name: 'Publish policy', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    const interim = await json(office, base + '/load/record-review/', { term_id: ids.term, reason: 'Fictional observation under the first new policy.', policy_selection: null });
+    await json(office, base + '/load/record-confirm/', { term_id: ids.term, operation_id: interim.operation_id, revision: interim.revision,
+        reason: interim.reason, review_token: interim.review_token, policy_selection: null });
+    const later = await publishPolicy(office, null, policyBands(2000), 'Fictional later independently approved institutional policy.');
+    const afterLater = await facts(page); expect(preserved(afterLater)).toEqual(preserved(before));
+    await retry.press('Enter'); await expect(office.locator('#drawer-body')).toContainText(`Publication ${accepted.version} confirms the original instruction.`);
+    expect(attempts).toBe(2); expect(await json(office, policyBase + 'publish/', original)).toEqual(accepted); expect(await facts(page)).toEqual(afterLater);
+    await office.getByRole('button', { name: 'Review current policy', exact: true }).click();
+    await expect(office.getByRole('group', { name: 'Band 2', exact: true }).getByLabel('Minimum credits', { exact: true })).toHaveValue('2');
+    expect((await json(office, policyBase + 'view/', { program_id: null })).state.position).toBe(later.version);
+    const records = await json(office, base + '/load/determinations/', { term_id: ids.term });
+    expect(records.items.find(item => item.id === retained.id)).toEqual(retained);
+    expect(records.items[0]).toMatchObject({ credits_milli: 3000, classification: { code: 'PART' }, policy: { publication_version: accepted.version } });
+    const owner = await json(page, `/portal/api/students/${ids.student}/programs/${state.pursuit}/load/review/`, { term_id: ids.term }, {});
+    expect(owner).toMatchObject({ credits_milli: 3000, classification: { code: 'FULL' } });
+    expect(JSON.stringify(owner)).not.toMatch(/Fictional first separately|Fictional later independently|review_token/);
+    expect(await json(office, base + '/standing/propose/', { load_id: retained.id })).toMatchObject({ gpa_milli: 4000, gpa_credits_milli: 3000 });
+    expect(await facts(page)).toEqual(afterLater);
+});
+
+test('program policy recovery requires a fresh fallback comparison and preserves accepted inheritance after independent duty revocation', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, ids, base } = state, before = await facts(page);
+    const program = (await json(office, `/sis/students/${ids.student}/programs/`, {})).items.find(item => item.id === state.pursuit);
+    await policyOffice(office, program); await office.getByLabel('Use separate program bands', { exact: true }).check();
+    await changePolicy(office, '5', 'Fictional separately evidenced program override.');
+    await publishPolicy(office, null, policyBands(6000), 'Fictional institution fallback changes before program confirmation.');
+    const changed = await facts(page);
+    await office.getByRole('button', { name: 'Publish policy', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Publish policy', exact: true })).toBeDisabled(); expect(await facts(page)).toEqual(changed);
+    await office.getByRole('button', { name: 'Reload policy evidence', exact: true }).click();
+    await expect(office.getByRole('group', { name: 'Band 2', exact: true }).getByLabel('Minimum credits', { exact: true })).toHaveValue('5');
+    await expect(office.getByLabel('Reason for change', { exact: true })).toHaveValue('Fictional separately evidenced program override.');
+    await office.getByRole('button', { name: 'Review policy', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Fictional full time: 6 or more credits');
+    await office.getByRole('button', { name: 'Publish policy', exact: true }).click();
+    await office.getByRole('button', { name: 'Review current policy', exact: true }).click();
+    await office.getByLabel('Use separate program bands', { exact: true }).uncheck();
+    await office.getByLabel('Reason for change', { exact: true }).fill('Fictional accepted return to institutional inheritance.');
+    await office.getByRole('button', { name: 'Review policy', exact: true }).click();
+    let original, accepted;
+    await office.route('**/enrollment-load/policy/publish/', async route => {
+        original = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        const response = await route.fetch(); expect(response.status()).toBe(200); accepted = await response.json(); await route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Publish policy', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    const inherited = await facts(page); expect(preserved(inherited)).toEqual(preserved(before));
+    expect((await page.request.post('/fixture/load-policy-authority/')).status()).toBe(200);
+    await office.unroute('**/enrollment-load/policy/publish/'); await retry.click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    expect(await office.locator('#drawer-body').innerText()).not.toContain('Fictional accepted return'); expect(await facts(page)).toEqual(inherited);
+    expect((await page.request.post('/fixture/load-policy-authority/?restore=1')).status()).toBe(200);
+    expect(await json(office, policyBase + 'publish/', original)).toEqual(accepted); expect(await facts(page)).toEqual(inherited);
+    const current = await json(office, policyBase + 'view/', { program_id: program.program_id });
+    expect(current.state.definition).toBeNull(); expect(current.effective).toMatchObject({ source: 'global', definition: policyBands(6000) });
+    expect((await post(office, policyBase + 'publish/', original, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, policyBase + 'view/', { program_id: null })).status()).toBe(403);
+    expect(await facts(page)).toEqual(inherited);
+});
+
+test('policy history recovery suppresses a retired accepted page after the actual independent history duty is revoked', async ({ page }) => {
+    test.setTimeout(150000);
+    const { office } = await setup(page); await policyOffice(office);
+    await office.getByLabel('Reason for change', { exact: true }).fill('Fictional private unfinished policy rationale.');
+    let release, started; const held = new Promise(resolve => { release = resolve; }), pending = new Promise(resolve => { started = resolve; });
+    const pattern = '**/enrollment-load/policy/history/'; let reads = 0;
+    await office.route(pattern, async route => {
+        if (++reads > 1) return route.continue();
+        const response = await route.fetch(); expect(response.status()).toBe(200); started(); await held; await route.fulfill({ response });
+    });
+    await office.getByRole('button', { name: 'Publication history', exact: true }).click(); await pending;
+    await office.getByRole('button', { name: 'Back to editing', exact: true }).click();
+    await expect(office.getByLabel('Reason for change', { exact: true })).toHaveValue('Fictional private unfinished policy rationale.');
+    expect((await page.request.post('/fixture/load-policy-authority/?history=1')).status()).toBe(200); const revoked = await facts(page);
+    await office.getByRole('button', { name: 'Publication history', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    const response = office.waitForResponse(r => r.url().endsWith('/policy/history/')); release(); await (await response).finished(); await office.unroute(pattern);
+    await office.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await office.locator('#drawer-body').innerText()).not.toMatch(/Fictional private unfinished|Fictional published registration-load/);
+    expect(await facts(page)).toEqual(revoked);
+    expect((await page.request.post('/fixture/load-policy-authority/?history=1&restore=1')).status()).toBe(200);
+    await policyOffice(office); await office.getByRole('button', { name: 'Publication history', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Fictional published registration-load bands.');
+    expect(await facts(page)).toEqual(revoked);
+});
