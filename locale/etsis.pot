@@ -24731,3 +24731,247 @@ msgstr ""
 #: resources/views/backend/workspace/waitlist-bypass-labels.php
 msgid "This is the original accepted registration result. Later drops and queue changes remain separate facts. Back to queue reads the current requests; it does not repeat the registration."
 msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Academic credits for this registration: {credits}"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Accepted waitlist order"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Allow"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Allow waitlisting for this section"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Back to section"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Checking the selected waitlist decision and current queue…"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Confirm waitlist policy"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Current section policy:"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Disable new"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Earlier requests have priority"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Institutional ID (current)"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Loading accepted requests…"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Loading this section’s policy…"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Maximum active requests"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "New requests allowed"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "New requests disabled"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Next waitlist page"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "No active waitlist requests."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Place"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Policy decision"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Previous waitlist page"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Proposed section policy:"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Reason for removing this request"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Reason for this section policy"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Refresh policy review"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Refresh removal review"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Reload section policy"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Remove request for {name}"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Remove waitlist request"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Resolve the original waitlist decision before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Retry bypass history page"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Retry section policy"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Retry waitlist page"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Review registration for oldest request"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Review removal"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Review section waitlist policy"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Review waitlist policy"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Review waitlist removal"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Revise policy"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Section availability"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Section waitlist"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Section waitlist policy"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Section waitlist policy recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "The original waitlist decision was saved. Its result is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "The page limit was reached. Refresh to start again or contact the registrar."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "This policy needs a registrar review before further changes. Existing waiting requests can still be resolved."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "The waitlist details changed. Refresh this review and compare the current effects."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "This bypass history page could not be read. Retry the same history page."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "This confirms removal of the original selected request. A later request keeps its own priority and history. View current waitlist reads the current queue without repeating the removal."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "This confirms the original policy decision. Later policy and queue changes remain separate facts. View policy reads the current settings without repeating the decision."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "This review expires in twenty minutes."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "This section policy could not be read. Retry to continue with your retained draft."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "This waitlist page could not be read. Retry the same page."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "This waitlist review could not be read. Refresh the same decision to try again."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "View policy"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Waiting for a seat"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "Waitlist policy"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "{count} existing requests. This setting belongs to this section. Other sections keep their own settings."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "{state} waitlist requests · limit {limit} · first accepted, first served. Existing requests retain their priority."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "{state} · {count} waiting · {seats} available seats. Names and institutional IDs are current."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-staff-labels.php
+msgid "SECTION WAITLIST"
+msgstr ""

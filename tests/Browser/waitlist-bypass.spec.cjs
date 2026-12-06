@@ -139,7 +139,7 @@ test('lost bypass-history authority clears the recorded reason', async ({ page }
     await page.getByRole('button', { name: 'Bypass decision history', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Recorded <b>institutional</b> reason');
     await page.getByRole('button', { name: 'Refresh bypass history', exact: true }).click();
-    await expect(page.locator('#drawer-body')).toContainText('Access to this waitlist changed.');
+    await expect(page.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
     await expect(page.locator('#drawer-body')).not.toContainText('Recorded <b>institutional</b> reason');
     expect(f.errors).toEqual([]);
 });

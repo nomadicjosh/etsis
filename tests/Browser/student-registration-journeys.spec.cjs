@@ -152,6 +152,145 @@ async function ownerWaitlist(page) {
     return ids;
 }
 
+async function waitlistOffice(page, ids) {
+    const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff);
+    office.on('pageerror', error => diagnostics.get(page).push(error.message));
+    await office.goto('/admin/workspace/sections/');
+    await office.getByRole('button', { name: ids.course_code + '-01', exact: true }).click();
+    return office;
+}
+async function joinOwnedWaitlist(page, ids) {
+    const base = `/portal/api/waitlists/${ids.student}/sections/${ids.section}/`;
+    const review = await json(page, base + 'review/', { action: 'requested', entry_id: null });
+    await json(page, base + 'confirm/', review);
+    return json(page, base);
+}
+
+test('staff waitlist recovery preserves a later policy and accepted owner request after an original lost policy reply', async ({ page }) => {
+    const ids = await ownerWaitlist(page), office = await waitlistOffice(page, ids);
+    const base = `/sis/sections/${ids.section}/waitlist/policy/`;
+    await office.getByRole('button', { name: 'Waitlist policy', exact: true }).click();
+    await expect(office.getByLabel('Allow waitlisting for this section', { exact: true })).toBeVisible();
+    let failRead = true;
+    await office.route('**/waitlist/policy/', route => failRead ? (failRead = false, route.fulfill({ status: 409,
+        json: { error: 'Fictional interrupted current policy.' } })) : route.continue());
+    await office.getByLabel('Allow waitlisting for this section', { exact: true }).uncheck();
+    await office.getByLabel('Maximum active requests').fill('25');
+    await office.getByLabel('Reason for this section policy').fill('  Fictional confidential earlier policy.  ');
+    await office.getByRole('button', { name: 'Reload section policy', exact: true }).click();
+    await office.getByRole('button', { name: 'Retry section policy', exact: true }).click();
+    await expect(office.getByLabel('Maximum active requests')).toHaveValue('25');
+    await expect(office.getByLabel('Reason for this section policy')).toHaveValue('  Fictional confidential earlier policy.  ');
+    await office.getByRole('button', { name: 'Review waitlist policy', exact: true }).click();
+    let original, receipt, count = 0;
+    await office.route('**/waitlist/policy/confirm/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++count === 1) {
+            original = command; const response = await route.fetch(); expect(response.status()).toBe(200);
+            receipt = await response.json(); return route.abort('failed');
+        }
+        expect(command).toEqual(original); return route.continue();
+    });
+    await office.getByRole('button', { name: 'Confirm waitlist policy', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    await expect(office.getByRole('button', { name: 'Revise policy', exact: true })).toBeDisabled();
+    const current = await json(page, base, undefined, staff);
+    const later = await json(page, base + 'review/', { version: current.version,
+        policy: { ...current.policy, enabled: true, maximum_active: 40 }, reason: 'Fictional later institutional policy.' }, staff);
+    await json(page, base + 'confirm/', later, staff);
+    const joined = await joinOwnedWaitlist(page, ids), after = await facts(page);
+    await office.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('original policy decision');
+    expect(count).toBe(2); expect(await facts(page)).toEqual(after);
+    expect((await json(page, base, undefined, staff)).policy).toMatchObject({ enabled: true, maximum_active: 40 });
+    await office.getByRole('button', { name: 'View policy', exact: true }).click();
+    await expect(office.getByLabel('Maximum active requests')).toHaveValue('40');
+    await expect(office.getByLabel('Allow waitlisting for this section', { exact: true })).toBeChecked();
+    await office.unroute('**/waitlist/policy/confirm/');
+    expect(await json(office, base + 'confirm/', original, staff)).toEqual(receipt);
+    await page.request.post('/fixture/waitlist-authority/?kind=policy');
+    await json(office, base + 'confirm/', original, staff, 403); expect(await facts(page)).toEqual(after);
+    await page.request.post('/fixture/waitlist-authority/?kind=policy&restore=1');
+    expect(await json(office, base + 'confirm/', original, staff)).toEqual(receipt);
+    const owned = await json(page, `/portal/api/waitlists/${ids.student}/sections/${ids.section}/`);
+    expect(owned).toMatchObject({ entry_id: joined.entry_id, rank: 1 }); expect(await facts(page)).toEqual(after);
+});
+
+test('staff waitlist recovery keeps a later rejoin and competing priority after the original accepted removal is retried', async ({ page }) => {
+    const ids = await ownerWaitlist(page), originalEntry = await joinOwnedWaitlist(page, ids);
+    const base = `/sis/sections/${ids.section}/waitlist/`;
+    const competitor = await json(page, base + 'review/', { student_id: ids.later_student, action: 'requested', entry_id: null }, staff);
+    await json(page, base + 'confirm/', { ...competitor, student_id: ids.later_student }, staff);
+    const office = await waitlistOffice(page, ids);
+    await office.getByRole('button', { name: 'Section waitlist', exact: true }).click();
+    await office.getByRole('row').filter({ hasText: 'Fictional Browser Student' }).getByRole('button', { name: 'Review removal', exact: true }).click();
+    await office.getByLabel('Reason for removing this request').fill('  Fictional confidential removal evidence.  ');
+    await office.getByRole('button', { name: 'Review waitlist removal', exact: true }).click();
+    let original, receipt, count = 0;
+    await office.route(`**/sections/${ids.section}/waitlist/confirm/`, async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++count === 1) {
+            original = command; const response = await route.fetch(); expect(response.status()).toBe(200);
+            receipt = await response.json(); return route.abort('failed');
+        }
+        expect(command).toEqual(original); return route.continue();
+    });
+    await office.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    const rejoined = await joinOwnedWaitlist(page, ids);
+    expect(rejoined).toMatchObject({ rank: 2 }); expect(rejoined.entry_id).not.toBe(originalEntry.entry_id);
+    const after = await facts(page);
+    await office.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('original selected request');
+    expect(original.entry_id).toBe(originalEntry.entry_id); expect(count).toBe(2); expect(await facts(page)).toEqual(after);
+    await office.unroute(`**/sections/${ids.section}/waitlist/confirm/`);
+    expect(await json(office, base + 'confirm/', original, staff)).toEqual(receipt); expect(await facts(page)).toEqual(after);
+    await office.getByRole('button', { name: 'View current waitlist', exact: true }).click();
+    const queue = await json(office, base, undefined, staff);
+    expect(queue.items.map(item => item.student_id)).toEqual([ids.later_student, ids.student]);
+    expect(queue.items[1].entry_id).toBe(rejoined.entry_id);
+    const owned = await json(page, `/portal/api/waitlists/${ids.student}/`);
+    expect(owned.items.find(item => item.entry_id === originalEntry.entry_id).status).toBe('removed');
+    expect(JSON.stringify(owned)).not.toMatch(/confidential|actor_id|review_token/);
+    expect((await post(office, base + 'confirm/', original, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(await facts(page)).toEqual(after);
+});
+
+test('staff waitlist recovery ignores a retired accepted queue after real read and removal authority is revoked', async ({ page }) => {
+    const ids = await ownerWaitlist(page), joined = await joinOwnedWaitlist(page, ids), office = await waitlistOffice(page, ids);
+    await office.getByRole('button', { name: 'Section waitlist', exact: true }).click();
+    const base = `/sis/sections/${ids.section}/waitlist/`;
+    await expect(office.getByRole('button', { name: 'Refresh waitlist', exact: true })).toBeVisible();
+    let release, arrive; const held = new Promise(resolve => { release = resolve; }), arrived = new Promise(resolve => { arrive = resolve; });
+    let reads = 0;
+    await office.route(`**/sections/${ids.section}/waitlist/`, async route => {
+        if (++reads > 1) return route.continue();
+        const response = await route.fetch(); expect(response.status()).toBe(200); arrive(); await held; return route.fulfill({ response });
+    });
+    await office.getByRole('button', { name: 'Refresh waitlist', exact: true }).click(); await arrived;
+    await office.getByRole('button', { name: 'Back to section', exact: true }).click();
+    const before = await facts(page); await page.request.post('/fixture/waitlist-authority/');
+    await office.getByRole('button', { name: 'Section waitlist', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    const returned = office.waitForResponse(response => new URL(response.url()).pathname === base); release(); await returned;
+    await expect(office.locator('#drawer-body')).not.toContainText('Fictional Browser Student');
+    expect(await facts(page)).toEqual(before);
+    await page.request.post('/fixture/waitlist-authority/?restore=1');
+    await office.goto('/admin/workspace/sections/');
+    await office.getByRole('button', { name: ids.course_code + '-01', exact: true }).click();
+    await office.getByRole('button', { name: 'Section waitlist', exact: true }).click();
+    await office.getByRole('button', { name: 'Review removal', exact: true }).click();
+    await office.getByLabel('Reason for removing this request').fill('Fictional confidential refused removal.');
+    await office.getByRole('button', { name: 'Review waitlist removal', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Confirm waitlist change', exact: true })).toBeEnabled();
+    await page.request.post('/fixture/waitlist-authority/');
+    await office.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    expect(await facts(page)).toEqual(before);
+    const current = await json(page, `/portal/api/waitlists/${ids.student}/sections/${ids.section}/`);
+    expect(current.entry_id).toBe(joined.entry_id);
+});
+
 async function staffBypass(page, recoverReview = false) {
     const ids = await ownerWaitlist(page), base = `/sis/sections/${ids.section}/waitlist/`;
     const earlier = await json(page, base + 'review/', { student_id: ids.later_student,

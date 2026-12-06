@@ -25,95 +25,7 @@ async function accessible(page) {
         true,
     );
 }
-async function staffFixture(page, options = {}) {
-    const calls = [],
-        errors = [], waitlistPages = [], receipts = [];
-    let policy = defaults(),
-        version = 0, reviews = 0;
-    page.on("pageerror", (e) => errors.push(e.message));
-    await page.route("**/sis/**", async (route) => {
-        const path = new URL(route.request().url()).pathname;
-        const raw = route.request().postData();
-        const data = raw ? JSON.parse(new URLSearchParams(raw).get("_workspace_json")) : null;
-        if (data) calls.push({ path, data, csrf: route.request().headers()["x-csrf-token"] });
-        let result = {};
-        if (path.includes('/history-checks/waitlist/')) {
-            if (path.endsWith('/run/')) {
-                if (options.delay) await options.delay();
-                const status = options.outcome || 'verified';
-                const receipt = { reference: operation, status, events_checked: 2,
-                    checked_at: '2026-08-10T17:00:00Z' };
-                receipts.push(receipt);
-                result = { result: { status, events_checked: 2, position: 2,
-                    records_checked: status === 'verified' ? 1 : null,
-                    issues: status === 'unverified' ? ['waitlist_entry'] : [] }, receipt, event_limit: 200 };
-            } else result = { items: receipts, next_after: null };
-        }
-        else if (path === "/sis/ui/metrics/")
-            result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if (path.startsWith("/sis/ui/data/"))
-            result = {
-                items: path.includes("/sections/")
-                    ? [
-                          {
-                              id: section,
-                              code: "HIST 101.A",
-                              course_id: id(8),
-                              term_id: term,
-                              course_title: "Fictional history",
-                              term_code: "26/FA",
-                              capacity: 1,
-                              active: 1,
-                          },
-                      ]
-                    : [],
-                next_after: null,
-            };
-        else if (path.endsWith("/waitlist/policy/")) result = { policy, version, waiting_count: 2 };
-        else if (path.endsWith("/waitlist/policy/review/"))
-            result = { ...data, operation_id: operation, review_token: "fictional-policy-proof" };
-        else if (path.endsWith("/waitlist/policy/confirm/")) {
-            policy = data.policy;
-            version++;
-            result = { status: "recorded" };
-        } else if (path.endsWith("/waitlist/")) {
-            waitlistPages.push(new URL(route.request().url()).searchParams.get('after'));
-            result = {
-                section_code: "HIST 101.A",
-                policy,
-                waiting_count: 2,
-                seats_remaining: 0,
-                items: [
-                    {
-                        entry_id: entry,
-                        student_id: student,
-                        current_name: "Alex <script>Example</script>",
-                        current_institutional_id: "S-FICTIONAL",
-                        accepted_position: 2,
-                        rank: 1,
-                    },
-                ],
-                next_after: 2,
-            };
-        } else if (path.endsWith("/waitlist/review/")) {
-            ++reviews;
-            if (options.reviewGate) await options.reviewGate;
-            if (options.reviewStatus) return route.fulfill({ status: options.reviewStatus, json: { error: 'Fictional review failure.' } });
-            result = { operation_id: id(700 + reviews), action: data.action, entry_id: data.entry_id,
-                revision: "a".repeat(64), review_token: `fictional-removal-proof-${reviews}`, reason: data.reason?.trim() };
-        } else if (path.endsWith("/waitlist/confirm/")) {
-            if (options.confirmGate) await options.confirmGate;
-            if (options.confirmStatus) return route.fulfill({ status: options.confirmStatus, json: { error: 'Fictional confirmation failure.' } });
-            result = { status: "recorded" };
-        }
-        await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
-    });
-    await page.goto(options.path || "/admin/");
-    await page.locator('.workspace-nav-link[data-workspace="courses"]').click();
-    await page.getByRole("link", { name: "Sections", exact: true }).click();
-    await page.getByRole("button", { name: "HIST 101.A", exact: true }).click();
-    return { calls, errors, waitlistPages };
-}
+const { staffFixture } = require('./support/staff-waitlist-fixture.cjs');
 test("each section has an explicit disabled default and a reviewed policy with a preserved edit draft", async ({
     page,
 }) => {
@@ -127,7 +39,7 @@ test("each section has an explicit disabled default and a reviewed policy with a
     await page.getByLabel("Reason for this section policy").fill("Fictional department approval.");
     await page.getByRole("button", { name: "Review waitlist policy", exact: true }).click();
     await expect(
-        page.getByText(/Existing requests retain their priority/, { exact: false }),
+        page.getByText(/Existing requests retain their priority/, { exact: false }).first(),
     ).toBeVisible();
     expect(calls.filter((c) => c.path.endsWith("/confirm/"))).toHaveLength(0);
     await page.getByRole("button", { name: "Revise policy", exact: true }).click();
@@ -395,7 +307,7 @@ async function allocationFixture(page, failure = 'stale') {
         const data = raw ? JSON.parse(new URLSearchParams(raw).get('_workspace_json')) : null;
         if (data) requests.push({path: url.pathname, data, csrf: route.request().headers()['x-csrf-token']});
         let result;
-        if (url.pathname.endsWith('/waitlist/')) result = {section_code: 'HIST 101.A', policy: defaults(),
+        if (url.pathname.endsWith('/waitlist/')) result = {section_id: section, section_code: 'HIST 101.A', policy: defaults(),
             waiting_count: registered ? 0 : 2, seats_remaining: registered ? 0 : 2,
             items: registered ? [] : waiting.map((value, index) => ({entry_id: id(80 + index), student_id: value,
                 current_name: index ? 'Jordan <img> Fictional' : 'Alex Fictional', current_institutional_id: `S-FICTIONAL-${index}`,
@@ -590,13 +502,13 @@ for (const status of [409, 422]) test(`stale removal ${status} requires a new re
     const f = await staffFixture(page, options);
     await removalReview(page);
     await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
-    const error = page.getByRole('alert').filter({ hasText: 'The waitlist review changed or expired.' });
+    const error = page.getByRole('alert').filter({ hasText: 'This review is no longer current.' });
     await expect(error).toBeFocused();
-    await expect(page.getByRole('button', { name: 'Confirm waitlist change', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Confirm waitlist change', exact: true })).toBeDisabled();
     await page.setViewportSize({ width: 320, height: 900 });
     await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
     await accessible(page);
-    await page.getByRole('button', { name: 'Review waitlist change again', exact: true }).click();
+    await page.getByRole('button', { name: 'Revise reason', exact: true }).click();
     await expect(page.getByLabel('Reason for removing this request', { exact: true })).toHaveValue('Fictional retained removal evidence.');
     await expect(page.getByLabel('Reason for removing this request', { exact: true })).toBeFocused();
     options.confirmStatus = null;
@@ -616,9 +528,9 @@ test('an uncertain removal reply retries the exact same accepted operation and p
     const f = await staffFixture(page, options);
     await removalReview(page);
     await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'The outcome is not confirmed.' })).toBeFocused();
+    await expect(page.getByRole('alert').filter({ hasText: 'The result is uncertain.' })).toBeFocused();
     options.confirmStatus = null;
-    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Waitlist change recorded.');
     const confirms = f.calls.filter(c => c.path.endsWith('/waitlist/confirm/'));
     expect(confirms.map(c => c.data)).toEqual([confirms[0].data, confirms[0].data]);
@@ -634,35 +546,34 @@ for (const status of [401, 403, 404]) test(`denied removal ${status} clears priv
         await expect(page).toHaveURL(/\/login\/$/);
         await expect(page.locator('body')).not.toContainText('Fictional retained removal evidence.');
     } else {
-        await expect(page.getByRole('status').filter({ hasText: 'Access to this waitlist changed.' })).toBeFocused();
+        await expect(page.getByRole('alert').filter({ hasText: 'Private workflow details have been cleared' })).toBeFocused();
         await expect(page.locator('#drawer-body')).not.toContainText('Fictional retained removal evidence.');
     }
     await expect(page.getByRole('button', { name: 'Confirm waitlist change', exact: true })).toHaveCount(0);
     expect(f.errors).toEqual([]);
 });
 
-test('a failed removal review retains editable evidence and a new review never submits a changed hidden reason', async ({ page }) => {
-    const options = { reviewStatus: 503 };
-    const f = await staffFixture(page, options);
+test('a failed removal review retains the draft and a pending old review cannot replace a revised reason', async ({ page }) => {
+    const options = { reviewStatus: 503 }, f = await staffFixture(page, options);
     await page.getByRole('button', { name: 'Section waitlist', exact: true }).click();
     await page.getByRole('button', { name: 'Review removal', exact: true }).click();
     const reason = page.getByLabel('Reason for removing this request', { exact: true });
     await reason.fill('Fictional retained draft.');
     await page.getByRole('button', { name: 'Review waitlist removal', exact: true }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'The waitlist review could not be loaded.' })).toBeFocused();
-    await expect(reason).toBeEditable();
+    await expect(page.getByRole('alert')).toContainText('This waitlist review could not be read.');
+    await page.getByRole('button', { name: 'Revise reason', exact: true }).click();
     await expect(reason).toHaveValue('Fictional retained draft.');
-    await page.getByRole('button', { name: 'Review waitlist change again', exact: true }).click();
-    let release;
-    options.reviewStatus = null;
+    let release; options.reviewStatus = null;
     options.reviewGate = new Promise(resolve => { release = resolve; });
     await page.getByRole('button', { name: 'Review waitlist removal', exact: true }).click();
-    await expect(reason).not.toBeEditable();
     const settled = page.waitForResponse(response => response.url().endsWith('/waitlist/review/'));
-    release();
-    await settled;
-    await expect(page.getByRole('button', { name: 'Confirm waitlist change', exact: true })).toBeVisible();
-    await expect(page.locator('#drawer-body')).toContainText('Fictional retained draft.');
+    await page.getByRole('button', { name: 'Revise reason', exact: true }).click();
+    await reason.fill('Fictional newer draft.'); release(); await settled;
+    await expect(reason).toHaveValue('Fictional newer draft.');
+    await expect(page.getByRole('button', { name: 'Confirm waitlist change', exact: true })).toHaveCount(0);
+    options.reviewGate = null;
+    await page.getByRole('button', { name: 'Review waitlist removal', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Fictional newer draft.');
     expect(f.errors).toEqual([]);
 });
 
@@ -674,7 +585,13 @@ test('late removal confirmation failure cannot erase the queue after navigation'
     await removalReview(page);
     await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
     await expect.poll(() => f.calls.filter(c => c.path.endsWith('/waitlist/confirm/')).length).toBe(1);
-    await page.getByRole('button', { name: 'Back to waitlist', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Back to queue', exact: true })).toBeDisabled();
+    await page.locator('.registration-change').evaluate(element => { element.hidden = true; });
+    await expect(page.locator('[data-private-confirmation-pending]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close record', exact: true }).click();
+    await expect(page.locator('#record-drawer')).toBeHidden();
+    await page.getByRole('button', { name: 'HIST 101.A', exact: true }).click();
+    await page.getByRole('button', { name: 'Section waitlist', exact: true }).click();
     const settled = page.waitForResponse(response => response.url().endsWith('/waitlist/confirm/'));
     release();
     await settled;

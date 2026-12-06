@@ -17,11 +17,11 @@ async function fixture(page, options = {}) {
             course_title: 'Fictional History', capacity: 2, active: 1,
         }] : [];
         else if (path.endsWith('/waitlist/')) result = {
-            section_code: 'HIST.101.A', policy: { enabled: true, maximum_active: 50 },
+            section_id: section, section_code: 'HIST.101.A', policy: { enabled: true, maximum_active: 50, ordering: 'accepted_fifo', allocation: 'oldest_may_register' },
             waiting_count: 22, seats_remaining: 1, next_after: url.search ? null : 20,
             items: [{ entry_id: url.search ? entry : id(5), student_id: url.search ? student : id(6),
                 current_name: url.search ? 'Alex <script>Example</script>' : 'Jordan Example',
-                current_institutional_id: 'S-FICTIONAL', accepted_position: url.search ? 22 : 2,
+                current_institutional_id: 'S-FICTIONAL', accepted_position: url.search ? 22 : 20,
                 rank: url.search ? 21 : 1 }],
         };
         else if (path.endsWith('/bypass/history/')) {
@@ -30,9 +30,9 @@ async function fixture(page, options = {}) {
             if (options.denyHistory && historyReads > 1) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });
             result = { section_code: 'HIST.101.A', through: Number(url.searchParams.get('through') || 25),
                 next_before: url.searchParams.has('before') ? null : 22,
-                items: [{ current_name: 'Alex <script>Example</script>', current_institutional_id: 'S-FICTIONAL',
+                items: [{ operation_id: id(20), entry_id: entry, student_id: student, current_name: 'Alex <script>Example</script>', current_institutional_id: 'S-FICTIONAL',
                     effective_at: '2026-11-23T12:00:00+00:00', earlier_requests: 20, reason: 'Recorded <b>institutional</b> reason',
-                    actor_id: id(50), enrollment_id: id(99), accepted_position: url.searchParams.has('before') ? 21 : 24 }],
+                    actor_id: id(50), enrollment_id: id(99), accepted_position: url.searchParams.has('before') ? 21 : 22 }],
             };
         } else if (path.endsWith('/bypass/review/')) {
             ++reviews;

@@ -53,8 +53,12 @@ window.createRegistrationChangeSession = function (ui, title) {
     async function review(options) {
         const turn = next();
         if (turn === null || !live()) return;
-        const refresh = button(L.refresh, () => options.refresh ? options.refresh() : review(options));
-        const returns = (options.returns || []).map(([label, run]) => button(label, () => { if (beforeLeave()) return run(); }));
+        const refresh = button(L.refresh, () => {
+            if (current(turn)) return options.refresh ? options.refresh() : review(options);
+        });
+        const returns = (options.returns || []).map(([label, run]) => button(label, () => {
+            if (current(turn) && beforeLeave()) return run();
+        }));
         const actions = node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, refresh, ...returns);
         root.replaceChildren(status, actions); announce(L.loading); refresh.disabled = true;
         let plan;
