@@ -202,6 +202,7 @@ test("student builds the same reviewed schedule and retries an uncertain confirm
 }) => {
     const f = await mock(page, { uncertain: true, variable: true });
     await page.goto("/portal/student/registration/");
+    await expect(page.getByRole("button", { name: "Add to schedule", exact: true })).toHaveCount(2);
     for (const add of await page.getByRole("button", { name: "Add to schedule", exact: true }).all())
         await add.click();
     await expect(page.getByRole("region", { name: "Your planned schedule" })).toContainText(
@@ -263,6 +264,7 @@ test("a stale review leaves a path back to the unchanged selection without confi
 test('student chooses different exact quantities per planned section and edits invalidate confirmation', async ({ page }) => {
     const f = await mock(page, { variable: true });
     await page.goto('/portal/student/registration/');
+    await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(2);
     for (const add of await page.getByRole('button', { name: 'Add to schedule', exact: true }).all()) await add.click();
     await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
     await page.getByLabel('SEC.1', { exact: true }).fill('1.5');
@@ -317,13 +319,12 @@ test('multiple active schedule pursuits require an explicit choice and ignore a 
     expect(f.errors).toEqual([]);
 });
 
-test('denied schedule pursuit choices leave no private selector or confirmation', async ({ page }) => {
+test('denied schedule pursuit choices clear the private workspace and cannot open confirmation', async ({ page }) => {
     const f = await mock(page, { deniedPursuits: true });
     await page.goto('/portal/student/registration/');
-    await expect(page.getByRole('alert').filter({ hasText: 'Program choices could not load.' })).toBeFocused();
-    await page.getByRole('button', { name: 'Add to schedule', exact: true }).first().click();
-    await expect(page.getByLabel('Program pursuit for this schedule', { exact: true })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Review schedule', exact: true })).toBeDisabled();
+    await expect(page.getByRole('alert').filter({ hasText: 'Private registration details and your schedule draft have been cleared' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Review schedule', exact: true })).toHaveCount(0);
     expect(f.calls.some(call => call.path.includes('/registration-plan/'))).toBe(false);
     expect(f.errors).toEqual([]);
 });
@@ -331,14 +332,15 @@ test('denied schedule pursuit choices leave no private selector or confirmation'
 for (const status of [403, 409]) test(`schedule confirmation ${status} clears denied detail or requires fresh review`, async ({ page }) => {
     const f = await mock(page, { commitFailure: status });
     await page.goto('/portal/student/registration/');
+    await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(2);
     for (const add of await page.getByRole('button', { name: 'Add to schedule', exact: true }).all()) await add.click();
     await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm schedule', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Confirm schedule', exact: true })).toBeHidden();
     if (status === 403) {
-        await expect(page.getByRole('alert').filter({ hasText: 'Access changed. Private schedule details have been cleared.' }).last()).toBeFocused();
+        await expect(page.getByRole('alert').filter({ hasText: 'Private registration details and your schedule draft have been cleared' }).last()).toBeFocused();
         await expect(page.locator('#campus-dialog-body table')).toHaveCount(0);
-        await expect(page.getByLabel('Program pursuit for this schedule', { exact: true })).toBeDisabled();
+        await expect(page.getByLabel('Program pursuit for this schedule', { exact: true })).toHaveCount(0);
     } else {
         await expect(page.getByRole('alert').filter({ hasText: 'This schedule review is no longer valid.' })).toBeFocused();
         await page.getByRole('button', { name: 'Refresh schedule review', exact: true }).click();
@@ -351,6 +353,7 @@ for (const status of [403, 409]) test(`schedule confirmation ${status} clears de
 test('a schedule review for another pursuit cannot enable confirmation', async ({ page }) => {
     const f = await mock(page, { wrongPursuit: true });
     await page.goto('/portal/student/registration/');
+    await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(2);
     for (const add of await page.getByRole('button', { name: 'Add to schedule', exact: true }).all()) await add.click();
     await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('Review the selected program pursuit before confirming registration.');
@@ -362,6 +365,7 @@ test('a schedule review for another pursuit cannot enable confirmation', async (
 test('a pursuit beyond the first page remains selectable without assuming the first active choice', async ({ page }) => {
     const f = await mock(page, { pagedPursuits: true });
     await page.goto('/portal/student/registration/');
+    await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(2);
     await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(2);
     for (const add of await page.getByRole('button', { name: 'Add to schedule', exact: true }).all()) await add.click();
     const choices = page.getByLabel('Program pursuit for this schedule', { exact: true });

@@ -448,3 +448,74 @@ test('the same applicant completes published requirements, graduates and receive
     expect(serverErrors).toEqual([]);
     expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).toEqual({ local: 0, session: 0 });
 });
+
+test('discovery recovery retains the secondary-pursuit draft through read failures and an original schedule retry after later drop', async ({ page }) => {
+    test.setTimeout(180000); const ids = await start(page, '?progress_registration=1'), before = await facts(page);
+    const failed = new Set(); const failures = ['/portal/api/me/', '/portal/api/courses/'];
+    for (const path of failures) await page.route('**' + path + '**', route => {
+        if (!failed.has(path)) { failed.add(path); return route.fulfill({ status: 409, json: { error: 'Fictional interrupted current source.' } }); }
+        return route.continue();
+    });
+    const programs = `/portal/api/students/${ids.student}/degree-programs/`;
+    await page.route('**' + programs, route => {
+        if (!failed.has(programs)) { failed.add(programs); return route.fulfill({ status: 409, json: { error: 'Fictional interrupted owned pursuits.' } }); }
+        return route.continue();
+    });
+    await page.goto('/portal/student/registration/'); await page.getByRole('button', { name: 'Retry registration overview', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Your planned schedule', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Retry course search', exact: true }).click();
+    const adds = page.getByRole('button', { name: 'Add to schedule', exact: true }); await expect(adds).toHaveCount(2);
+    for (const button of await adds.all()) await button.click();
+    const plan = page.getByRole('region', { name: 'Your planned schedule', exact: true }); await expect(plan).toContainText('2 of 10 sections selected');
+    await expect(page.getByRole('button', { name: 'Review schedule', exact: true })).toBeDisabled();
+    await plan.getByRole('button', { name: 'Retry program choices', exact: true }).click();
+    await page.getByLabel('Program pursuit for this schedule', { exact: true }).selectOption(ids.target_pursuit);
+    expect(await facts(page)).toEqual(before);
+    await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
+    let original, receipt, calls = 0;
+    await page.route('**/portal/api/registration-plan/commit/', async route => {
+        const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++calls === 1) { original = data; const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); return route.abort('failed'); }
+        expect(data).toEqual(original); return route.continue();
+    });
+    const confirm = page.getByRole('button', { name: 'Confirm schedule', exact: true }); await confirm.click();
+    await expect(page.getByRole('alert').filter({ hasText: 'The schedule confirmation outcome is uncertain.' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Refresh schedule review', exact: true })).toBeDisabled();
+    await confirm.click(); await expect(page.getByRole('dialog')).toBeHidden(); expect(calls).toBe(2);
+    const registered = await facts(page); expect(registered).toMatchObject({ persons: before.persons, students: before.students, credits: 2, balance_minor: 20000 });
+    expect(original.assignment_id).toBe(ids.target_pursuit);
+    await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click(); await expect(page.getByRole('dialog')).toBeHidden();
+    const dropped = await facts(page); expect(dropped).toMatchObject({ credits: 1, balance_minor: 10000 });
+    const replay = await post(page, '/portal/api/registration-plan/commit/', original); expect(replay.status()).toBe(200);
+    expect(await replay.json()).toEqual(receipt); expect(await facts(page)).toEqual(dropped);
+    expect(replay.headers()['cache-control']).toContain('no-store'); expect(replay.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('discovery recovery clears a refused owned pursuit while a real accepted course search is held and later resumes only with fresh context', async ({ page }) => {
+    test.setTimeout(180000); const ids = await start(page, '?progress_registration=1'); await page.goto('/portal/student/registration/');
+    const before = await facts(page), adds = page.getByRole('button', { name: 'Add to schedule', exact: true }); await expect(adds).toHaveCount(2); await adds.first().click();
+    await page.getByLabel('Program pursuit for this schedule', { exact: true }).selectOption(ids.target_pursuit);
+    let release, accepted; const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/portal/api/courses/**', async route => {
+        const response = await route.fetch(); expect(response.status()).toBe(200); accepted = await response.json(); await held; return route.fulfill({ response });
+    });
+    await page.getByLabel('Course code or title', { exact: true }).fill(ids.course_code + '.EXTRA'); await page.getByRole('button', { name: 'Find sections', exact: true }).click();
+    await expect.poll(() => accepted?.items?.length).toBe(1);
+    const programs = `/portal/api/students/${ids.student}/degree-programs/`;
+    await page.route('**' + programs, async route => {
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'X-Fictional-Outsider': '1' } }); expect(response.status()).toBe(404);
+        expect(response.headers()['cache-control']).toContain('no-store'); expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return route.fulfill({ response });
+    });
+    await page.getByRole('region', { name: 'Your planned schedule', exact: true }).getByLabel('Student record', { exact: true }).selectOption(ids.student);
+    await expect(page.getByRole('alert')).toContainText('Private registration details and your schedule draft have been cleared'); release(); await page.waitForTimeout(100);
+    await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(0); await expect(page.getByLabel('Program pursuit for this schedule', { exact: true })).toHaveCount(0);
+    expect(await facts(page)).toEqual(before); await page.unroute('**/portal/api/courses/**'); await page.unroute('**' + programs);
+    await page.reload(); await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(2);
+    await page.getByRole('button', { name: 'Review & register', exact: true }).first().click();
+    await page.getByLabel('Program pursuit for this registration', { exact: true }).selectOption(ids.target_pursuit);
+    await page.getByRole('button', { name: 'Confirm registration', exact: true }).click(); await expect(page.getByRole('dialog')).toBeHidden();
+    const registered = await facts(page); expect(registered).toMatchObject({ persons: before.persons, students: before.students, credits: 1, balance_minor: 10000 });
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});

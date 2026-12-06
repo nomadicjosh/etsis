@@ -165,14 +165,13 @@ test('a late denied review for the earlier pursuit cannot replace the currently 
     expect(mutations.find(call => call.path === '/portal/api/register/').data.assignment_id).toBe(id(18));
 });
 
-test('denied pursuit choices clear the selector and cannot enable a registration confirmation', async ({ page }) => {
+test('denied initial pursuit choices clear the private registration workspace before confirmation', async ({ page }) => {
     const mutations = await mockServices(page, { pursuitsDenied: true });
     await page.goto('/portal/student/registration/');
-    await page.getByRole('button', { name: 'Review & register', exact: true }).click();
-    await expect(page.getByRole('dialog').getByRole('alert').filter({ hasText: 'Program choices could not load.' })).toBeFocused();
-    await expect(page.getByLabel('Program pursuit for this registration', { exact: true })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Confirm registration', exact: true })).toBeDisabled();
-    expect(mutations.filter(call => /\/registration\/review\/|\/register\//.test(call.path))).toEqual([]);
+    await expect(page.getByRole('alert').filter({ hasText: 'Private registration details and your schedule draft have been cleared' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Review & register', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Review schedule', exact: true })).toHaveCount(0);
+    expect(mutations.some(item => item.path.endsWith('/register/'))).toBe(false);
 });
 
 test('three academic themes, public news and course discovery are responsive and accessible', async ({ page }) => {
@@ -847,4 +846,186 @@ test('account reader recovers initial owner-context failure before loading priva
     await expect(retry).toBeVisible(); await expect(accountStatement(page)).toHaveCount(0);
     await retry.focus(); await page.keyboard.press('Enter'); await expect(accountStatement(page)).toBeVisible();
     expect(await page.locator('.student-accounts-workspace').innerText()).not.toContain('initial owner trace');
+});
+
+const planRegion = page => page.getByRole('region', { name: 'Your planned schedule', exact: true });
+const planPursuit = page => page.getByLabel('Program pursuit for this schedule', { exact: true });
+const planReview = page => page.getByRole('button', { name: 'Review schedule', exact: true });
+const programChoice = (key = 17, code = 'BS.CS') => ({ id: id(key), program_code: code, program_title: 'Fictional current program', term_code: '26/FA', status: 'active' });
+const resultCourse = (key = 5, code = 'MATH.101') => ({ ...course, id: id(key), course_code: code, section_code: `${code}.01` });
+const findSections = page => page.getByRole('button', { name: 'Find sections', exact: true });
+
+test('registration discovery initial course failure leaves owned registrations and the pursuit planner available', async ({ page }) => {
+    await mockServices(page); let reads = 0;
+    await page.route('**/portal/api/courses/**', route => ++reads === 1 ? route.fulfill({ status: 503, json: { error: 'Fictional private catalog trace.' } })
+        : route.fulfill({ json: { items: [course], next_after: null } }));
+    await page.goto('/portal/student/registration/');
+    await expect(page.getByRole('table', { name: 'Your course registrations', exact: true })).toContainText('MATH.101');
+    await expect(planPursuit(page)).toBeEnabled(); await expect(planRegion(page)).toContainText('Plan your schedule');
+    const retry = page.getByRole('button', { name: 'Retry course search', exact: true }); await expect(retry).toBeVisible();
+    await retry.focus(); await page.keyboard.press('Enter'); await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Add to schedule', exact: true }).click(); await expect(planRegion(page)).toContainText('1 of 10 sections selected');
+    await expect(planReview(page)).toBeEnabled(); expect(reads).toBe(2); expect(await page.locator('#campus-main').innerText()).not.toContain('private catalog trace');
+});
+
+test('registration discovery retries current pursuit choices without losing selected course sections', async ({ page }) => {
+    await mockServices(page); let reads = 0;
+    await page.route('**/degree-programs/', route => ++reads === 1 ? route.fulfill({ status: 409, json: { error: 'Fictional private program trace.' } })
+        : route.fulfill({ json: { items: [programChoice()], next_after: null } }));
+    await page.goto('/portal/student/registration/'); await page.getByRole('button', { name: 'Add to schedule', exact: true }).click();
+    await expect(planReview(page)).toBeDisabled(); await expect(planRegion(page)).toContainText('1 of 10 sections selected');
+    await planRegion(page).getByRole('button', { name: 'Retry program choices', exact: true }).click();
+    await expect(planReview(page)).toBeEnabled(); await expect(planPursuit(page)).toBeFocused();
+    await expect(planRegion(page)).toContainText('MATH.101'); expect(reads).toBe(2);
+});
+
+test('registration discovery uses the same local program retry before an individual eligibility review', async ({ page }) => {
+    const mutations = await mockServices(page); let reads = 0;
+    await page.route('**/degree-programs/', route => ++reads === 2 ? route.fulfill({ status: 503, json: { error: 'Fictional private individual source trace.' } })
+        : route.fulfill({ json: { items: [programChoice()], next_after: null } }));
+    await page.goto('/portal/student/registration/'); await expect(planPursuit(page)).toBeEnabled();
+    await page.getByRole('button', { name: 'Review & register', exact: true }).click(); const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('alert')).toBeFocused(); await expect(dialog.getByRole('button', { name: 'Confirm registration', exact: true })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Retry program choices', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Confirm registration', exact: true })).toBeEnabled(); expect(reads).toBe(3);
+    expect(mutations.filter(item => item.path === '/portal/api/registration/review/')).toHaveLength(1);
+    expect(await dialog.innerText()).not.toContain('private individual source trace');
+    await dialog.getByLabel('Program pursuit for this registration', { exact: true }).selectOption('');
+    await expect(dialog.getByRole('button', { name: 'Confirm registration', exact: true })).toBeDisabled();
+});
+
+test('registration discovery retries the exact failed pursuit cursor and keeps the deliberate earlier choice', async ({ page }) => {
+    await mockServices(page); let fail = true; const pages = [];
+    await page.route('**/degree-programs/', route => {
+        const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')); pages.push(data.after);
+        if (data.after && fail) { fail = false; return route.fulfill({ status: 503, json: { error: 'Fictional private next-page trace.' } }); }
+        return route.fulfill({ json: data.after ? { items: [programChoice(18, 'SECOND')], next_after: null }
+            : { items: [programChoice()], next_after: id(17) } });
+    });
+    await page.goto('/portal/student/registration/'); await expect(planPursuit(page)).toBeEnabled(); await planPursuit(page).selectOption(id(17));
+    await page.getByRole('button', { name: 'Add to schedule', exact: true }).click();
+    await planRegion(page).getByRole('button', { name: 'Load more program pursuits', exact: true }).click();
+    await expect(planReview(page)).toBeDisabled(); await planRegion(page).getByRole('button', { name: 'Retry program choices', exact: true }).click();
+    await expect(planPursuit(page)).toHaveValue(id(17)); await expect(planReview(page)).toBeEnabled(); expect(pages).toEqual([null, id(17), id(17)]);
+    await expect(planRegion(page)).toContainText('1 of 10 sections selected');
+});
+
+for (const stale of ['success', 'denied']) test(`registration discovery ignores an earlier student's late ${stale} program response`, async ({ page }) => {
+    const old = gate(); await mockServices(page, { me: me => ({ ...me, students: [...me.students, { ...me.students[0], id: id(81), enrollments: [] }] }) });
+    await page.route('**/degree-programs/', async route => {
+        if (route.request().url().includes(`/${student}/`)) { await old.pending; return stale === 'denied'
+            ? route.fulfill({ status: 403, json: { error: 'Fictional obsolete owner refusal.' } }) : route.fulfill({ json: { items: [programChoice(17, 'OLD')], next_after: null } }); }
+        return route.fulfill({ json: { items: [programChoice(18, 'CURRENT')], next_after: null } });
+    });
+    await page.goto('/portal/student/registration/'); const owner = planRegion(page).getByLabel('Student record', { exact: true });
+    await owner.selectOption(student); await owner.selectOption(id(81)); await expect(planPursuit(page)).toHaveValue(id(18)); old.release(); await page.waitForTimeout(100);
+    await expect(planPursuit(page)).toHaveValue(id(18)); await expect(planRegion(page)).not.toContainText('OLD');
+    await expect(page.locator('#campus-main')).not.toContainText('have been cleared');
+});
+
+for (const failure of [401, 403, 404, 'malformed', 'cursor']) test(`registration discovery private pursuit ${failure} clears parent records and draft choices`, async ({ page }) => {
+    await mockServices(page);
+    await page.route('**/degree-programs/', route => {
+        const after = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')).after;
+        return typeof failure === 'number' ? route.fulfill({ status: failure, json: { error: 'Fictional private refused choice.' } })
+            : route.fulfill({ json: failure === 'malformed' ? { items: [{ id: 'invalid', status: 'active' }], next_after: null }
+                : { items: [programChoice(after ? 18 : 17)], next_after: id(17) } });
+    });
+    await page.goto('/portal/student/registration/');
+    if (failure === 'cursor') await planRegion(page).getByRole('button', { name: 'Load more program pursuits', exact: true }).click();
+    if (failure === 401) { await expect(page).toHaveURL(/\/login\//); return; }
+    await expect(page.getByRole('alert')).toContainText('Private registration details and your schedule draft have been cleared');
+    await expect(page.getByRole('table', { name: 'Your course registrations', exact: true })).toHaveCount(0);
+    await expect(planPursuit(page)).toHaveCount(0); await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(0);
+});
+
+for (const stale of ['success', 'denied']) test(`registration discovery ignores a superseded catalog ${stale} without changing the latest search`, async ({ page }) => {
+    const old = gate(); await mockServices(page);
+    await page.route('**/portal/api/courses/**', async route => {
+        if (!new URL(route.request().url()).searchParams.get('q')) { await old.pending; return stale === 'denied'
+            ? route.fulfill({ status: 403, json: { error: 'Fictional old catalog refusal.' } }) : route.fulfill({ json: { items: [resultCourse(5, 'OLD.101')], next_after: null } }); }
+        return route.fulfill({ json: { items: [resultCourse(6, 'CURRENT.101')], next_after: null } });
+    });
+    await page.goto('/portal/student/registration/'); await page.getByLabel('Course code or title', { exact: true }).fill('CURRENT'); await findSections(page).click();
+    await expect(page.locator('.registration-discovery')).toContainText('CURRENT.101'); old.release(); await page.waitForTimeout(100);
+    await expect(page.locator('.registration-discovery')).not.toContainText('OLD.101'); await expect(planRegion(page)).toBeVisible();
+});
+
+test('registration discovery retries the submitted search and cursor despite later unsubmitted filter edits', async ({ page }) => {
+    await mockServices(page); let fail = true; const reads = [];
+    await page.route('**/portal/api/courses/**', route => {
+        const q = new URL(route.request().url()).searchParams; reads.push(Object.fromEntries(q));
+        if (q.get('after') && fail) { fail = false; return route.fulfill({ status: 503, json: { error: 'Fictional private page trace.' } }); }
+        return route.fulfill({ json: q.get('after') ? { items: [resultCourse(6, 'MATH.102')], next_after: null }
+            : { items: [resultCourse()], next_after: id(5) } });
+    });
+    await page.goto('/portal/student/registration/?term=' + term); await page.getByRole('button', { name: 'Add to schedule', exact: true }).click();
+    await page.getByLabel('Course code or title', { exact: true }).fill('Unsubmitted changes');
+    await page.getByRole('button', { name: 'Show more sections', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry course search', exact: true }).click();
+    await expect(page.locator('.registration-discovery')).toContainText('MATH.102');
+    expect(reads).toEqual([{ term, q: '', section: '', after: '' }, { term, q: '', section: '', after: id(5) }, { term, q: '', section: '', after: id(5) }]);
+    await expect(planRegion(page)).toContainText('1 of 10 sections selected');
+});
+
+for (const bad of ['duplicate', 'cursor', 'quantity', 'term']) test(`registration discovery rejects ${bad} results without discarding a valid schedule draft`, async ({ page }) => {
+    await mockServices(page); let badPage = false;
+    await page.route('**/portal/api/courses/**', route => route.fulfill({ json: !badPage ? { items: [course], next_after: null }
+        : { items: bad === 'duplicate' ? [course, course] : [{ ...course, ...(bad === 'quantity' ? { credits_milli: null } : {}), ...(bad === 'term' ? { term_id: id(85) } : {}) }], next_after: bad === 'cursor' ? 'invalid' : null } }));
+    await page.goto('/portal/student/registration/?term=' + term); await page.getByRole('button', { name: 'Add to schedule', exact: true }).click(); badPage = true;
+    await findSections(page).click(); await expect(page.locator('.registration-discovery')).toContainText('Course results could not be verified');
+    await expect(planRegion(page)).toContainText('1 of 10 sections selected'); await expect(planReview(page)).toBeEnabled();
+});
+
+test('registration discovery accepts lossless driver integer strings and preserves exact selected-section recovery', async ({ page }) => {
+    await mockServices(page); const reads = []; let failed = true;
+    await page.route('**/portal/api/courses/**', route => { reads.push(new URL(route.request().url()).searchParams.get('section'));
+        if (failed) { failed = false; return route.fulfill({ status: 409, json: { error: 'Fictional unavailable selected section.' } }); }
+        return route.fulfill({ json: { items: [{ ...course, capacity: '25', enrolled: '8', credits_milli: '3000', fee_minor: '15000' }], next_after: null } }); });
+    await page.goto('/portal/student/registration/?section=' + section); await page.getByRole('button', { name: 'Retry course search', exact: true }).click();
+    await expect(page.locator('.registration-discovery')).toContainText('3 credits'); expect(reads).toEqual([section, section]);
+});
+
+test('registration discovery retries the initial owned overview before loading any dependent private view', async ({ page }) => {
+    await mockServices(page); let fail = true;
+    await page.route('**/portal/api/me/', route => { if (fail) { fail = false; return route.fulfill({ status: 503, json: { error: 'Fictional private overview trace.' } }); } return route.fallback(); });
+    await page.goto('/portal/student/registration/'); const retry = page.getByRole('button', { name: 'Retry registration overview', exact: true });
+    await expect(retry).toBeVisible(); await expect(planRegion(page)).toHaveCount(0); await retry.focus(); await page.keyboard.press('Enter');
+    await expect(planPursuit(page)).toBeEnabled(); await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toBeVisible();
+    expect(await page.locator('#campus-main').innerText()).not.toContain('private overview trace');
+});
+
+for (const leaving of ['pagehide', 'hidden', 'detached']) test(`registration discovery ${leaving} clears private records and suppresses retained controls and pending choices`, async ({ page }) => {
+    const pending = gate(); await mockServices(page); let reads = 0;
+    await page.route('**/degree-programs/', async route => { reads++; await pending.pending; return route.fulfill({ json: { items: [programChoice()], next_after: null } }); });
+    await page.goto('/portal/student/registration/'); await page.getByRole('button', { name: 'Add to schedule', exact: true }).click();
+    await page.locator('.student-registration-workspace').evaluate((root, leaving) => {
+        window.retiredChoice = root.querySelector('select[id*="plan_student"]');
+        window.retiredAdd = [...root.querySelectorAll('button')].find(button => button.textContent === 'Add to schedule');
+        if (leaving === 'pagehide') dispatchEvent(new Event('pagehide')); else if (leaving === 'hidden') root.hidden = true; else root.remove();
+    }, leaving);
+    pending.release(); await page.waitForTimeout(100); await page.evaluate(() => { window.retiredAdd.click(); window.retiredChoice.dispatchEvent(new Event('change')); });
+    expect(reads).toBe(1); expect(await page.locator('#campus-main').innerText()).not.toContain('MATH.101');
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+for (const theme of ['campus-harbor', 'campus-quad', 'campus-horizon']) test(`registration discovery ${theme} recovers keyboard planning with doubled text and 320px reflow`, async ({ page }) => {
+    await mockServices(page); let failed = false;
+    await page.route('**/degree-programs/', route => { if (!failed) { failed = true; return route.fulfill({ status: 409, json: { error: 'Fictional temporary program failure.' } }); } return route.fulfill({ json: { items: [programChoice()], next_after: null } }); });
+    await page.setViewportSize({ width: 320, height: 950 }); await page.goto(`/portal/student/registration/?theme=${theme}`);
+    const original = await page.locator('html').evaluate(element => parseFloat(getComputedStyle(element).fontSize)); await page.addStyleTag({ content: `html { font-size: ${original * 2}px !important; }` });
+    await page.getByRole('button', { name: 'Add to schedule', exact: true }).click(); const retry = planRegion(page).getByRole('button', { name: 'Retry program choices', exact: true });
+    await retry.focus(); await page.keyboard.press('Enter'); await expect(planPursuit(page)).toBeFocused(); await expect(planReview(page)).toBeEnabled();
+    await accessible(page); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await planPursuit(page).focus(); await page.screenshot({ path: `test-results/discovery-${theme}-320-double.png`, fullPage: true });
+});
+
+test('registration discovery rejects malformed owned enrollment context before requesting program or course sources', async ({ page }) => {
+    await mockServices(page, { me: me => ({ ...me, students: [{ ...me.students[0], enrollments: [{ section_id: 'invalid', course_code: 'Private stale course', section_code: 'Private stale section', status: 'N' }] }] }) });
+    let sources = 0;
+    await page.route('**/degree-programs/', route => { sources++; return route.fulfill({ json: { items: [], next_after: null } }); });
+    await page.route('**/portal/api/courses/**', route => { sources++; return route.fulfill({ json: { items: [], next_after: null } }); });
+    await page.goto('/portal/student/registration/'); await expect(page.getByRole('alert')).toContainText('Private registration details and your schedule draft have been cleared');
+    expect(sources).toBe(0); expect(await page.locator('#campus-main').innerText()).not.toContain('Private stale');
+    await expect(planRegion(page)).toHaveCount(0);
 });

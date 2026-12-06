@@ -42,6 +42,9 @@
     let dialogOpener = null;
     let portalDialogGeneration = 0;
     let pageLeaving = false;
+    let registrationParentActive = () => !pageLeaving;
+    let registrationDenied = null;
+    const registrationLabels = one('#registration-discovery-labels') ? JSON.parse(one('#registration-discovery-labels').textContent) : {};
     let controlSequence = 0;
     let catalogAfter = '';
     let catalogCount = 0;
@@ -1788,7 +1791,12 @@
         creditLabels: withdrawalLabels, money: amount,
         prefix: '/portal/api/drop-plan/',
         open: title => { const body = el('div'); dialog(title, body); return body; } });
-    async function registration(container) {
+    function registration(container) {
+        let disposed = false;
+        const current = () => !disposed && !pageLeaving && window.privateWorkflowActive(container) && !container.closest('[hidden], [inert]');
+        const registrationButton = (label, run, primary = false) => button(label, (...args) => { if (current()) return run(...args); }, primary);
+        const changed = async () => { if (current()) await renderService(); };
+        registrationParentActive = current;
         if (!me.students.length) {
             container.append(
                 empty(
@@ -1803,8 +1811,8 @@
                 surface(
                     'Your registered sections',
                     el('p', { class: 'campus-muted' }, ceuLabels.offered_help || 'Offered CEUs are not earned units.'),
-                    button('Drop selected courses', () => dropPlans.start(student.id, renderService)),
-                    button('Your waitlist requests', () => waitlistUi().mine(student.id, renderService)),
+                    registrationButton('Drop selected courses', () => dropPlans.start(student.id, changed)),
+                    registrationButton('Your waitlist requests', () => waitlistUi().mine(student.id, changed)),
                     student.enrollments.length
                         ? table(
                               ['Course', 'Section', ceuLabels.accepted_title || 'Accepted offered CEUs', ceuLabels.earned_title || 'Earned CEUs', 'Status', 'Actions'],
@@ -1824,12 +1832,13 @@
                                   ),
                                   ['A', 'N'].includes(item.status)
                                       ? el('div', { class: 'd-flex flex-wrap gap-2' },
-                                        item.basis === 'audit' ? null : button('Change section', () => changeSection(student.id, item.section_id)), button('Drop / withdraw', async () => {
+                                        item.basis === 'audit' ? null : registrationButton('Change section', () => changeSection(student.id, item.section_id)), registrationButton('Drop / withdraw', async () => {
                                             const plan = await request('/portal/api/drop-review/', 'POST', { student_id: student.id, section_id: item.section_id });
+                                            if (!current()) return;
                                             const command = Object.fromEntries(['student_id', 'section_id', 'enrollment_id', 'version', 'operation_id', 'revision', 'effective_on'].map(key => [key, plan[key]]));
                                             let finished = false;
                                             const finish = async receipt => {
-                                                if (finished) return;
+                                                if (finished || !current()) return;
                                                 finished = true;
                                                 bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
                                                 notice((receipt.academic_records_removed
@@ -1852,11 +1861,11 @@
                                                 plan.corequisites?.warning ? el('div', { role: 'status', class: plan.corequisites.blocked ? 'alert alert-danger' : 'alert alert-warning' },
                                                     el('p', {}, plan.corequisites.blocked ? 'This drop leaves a required co-requisite unsupported. Review the linked courses together.' :
                                                         'This drop leaves a co-requisite unsupported. Institutional policy permits proceeding with this warning.'),
-                                                    plan.corequisites.blocked ? button('Review linked drops', () => {
+                                                    plan.corequisites.blocked ? registrationButton('Review linked drops', () => {
                                                         return dropPlans.start(student.id, renderService, [item.section_id, ...plan.corequisites.required_sections]);
                                                     }, true) : null) : null,
-                                                plan.corequisites?.blocked ? null : button('Confirm drop / withdrawal', async () => finish(await request('/portal/api/drop/', 'POST', command)), true),
-                                                button('Check saved drop', async () => finish(await request(`/portal/api/drop-receipts/${plan.operation_id}/`))),
+                                                plan.corequisites?.blocked ? null : registrationButton('Confirm drop / withdrawal', async () => finish(await request('/portal/api/drop/', 'POST', command)), true),
+                                                registrationButton('Check saved drop', async () => finish(await request(`/portal/api/drop-receipts/${plan.operation_id}/`))),
                                                 el('p', { class: 'form-text' }, 'If the connection is interrupted, check the saved drop or retry this same confirmation.'));
                                         }))
                                       : '—',
@@ -1874,14 +1883,14 @@
         const cart = el(
             'section',
             { class: 'campus-surface p-4 my-4', 'aria-label': 'Your planned schedule' },
-            el('h2', { class: 'h4' }, 'Plan your schedule'),
+            el('h2', { class: 'h4' }, registrationLabels.draft_title),
             el(
                 'p',
                 {},
-                'Add sections from your search results, then review eligibility, meetings and actual charges together.',
+                registrationLabels.draft_help,
             ),
         );
-        const studentChoice = control(cart, 'plan_student', 'Student record', 'select', { required: true });
+        const studentChoice = control(cart, 'plan_student', registrationLabels.student, 'select', { required: true });
         selectOptions(
             studentChoice,
             me.students.map((item) => ({ id: item.id, label: programName(item.primary_program_id) })),
@@ -1891,99 +1900,64 @@
         const pursuitChoice = control(cart, 'plan_pursuit', planLabels.plan_pursuit, 'select',
             { required: true, disabled: true });
         const pursuitStatus = el('p', { role: 'status', tabindex: '-1', class: 'form-text' });
-        const pursuitMore = button(planLabels.pursuit_more, () => loadPlanPursuits(true));
+        const pursuitMore = el('button', { type: 'button', class: 'btn campus-button-outline' }, planLabels.pursuit_more);
         pursuitMore.hidden = true;
         cart.append(el('p', { class: 'form-text' }, planLabels.plan_pursuit_help), pursuitStatus, pursuitMore);
-        let pursuitTurn = 0, pursuitAfter = null, pursuitRows = [];
-        async function loadPlanPursuits(append = false) {
-            const turn = ++pursuitTurn, student = studentChoice.value, previous = append ? pursuitChoice.value : '';
-            pursuitChoice.disabled = true; pursuitMore.disabled = true;
-            if (!append) { pursuitRows = []; pursuitAfter = null; selectOptions(pursuitChoice, []); pursuitMore.hidden = true; }
-            drawSelection();
-            pursuitStatus.textContent = planLabels.pursuit_loading;
-            pursuitStatus.setAttribute('role', 'status');
-            const current = () => cart.isConnected && !pageLeaving && turn === pursuitTurn
-                && studentChoice.value === student;
-            if (!student) { pursuitStatus.textContent = planLabels.pursuit_choose; return; }
-            try {
-                const result = await request(`/portal/api/students/${encodeURIComponent(student)}/degree-programs/`,
-                    'POST', { after: pursuitAfter });
-                if (!current()) return;
-                if (!Array.isArray(result.items) || result.items.length > 20
-                    || (result.next_after && result.next_after === pursuitAfter)) throw new Error(planLabels.pursuit_review);
-                pursuitRows.push(...result.items.filter(item => item.status === 'active'));
-                pursuitAfter = result.next_after || null;
-                selectOptions(pursuitChoice, pursuitRows.map(item => ({ id: item.id,
-                    label: `${item.program_code} · ${item.program_title} · ${item.term_code}` })));
-                if (pursuitRows.some(item => item.id === previous)) pursuitChoice.value = previous;
-                else if (pursuitRows.length === 1 && !pursuitAfter) pursuitChoice.value = pursuitRows[0].id;
-                pursuitChoice.disabled = !pursuitRows.length;
-                pursuitMore.hidden = !pursuitAfter; pursuitMore.disabled = false;
-                pursuitStatus.textContent = pursuitRows.length || pursuitAfter ? planLabels.pursuit_choose : planLabels.pursuit_empty;
-            } catch (error) {
-                if (!current()) return;
-                selectOptions(pursuitChoice, []); pursuitRows = []; pursuitChoice.disabled = true; pursuitMore.hidden = true;
-                pursuitStatus.setAttribute('role', 'alert'); pursuitStatus.textContent = planLabels.pursuit_failed;
-                pursuitStatus.focus();
-            }
-            drawSelection();
-        }
+        const pursuitChoices = window.createRegistrationPursuitChoices({ node: el, request, labels: registrationLabels,
+            eligibility: planLabels, select: pursuitChoice, status: pursuitStatus, more: pursuitMore,
+            student: () => studentChoice.value, active: current, changed: () => drawSelection(), denied: () => denyRegistration(),
+        });
         const selectedList = el('div', { 'aria-live': 'polite' });
         function drawSelection() {
             selectedList.replaceChildren(
-                el('p', { role: 'status' }, `${selected.size} of 10 sections selected.`),
+                el('p', { role: 'status' }, registrationLabels.draft_count.replace('{count}', selected.size)),
             );
             if (selected.size)
                 selectedList.append(
                     table(
-                        ['Course section', 'Action'],
+                        [registrationLabels.section, registrationLabels.action],
                         [...selected].map(([id, item]) => [
                             `${item.course_code} · ${item.section_code}`,
-                            button('Remove section', () => {
+                            registrationButton(registrationLabels.remove, () => {
                                 selected.delete(id);
                                 drawSelection();
                             }),
                         ]),
-                        'Your selected course sections',
+                        registrationLabels.selected,
                     ),
                 );
             reviewScheduleButton.disabled = !selected.size || !studentChoice.value || !pursuitChoice.value
-                || pursuitChoice.disabled;
+                || !pursuitChoices.ready();
         }
-        studentChoice.addEventListener('change', () => task(() => loadPlanPursuits()));
-        pursuitChoice.addEventListener('change', drawSelection);
+        studentChoice.addEventListener('change', () => { if (current()) pursuitChoices.load(); });
         let generation = 0;
         let planContext = null;
         const reviewSchedule = window.createRegistrationPlanReview({
             node: el,
             request,
             money: amount,
-            button,
+            button: registrationButton,
             open: (title) => {
                 const body = el('div');
                 dialog(title, body);
                 generation = portalDialogGeneration;
                 return body;
             },
-            isCurrent: () => !pageLeaving && cart.isConnected && generation === portalDialogGeneration
+            isCurrent: () => current() && pursuitChoices.ready() && cart.isConnected && generation === portalDialogGeneration
                 && planContext?.student === studentChoice.value && planContext?.assignment === pursuitChoice.value
                 && !pursuitChoice.disabled && planContext.sections === JSON.stringify([...selected.keys()]),
         });
-        const reviewScheduleButton = button(
-            'Review schedule',
+        const reviewScheduleButton = registrationButton(
+            registrationLabels.review,
             () => {
-                if (!selected.size || pursuitChoice.disabled || !pursuitChoice.value) throw new Error(planLabels.pursuit_review);
+                if (!current() || !selected.size || !pursuitChoices.ready()) throw new Error(planLabels.pursuit_review);
                 planContext = { student: studentChoice.value, assignment: pursuitChoice.value,
                     sections: JSON.stringify([...selected.keys()]) };
                 return reviewSchedule({
                     student: studentChoice.value,
                     assignment: pursuitChoice.value,
                     assignmentLabel: pursuitChoice.selectedOptions[0].textContent,
-                    onDenied: () => {
-                        selectOptions(pursuitChoice, []); pursuitRows = []; pursuitChoice.disabled = true;
-                        pursuitMore.hidden = true; pursuitStatus.setAttribute('role', 'alert');
-                        pursuitStatus.textContent = planLabels.plan_denied; drawSelection();
-                    },
+                    onDenied: () => denyRegistration(),
                     sections: [...selected.keys()],
                     reviewUrl: '/portal/api/registration-plan/review/',
                     commitUrl: '/portal/api/registration-plan/commit/',
@@ -1991,6 +1965,7 @@
                         bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
                     },
                     onComplete: async (result) => {
+                        if (!current()) return;
                         selected.clear();
                         bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
                         notice(feedbackText('sections_registered', '{count} course sections registered together.').replace('{count}', result.created));
@@ -2000,82 +1975,48 @@
             },
             true,
         );
-        addToRegistrationPlan = (course) => {
-            if (selected.has(course.id)) throw new Error('This section is already selected.');
-            if (selected.size >= 10) throw new Error('Select at most ten sections.');
+        const addToPlan = (course) => {
+            if (!current()) return;
+            if (selected.has(course.id)) throw new Error(registrationLabels.duplicate);
+            if (selected.size >= 10) throw new Error(registrationLabels.maximum);
             selected.set(course.id, course);
             drawSelection();
         };
+        addToRegistrationPlan = addToPlan;
         cart.append(selectedList, reviewScheduleButton);
         drawSelection();
         container.append(cart);
-        const form = el('form', { class: 'campus-catalog-filters' });
-        const term = control(form, 'term', 'Academic term', 'select');
-        selectOptions(
-            term,
-            config.terms.map((item) => ({ id: item.id, label: item.code })),
-            'All terms',
-        );
-        const requestedRegistrationTerm = new URLSearchParams(location.search).get('term');
-        if (config.terms.some(item => item.id === requestedRegistrationTerm)) term.value = requestedRegistrationTerm;
-        let requestedSection = new URLSearchParams(location.search).get('section') || '';
-        const selectionNotice = el('p', { class: 'form-text' }, window.degreeEligibilityLabels.selected_section);
-        const clearSection = button(window.degreeEligibilityLabels.all_sections, () => {
-            requestedSection = ''; selectionNotice.hidden = clearSection.hidden = true; return load();
-        });
-        selectionNotice.hidden = clearSection.hidden = !requestedSection;
-        const query = control(form, 'q', 'Course code or title', 'search', {
-            maxlength: 80,
-            placeholder: 'Find a course',
-        });
-        form.append(
-            el(
-                'button',
-                { class: 'btn campus-button', type: 'submit' },
-                'Find sections',
-            ),
-        );
-        const grid = el('div', { class: 'campus-course-grid' });
-        const more = button('Show more sections', () => load(true));
-        more.hidden = true;
-        let after = '';
-        let total = 0;
-        const load = async (append = false) => {
-            const result = await request(
-                `/portal/api/courses/?${new URLSearchParams({ term: term.value, q: query.value, section: requestedSection, after: append ? after : '' })}`,
-            );
-            if (!append) {
-                grid.replaceChildren();
-                total = 0;
+        window.createRegistrationDiscovery({ node: el, request, labels: registrationLabels,
+            eligibility: planLabels, terms: config.terms, control, selectOptions,
+            card: course => courseCard(course, true), active: current, denied: () => denyRegistration(),
+        }).mount(container);
+        function stop(denied = false) {
+            if (disposed) return;
+            const ownsDialog = dialogOpener && container.contains(dialogOpener);
+            disposed = true; observer.disconnect(); selected.clear(); pursuitChoices.dispose();
+            if (denied) me = null;
+            if (addToRegistrationPlan === addToPlan) addToRegistrationPlan = null;
+            container.replaceChildren();
+            if (denied) container.append(el('p', { role: 'alert', tabindex: '-1', class: 'campus-notice' }, registrationLabels.denied));
+            if (ownsDialog) {
+                one('#campus-dialog-title').textContent = registrationLabels.title;
+                one('#campus-dialog-body').replaceChildren();
+                if (denied && one('#campus-dialog').classList.contains('show')) {
+                    const notice = el('p', { role: 'alert', tabindex: '-1', class: 'campus-notice' }, registrationLabels.denied);
+                    one('#campus-dialog-body').append(notice); notice.focus();
+                }
             }
-            result.items.forEach((item) => grid.append(courseCard(item, true)));
-            total += result.items.length;
-            after = result.next_after || '';
-            more.hidden = !after;
-            if (!total)
-                grid.append(
-                    empty(
-                        'No matching sections just yet.',
-                        'Try another term or a different course code.',
-                    ),
-                );
-        };
-        form.addEventListener('submit', (event) => {
-            event.preventDefault();
-            task(() => load(), one('[type="submit"]', form));
-        });
-        container.append(
-            el('h2', { class: 'mt-5 mb-4' }, 'Find your next course'),
-            form,
-            selectionNotice,
-            clearSection,
-            grid,
-            more,
-        );
-        await load();
-        requestAnimationFrame(() => {
-            if (cart.isConnected && !pageLeaving) task(() => loadPlanPursuits());
-        });
+            if (denied && !ownsDialog) container.querySelector('[role="alert"]')?.focus();
+            window.removeEventListener('pagehide', leaving);
+        }
+        function denyRegistration() { if (current()) stop(true); }
+        registrationDenied = denyRegistration;
+        const observer = new MutationObserver(() => { if (!current()) stop(); });
+        const leaving = () => { one('#campus-dialog-title').textContent = registrationLabels.title; stop(); };
+        window.addEventListener('pagehide', leaving);
+        requestAnimationFrame(() => { if (!current()) stop(); else observer.observe(document.body, {
+            subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert'],
+        }); });
     }
 
     function waitlistUi() {
@@ -2096,6 +2037,8 @@
     }
     function confirmRegistration(course, presetStudent = null, selectedBasis = 'standard') {
         const form = el('form');
+        const parentActive = registrationParentActive, parentDenied = registrationDenied;
+        const currentForm = () => parentActive() && form.isConnected && !pageLeaving && dialogGeneration === portalDialogGeneration;
         const student = control(
             form,
             'student_id',
@@ -2115,10 +2058,9 @@
         const pursuitLabels = window.degreeEligibilityLabels;
         const pursuit = control(form, 'assignment_id', pursuitLabels.pursuit, 'select', { required: true, disabled: true });
         const pursuitNote = el('p', { role: 'status', tabindex: '-1', class: 'form-text' });
-        const pursuitMore = button(pursuitLabels.pursuit_more, () => loadPursuits(true));
+        const pursuitMore = el('button', { type: 'button', class: 'btn campus-button-outline' }, pursuitLabels.pursuit_more);
         pursuitMore.hidden = true;
         form.append(pursuitNote, pursuitMore);
-        let pursuitSerial = 0, pursuitAfter = null, pursuitRows = [];
         const schedulePanel = el('div');
         const confirmation = el('button', { class: 'btn campus-button', type: 'submit', disabled: true }, 'Confirm registration');
         let serial = 0, reviewedStudent = '', reviewedPursuit = '', reviewed = null, dialogGeneration = 0;
@@ -2131,42 +2073,20 @@
         if (course.auditing?.self_service) form.append(
             el('label', { for: basis.id, class: 'form-label' }, auditLabels.basis), basis);
         let creditControl = null, creditsMilli = null;
-        async function loadPursuits(append = false) {
-            const turn = ++pursuitSerial, selected = student.value, previous = append ? pursuit.value : '';
-            ++serial; reviewed = null; confirmation.disabled = true;
-            pursuit.disabled = true; pursuitMore.disabled = true;
-            schedulePanel.replaceChildren();
-            if (!append) { pursuitRows = []; pursuitAfter = null; selectOptions(pursuit, []); pursuitMore.hidden = true; }
-            pursuitNote.textContent = pursuitLabels.pursuit_loading;
-            pursuitNote.setAttribute('role', 'status');
-            const current = () => form.isConnected && !pageLeaving && dialogGeneration === portalDialogGeneration
-                && turn === pursuitSerial && student.value === selected;
-            if (!selected) { pursuitNote.textContent = pursuitLabels.pursuit_choose; return; }
-            try {
-                const result = await request(`/portal/api/students/${encodeURIComponent(selected)}/degree-programs/`, 'POST', { after: pursuitAfter });
-                if (!current()) return;
-                if (!Array.isArray(result.items) || result.items.length > 20
-                    || (result.next_after && result.next_after === pursuitAfter)) throw new Error(pursuitLabels.pursuit_review);
-                pursuitRows.push(...result.items.filter(item => item.status === 'active'));
-                pursuitAfter = result.next_after || null;
-                selectOptions(pursuit, pursuitRows.map(item => ({ id: item.id,
-                    label: `${item.program_code} · ${item.program_title} · ${item.term_code}` })));
-                if (pursuitRows.some(item => item.id === previous)) pursuit.value = previous;
-                else if (pursuitRows.length === 1 && !pursuitAfter) pursuit.value = pursuitRows[0].id;
-                pursuit.disabled = !pursuitRows.length;
-                pursuitMore.hidden = !pursuitAfter;
-                pursuitMore.disabled = false;
-                pursuitNote.textContent = pursuitRows.length || pursuitAfter ? pursuitLabels.pursuit_choose : pursuitLabels.pursuit_empty;
-            } catch (error) {
-                if (!current()) return;
-                selectOptions(pursuit, []); pursuitRows = []; pursuit.disabled = true; pursuitMore.hidden = true;
-                pursuitNote.setAttribute('role', 'alert');
-                pursuitNote.textContent = pursuitLabels.pursuit_failed; pursuitNote.focus();
-                return;
-            }
-            if (current() && pursuit.value) await checkSchedule();
-        }
+        const pursuitChoices = window.createRegistrationPursuitChoices({ node: el, request, labels: registrationLabels,
+            eligibility: pursuitLabels, select: pursuit, status: pursuitNote, more: pursuitMore,
+            student: () => student.value, active: currentForm, changed: () => { if (currentForm()) task(checkSchedule); },
+            denied: () => {
+                confirmation.disabled = true; reviewed = null; schedulePanel.replaceChildren();
+                if (parentDenied) parentDenied();
+                else { form.replaceChildren(el('p', { role: 'alert', tabindex: '-1' }, registrationLabels.denied)); form.querySelector('[role="alert"]').focus(); }
+            },
+        });
         async function checkSchedule() {
+            if (!currentForm() || !window.privateWorkflowActive(form)) return;
+            if (!pursuitChoices.ready()) {
+                serial++; reviewed = null; confirmation.disabled = true; schedulePanel.replaceChildren(); return;
+            }
             if (creditControl) creditsMilli = creditControl.read();
             const turn = ++serial, selected = student.value, selectedPursuit = pursuit.value;
             reviewedStudent = '';
@@ -2179,16 +2099,15 @@
                 return;
             }
             const current = () => form.isConnected && turn === serial && student.value === selected
-                && pursuit.value === selectedPursuit && !pageLeaving && dialogGeneration === portalDialogGeneration;
+                && pursuit.value === selectedPursuit && pursuitChoices.ready() && currentForm() && window.privateWorkflowActive(form);
             let result;
             try {
                 result = await request('/portal/api/registration/review/', 'POST', { student_id: selected, assignment_id: selectedPursuit, section_id: course.id, credits_milli: creditsMilli, basis: basis.value });
             } catch (error) {
                 if (!current()) return;
                 if ([401, 403, 404].includes(error.status)) {
-                    selectOptions(pursuit, []); pursuitRows = []; pursuit.disabled = true; pursuitMore.hidden = true;
-                    schedulePanel.replaceChildren(); pursuitNote.setAttribute('role', 'alert');
-                    pursuitNote.textContent = pursuitLabels.pursuit_failed; pursuitNote.focus();
+                    if (parentDenied) parentDenied();
+                    else { pursuitChoices.dispose(); form.replaceChildren(el('p', { role: 'alert', tabindex: '-1' }, registrationLabels.denied)); form.querySelector('[role="alert"]').focus(); }
                     return;
                 }
                 throw error;
@@ -2209,9 +2128,8 @@
                     () => graduateRegistration.open(selected, course.id, () => confirmRegistration(course, selected, basis.value), result.students[0].assignment_id)));
             confirmation.disabled = !presenter.canConfirm(result);
         }
-        basis.addEventListener('change', () => { creditControl = null; creditsMilli = null; task(checkSchedule); });
-        student.addEventListener('change', () => task(() => loadPursuits()));
-        pursuit.addEventListener('change', () => task(checkSchedule));
+        basis.addEventListener('change', () => { if (!currentForm()) return; creditControl = null; creditsMilli = null; task(checkSchedule); });
+        student.addEventListener('change', () => { if (currentForm()) pursuitChoices.load(); });
         form.append(
             schedulePanel,
             el('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: (event) => task(checkSchedule, event.currentTarget) }, 'Refresh review'),
@@ -2221,7 +2139,7 @@
             event.preventDefault();
             task(
                 async () => {
-                    if (!form.reportValidity()) return;
+                    if (!currentForm() || !pursuitChoices.ready() || !form.reportValidity()) return;
                     if (reviewedStudent !== student.value || reviewedPursuit !== pursuit.value || !reviewed || !presenter.canConfirm(reviewed)) throw new Error(pursuitLabels.pursuit_review);
                     await request('/portal/api/register/', 'POST', {
                         student_id: student.value,
@@ -2247,7 +2165,6 @@
             if (form.isConnected && !pageLeaving && dialogGeneration === portalDialogGeneration
                 && pursuitNote.getAttribute('role') === 'alert') pursuitNote.focus();
         }, { once: true });
-        task(() => loadPursuits());
     }
 
     const transcriptCopies = window.createTranscriptCopies({ node: el, request, labels: config.transcript_design_labels });
@@ -2589,7 +2506,7 @@
             const context = await readApplicationContext();
             if (pageLeaving) return;
             me = { person: { id: context.person_id }, applications: context.items };
-        } else if (!['timetable', 'bookings', 'admissionsupdates', 'accounts'].includes(config.section)) {
+        } else if (!['timetable', 'bookings', 'admissionsupdates', 'accounts', 'registration'].includes(config.section)) {
             if (observed !== null) me = observed; else await refreshMe();
         }
         const restoreFocus = container.contains(document.activeElement);
@@ -2601,7 +2518,10 @@
             grades,
             progress,
             advising,
-            registration,
+            registration: content => window.createStudentRegistrationContext({ node: el, request, labels: registrationLabels,
+                active: () => !pageLeaving, retain: data => { me = data; }, release: data => { if (data && me === data) me = null; },
+                render: body => registration(body),
+            }).mount(content),
             transcripts: content => transcripts(content, transcriptDraft),
             accounts,
             updates,

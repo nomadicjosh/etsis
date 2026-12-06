@@ -1,0 +1,55 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans_html;
+
+return [
+    'title' => trans_html('Course registration'),
+    'loading_context' => trans_html('Loading your current registration access…'),
+    'failed_context' => trans_html('Your registration access could not be read. Retry the current overview.'),
+    'retry_context' => trans_html('Retry registration overview'),
+    'denied' => trans_html(
+        'Private registration details and your schedule draft have been cleared because current access '
+        . 'could not be verified. Reload this page to check your current access.'
+    ),
+    'catalog_title' => trans_html('Find your next course'),
+    'term' => trans_html('Academic term'),
+    'all_terms' => trans_html('All terms'),
+    'query' => trans_html('Course code or title'),
+    'placeholder' => trans_html('Find a course'),
+    'find' => trans_html('Find sections'),
+    'filters_help' => trans_html(
+        'Results use your last submitted filters. Submit changed filters to start a new search.'
+    ),
+    'more' => trans_html('Show more sections'),
+    'loading' => trans_html('Loading the selected course search…'),
+    'failed' => trans_html('This course search could not be read. Retry the same search or submit new filters.'),
+    'retry' => trans_html('Retry course search'),
+    'count' => trans_html('{count} sections shown.'),
+    'count_one' => trans_html('1 section shown.'),
+    'empty' => trans_html('No matching sections just yet.'),
+    'empty_help' => trans_html('Try another term or a different course code.'),
+    'invalid' => trans_html('Course results could not be verified. Submit a new search or contact the registrar.'),
+    'limit' => trans_html('The course search limit was reached. Narrow the term or course search to continue.'),
+    'pursuit_retry' => trans_html('Retry program choices'),
+    'pursuit_failed' => trans_html(
+        'Program choices could not be read. Retry these choices; your selected sections are retained.'
+    ),
+    'pursuit_limit' => trans_html(
+        'The program-choice limit was reached. Contact the registrar for the required pursuit.'
+    ),
+    'draft_count' => trans_html('{count} of 10 sections selected.'),
+    'draft_title' => trans_html('Plan your schedule'),
+    'draft_help' => trans_html(
+        'Add sections from your search results, then review eligibility, meetings and actual charges together.'
+    ),
+    'student' => trans_html('Student record'),
+    'selected' => trans_html('Your selected course sections'),
+    'section' => trans_html('Course section'),
+    'action' => trans_html('Action'),
+    'remove' => trans_html('Remove section'),
+    'review' => trans_html('Review schedule'),
+    'duplicate' => trans_html('This section is already selected.'),
+    'maximum' => trans_html('Select at most ten sections.'),
+];
