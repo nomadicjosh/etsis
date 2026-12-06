@@ -24288,3 +24288,138 @@ msgstr ""
 
 msgid "One confirmation removes the original current registration and academic credit, reverses its course charges, and registers the replacement. Term-wide fees stay in place. Restricted history is retained. Any account credit is reviewed separately for a cash refund."
 msgstr ""
+
+msgid "Access to this waitlist changed. Reopen the task from your authorized records."
+msgstr ""
+
+msgid "Reviewing the selected waitlist change…"
+msgstr ""
+
+msgid "The waitlist review could not be loaded. Your draft is retained. Review it again."
+msgstr ""
+
+msgid "Review waitlist change again"
+msgstr ""
+
+msgid "The waitlist review changed or expired. Review the current request before confirming again."
+msgstr ""
+
+msgid "The outcome is not confirmed. Retry this same confirmation to recover its original result before starting another waitlist change."
+msgstr ""
+
+msgid "Your waitlist requests"
+msgstr ""
+
+msgid "Waitlist options"
+msgstr ""
+
+msgid "Places are ordered by accepted server decisions. Joining records interest without enrollment or charges. Registration requires your turn, an available seat and the normal eligibility-and-fee confirmation. Existing places keep their priority when new requests are disabled."
+msgstr ""
+
+msgid "Loading your requests…"
+msgstr ""
+
+msgid "Your waitlist requests could not be read. Retry this same page."
+msgstr ""
+
+msgid "Retry request page"
+msgstr ""
+
+msgid "Refresh your requests"
+msgstr ""
+
+msgid "You have no recorded waitlist requests."
+msgstr ""
+
+msgid "Previous request page"
+msgstr ""
+
+msgid "Next request page"
+msgstr ""
+
+msgid "The request page limit was reached. Return to registration or contact the registrar."
+msgstr ""
+
+msgid "Waiting · current place {rank}"
+msgstr ""
+
+msgid "Withdrawn from waitlist"
+msgstr ""
+
+msgid "Removed by registrar review"
+msgstr ""
+
+msgid "Completed by registration"
+msgstr ""
+
+msgid "Back to registration"
+msgstr ""
+
+msgid "Checking your waitlist request…"
+msgstr ""
+
+msgid "Waitlist options could not be read. Retry this same section; your credit draft is retained."
+msgstr ""
+
+msgid "Retry waitlist options"
+msgstr ""
+
+msgid "Current place {rank} of {count}. {seats} seats currently available."
+msgstr ""
+
+msgid "Waitlisting is allowed for this section. {count} requests are waiting."
+msgstr ""
+
+msgid "New waitlist requests are disabled for this section. {count} requests are waiting."
+msgstr ""
+
+msgid "Join section waitlist"
+msgstr ""
+
+msgid "Withdraw waitlist request"
+msgstr ""
+
+msgid "This section’s waitlist has reached its request limit. Refresh later or contact the registrar."
+msgstr ""
+
+msgid "A seat is available. Use the normal registration review to check eligibility and fees."
+msgstr ""
+
+msgid "Review registration and fees"
+msgstr ""
+
+msgid "Refresh waitlist"
+msgstr ""
+
+msgid "Review waitlist request"
+msgstr ""
+
+msgid "Review waitlist withdrawal"
+msgstr ""
+
+msgid "Your place will be assigned when confirmation is accepted. A browser click or this preview does not reserve a place."
+msgstr ""
+
+msgid "This closes the selected waiting request and preserves its history."
+msgstr ""
+
+msgid "Confirm waitlist change"
+msgstr ""
+
+msgid "Resolve the original waitlist confirmation before changing or leaving this workflow."
+msgstr ""
+
+msgid "Waitlist change recorded."
+msgstr ""
+
+msgid "View current waitlist"
+msgstr ""
+
+msgid "This is the original result. View the current waitlist to check your current place and options."
+msgstr ""
+
+msgid "Waitlist request accepted"
+msgstr ""
+
+msgid "The waitlist change was saved. View the current waitlist to refresh your options."
+msgstr ""

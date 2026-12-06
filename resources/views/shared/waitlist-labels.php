@@ -14,4 +14,57 @@ return [
         'The outcome is not confirmed. Retry this same confirmation to recover its original result '
         . 'before starting another waitlist change.',
     ),
+    'title' => trans('Your waitlist requests'),
+    'options' => trans('Waitlist options'),
+    'explanation' => trans(
+        'Places are ordered by accepted server decisions. Joining records interest without enrollment or charges. '
+        . 'Registration requires your turn, an available seat and the normal eligibility-and-fee confirmation. '
+        . 'Existing places keep their priority when new requests are disabled.'
+    ),
+    'loading' => trans('Loading your requests…'),
+    'read_failed' => trans('Your waitlist requests could not be read. Retry this same page.'),
+    'retry_read' => trans('Retry request page'),
+    'refresh_requests' => trans('Refresh your requests'),
+    'empty' => trans('You have no recorded waitlist requests.'),
+    'previous' => trans('Previous request page'),
+    'more' => trans('Next request page'),
+    'page_limit' => trans('The request page limit was reached. Return to registration or contact the registrar.'),
+    'waiting' => trans('Waiting · current place {rank}'),
+    'cancelled' => trans('Withdrawn from waitlist'),
+    'removed' => trans('Removed by registrar review'),
+    'registered' => trans('Completed by registration'),
+    'back' => trans('Back to registration'),
+    'checking' => trans('Checking your waitlist request…'),
+    'options_failed' => trans(
+        'Waitlist options could not be read. Retry this same section; your credit draft is retained.'
+    ),
+    'retry_options' => trans('Retry waitlist options'),
+    'place' => trans('Current place {rank} of {count}. {seats} seats currently available.'),
+    'enabled' => trans('Waitlisting is allowed for this section. {count} requests are waiting.'),
+    'disabled' => trans('New waitlist requests are disabled for this section. {count} requests are waiting.'),
+    'join' => trans('Join section waitlist'),
+    'withdraw' => trans('Withdraw waitlist request'),
+    'full' => trans('This section’s waitlist has reached its request limit. Refresh later or contact the registrar.'),
+    'available' => trans('A seat is available. Use the normal registration review to check eligibility and fees.'),
+    'register' => trans('Review registration and fees'),
+    'refresh_options' => trans('Refresh waitlist'),
+    'review_join' => trans('Review waitlist request'),
+    'review_withdraw' => trans('Review waitlist withdrawal'),
+    'join_effect' => trans(
+        'Your place will be assigned when confirmation is accepted. '
+        . 'A browser click or this preview does not reserve a place.'
+    ),
+    'withdraw_effect' => trans('This closes the selected waiting request and preserves its history.'),
+    'confirm' => trans('Confirm waitlist change'),
+    'revise' => trans('Back to waitlist'),
+    'pending' => trans('Resolve the original waitlist confirmation before changing or leaving this workflow.'),
+    'saved' => trans('Waitlist change recorded.'),
+    'current' => trans('View current waitlist'),
+    'original' => trans(
+        'This is the original result. View the current waitlist to check your current place and options.'
+    ),
+    'requested' => trans('Waitlist request accepted'),
+    'reference' => trans('Reference: '),
+    'credits' => trans('Academic credits for this registration'),
+    'return_failed' => trans('The waitlist change was saved. View the current waitlist to refresh your options.'),
 ];

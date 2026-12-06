@@ -2006,6 +2006,8 @@
 
     function waitlistUi() {
         return window.createSectionWaitlist({ node: el, request, table, button, task, portal: true,
+            context: () => registrationParentActive, onDenied: () => registrationDenied?.(),
+            close: () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
             register: (student, section) => confirmRegistration({ id: section }, student),
             open: title => { const body = el('div', { 'data-section-waitlist': '' }); dialog(title, body); return body; } });
     }

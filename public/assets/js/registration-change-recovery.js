@@ -2,7 +2,7 @@
 window.createRegistrationChangeSession = function (ui, title) {
     'use strict';
     const { node, request, task } = ui;
-    const L = JSON.parse(document.getElementById('registration-change-labels').textContent);
+    const L = ui.labels || JSON.parse(document.getElementById('registration-change-labels').textContent);
     const R = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
     const root = ui.open(title);
     root.classList.add('registration-change');
@@ -53,13 +53,13 @@ window.createRegistrationChangeSession = function (ui, title) {
     async function review(options) {
         const turn = next();
         if (turn === null || !live()) return;
-        const refresh = button(L.refresh, () => review(options));
+        const refresh = button(L.refresh, () => options.refresh ? options.refresh() : review(options));
         const returns = (options.returns || []).map(([label, run]) => button(label, () => { if (beforeLeave()) return run(); }));
         const actions = node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, refresh, ...returns);
         root.replaceChildren(status, actions); announce(L.loading); refresh.disabled = true;
         let plan;
         try {
-            plan = await options.read();
+            plan = await options.read({ current: () => current(turn) });
             if (!current(turn)) return;
             if (!options.valid(plan)) { deny(); return; }
         } catch (error) {

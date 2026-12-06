@@ -123,3 +123,5 @@
 
 .registration-change, .registration-change :is(form, section, fieldset) { min-width: 0; overflow-wrap: anywhere; }
 .registration-change .btn { min-height: 2.75rem; white-space: normal; }
+
+.waitlist-requests :is(p, h3, code, label) { overflow-wrap: anywhere; }

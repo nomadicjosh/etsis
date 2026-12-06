@@ -208,6 +208,7 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
         <script defer src="/assets/vendor/purify.min.js"></script>
         <script defer src="/assets/js/campus-rich-text.js"></script>
         <script defer src="/assets/js/section-waitlist.js"></script>
+        <script defer src="/assets/js/waitlist-requests.js"></script>
         <script defer src="/assets/js/workspace-ceus.js"></script>
         <script defer src="/assets/js/graduate-registration.js"></script>
         <script defer src="/assets/vendor/photo-cropper.js"></script>
