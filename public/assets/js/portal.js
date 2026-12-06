@@ -2521,18 +2521,11 @@
                 const appointments = el('section', {}, el('p', { role: 'status' }, labels.calendar_loading));
                 content.append(academic, appointments);
                 const endpoint = '/portal/api/advising-appointments/calendar/';
-                async function classes() {
-                    try {
-                        const context = await request('/portal/api/timetable/context/');
-                        const selected = context.recommended_term || context.terms[0];
-                        const initial = selected ? await request('/portal/api/timetable/view/', 'POST', { term_id: selected.id }) : null;
-                        if (pageLeaving || !academic.isConnected) return;
-                        academic.replaceChildren();
-                        window.createAcademicTimetable({ node: el, request, task, table,
-                            labels: config.timetable_export_labels }).mount(academic, context, initial);
-                    } catch (error) {
-                        if (!pageLeaving && academic.isConnected) academic.replaceChildren(el('p', { role: 'status' }, labels.class_failure));
-                    }
+                function classes() {
+                    if (pageLeaving || !academic.isConnected) return;
+                    academic.replaceChildren();
+                    window.createAcademicTimetable({ node: el, request, task, table, active: () => !pageLeaving,
+                        labels: config.timetable_export_labels }).mount(academic);
                 }
                 async function calendar() {
                     let initial = null, initialError = null;

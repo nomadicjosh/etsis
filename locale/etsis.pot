@@ -24423,3 +24423,291 @@ msgstr ""
 
 msgid "The waitlist change was saved. View the current waitlist to refresh your options."
 msgstr ""
+
+msgid "Learning & teaching"
+msgstr ""
+
+msgid "Teaching"
+msgstr ""
+
+msgid "Learning"
+msgstr ""
+
+msgid "Your next chapter has room to grow."
+msgstr ""
+
+msgid "Your timetable will appear here when you have an active course registration or teaching assignment."
+msgstr ""
+
+msgid "Timetable view"
+msgstr ""
+
+msgid "View timetable"
+msgstr ""
+
+msgid "Times use {timezone}. Room names and meeting times come from your institution’s published class schedule."
+msgstr ""
+
+msgid "Checking your timetable terms…"
+msgstr ""
+
+msgid "Your timetable terms could not be read. Retry this context to continue."
+msgstr ""
+
+msgid "Retry timetable context"
+msgstr ""
+
+msgid "Refresh timetable context"
+msgstr ""
+
+msgid "Getting your published class times…"
+msgstr ""
+
+msgid "These class times could not be read. Retry this same term, date and view."
+msgstr ""
+
+msgid "Retry timetable view"
+msgstr ""
+
+msgid "Choose View timetable to show these dates."
+msgstr ""
+
+msgid "Calendar date"
+msgstr ""
+
+msgid "Term code"
+msgstr ""
+
+msgid "Previous terms"
+msgstr ""
+
+msgid "Find another term"
+msgstr ""
+
+msgid "Find a term"
+msgstr ""
+
+msgid "Term paging uses the last submitted search. Submit a new search to change it; your selected term remains available."
+msgstr ""
+
+msgid "Retry term search"
+msgstr ""
+
+msgid "Finding your timetable terms…"
+msgstr ""
+
+msgid "Term choices could not be read. Retry this same search and page; your selected timetable is retained."
+msgstr ""
+
+msgid "The term page limit was reached. Narrow your search or contact the registrar."
+msgstr ""
+
+msgid "No other terms match this search. Your selected term is still available."
+msgstr ""
+
+msgid "{count} terms available. Choose a term above."
+msgstr ""
+
+msgid "Checking joining options for this class meeting…"
+msgstr ""
+
+msgid "Joining options could not be read. Check this same meeting again."
+msgstr ""
+
+msgid "Course details unavailable"
+msgstr ""
+
+msgid "Schedule overlap review"
+msgstr ""
+
+msgid "{count} possible overlap to review"
+msgstr ""
+
+msgid "{count} possible overlaps to review"
+msgstr ""
+
+msgid "Published meeting overlap review"
+msgstr ""
+
+msgid "{meetings} meetings in {sections} classes share time in this term’s published {period}. Review these times with your institution."
+msgstr ""
+
+msgid "No overlaps between different sections in this term’s published meetings for this {period}."
+msgstr ""
+
+msgid "There are no published meetings in this period to compare."
+msgstr ""
+
+msgid "Some class meeting times have not been published yet."
+msgstr ""
+
+msgid "Show overlapping meetings only"
+msgstr ""
+
+msgid "Review possible overlaps"
+msgstr ""
+
+msgid "Advisory review of the selected term’s published times. Other terms and unpublished class times are outside this review."
+msgstr ""
+
+msgid "Reload your timetable before reviewing these overlaps."
+msgstr ""
+
+msgid "Overlaps for {section}"
+msgstr ""
+
+msgid "Selected meeting overlap details"
+msgstr ""
+
+msgid "Shared time on {date}. Compare these classes before contacting your institution."
+msgstr ""
+
+msgid "{count} seconds"
+msgstr ""
+
+msgid "{count} minute"
+msgstr ""
+
+msgid "{count} minutes"
+msgstr ""
+
+msgid "{minutes} min {seconds} sec"
+msgstr ""
+
+msgid "Other class"
+msgstr ""
+
+msgid "Shared time"
+msgstr ""
+
+msgid "Location"
+msgstr ""
+
+msgid "Overlapping class meetings"
+msgstr ""
+
+msgid "Overlap comparison pages"
+msgstr ""
+
+msgid "Previous comparisons"
+msgstr ""
+
+msgid "Next comparisons"
+msgstr ""
+
+msgid "Comparisons {from}–{through} of {count}"
+msgstr ""
+
+msgid "{term} · {from} through {through}"
+msgstr ""
+
+msgid "Timetable dates"
+msgstr ""
+
+msgid "This week"
+msgstr ""
+
+msgid "Choose a day"
+msgstr ""
+
+msgid "{date}: {count} meetings; {overlaps} with overlaps"
+msgstr ""
+
+msgid "{count} meetings"
+msgstr ""
+
+msgid "{count} with possible overlaps"
+msgstr ""
+
+msgid "Class"
+msgstr ""
+
+msgid "Starts"
+msgstr ""
+
+msgid "Ends"
+msgstr ""
+
+msgid "Overlap review"
+msgstr ""
+
+msgid "Continues from an earlier day"
+msgstr ""
+
+msgid "Continues into the next day"
+msgstr ""
+
+msgid "Review {count} overlap"
+msgstr ""
+
+msgid "Review {count} overlaps"
+msgstr ""
+
+msgid "No overlap on this day"
+msgstr ""
+
+msgid "Published class meetings"
+msgstr ""
+
+msgid "No overlapping class meetings for this day."
+msgstr ""
+
+msgid "No published meetings for this day."
+msgstr ""
+
+msgid "Daily class meetings"
+msgstr ""
+
+msgid "Showing meetings with overlaps only."
+msgstr ""
+
+msgid "Daily meeting pages"
+msgstr ""
+
+msgid "Meetings {from}–{through} of {count}"
+msgstr ""
+
+msgid "My classes in this term"
+msgstr ""
+
+msgid "Your classes this term"
+msgstr ""
+
+msgid "Meeting times have not been published yet"
+msgstr ""
+
+msgid "Published without scheduled meetings"
+msgstr ""
+
+msgid "Meeting times published"
+msgstr ""
+
+msgid "{count} published meetings in this {period}. {timezone}."
+msgstr ""
+
+msgid "week"
+msgstr ""
+
+msgid "month"
+msgstr ""
+
+msgid "Mon"
+msgstr ""
+
+msgid "Tue"
+msgstr ""
+
+msgid "Wed"
+msgstr ""
+
+msgid "Thu"
+msgstr ""
+
+msgid "Fri"
+msgstr ""
+
+msgid "Sat"
+msgstr ""
+
+msgid "Sun"
+msgstr ""

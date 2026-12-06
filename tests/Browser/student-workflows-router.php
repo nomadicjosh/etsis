@@ -120,6 +120,7 @@ try {
         if (
             ($_GET['academic'] ?? '') === '1' || ($_GET['graduation'] ?? '') === '1'
             || ($_GET['progress_registration'] ?? '') === '1'
+            || ($_GET['timetable'] ?? '') === '1'
             || ($_GET['transfer'] ?? '') === '1'
             || ($_GET['standing'] ?? '') === '1'
             || ($_GET['final_grading'] ?? '') === '1'
@@ -135,6 +136,11 @@ try {
                 $sis,
                 ($_GET['degree_exceptions'] ?? '') === '1'
             );
+        }
+        if (($_GET['timetable'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            require_once $root . '/tests/Support/StudentTimetableJourneySetup.php';
+            $academic = Tests\Support\StudentTimetableJourneySetup::create($sis, $academic);
         }
         if (($_GET['standing'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentLoadStandingJourneySetup.php';
@@ -443,7 +449,7 @@ try {
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
                 'required_course', 'planning_section', 'target_program', 'target_term', 'deferred_term',
-                'replacement_section', 'replacement_section_code',
+                'replacement_section', 'replacement_section_code', 'timetable_date',
                 'equivalency', 'institution', 'course_version', 'next_program', 'prior_credits', 'advisor_person',
                 'next_section', 'next_course_code', 'follow_sections', 'substitute_section',
                 'substitute_course', 'substitute_version', 'substitute_code',
@@ -518,6 +524,9 @@ try {
         cipher: new DefuseMessageCipher($config),
     );
     $httpSis->clock->time = new DateTimeImmutable($state['now']);
+    if (isset($state['timetable_timezone'])) {
+        $httpSis->clock->time = $httpSis->clock->time->setTimezone(new DateTimeZone($state['timetable_timezone']));
+    }
     $httpSis->term = new EntityId($state['term']);
     $httpSis->access->staff = $staffRequest;
     if ($path === '/fixture/transcript-routing-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {

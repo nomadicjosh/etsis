@@ -1,7 +1,7 @@
 'use strict';
 const { expect } = require('@playwright/test');
 const id = n => String(n).padStart(26, '0');
-async function fixture(page, { empty = false, theme = 'campus-harbor', overlaps = false, online = false } = {}) {
+async function fixture(page, { empty = false, theme = 'campus-harbor', overlaps = false, online = false, beforeNavigate = null } = {}) {
     const state = { calls: [], shellCalls: [], errors: [], delay: false, release: null, exportMode: 'success', exportArrive: null, exportRelease: null };
     const term = { id: id(1), code: '26/FA', starts_on: '2026-08-03', ends_on: '2026-12-18' };
     const other = { id: id(2), code: '27/SP', starts_on: '2027-01-04', ends_on: '2027-05-19' };
@@ -57,7 +57,7 @@ async function fixture(page, { empty = false, theme = 'campus-harbor', overlaps 
         // The global notification bell refreshes independently of timetable interactions.
         // Keep only these known shell reads outside the timetable's no-extra-read assertions.
         const shell = new Set(['/portal/api/admissions-updates/', '/portal/api/academic-updates/',
-            '/portal/api/transcript-updates/', '/portal/api/standing-updates/', '/portal/api/registration-updates/',
+            '/portal/api/transcript-updates/', '/portal/api/standing-updates/', '/portal/api/graduation-updates/', '/portal/api/registration-updates/',
             '/portal/api/advising-updates/', '/portal/api/notification-preferences/', '/portal/api/enrollment-updates/',
             '/portal/api/announcements/', '/portal/api/registration-open/']);
         (shell.has(path) ? state.shellCalls : state.calls).push({ path, data, csrf: route.request().headers()['x-csrf-token'] });
@@ -91,9 +91,11 @@ async function fixture(page, { empty = false, theme = 'campus-harbor', overlaps 
         }
         await route.fulfill({ json: response, headers: { 'Cache-Control': 'private, no-store' } }).catch(() => {});
     });
+    state.term = term; state.other = other; state.makeView = result;
+    await beforeNavigate?.(state);
     await page.goto(`/portal/timetable/?theme=${theme}`);
     await expect(page.getByRole('heading', { name: 'My timetable', exact: true })).toBeVisible();
-    if (!empty) await expect(page.getByLabel('Academic term', { exact: true })).toHaveValue(term.id);
+    if (!empty && !state.skipReady) await expect(page.getByLabel('Academic term', { exact: true })).toHaveValue(term.id);
     return state;
 }
 

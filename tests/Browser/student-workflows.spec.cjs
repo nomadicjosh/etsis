@@ -2,6 +2,75 @@ const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 
 const { start, facts, post, register, admit } = require('./student-workflows-helpers.cjs');
+const fs = require('node:fs/promises');
+
+async function timetableStudent(page) {
+    const ids = await start(page, '?timetable=1');
+    let command;
+    page.on('request', request => {
+        if (new URL(request.url()).pathname === '/portal/api/register/') command = JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
+    });
+    await register(page);
+    return { ids, original: () => command };
+}
+
+test('timetable recovery connects a billed registration, exact read retries, a private calendar and later removed access', async ({ page }) => {
+    const work = await timetableStudent(page), before = await facts(page), reads = [];
+    page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/portal/api/')) reads.push(new URL(request.url()).pathname); });
+    await page.route('**/portal/api/timetable/context/', route => route.fulfill({ status: 409, json: { error: 'Fictional temporary context failure.' } }), { times: 1 });
+    await page.route('**/portal/api/timetable/view/', route => route.fulfill({ status: 409, json: { error: 'Fictional temporary class read failure.' } }), { times: 1 });
+    await page.goto('/portal/timetable/');
+    await page.getByRole('button', { name: 'Retry timetable context', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry timetable view', exact: true }).click();
+    const academic = page.locator('.academic-timetable');
+    await expect(academic).toContainText('JOURNEY.101'); await expect(academic).toContainText('1 published meetings');
+    await expect(academic).not.toContainText('private timetable planning purpose');
+    expect(await facts(page)).toEqual(before);
+    await page.route('**/portal/api/timetable/export/', route => route.fulfill({ status: 409, json: { error: 'Fictional temporary calendar failure.' } }), { times: 1 });
+    const control = page.getByRole('button', { name: 'Download class calendar (.ics)', exact: true }); await control.click();
+    await expect(academic).toContainText('The class calendar could not be prepared.');
+    const arrival = page.waitForEvent('download'); await control.click(); const downloaded = await arrival;
+    const file = await fs.readFile(await downloaded.path(), 'utf8');
+    expect(file).toContain('CLASS:PRIVATE'); expect(file).toContain('TRANSP:OPAQUE'); expect(file).toContain('JOURNEY.101');
+    expect(file).not.toContain('planning purpose'); expect(file).not.toContain(work.ids.student); expect(file).not.toContain(work.ids.person);
+    expect(await facts(page)).toEqual(before);
+    expect(reads).not.toContain('/portal/api/me/'); expect(reads.some(path => path.startsWith('/portal/api/accounts/'))).toBe(false);
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click(); await page.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden(); const dropped = await facts(page);
+    expect(dropped).toMatchObject({ persons: before.persons, students: before.students, credits: 0, balance_minor: 0 });
+    await page.goto('/portal/timetable/'); await expect(academic).toContainText('active course registration or teaching assignment');
+    const denied = await post(page, '/portal/api/timetable/view/', { term_id: work.ids.term, date: work.ids.timetable_date, view: 'week' });
+    expect(denied.status()).toBe(403); expect(denied.headers()['cache-control']).toContain('no-store'); expect(denied.headers()['phpdebugbar-id']).toBeUndefined();
+    expect((await post(page, '/portal/api/register/', work.original())).status()).toBe(200); expect(await facts(page)).toEqual(dropped);
+    expect(await fs.readFile(await downloaded.path(), 'utf8')).toBe(file);
+});
+
+test('timetable recovery rejects an older accepted period after a genuine later drop removes current class access', async ({ page, context }) => {
+    const work = await timetableStudent(page); await page.goto('/portal/timetable/');
+    const academic = page.locator('.academic-timetable'); await expect(academic).toContainText('JOURNEY.101');
+    let release, entered;
+    const gate = new Promise(resolve => { release = resolve; }), reached = new Promise(resolve => { entered = resolve; });
+    let held = false;
+    await page.route('**/portal/api/timetable/view/', async route => {
+        if (held) return route.continue(); held = true;
+        const response = await route.fetch(); expect(response.status()).toBe(200); entered(); await gate; return route.fulfill({ response });
+    });
+    await page.getByRole('button', { name: 'Next', exact: true }).click(); await reached;
+    const other = await context.newPage(); await other.goto('/portal/student/registration/');
+    await other.getByRole('button', { name: 'Drop / withdraw', exact: true }).click(); await other.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
+    await expect(other.getByRole('dialog')).toBeHidden(); const dropped = await facts(other);
+    const refusal = page.waitForResponse(response => new URL(response.url()).pathname === '/portal/api/timetable/view/' && response.status() === 403);
+    await page.getByLabel('Calendar date', { exact: true }).fill(work.ids.timetable_date); await page.getByRole('button', { name: 'View timetable', exact: true }).click(); await refusal;
+    await expect(academic.getByRole('alert')).toContainText('Your timetable is unavailable for this account.');
+    const late = page.waitForResponse(response => new URL(response.url()).pathname === '/portal/api/timetable/view/' && response.status() === 200);
+    release(); await late; await expect(academic).not.toContainText('JOURNEY.101');
+    await expect(page.getByLabel('Academic term', { exact: true })).toHaveCount(0);
+    expect(await facts(page)).toEqual(dropped);
+    const exportReply = await post(page, '/portal/api/timetable/export/', { term_id: work.ids.term, date: work.ids.timetable_date, view: 'week' });
+    expect(exportReply.status()).toBe(403); expect(await facts(page)).toEqual(dropped);
+    await other.close();
+});
 
 test('an unmet course leads through exact discovery to reviewed registration for the chosen non-primary pursuit', async ({ page }) => {
     const errors = [];
