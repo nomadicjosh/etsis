@@ -65,6 +65,31 @@ return [
     'no_windows' => trans_html('No offered availability for this advisor and date.'),
     'no_slots' => trans_html('No free future times remain in this window. Choose another window or date.'),
     'saved' => trans_html('Availability saved.'),
+    'availability_loading' => trans_html('Loading current dated availability…'),
+    'availability_saving' => trans_html('Saving the original dated availability action…'),
+    'availability_pending' => trans_html('Recover the original availability action before leaving '
+        . 'or changing this workflow.'),
+    'availability_uncertain' => trans_html('The availability result is uncertain. Your original request is locked. '
+        . 'Retry it before making changes.'),
+    'availability_current_failed' => trans_html('The availability action was saved, but current windows '
+        . 'could not be loaded. Retry the original request to recover its result and refresh the same page.'),
+    'availability_refused' => trans_html('This availability changed or the action was refused. Your draft is retained. '
+        . 'Refresh availability before saving a new action.'),
+    'availability_retained' => trans_html('Current availability is loaded. Your unsent drafts are retained. '
+        . 'Review the original windows and actions before saving again.'),
+    'availability_load_failed' => trans_html('Availability could not be refreshed. Your previous page '
+        . 'and unsent drafts are retained. Refresh availability to try again.'),
+    'availability_unsent' => trans_html('The original availability action is no longer available. Your unsent details '
+        . 'are retained with saving disabled; they have not been applied to another window.'),
+    'availability_leave' => trans_html('Leave unfinished availability? Your unsent drafts will be discarded. '
+        . 'Accepted offers, closures and appointments stay saved.'),
+    'availability_discard' => trans_html('Discard this local availability draft? Recorded offers, closures '
+        . 'and appointments stay saved.'),
+    'availability_discarded' => trans_html('Local availability draft discarded. Recorded actions stay saved.'),
+    'availability_failed' => trans_html('The availability action could not be completed. '
+        . 'Your unsent drafts are retained.'),
+    'discard_availability' => trans_html('Discard availability draft'),
+    'unsent_closure' => trans_html('Unsent availability closure reason'),
     'closed' => trans_html('Availability closed. Existing appointments remain unchanged.'),
     'booked' => trans_html('Your appointment is booked. Review it in Advising appointments or My timetable.'),
     'retry' => trans_html('Retry original request'),

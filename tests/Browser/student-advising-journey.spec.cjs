@@ -94,6 +94,21 @@ async function recoverBooking(page, saved) {
     await page.unroute(pattern); await retry.press('Enter'); await expect(retry).toBeHidden(); await page.unroute(saved.pattern);
 }
 
+
+async function availabilityOffice(page) {
+    await page.setExtraHTTPHeaders(staff); await page.goto('/admin/workspace/students/');
+    await workspaceTool(page, 'Advisor availability'); await page.getByLabel('Find an advisor', { exact: true }).fill('Assigned Advisor');
+    await drawer(page).getByRole('button', { name: 'Search advisors', exact: true }).click();
+    await page.getByRole('button', { name: 'Manage availability', exact: true }).click();
+}
+async function recoverAvailability(page, original) {
+    const pattern = '**/advising-availability/*/list/';
+    await page.route(pattern, route => route.fulfill({ status: 409, json: { error: 'Fictional required current availability interruption.' } }));
+    const retry = page.getByRole('button', { name: 'Retry original request', exact: true });
+    await retry.click(); await expect(page.locator('.advising-availability')).toContainText('action was saved'); await expect(retry).toBeEnabled();
+    await page.unroute(pattern); await retry.press('Enter'); await expect(retry).toBeHidden(); await page.unroute(original.pattern);
+}
+
 async function ownerAppointments(page) {
     await page.setExtraHTTPHeaders({});
     await page.goto('/portal/student/progress/');
@@ -105,7 +120,8 @@ async function book(page, interrupted = true, afterLost = null, expectedStatus =
     await page.getByRole('button', { name: 'Book an available time', exact: true }).click();
     await page.getByLabel('Availability date', { exact: true }).fill('2026-08-11');
     await page.getByRole('button', { name: 'Find availability', exact: true }).click();
-    await page.getByRole('button', { name: 'View available times', exact: true }).click();
+    await page.locator('.advising-booking article').filter({ hasText: '2026-08-11 13:00' })
+        .getByRole('button', { name: 'View available times', exact: true }).click();
     await page.getByRole('button', { name: 'Choose this time · 13:00 – 13:30', exact: true }).click();
     const lost = interrupted ? await lose(page, '**/portal/api/students/*/programs/*/appointments/book/') : null;
     await page.setViewportSize({ width: 320, height: 900 });
@@ -370,5 +386,70 @@ test('an actually occupied offered time refuses stale owner confirmation and req
     const current = (await (await post(page, base + 'list/', {})).json()).items;
     expect(current).toHaveLength(2); expect(new Set(current.map(item => item.id)).size).toBe(2);
     expect((await post(page, base + 'book/', competing)).status()).toBe(200); expect((await post(page, base + 'book/', saved.command)).status()).toBe(200);
+    expect(await facts(page)).toEqual(assigned);
+});
+
+test('dated offer creation and closure recover original commands while a genuine owner booking and charged registration remain unchanged', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, assigned } = await setup(page);
+    await availabilityOffice(page); await page.getByRole('button', { name: 'Add availability', exact: true }).click();
+    await page.getByLabel('Availability starts at', { exact: true }).fill('2026-08-11T15:00');
+    await page.getByLabel('Availability ends at', { exact: true }).fill('2026-08-11T16:00');
+    await page.getByLabel('Minutes per appointment', { exact: true }).fill('20');
+    await page.getByLabel('Meeting instructions visible to students', { exact: true }).fill('Fictional additional dated offer after registration.');
+    const created = await lose(page, '**/sis/advising-availability/*/create/');
+    await page.getByRole('button', { name: 'Save availability', exact: true }).click(); await recoverAvailability(page, created);
+    expect(await facts(page)).toEqual(assigned);
+    const booking = await book(page);
+    await availabilityOffice(page);
+    const original = page.locator(`[data-availability-id="${booking.command.window_id}"]`);
+    await original.getByText('Close availability', { exact: true }).click();
+    await original.getByLabel('Reason for closing availability', { exact: true }).fill('Fictional closure of a booked offer preserves the appointment.');
+    const closed = await lose(page, '**/sis/advising-availability/*/close/');
+    await original.getByRole('button', { name: 'Confirm closure', exact: true }).click(); await recoverAvailability(page, closed);
+    await page.getByRole('button', { name: 'Finished availability', exact: true }).click();
+    await expect(drawer(page)).toContainText('Fictional closure of a booked offer preserves the appointment.');
+    const base = `/sis/advising-availability/${ids.advisor_person}/`;
+    expect((await post(page, base + 'create/', created.command, staff)).status()).toBe(200);
+    expect((await post(page, base + 'close/', closed.command, staff)).status()).toBe(200);
+    const finished = (await (await post(page, base + 'list/', { finished: true }, staff)).json()).items;
+    expect(finished.find(item => item.id === booking.command.window_id)).toMatchObject({ status: 'closed', version: 1 });
+    const open = (await (await post(page, base + 'list/', {}, staff)).json()).items;
+    expect(open.filter(item => item.id === created.command.window_id)).toHaveLength(1);
+    const appointmentBase = `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/`;
+    expect((await post(page, appointmentBase + 'book/', booking.command)).status()).toBe(200);
+    const current = (await (await post(page, appointmentBase + 'list/', { appointment_id: booking.command.appointment_id })).json()).items[0];
+    expect(current.status).toBe('scheduled'); expect(current.version).toBe(0);
+    expect((await post(page, base + 'create/', created.command)).status()).toBe(403);
+    expect((await post(page, base + 'close/', closed.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    await page.setExtraHTTPHeaders({}); await page.goto('/portal/timetable/');
+    await page.getByLabel('Advising date', { exact: true }).fill('2026-08-11'); await page.getByRole('button', { name: 'Refresh appointment calendar', exact: true }).click();
+    await page.getByRole('button', { name: /^View appointment ·/ }).click(); await expect(page.locator('main')).toContainText('Fictional advising room 101.');
+    expect(await facts(page)).toEqual(assigned);
+});
+
+test('revoked dated-offer authority clears an unfinished draft and a competing closure retains the obsolete reason without changing appointments', async ({ page }) => {
+    const { ids, assigned } = await setup(page);
+    await availabilityOffice(page); await page.getByRole('button', { name: 'Add availability', exact: true }).click();
+    await page.getByLabel('Availability starts at', { exact: true }).fill('2026-08-11T15:00'); await page.getByLabel('Availability ends at', { exact: true }).fill('2026-08-11T16:00');
+    await page.getByLabel('Meeting instructions visible to students', { exact: true }).fill('Fictional unfinished offer after duty revocation.');
+    expect((await page.request.post('/fixture/availability-authority/')).status()).toBe(200);
+    await page.getByRole('button', { name: 'Save availability', exact: true }).click(); await expect(drawer(page)).toContainText('availability access is unavailable');
+    await expect(page.getByLabel('Meeting instructions visible to students', { exact: true })).toHaveCount(0); expect(await facts(page)).toEqual(assigned);
+    expect((await page.request.post('/fixture/availability-authority/?restore=1')).status()).toBe(200);
+    await availabilityOffice(page); await page.getByText('Close availability', { exact: true }).click();
+    await page.getByLabel('Reason for closing availability', { exact: true }).fill('Fictional obsolete unsent closure reason.');
+    const base = `/sis/advising-availability/${ids.advisor_person}/`;
+    const source = (await (await post(page, base + 'list/', {}, staff)).json()).items[0];
+    const competing = { window_id: source.id, version: source.version, message: 'Fictional competing office closure.' };
+    expect((await post(page, base + 'close/', competing, staff)).status()).toBe(200);
+    await page.getByRole('button', { name: 'Confirm closure', exact: true }).click(); await expect(drawer(page)).toContainText('Your draft is retained');
+    await page.getByRole('button', { name: 'Refresh availability', exact: true }).click();
+    await expect(page.getByLabel('Unsent availability closure reason', { exact: true })).toHaveValue('Fictional obsolete unsent closure reason.');
+    await expect(page.getByRole('button', { name: 'Confirm closure', exact: true })).toHaveCount(0);
+    page.once('dialog', dialog => dialog.accept()); await page.getByRole('button', { name: 'Discard availability draft', exact: true }).click();
+    await page.getByRole('button', { name: 'Finished availability', exact: true }).click(); await expect(drawer(page)).toContainText(competing.message);
+    expect((await post(page, base + 'close/', competing, staff)).status()).toBe(200);
+    const final = (await (await post(page, base + 'list/', { finished: true }, staff)).json()).items[0]; expect(final.status).toBe('closed'); expect(final.version).toBe(1);
     expect(await facts(page)).toEqual(assigned);
 });

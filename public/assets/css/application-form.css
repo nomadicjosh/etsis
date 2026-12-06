@@ -69,3 +69,8 @@
 .advising-booking .btn { min-height: 2.75rem; white-space: normal; }
 .advising-booking .row { margin-inline: 0; }
 .advising-booking .row > *, .advising-booking :is(input, select) { min-width: 0; max-width: 100%; }
+
+.advising-availability, .advising-availability :is(fieldset, form, article) { min-width: 0; overflow-wrap: anywhere; }
+.record-drawer .advising-availability :is(.btn, .form-control, .form-label, p, legend, h4, summary) { font-size: .875rem; }
+.advising-availability .btn { min-height: 2.75rem; white-space: normal; }
+.advising-availability input { min-width: 0; max-width: 100%; }
