@@ -42,6 +42,30 @@ return [
     'after' => trans_html('Proposed rules'),
     'revision' => trans_html('Policy revision'),
     'saved' => trans_html('Your policy change was accepted. Current rules are shown below.'),
+    'retry' => trans_html('Retry original request'),
+    'loading' => trans_html('Loading current appointment booking policy…'),
+    'reviewing' => trans_html('Reviewing the current booking-policy draft…'),
+    'saving' => trans_html('Saving the original reviewed booking-policy change…'),
+    'pending' => trans_html('Recover the original booking-policy change before leaving or changing this workflow.'),
+    'uncertain' => trans_html('The policy result is uncertain. Your original reviewed confirmation is locked. '
+        . 'Retry the original request before making changes.'),
+    'current_failed' => trans_html('The policy change was accepted, but current rules could not be loaded. '
+        . 'Retry the original request to recover its result and read the current policy.'),
+    'refused' => trans_html('This policy change was refused or its source changed. Your draft is retained. '
+        . 'Use Keep editing to load current rules, then review again before confirming.'),
+    'load_failed' => trans_html('Current booking policy could not be loaded. Your previous view and draft '
+        . 'are retained. Refresh or use Keep editing to try again.'),
+    'review_failed' => trans_html('The policy draft could not be reviewed. Your values and reason are retained. '
+        . 'Correct the draft and review again.'),
+    'review_changed' => trans_html('Current policy changed. Your draft is retained. Refresh current policy '
+        . 'before reviewing again.'),
+    'retained' => trans_html('Current rules are loaded. Your unsaved values and reason are retained for comparison.'),
+    'loading_history' => trans_html('Loading private booking-policy history…'),
+    'refresh_history' => trans_html('Refresh booking policy history'),
+    'history_failed' => trans_html('Booking-policy history could not be loaded. Your previous page and draft '
+        . 'are retained. Refresh history or return to the policy to try again.'),
+    'leave' => trans_html('Leave this unfinished booking-policy change? Your unsent draft will be discarded. '
+        . 'Accepted policies and appointments stay saved.'),
     'changed' => trans_html('Your draft changed while the review loaded. Review the current draft again.'),
     'empty' => trans_html('No recorded booking policy changes on this page.'),
     'more' => trans_html('Older policy changes'),

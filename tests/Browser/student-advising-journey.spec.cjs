@@ -537,3 +537,77 @@ test('revoked recurring authority clears reviewed work and a changed remaining s
     expect(final.remaining_ids).toEqual([]); expect(final.series.version).toBe(1); expect(final.windows[1].close_reason).toBe(competing.message); expect(final.windows[0].close_reason).toBe(closed.command.message);
     expect(await facts(page)).toEqual(assigned);
 });
+
+async function bookingPolicyOffice(page) {
+    await page.setExtraHTTPHeaders(staff); await page.goto('/admin/workspace/students/'); await workspaceTool(page, 'Appointment booking policy');
+    await expect(page.getByLabel('Maximum active appointments per program pursuit', { exact: true })).toBeVisible();
+}
+async function recoverBookingPolicy(page, original) {
+    const pattern = '**/sis/advising-booking-policy/view/';
+    await page.route(pattern, route => route.fulfill({ status: 409, json: { error: 'Fictional required current booking-policy interruption.' } }));
+    const retry = page.getByRole('button', { name: 'Retry original request', exact: true }); await retry.click();
+    await expect(page.locator('.advising-booking-policy')).toContainText('change was accepted'); await expect(retry).toBeEnabled();
+    await page.unroute(pattern); await retry.press('Enter'); await expect(retry).toBeHidden(); await page.unroute(original.pattern);
+}
+
+test('reviewed booking limits recover the original policy proof while later restrictions preserve a genuine owner booking and charged registration', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, assigned } = await setup(page);
+    expect((await page.request.post('/fixture/booking-policy-authority/?restore=1')).status()).toBe(200);
+    await bookingPolicyOffice(page);
+    await page.getByLabel('Maximum active appointments per program pursuit', { exact: true }).fill('3');
+    await page.getByLabel('Minimum advance notice in minutes', { exact: true }).fill('60'); await page.getByLabel('Booking horizon in calendar days', { exact: true }).fill('30');
+    await page.getByLabel('Published student class overlaps', { exact: true }).selectOption('block'); await page.getByLabel('Published advisor teaching overlaps', { exact: true }).selectOption('block');
+    const reason = '\u00a0Fictional reviewed booking limits – résumé 行.\u00a0';
+    await page.getByLabel('Reason for this policy change', { exact: true }).fill(reason); await page.getByRole('button', { name: 'Review booking policy', exact: true }).click();
+    const saved = await lose(page, '**/sis/advising-booking-policy/save/'); await page.getByRole('button', { name: 'Confirm policy change', exact: true }).click(); await recoverBookingPolicy(page, saved);
+    expect(saved.command.reason).toBe(reason); expect(await facts(page)).toEqual(assigned);
+    const booking = await book(page);
+    const appointmentBase = `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/`;
+    const booked = (await (await post(page, appointmentBase + 'list/', { appointment_id: booking.command.appointment_id })).json()).items[0];
+    expect(booked.changes[0].booking_policy).toMatchObject({ publication_id: saved.command.id, revision: 1, rules: { maximum_active: 3, notice_minutes: 60, horizon_days: 30, student_class_mode: 'block', advisor_teaching_mode: 'block' } });
+    await bookingPolicyOffice(page); await page.getByLabel('Maximum active appointments per program pursuit', { exact: true }).fill('1');
+    await page.getByLabel('Minimum advance notice in minutes', { exact: true }).fill('0'); await page.getByLabel('Booking horizon in calendar days', { exact: true }).fill('1');
+    await page.getByLabel('Reason for this policy change', { exact: true }).fill('Fictional later policy restricts fresh times and active capacity.');
+    await page.getByRole('button', { name: 'Review booking policy', exact: true }).click(); await page.getByRole('button', { name: 'Confirm policy change', exact: true }).click(); await expect(drawer(page)).toContainText('Your policy change was accepted.');
+    const base = '/sis/advising-booking-policy/';
+    expect((await post(page, base + 'save/', saved.command, staff)).status()).toBe(200);
+    const latest = await (await post(page, base + 'view/', {}, staff)).json(); expect(latest.current.revision).toBe(2); expect(latest.current.rules.maximum_active).toBe(1);
+    expect((await post(page, appointmentBase + 'book/', booking.command)).status()).toBe(200);
+    const original = (await (await post(page, appointmentBase + 'list/', { appointment_id: booking.command.appointment_id })).json()).items[0];
+    expect(original.status).toBe('scheduled'); expect(original.changes[0].booking_policy).toEqual(booked.changes[0].booking_policy);
+    const offer = await (await post(page, appointmentBase + 'available-times/', { window_id: booking.command.window_id })).json(); expect(offer.capacity_reached).toBe(true);
+    const refused = await post(page, appointmentBase + 'book/', { appointment_id: offer.new_id, window_id: booking.command.window_id, window_version: 0, start: '2026-08-11T13:30' }); expect(refused.status()).toBe(422);
+    await page.getByRole('button', { name: 'Booking policy history', exact: true }).click(); await expect(drawer(page)).toContainText(reason);
+    const history = await (await post(page, base + 'history/', {}, staff)).json(); expect(history.items).toHaveLength(2); expect(history.items[1].reason).toBe(reason);
+    expect((await post(page, base + 'view/', {})).status()).toBe(403); expect((await post(page, base + 'save/', saved.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(await facts(page)).toEqual(assigned);
+});
+
+test('revoked policy authority and a genuine competing publication require a fresh reason-preserving policy review before student booking', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, assigned } = await setup(page); expect((await page.request.post('/fixture/booking-policy-authority/?restore=1')).status()).toBe(200);
+    await bookingPolicyOffice(page); await page.getByLabel('Maximum active appointments per program pursuit', { exact: true }).fill('2');
+    await page.getByLabel('Reason for this policy change', { exact: true }).fill('Fictional unfinished policy after authority revocation.'); await page.getByRole('button', { name: 'Review booking policy', exact: true }).click();
+    expect((await page.request.post('/fixture/booking-policy-authority/')).status()).toBe(200); await page.getByRole('button', { name: 'Confirm policy change', exact: true }).click();
+    await expect(drawer(page)).toContainText('Booking policy access is unavailable.'); await expect(page.locator('[data-policy-confirm]')).toHaveCount(0); expect(await facts(page)).toEqual(assigned);
+    expect((await page.request.post('/fixture/booking-policy-authority/?restore=1')).status()).toBe(200); await bookingPolicyOffice(page);
+    const reason = 'Fictional retained policy reason after competing publication.';
+    await page.getByLabel('Maximum active appointments per program pursuit', { exact: true }).fill('2'); await page.getByLabel('Reason for this policy change', { exact: true }).fill(reason); await page.getByRole('button', { name: 'Review booking policy', exact: true }).click();
+    const base = '/sis/advising-booking-policy/';
+    const competingReview = await (await post(page, base + 'review/', { maximum_active: 5, notice_minutes: 0, horizon_days: 120, student_class_mode: 'allow', advisor_teaching_mode: 'block', reason: 'Fictional competing authorized booking policy.', version: 0 }, staff)).json();
+    const competing = { id: competingReview.id, version: competingReview.version, ...competingReview.rules, reason: competingReview.reason, review_token: competingReview.review_token };
+    expect((await post(page, base + 'save/', competing, staff)).status()).toBe(200);
+    let stale;
+    await page.route('**/sis/advising-booking-policy/save/', route => { stale = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')); return route.continue(); });
+    await page.getByRole('button', { name: 'Confirm policy change', exact: true }).click(); await expect(drawer(page)).toContainText('Your draft is retained'); await page.unroute('**/sis/advising-booking-policy/save/');
+    await expect(page.getByRole('button', { name: 'Confirm policy change', exact: true })).toBeDisabled(); await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect(page.getByLabel('Maximum active appointments per program pursuit', { exact: true })).toHaveValue('2'); await expect(page.getByLabel('Reason for this policy change', { exact: true })).toHaveValue(reason);
+    await expect(page.getByRole('complementary', { name: 'Current rules', exact: true })).toContainText('5');
+    await page.getByRole('button', { name: 'Review booking policy', exact: true }).click(); const saved = await lose(page, '**/sis/advising-booking-policy/save/');
+    await page.getByRole('button', { name: 'Confirm policy change', exact: true }).click(); await recoverBookingPolicy(page, saved); expect(saved.command.version).toBe(1); expect(saved.command.id).not.toBe(stale.id);
+    const booking = await book(page); expect((await post(page, base + 'save/', competing, staff)).status()).toBe(200); expect((await post(page, base + 'save/', stale, staff)).status()).toBe(409);
+    const latest = await (await post(page, base + 'view/', {}, staff)).json(); expect(latest.current.revision).toBe(2); expect(latest.current.rules.maximum_active).toBe(2);
+    const appointment = (await (await post(page, `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/list/`, { appointment_id: booking.command.appointment_id })).json()).items[0];
+    expect(appointment.changes[0].booking_policy.publication_id).toBe(saved.command.id); expect(appointment.status).toBe('scheduled'); expect(await facts(page)).toEqual(assigned);
+});

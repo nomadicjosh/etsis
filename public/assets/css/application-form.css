@@ -77,3 +77,8 @@
 .advising-recurring, .advising-recurring :is(fieldset, form, article, li) { min-width: 0; overflow-wrap: anywhere; }
 .record-drawer .advising-recurring :is(.btn, .form-control, .form-label, p, legend, h4, h5, small, li) { font-size: .875rem; }
 .advising-recurring .btn { min-height: 2.75rem; white-space: normal; }
+.advising-booking-policy, .advising-booking-policy :is(form, article, section) { min-width: 0; overflow-wrap: anywhere; }
+.record-drawer .advising-booking-policy :is(.btn, .form-control, .form-select, .form-label, p, h4, h5, dt, dd) { font-size: .875rem; }
+.advising-booking-policy .row { margin-inline: 0; }
+.advising-booking-policy .row > *, .advising-booking-policy :is(input, select) { min-width: 0; max-width: 100%; }
+.advising-booking-policy .btn { min-height: 2.75rem; white-space: normal; }

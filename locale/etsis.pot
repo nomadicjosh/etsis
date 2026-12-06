@@ -23100,3 +23100,63 @@ msgstr ""
 #: resources/views/shared/advising-availability-labels.php
 msgid "The recurring action could not be completed. Your unsent drafts are retained."
 msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "Loading current appointment booking policy…"
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "Reviewing the current booking-policy draft…"
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "Saving the original reviewed booking-policy change…"
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "Recover the original booking-policy change before leaving or changing this workflow."
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "The policy result is uncertain. Your original reviewed confirmation is locked. Retry the original request before making changes."
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "The policy change was accepted, but current rules could not be loaded. Retry the original request to recover its result and read the current policy."
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "This policy change was refused or its source changed. Your draft is retained. Use Keep editing to load current rules, then review again before confirming."
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "Current booking policy could not be loaded. Your previous view and draft are retained. Refresh or use Keep editing to try again."
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "The policy draft could not be reviewed. Your values and reason are retained. Correct the draft and review again."
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "Current policy changed. Your draft is retained. Refresh current policy before reviewing again."
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "Current rules are loaded. Your unsaved values and reason are retained for comparison."
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "Loading private booking-policy history…"
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "Refresh booking policy history"
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "Booking-policy history could not be loaded. Your previous page and draft are retained. Refresh history or return to the policy to try again."
+msgstr ""
+
+#: resources/views/shared/advising-booking-policy-labels.php
+msgid "Leave this unfinished booking-policy change? Your unsent draft will be discarded. Accepted policies and appointments stay saved."
+msgstr ""

@@ -222,8 +222,8 @@ test('booking policy reviews defaults, preserves drafts and retries the original
     await expect(page.getByLabel('Reason for this policy change', { exact: true })).toHaveValue('Fictional <b>private</b> policy reason.');
     await page.getByRole('button', { name: 'Review booking policy', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm policy change', exact: true }).click();
-    await expect(page.locator('#drawer-body')).toContainText('Fictional lost policy reply.');
-    await page.getByRole('button', { name: 'Confirm policy change', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('The policy result is uncertain.');
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(page.getByLabel('Maximum active appointments per program pursuit', { exact: true })).toHaveValue('3');
     const saves = f.calls.filter(c => c.path.endsWith('/advising-booking-policy/save/'));
     expect(saves[0].data).toEqual(saves[1].data);
