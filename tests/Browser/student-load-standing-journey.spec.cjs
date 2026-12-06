@@ -418,3 +418,119 @@ test('policy history recovery suppresses a retired accepted page after the actua
     await expect(office.locator('#drawer-body')).toContainText('Fictional published registration-load bands.');
     expect(await facts(page)).toEqual(revoked);
 });
+
+const standingPolicyBase = '/sis/academic-standing/proposal-policy/';
+async function standingPolicyOffice(office) {
+    await office.goto('/admin/workspace/students/');
+    await office.getByRole('button', { name: 'Configure academic standing definitions', exact: true }).click();
+    await office.getByRole('button', { name: 'Standing proposal policy', exact: true }).click();
+    await expect(office.getByLabel('Reason for policy publication', { exact: true })).toBeVisible();
+}
+async function publishStandingPolicy(office, rules, reason) {
+    const current = await json(office, standingPolicyBase, {});
+    const review = await json(office, standingPolicyBase + 'review/', { rules, version: current.version, reason });
+    const command = Object.fromEntries(['publication_id', 'rules', 'version', 'reason', 'review_token'].map(key => [key, review[key]]));
+    return json(office, standingPolicyBase + 'publish/', command);
+}
+async function recordedLoad(state) {
+    await loadReview(state.office); await loadProof(state.office);
+    await state.office.getByRole('button', { name: 'Confirm load determination', exact: true }).click();
+    await expect(state.office.getByRole('heading', { name: 'Recorded enrollment load · 27/FA', exact: true })).toBeVisible();
+    return (await json(state.office, state.base + '/load/determinations/', { term_id: state.ids.term })).items[0];
+}
+
+test('standing policy original recovery preserves a later publication and the original accepted student standing evidence', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, ids, base } = state, load = await recordedLoad(state);
+    await standingReview(office, load.id); await office.getByRole('button', { name: 'Confirm changes', exact: true }).click(); await notice(page);
+    const retained = await json(office, base + '/standing/history/', {}), before = await facts(page);
+    await standingPolicyOffice(office);
+    await office.getByLabel('GPA floor', { exact: true }).nth(1).fill('4.500');
+    await office.getByLabel('Reason for policy publication', { exact: true }).fill('Fictional first reviewed standing threshold.');
+    await office.getByRole('button', { name: 'Review proposal policy', exact: true }).click();
+    let original, accepted, attempts = 0;
+    await office.route('**/proposal-policy/publish/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++attempts === 1) {
+            original = command; const response = await route.fetch(); expect(response.status()).toBe(200); accepted = await response.json(); return route.abort('failed');
+        }
+        expect(command).toEqual(original); await route.continue();
+    });
+    await office.getByRole('button', { name: 'Publish proposal policy', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    const rules = (await json(office, standingPolicyBase, {})).rules; rules.bands[1].minimum_gpa_milli = 3800;
+    const later = await publishStandingPolicy(office, rules, 'Fictional later independently approved standing threshold.');
+    const afterLater = await facts(page); expect(preserved(afterLater)).toEqual(preserved(before));
+    await retry.press('Enter'); await expect(office.locator('#drawer-body')).toContainText(`Publication ${accepted.version} confirms the original instruction.`);
+    expect(attempts).toBe(2); expect(await json(office, standingPolicyBase + 'publish/', original)).toEqual(accepted); expect(await facts(page)).toEqual(afterLater);
+    await office.getByRole('button', { name: 'Review current standing policy', exact: true }).click();
+    await expect(office.getByLabel('GPA floor', { exact: true }).nth(1)).toHaveValue('3.800');
+    expect((await json(office, standingPolicyBase, {})).version).toBe(later.version);
+    expect(await json(office, base + '/standing/history/', {})).toEqual(retained);
+    const future = await json(office, base + '/standing/propose/', { load_id: load.id });
+    expect(future).toMatchObject({ gpa_milli: 4000, gpa_credits_milli: 3000, policy_version: later.version, standing: { title: 'Fictional good standing' } });
+    const owner = await json(page, `/portal/api/students/${ids.student}/programs/${state.pursuit}/standing/`, {}, {});
+    expect(owner.items[0].title).toBe('Fictional good standing'); expect(JSON.stringify(owner)).not.toMatch(/policy_publication_id|Fictional first reviewed|Fictional later independently|review_token/);
+    expect(await facts(page)).toEqual(afterLater);
+});
+
+test('standing policy authority loss clears an uncertain accepted publication while restored authority recovers its original receipt', async ({ page }) => {
+    test.setTimeout(150000);
+    const state = await setup(page), { office, ids } = state, before = await facts(page);
+    await standingPolicyOffice(office);
+    await office.getByLabel('GPA floor', { exact: true }).nth(1).fill('4.200');
+    await office.getByLabel('Reason for policy publication', { exact: true }).fill('Fictional private standing policy duty recovery.');
+    await office.getByRole('button', { name: 'Review proposal policy', exact: true }).click();
+    let original, accepted;
+    await office.route('**/proposal-policy/publish/', async route => {
+        original = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        const response = await route.fetch(); expect(response.status()).toBe(200); accepted = await response.json(); await route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Publish proposal policy', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    const published = await facts(page); expect(preserved(published)).toEqual(preserved(before));
+    expect((await page.request.post('/fixture/standing-policy-authority/')).status()).toBe(200);
+    await office.unroute('**/proposal-policy/publish/'); await retry.click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    expect(await office.locator('#drawer-body').innerText()).not.toContain('Fictional private standing policy'); expect(await facts(page)).toEqual(published);
+    expect((await page.request.post('/fixture/standing-policy-authority/?restore=1')).status()).toBe(200);
+    expect(await json(office, standingPolicyBase + 'publish/', original)).toEqual(accepted); expect(await facts(page)).toEqual(published);
+    expect((await post(office, standingPolicyBase + 'publish/', original, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, standingPolicyBase, {})).status()).toBe(403);
+    const owner = await json(page, `/portal/api/students/${ids.student}/programs/${state.pursuit}/standing/`, {}, {});
+    expect(owner.items).toEqual([]); expect(await facts(page)).toEqual(published);
+});
+
+test('standing policy program override publishes genuine choices and later disabling preserves accepted program-scoped student standing', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, ids, base } = state, load = await recordedLoad(state), before = await facts(page);
+    const program = (await json(office, `/sis/students/${ids.student}/programs/`, {})).items.find(item => item.id === state.pursuit);
+    await standingPolicyOffice(office);
+    await office.getByRole('button', { name: 'Add program policy', exact: true }).click();
+    await office.getByLabel('Find a program or academic level', { exact: true }).fill(program.program_code);
+    await office.getByRole('button', { name: 'Search policy targets', exact: true }).click();
+    await office.getByRole('heading', { name: `${program.program_code} · ${program.program_title}`, exact: true }).locator('..')
+        .getByRole('button', { name: 'Use this policy target', exact: true }).click();
+    await office.getByLabel('GPA floor', { exact: true }).nth(1).fill('4.500');
+    await office.getByRole('button', { name: 'Back to proposal policy', exact: true }).first().click();
+    await office.getByLabel('Reason for policy publication', { exact: true }).fill('Fictional reviewed program-specific standing threshold.');
+    await office.getByRole('button', { name: 'Review proposal policy', exact: true }).click();
+    let original;
+    await office.route('**/proposal-policy/publish/', route => {
+        original = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')); return route.continue();
+    });
+    await office.getByRole('button', { name: 'Publish proposal policy', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Review current standing policy', exact: true })).toBeVisible();
+    await standingReview(office, load.id); await office.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+    const history = await json(office, base + '/standing/history/', {});
+    expect(history.items[0].proposal).toMatchObject({ scope: { kind: 'program', code: program.program_code, title: program.program_title }, policy_version: 2 });
+    const rules = (await json(office, standingPolicyBase, {})).rules; rules.overrides[0].rules.enabled = false;
+    await publishStandingPolicy(office, rules, 'Fictional later explicit program proposal disablement.');
+    const disabled = await facts(page); expect(preserved(disabled)).toEqual(preserved(before));
+    expect(await json(office, standingPolicyBase + 'publish/', original)).toMatchObject({ version: 2, publication_id: original.publication_id });
+    expect(await json(office, base + '/standing/history/', {})).toEqual(history);
+    await json(office, base + '/standing/propose/', { load_id: load.id }, staff, 422);
+    const owner = await json(page, `/portal/api/students/${ids.student}/programs/${state.pursuit}/standing/`, {}, {});
+    expect(owner.items[0].title).toBe('Fictional academic review');
+    expect(JSON.stringify(owner)).not.toMatch(/Fictional reviewed program-specific|policy_publication_id|review_token/); expect(await facts(page)).toEqual(disabled);
+});

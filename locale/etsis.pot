@@ -25619,3 +25619,59 @@ msgstr ""
 #: resources/views/shared/enrollment-load-policy-labels.php
 msgid "Refresh policy publications"
 msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "Retry standing policy read"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "Loading protected standing policy evidence…"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "Standing policy evidence could not be loaded. Retry this query and page or return."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "Retry standing policy comparison"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "Checking the proposed standing rules and source version…"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "The standing policy comparison could not be read. Retry or return to your draft."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "The standing proposal policy changed. Refresh its evidence and compare again."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "Resolve the original standing policy publication before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "Review current standing policy"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "The policy was published. Reopen the standing policy to read current evidence."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "Publication {version} confirms the original instruction. Later policies may already exist. Read current standing policy separately."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "This review expires after twenty minutes. Publishing rules does not change accepted standing periods, awards, grades, registrations or charges. Each student decision requires its own review."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "Complete the standing definitions and increasing GPA floors, target identities and inclusive load bounds before reviewing these rules."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-policy-recovery-labels.php
+msgid "The standing policy page limit was reached. Narrow the search or reopen the policy."
+msgstr ""

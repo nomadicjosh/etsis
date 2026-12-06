@@ -778,6 +778,18 @@ try {
         echo '{}';
         return;
     }
+    if ($path === '/fixture/standing-policy-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:standing:configure'], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     if ($path === '/fixture/standing-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $name = ($_GET['credits'] ?? '') === '1' ? 'sis:registration:credits:amend' : 'sis:load:determine';
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
