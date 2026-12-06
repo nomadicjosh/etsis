@@ -33,7 +33,7 @@ for (const historical of [false, true]) test(`registrar ${historical ? 'corrects
             program: { id: program, code: 'BS.CS', title: 'Fictional computing' }, status: historical ? 'closed' : 'active', historical_correction: historical };
         else if (path.endsWith('/standing/review/')) result = { operation_id: id(30), revision: data.revision,
             rows: data.rows, before: rows, after: data.rows, reason: data.reason, historical_evidence: data.historical_evidence, review_token: 'fictional-standing-proof' };
-        else if (path.endsWith('/standing/commit/')) { rows = data.rows; revision = 'b'.repeat(64); result = { status: 'updated' }; }
+        else if (path.endsWith('/standing/commit/')) { rows = data.rows; revision = 'b'.repeat(64); result = { status: 'updated', operation_id: data.operation_id, version: 1 }; }
         else if (path.endsWith('/standing/history/')) result = { items: [{ version: 1, rows, reason: 'Fictional retained decision.', recorded_at: '2026-08-10T17:00:00Z' }], next_cursor: null };
         else if (path.endsWith('/degree-requirements/progress/')) result = { status: 'needs_selection' };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
@@ -80,7 +80,7 @@ for (const historical of [false, true]) test(`registrar ${historical ? 'corrects
     await expect(page.locator('#drawer-body')).toContainText(`${title} · 2026-08-01 through open`);
     await page.getByRole('button', { name: 'Standing history', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Fictional retained decision.');
-    await page.getByRole('button', { name: 'Back to standing', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to academic standing', exact: true }).click();
     await expect(page.locator('#drawer-body b')).toHaveCount(0);
     expect(calls.filter(call => call.data).every(call => call.csrf === 'fictional-test-token')).toBe(true);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);

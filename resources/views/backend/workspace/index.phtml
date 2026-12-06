@@ -349,6 +349,11 @@ $client = [
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
         ) ?></script>
         <script defer src="/assets/js/standing-policy.js"></script>
+        <script id="standing-evidence-labels" type="application/json"><?= json_encode(
+            require __DIR__ . '/standing-evidence-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
+        ) ?></script>
+        <script defer src="/assets/js/standing-evidence.js"></script>
         <script defer src="/assets/js/workspace-standing-proposals.js"></script>
         <script defer src="/assets/js/workspace-standing.js"></script>
         <script defer src="/assets/js/academic-decision-controls.js"></script>

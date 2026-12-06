@@ -44,7 +44,7 @@ async function fixture(page, kind, options = {}) {
             if (commits === 1 && options.commitFailure) return route.fulfill({ status: options.commitFailure, json: { error: 'Fictional command failure.' } });
             applied = true; if (data.rows) rows = data.rows;
             if (options.delay === 'commit') await held;
-            json = kind === 'credits' ? { operation_id: data.operation_id, first_version: data.expected_position + 1, last_version: data.expected_position + 1, event_ids: [id(99)] } : kind === 'load' ? { status: 'recorded', operation_id: data.operation_id } : { status: 'saved' };
+            json = kind === 'credits' ? { operation_id: data.operation_id, first_version: data.expected_position + 1, last_version: data.expected_position + 1, event_ids: [id(99)] } : kind === 'load' ? { status: 'recorded', operation_id: data.operation_id } : { status: 'updated', operation_id: data.operation_id, version: 1 };
         }
         await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
     });

@@ -25675,3 +25675,139 @@ msgstr ""
 #: resources/views/backend/workspace/standing-policy-recovery-labels.php
 msgid "The standing policy page limit was reached. Narrow the search or reopen the policy."
 msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Edit → review → confirm"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Resolve the original standing confirmation before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Loading protected standing evidence…"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Retry academic standing read"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Retry standing evidence read"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Retry standing history read"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Standing evidence could not be loaded. Retry this query and page or return."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Private workflow details have been cleared. Reopen academic standing to check current access."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Standing evidence changed or is incomplete. Check the selected evidence and recalculate before reviewing."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "The standing evidence page limit was reached. Narrow the search or reopen standing."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Refresh these determinations"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Calculating a standing proposal from the selected evidence…"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "The standing calculation could not be read. Retry the same calculation or choose other evidence."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Retry standing calculation"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "The standing comparison could not be read. Review again or return to your draft."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Your standing draft changed while the comparison was loading. Review the current draft again."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Standing history"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Retained decisions"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "{kind} {version} · {date}"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Historical correction"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "No standing decisions are recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Refresh this standing history page"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "{code} · {title} · {start} through {end}"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Effective from"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Effective through"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Change standing"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "No academic standing has been recorded for this pursuit."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "I verified institutional evidence for this historical correction"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Definitions"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Record the institution's determination and inclusive dates. Standing periods cannot overlap. This does not change registration, GPA, holds or graduation."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Correct only the standing recorded under this closed pursuit. Confirm institutional evidence and review the full change. This does not reopen the pursuit or change current-program standing."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "Keep earlier periods when recording the next standing. Removing a period records a correction; earlier decisions remain in protected history."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "This is a historical pursuit. Its standing remains retained; new decisions belong to the current primary pursuit."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-evidence-labels.php
+msgid "No recorded standing periods."
+msgstr ""

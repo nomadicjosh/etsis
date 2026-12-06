@@ -234,7 +234,7 @@ test('term selection pages and searches without losing the draft and retains ter
     await standing(page);
     await page.getByLabel('Reason for change', { exact: true }).fill('Fictional selected-term assessment.');
     await page.getByRole('button', { name: 'Propose from current GPA', exact: true }).click();
-    await expect(page.getByRole('alert')).toContainText('Select a posting term');
+    await expect(page.locator('#drawer-body [role=status]').filter({ hasText: 'Standing evidence changed or is incomplete' })).toBeVisible();
     await page.getByRole('button', { name: 'Choose proposal term', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Use this posting term', exact: true })).toHaveCount(20);
     await page.getByRole('button', { name: 'More posting terms', exact: true }).click();
@@ -277,7 +277,7 @@ test('changing a proposal term replaces the pending proposed row while keeping d
     await expect(page.getByLabel('Effective from', { exact: true })).toHaveCount(0);
     state.termsDenied = true;
     await page.getByRole('button', { name: 'Choose proposal term', exact: true }).click();
-    await expect(page.locator('#drawer-body')).toContainText('Fictional standing access lost.');
+    await expect(page.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
     await expect(page.locator('#drawer-body input,#drawer-body textarea')).toHaveCount(0);
     expect(state.errors).toEqual([]);
 });
