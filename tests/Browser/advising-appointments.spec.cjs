@@ -336,7 +336,7 @@ test('participant class booking conflict refreshes choices without reusing a cha
         availabilitySeed: true, bookingClassConflict: true });
     await openPortal(page, 'owner'); await chooseOfferedTime(page);
     await page.getByRole('button', { name: 'Confirm booking', exact: true }).click();
-    await expect(page.locator('#campus-service-content')).toContainText('overlaps a published class for a participant');
+    await expect(page.locator('#campus-service-content')).toContainText('This booking changed or was refused.');
     await page.getByRole('button', { name: 'Keep choosing', exact: true }).click();
     await expect(page.getByRole('button', { name: /Choose this time.*13:00/ })).toHaveCount(0);
     await page.getByRole('button', { name: /Choose this time.*13:30/ }).click();
@@ -745,11 +745,14 @@ test('student books an offered time with exact retry identity and returns to the
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: '/tmp/etsis-self-booking-phone.png', fullPage: true });
     await save.press('Space');
-    await expect(page.locator('#campus-service-content')).toContainText('Fictional available times changed.');
-    await save.click();
+    await expect(page.locator('#campus-service-content')).toContainText('This booking changed or was refused.');
+    await expect(save).toBeDisabled();
+    await page.getByRole('button', { name: 'Keep choosing', exact: true }).click();
+    await page.getByRole('button', { name: /Choose this time.*13:00/ }).click();
+    await page.getByRole('button', { name: 'Confirm booking', exact: true }).click();
     await expect(page.locator('#campus-service-content')).toContainText('Your appointment is booked.');
     const requests = f.calls.filter(c => c.path.endsWith('/appointments/book/'));
-    expect(requests[0].data).toEqual(requests[1].data);
+    expect(requests[0].data.appointment_id).not.toBe(requests[1].data.appointment_id);
     expect(requests.every(c => c.csrf === 'fictional-test-token')).toBe(true);
     await page.getByRole('button', { name: 'Back to appointments', exact: true }).click();
     await expect(page.locator('#campus-service-content')).toContainText('2026-08-11 13:00');
@@ -877,4 +880,16 @@ for (const channel of ['staff', 'owner']) test(`${channel} selected calendar app
     expect(commands).toHaveLength(3); expect(commands[2]).toEqual(commands[0]); expect(commands[0].appointment_id).toBe(id(10));
     await page.getByRole('button', { name: 'Back to appointment calendar', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Refresh appointment calendar', exact: true })).toBeVisible(); expect(f.errors).toEqual([]);
+});
+
+test('owner program return honors the nested unconfirmed booking and recovery guards', async ({ page }) => {
+    const f = await fixture(page, 'owner', { availabilitySeed: true }); await openPortal(page, 'owner'); await chooseOfferedTime(page);
+    const review = page.getByRole('button', { name: /Review progress · BS.CS/ });
+    page.once('dialog', dialog => dialog.dismiss()); await review.click(); await expect(page.getByRole('button', { name: 'Confirm booking', exact: true })).toBeVisible();
+    const commands = await interruptWorkingAction(page, '**/appointments/book/'); await page.getByRole('button', { name: 'Confirm booking', exact: true }).click();
+    const retry = page.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled(); await review.click(); await expect(retry).toBeVisible();
+    const pattern = '**/appointments/list/'; await page.route(pattern, route => route.fulfill({ status: 409, json: { error: 'Fictional current appointment interruption.' } }));
+    await retry.click(); await expect(page.locator('.advising-booking')).toContainText('booking was accepted'); await expect(retry).toBeEnabled();
+    await page.unroute(pattern); await retry.press('Enter'); await expect(retry).toBeHidden(); expect(commands).toHaveLength(3); expect(commands[2]).toEqual(commands[0]);
+    await review.click(); await expect(page.getByRole('button', { name: 'Advising appointments', exact: true })).toBeVisible(); expect(f.errors).toEqual([]);
 });

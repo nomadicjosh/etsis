@@ -67,6 +67,32 @@ return [
     'saved' => trans_html('Availability saved.'),
     'closed' => trans_html('Availability closed. Existing appointments remain unchanged.'),
     'booked' => trans_html('Your appointment is booked. Review it in Advising appointments or My timetable.'),
+    'retry' => trans_html('Retry original request'),
+    'refresh_choices' => trans_html('Refresh booking choices'),
+    'booking_loading' => trans_html('Loading current offered advising times…'),
+    'booking_saving' => trans_html('Confirming the original advising booking…'),
+    'booking_pending' => trans_html('Recover the original booking before leaving or choosing another advising time.'),
+    'booking_leave' => trans_html('Leave this unconfirmed advising time? Your choice will be discarded. '
+        . 'Accepted appointments stay saved.'),
+    'booking_refused' => trans_html('This booking changed or was refused. Refresh booking choices or use '
+        . 'Keep choosing, then explicitly select a current offered time before confirming again.'),
+    'booking_uncertain' => trans_html('The booking result is uncertain. Your original choice is locked. '
+        . 'Retry the original request before making changes.'),
+    'booking_current_failed' => trans_html('The booking was accepted, but its current appointment could not be loaded. '
+        . 'Retry the original request to recover its result and read the same appointment.'),
+    'booking_load_failed' => trans_html('Offered times could not be loaded. Refresh booking choices to try again. '
+        . 'A retained earlier confirmation stays disabled until you select a freshly loaded time.'),
+    'booking_sources_changed' => trans_html('The selected advisor is no longer available for booking. '
+        . 'Choose a current advisor and date.'),
+    'booking_failed' => trans_html('Booking could not be completed. Refresh booking choices '
+        . 'and review the current offer.'),
+    'current_appointment' => trans_html('Current booked appointment'),
+    'appointment_status' => [
+        'scheduled' => trans_html('Scheduled'),
+        'cancelled' => trans_html('Cancelled'),
+        'held' => trans_html('Held'),
+        'no_show' => trans_html('No-show'),
+    ],
     'error' => trans_html('Unable to complete this action. Your draft remains here. Refresh the current '
         . 'source and review it before trying again.'),
     'denied' => trans_html(

@@ -43,8 +43,8 @@
                 const book = button(labels.book, async () => {
                     if (!beforeLeave()) return;
                     draft = null; controls.hidden = true; editor.replaceChildren(); content.replaceChildren(); policyInfo.replaceChildren();
-                    await window.createAdvisingAvailability({ node, request, labels }).book(content, endpoint, {
-                        back: () => { controls.hidden = false; void load(view); },
+                    child = window.createAdvisingAvailability({ node, request, labels }).book(content, endpoint, {
+                        back: () => { child = null; controls.hidden = false; void load(view); },
                     });
                 }, 'calendar2-plus', true); book.dataset.ownerBooking = ''; controls.append(book);
             }

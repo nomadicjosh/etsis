@@ -22948,3 +22948,51 @@ msgstr ""
 #: resources/views/shared/advising-appointment-labels.php
 msgid "Local appointment draft discarded. Recorded actions stay saved."
 msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "Refresh booking choices"
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "Loading current offered advising times…"
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "Confirming the original advising booking…"
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "Recover the original booking before leaving or choosing another advising time."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "Leave this unconfirmed advising time? Your choice will be discarded. Accepted appointments stay saved."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "This booking changed or was refused. Refresh booking choices or use Keep choosing, then explicitly select a current offered time before confirming again."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "The booking result is uncertain. Your original choice is locked. Retry the original request before making changes."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "The booking was accepted, but its current appointment could not be loaded. Retry the original request to recover its result and read the same appointment."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "Offered times could not be loaded. Refresh booking choices to try again. A retained earlier confirmation stays disabled until you select a freshly loaded time."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "The selected advisor is no longer available for booking. Choose a current advisor and date."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "Booking could not be completed. Refresh booking choices and review the current offer."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "Current booked appointment"
+msgstr ""

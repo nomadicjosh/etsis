@@ -64,3 +64,8 @@
 .advising-appointments, .advising-appointments :is(fieldset, form, article) { min-width: 0; overflow-wrap: anywhere; }
 .record-drawer .advising-appointments :is(.btn, .form-control, .form-select, .form-label, p, legend, h4) { font-size: .875rem; }
 .advising-appointments .btn { min-height: 2.75rem; white-space: normal; }
+
+.advising-booking, .advising-booking :is(form, article, section) { min-width: 0; overflow-wrap: anywhere; }
+.advising-booking .btn { min-height: 2.75rem; white-space: normal; }
+.advising-booking .row { margin-inline: 0; }
+.advising-booking .row > *, .advising-booking :is(input, select) { min-width: 0; max-width: 100%; }
