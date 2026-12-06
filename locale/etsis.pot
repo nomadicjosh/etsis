@@ -22900,3 +22900,51 @@ msgstr ""
 #: resources/views/shared/advising-checkin-labels.php:189
 msgid "The check-in request could not be completed. Your unsent draft is retained. Try again."
 msgstr ""
+
+#: resources/views/shared/advising-appointment-labels.php
+msgid "Loading current advising appointments…"
+msgstr ""
+
+#: resources/views/shared/advising-appointment-labels.php
+msgid "Saving the original appointment action…"
+msgstr ""
+
+#: resources/views/shared/advising-appointment-labels.php
+msgid "Recover the original appointment action before leaving or changing this workflow."
+msgstr ""
+
+#: resources/views/shared/advising-appointment-labels.php
+msgid "The appointment result is uncertain. Retry the original request before making changes."
+msgstr ""
+
+#: resources/views/shared/advising-appointment-labels.php
+msgid "The appointment action was saved, but current appointments could not be loaded. Retry the original request to recover its result and refresh the same page."
+msgstr ""
+
+#: resources/views/shared/advising-appointment-labels.php
+msgid "This appointment changed or the action was refused. Your draft is retained. Refresh appointments before saving a new action."
+msgstr ""
+
+#: resources/views/shared/advising-appointment-labels.php
+msgid "Current appointments are loaded. Your unsent draft is retained. Review the original appointment and action before saving again."
+msgstr ""
+
+#: resources/views/shared/advising-appointment-labels.php
+msgid "Appointments could not be refreshed. Your previous page and unsent draft are retained. Refresh appointments to try again."
+msgstr ""
+
+#: resources/views/shared/advising-appointment-labels.php
+msgid "The original appointment action is no longer available. Your unsent details are retained with saving disabled; they have not been applied to another action or appointment."
+msgstr ""
+
+#: resources/views/shared/advising-appointment-labels.php
+msgid "Leave this unfinished appointment? Your unsent draft will be discarded. Accepted actions stay saved."
+msgstr ""
+
+#: resources/views/shared/advising-appointment-labels.php
+msgid "Discard this local appointment draft? Accepted changes and original wording stay saved."
+msgstr ""
+
+#: resources/views/shared/advising-appointment-labels.php
+msgid "Local appointment draft discarded. Recorded actions stay saved."
+msgstr ""

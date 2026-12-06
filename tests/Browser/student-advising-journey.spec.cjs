@@ -76,6 +76,15 @@ async function recoverCheckIn(page, saved) {
     await retry.click(); await expect(page.locator('.advising-checkins')).toContainText('The action was saved'); await expect(retry).toBeEnabled();
     await page.unroute(pattern); await retry.press('Enter'); await expect(retry).toBeHidden(); await page.unroute(saved.pattern);
 }
+
+async function recoverAppointment(page, saved) {
+    const pattern = '**/appointments/list/';
+    await page.route(pattern, route => route.fulfill({ status: 409, json: { error: 'Fictional required current appointment interruption.' } }));
+    const retry = page.getByRole('button', { name: 'Retry original request', exact: true });
+    await retry.click(); await expect(page.locator('.advising-appointments').last()).toContainText('action was saved'); await expect(retry).toBeEnabled();
+    await page.unroute(pattern); await retry.press('Enter'); await expect(retry).toBeHidden(); await page.unroute(saved.pattern);
+}
+
 async function ownerAppointments(page) {
     await page.setExtraHTTPHeaders({});
     await page.goto('/portal/student/progress/');
@@ -124,8 +133,7 @@ test('assigned advising connects offered booking, rescheduling, attendance and p
     const moved = await lose(page, '**/portal/api/advising/students/*/programs/*/appointments/act/');
     await page.getByRole('button', { name: 'Save appointment change', exact: true }).click();
     await expect(page.getByLabel('Starts at', { exact: true })).toBeDisabled();
-    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
-    await page.unroute(moved.pattern);
+    await recoverAppointment(page, moved);
     await expect(page.locator('main')).toContainText('2026-08-12 11:00');
     expect((await page.request.get(`/sis/students/${ids.student}/record/`, { headers: { ...advisor, Accept: 'application/json' } })).status()).toBe(403);
     await page.request.post('/fixture/advance/?phase=withdrawal');
@@ -136,6 +144,7 @@ test('assigned advising connects offered booking, rescheduling, attendance and p
     await page.getByRole('button', { name: 'Record as held', exact: true }).click();
     await page.getByLabel('Appointment details or reason visible to the student', { exact: true }).fill('Fictional actual completed meeting.');
     await page.getByRole('button', { name: 'Save appointment change', exact: true }).click();
+    await expect(page.locator('.advising-appointments')).toContainText('Appointment change saved.');
     await page.getByRole('button', { name: 'Advising check-ins', exact: true }).click();
     await page.getByRole('button', { name: 'Record a check-in', exact: true }).click();
     await page.getByLabel('Held on', { exact: true }).fill('2026-08-12');
@@ -232,8 +241,7 @@ test('ending an advisor relationship removes scoped access while owner cancellat
     const cancelled = await lose(page, '**/portal/api/students/*/programs/*/appointments/act/');
     await page.getByRole('button', { name: 'Save appointment change', exact: true }).click();
     await expect(page.getByLabel('Appointment details or reason visible to the student', { exact: true })).toBeDisabled();
-    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
-    await page.unroute(cancelled.pattern);
+    await recoverAppointment(page, cancelled);
     const base = `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/`;
     expect((await post(page, base + 'book/', booking.command)).status()).toBe(200);
     const data = await (await post(page, base + 'list/', { finished: true })).json();
@@ -246,4 +254,60 @@ test('ending an advisor relationship removes scoped access while owner cancellat
     expect(currentCheckin.status).toBe('cancelled'); expect(currentCheckin).not.toHaveProperty('private_note');
     expect((await post(page, checkinBase + 'act/', { checkin_id: recorded.checkin_id, version: 0, action: 'close', message: 'Fictional revoked advisor attempt.' }, advisor)).status()).toBe(403);
     expect(await facts(page)).toEqual(ended);
+});
+
+test('office scheduling and attendance corrections recover original commands while lost authority and competing outcomes preserve later facts', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, assigned } = await setup(page);
+    const open = async () => { await student(page); await recordAction(page, 'Advising appointments'); };
+    const wording = page.getByLabel('Appointment details or reason visible to the student', { exact: true });
+    await open(); await page.getByRole('button', { name: 'Schedule an appointment', exact: true }).click();
+    await page.getByLabel('Starts at', { exact: true }).fill('2026-08-12T11:00');
+    await page.getByLabel('Ends at', { exact: true }).fill('2026-08-12T11:30');
+    await wording.fill('Fictional office appointment for actual attendance review.');
+    const scheduled = await lose(page, '**/sis/students/*/programs/*/appointments/schedule/');
+    await page.getByRole('button', { name: 'Save appointment', exact: true }).click(); await recoverAppointment(page, scheduled);
+    await page.request.post('/fixture/advance/?phase=withdrawal'); await page.clock.setFixedTime(new Date('2026-08-20T17:00:00Z'));
+    await open(); const accepted = [scheduled];
+    for (const [label, reason] of [
+        ['Record no-show', 'Fictional initial missed appointment observation.'],
+        ['Correct attendance to held', 'Fictional verified attendance correction to held.'],
+        ['Correct attendance to no-show', 'Fictional further evidence correcting attendance to no-show.'],
+    ]) {
+        await page.getByRole('button', { name: label, exact: true }).click(); await wording.fill(reason);
+        const saved = await lose(page, '**/sis/students/*/programs/*/appointments/act/');
+        await page.getByRole('button', { name: 'Save appointment change', exact: true }).click(); await recoverAppointment(page, saved); accepted.push(saved);
+        if (label === 'Record no-show') await page.getByRole('button', { name: 'Finished appointments', exact: true }).click();
+    }
+    await page.getByRole('button', { name: 'Correct attendance to held', exact: true }).click(); await wording.fill('Fictional unfinished correction after duty revocation.');
+    expect((await page.request.post('/fixture/appointment-correction-authority/')).status()).toBe(200);
+    await page.getByRole('button', { name: 'Save appointment change', exact: true }).click();
+    await expect(drawer(page)).toContainText('Appointment access is unavailable'); await expect(wording).toHaveCount(0);
+    expect(await facts(page)).toEqual(assigned);
+    expect((await page.request.post('/fixture/appointment-correction-authority/?restore=1')).status()).toBe(200);
+    await open(); await page.getByRole('button', { name: 'Finished appointments', exact: true }).click();
+    await page.getByRole('button', { name: 'Correct attendance to held', exact: true }).click(); await wording.fill('Fictional stale correction retained for comparison.');
+    const base = `/sis/students/${ids.student}/programs/${ids.pursuit}/appointments/`;
+    const current = (await (await post(page, base + 'list/', { appointment_id: scheduled.command.appointment_id }, staff)).json()).items[0];
+    const competing = { appointment_id: current.id, operation_id: current.new_operation, version: current.version, action: 'correct_held', message: 'Fictional competing verified held correction.' };
+    expect((await post(page, base + 'act/', competing, staff)).status()).toBe(200);
+    await page.getByRole('button', { name: 'Save appointment change', exact: true }).click(); await expect(drawer(page)).toContainText('Your draft is retained');
+    await page.getByRole('button', { name: 'Refresh appointments', exact: true }).click();
+    await expect(wording).toHaveValue('Fictional stale correction retained for comparison.');
+    await expect(page.getByRole('button', { name: 'Save appointment change', exact: true })).toBeDisabled();
+    page.once('dialog', dialog => dialog.accept()); await page.getByRole('button', { name: 'Keep appointment unchanged', exact: true }).click();
+    await page.getByText('Appointment changes', { exact: true }).click();
+    await expect(drawer(page)).toContainText('Fictional initial missed appointment observation.'); await expect(drawer(page)).toContainText(competing.message);
+    for (const original of accepted) expect((await post(page, base + (original.command.action ? 'act/' : 'schedule/'), original.command, staff)).status()).toBe(200);
+    const final = (await (await post(page, base + 'list/', { appointment_id: current.id }, staff)).json()).items[0];
+    expect(final.status).toBe('held'); expect(final.version).toBe(4); expect(final.time).toEqual(current.time);
+    expect((await post(page, `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/act/`, competing)).status()).toBe(403);
+    expect((await post(page, base + 'act/', competing, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    await page.setExtraHTTPHeaders({}); await page.goto('/portal/timetable/');
+    await page.getByLabel('Advising date', { exact: true }).fill('2026-08-12');
+    await page.getByRole('button', { name: 'Refresh appointment calendar', exact: true }).click();
+    await page.getByRole('button', { name: /^View appointment ·/ }).click();
+    await expect(page.locator('main')).toContainText(competing.message);
+    await expect(page.getByRole('button', { name: 'Correct attendance to no-show', exact: true })).toHaveCount(0);
+    expect(await facts(page)).toEqual(assigned);
 });

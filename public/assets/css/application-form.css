@@ -60,3 +60,7 @@
 .workspace-notification-dialog .advising-checkins :is(.btn, .form-control, .form-select, .form-label, p, h4, h5) { font-size: .875rem; }
 .advising-checkins .btn { min-height: 2.75rem; white-space: normal; }
 .advising-checkins .private-text { overflow-wrap: anywhere; }
+
+.advising-appointments, .advising-appointments :is(fieldset, form, article) { min-width: 0; overflow-wrap: anywhere; }
+.record-drawer .advising-appointments :is(.btn, .form-control, .form-select, .form-label, p, legend, h4) { font-size: .875rem; }
+.advising-appointments .btn { min-height: 2.75rem; white-space: normal; }

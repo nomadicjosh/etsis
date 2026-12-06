@@ -1205,7 +1205,7 @@
         const open = button(labels.title, () => {
             if (!container.isConnected) return;
             open.remove();
-            window.createAdvisingAppointments({ node: el, request, labels }).mount(host,
+            container.appointmentEditor = window.createAdvisingAppointments({ node: el, request, labels }).mount(host,
                 `/portal/api/${advisor ? 'advising/' : ''}students/${student}/programs/${pursuit}/appointments/`,
                 { owner: !advisor, portal: true });
         }, true);
@@ -1265,6 +1265,7 @@
         let generation = 0;
         async function show(student, pursuit) {
             if (!(checkins.checkInEditor?.beforeLeave() ?? true)) return;
+            if (!(checkins.appointmentEditor?.beforeLeave() ?? true)) return;
             const current = ++generation;
             standing.replaceChildren();
             checkins.replaceChildren();
@@ -1365,6 +1366,7 @@
         let generation = 0;
         async function review(student, pursuit) {
             if (!(checkins.checkInEditor?.beforeLeave() ?? true)) return;
+            if (!(checkins.appointmentEditor?.beforeLeave() ?? true)) return;
             const current = ++generation;
             checkins.replaceChildren();
             checkInAction(checkins, student, pursuit);

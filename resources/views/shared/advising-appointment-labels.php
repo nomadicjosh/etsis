@@ -87,6 +87,25 @@ return [
     'back' => trans_html('Back to programs'),
     'saved' => trans_html('Appointment saved. Review the scheduled details below.'),
     'changed' => trans_html('Appointment change saved.'),
+    'retry' => trans_html('Retry original request'),
+    'loading' => trans_html('Loading current advising appointments…'),
+    'saving' => trans_html('Saving the original appointment action…'),
+    'pending' => trans_html('Recover the original appointment action before leaving or changing this workflow.'),
+    'uncertain' => trans_html('The appointment result is uncertain. Retry the original request before making changes.'),
+    'refresh_pending' => trans_html('The appointment action was saved, but current appointments could not be loaded. '
+        . 'Retry the original request to recover its result and refresh the same page.'),
+    'refused' => trans_html('This appointment changed or the action was refused. Your draft is retained. '
+        . 'Refresh appointments before saving a new action.'),
+    'retained' => trans_html('Current appointments are loaded. Your unsent draft is retained. '
+        . 'Review the original appointment and action before saving again.'),
+    'load_failed' => trans_html('Appointments could not be refreshed. Your previous page and unsent draft '
+        . 'are retained. Refresh appointments to try again.'),
+    'unsent' => trans_html('The original appointment action is no longer available. Your unsent details are retained '
+        . 'with saving disabled; they have not been applied to another action or appointment.'),
+    'leave' => trans_html('Leave this unfinished appointment? Your unsent draft will be discarded. '
+        . 'Accepted actions stay saved.'),
+    'discard' => trans_html('Discard this local appointment draft? Accepted changes and original wording stay saved.'),
+    'discarded' => trans_html('Local appointment draft discarded. Recorded actions stay saved.'),
     'failure' => trans_html('Unable to save. Your draft remains here. Refresh and review the current '
         . 'appointment before trying again.'),
     'denied' => trans_html('Appointment access is unavailable. Reopen the program after your access is restored.'),

@@ -9,7 +9,7 @@
             const controls = node('form', { class: 'row g-3 mb-3' });
             const output = node('div');
             const status = node('p', { id: `${identity}-status`, role: 'status', 'aria-live': 'polite', tabindex: '-1', class: 'form-text text-break' });
-            let busy = false, generation = 0, current = initial, restore = null;
+            let busy = false, generation = 0, current = initial, restore = null, selectedEditor = null;
             let exporting = false, exportAbort = null;
             const canExport = owner && Boolean(exportEndpoint);
             const button = (label, run, icon = 'arrow-right') => node('button', { type: 'button',
@@ -109,10 +109,11 @@
                 const details = node('section'); output.append(details);
                 const base = detailEndpoint ? detailEndpoint(item)
                     : `/portal/api/students/${item.student_id}/programs/${item.pursuit_id}/appointments/`;
-                window.createAdvisingAppointments({ node, request, labels: t }).mount(details, base, {
+                selectedEditor = window.createAdvisingAppointments({ node, request, labels: t }).mount(details, base, {
                     owner, portal, selectedAppointment: item.id,
                     onDenied: () => { current = null; onDenied?.(); },
                     onBack: () => work(async () => {
+                        selectedEditor = null;
                         controls.hidden = navigation.hidden = false; restore = item.id; await load();
                     }),
                 });
@@ -162,7 +163,8 @@
             }
             if (initial) draw();
             else if (initialError) status.textContent = [401, 403].includes(initialError.status) ? t.denied : initialError.message || t.calendar_failure;
-            else return work(() => load());
+            else void work(() => load());
+            return { beforeLeave: () => selectedEditor?.beforeLeave() ?? true };
         },
     });
 })();

@@ -1,188 +1,237 @@
-/* Private working appointments. Drafts and original retry identities remain in page memory only. */
+/* Private working appointments retain one exact command through its required current read. */
 (() => {
     'use strict';
     let sequence = 0;
     window.createAdvisingAppointments = ({ node, request, labels: t }) => ({
         mount(container, endpoint, { owner = false, portal = false, selectedAppointment = null, onBack = null, onDenied = null } = {}) {
-            const live = () => window.privateWorkflowActive(container);
-            const recovery = window.createPrivateWorkflowAction({ root: container });
-            const identity = `appointments-${++sequence}`;
-            const controls = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' });
-            const status = node('p', { role: 'status', 'aria-live': 'polite', tabindex: '-1', id: `${identity}-status`, class: 'form-text text-break' });
-            const editor = node('div'), content = node('div');
-            const policyInfo = node('div');
-            const availability = node('p', { class: 'form-text', hidden: true }, t.unavailable);
-            const drafts = new Map();
-            let finished = false, after = null, next = null, stack = [], busy = false, generation = 0, creation = null, createId = null, hosts = [], zone = '', activeDraft = null;
-            const button = (label, run, icon = 'arrow-right', primary = false) => node('button', { type: 'button',
-                class: `btn ${portal ? primary ? 'campus-button' : 'campus-button-outline' : primary ? 'btn-primary' : 'btn-outline-primary'}`,
-                onclick: () => work(run) }, node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
-            async function work(run) {
-                if (busy || !live()) return;
-                busy = true;
-                container.querySelectorAll('button').forEach(b => { b.disabled = true; });
-                status.textContent = '';
-                try { await run(); }
-                catch (error) {
-                    if (!live()) return;
-                    if ([401, 403, 404].includes(error.status)) {
-                        recovery.reset(); content.replaceChildren(); editor.replaceChildren(); controls.replaceChildren(); policyInfo.replaceChildren(); drafts.clear(); creation = null; createId = null; hosts = []; activeDraft = null;
-                        status.textContent = t.denied;
-                        onDenied?.();
-                    } else {
-                        const fields = Array.isArray(error.fields) ? error.fields : [];
-                        status.textContent = fields.map(f => f.message).filter(v => typeof v === 'string').join(' ') || error.message || t.failure;
-                        for (const field of fields) {
-                            if (typeof field.field !== 'string') continue;
-                            const input = container.querySelector(`[name="${CSS.escape(field.field)}"]`);
-                            if (input) { input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', status.id); }
-                        }
-                    }
-                    status.focus();
-                } finally {
-                    busy = false;
-                    if (live()) {
-                        container.querySelectorAll('button').forEach(b => { b.disabled = false; });
-                        recovery.sync();
-                    }
-                }
+            const root = node('section', { class: 'advising-appointments', 'aria-label': t.title });
+            const controls = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' }), editor = node('div'), content = node('div'), policyInfo = node('div');
+            const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', tabindex: '-1', id: `appointments-status-${++sequence}`, class: 'form-text text-break' });
+            const fields = node('fieldset', { class: 'border-0 p-0 m-0' }, node('legend', { class: 'visually-hidden' }, t.title), editor, content);
+            let view = { finished: false, after: null, stack: [] }, packet = null, draft = null, pending = null, child = null;
+            let busy = false, needsRefresh = false, refused = false, disposed = false, denied = false, generation = 0;
+            const live = () => !disposed && !denied && window.privateWorkflowActive(root);
+            const current = ticket => live() && generation === ticket;
+            const announce = (key, alert = true) => { status.textContent = t[key]; status.setAttribute('role', alert ? 'alert' : 'status'); status.focus({ preventScroll: true }); };
+            const button = (label, run, icon = 'arrow-right', primary = false) => {
+                const control = node('button', { type: 'button', class: `btn mw-100 text-wrap ${portal ? primary ? 'campus-button' : 'campus-button-outline' : primary ? 'btn-primary' : 'btn-outline-primary'}` },
+                    node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
+                control.addEventListener('click', () => {
+                    if (!live() || !control.isConnected || control.disabled) return;
+                    Promise.resolve().then(run).catch(() => { if (live()) announce('failure'); });
+                }); return control;
+            };
+            function beforeLeave() {
+                if (!live()) return true;
+                if (pending) { announce('pending'); return false; }
+                return (child?.beforeLeave?.() ?? true) && (!draft || window.confirm(t.leave));
             }
-            function field(form, key, label, type = 'textarea', value = '') {
-                const id = `${identity}-${key}-${++sequence}`;
-                const input = node(type === 'textarea' ? 'textarea' : 'input', { id, name: key, class: 'form-control', required: true,
-                    ...(type === 'textarea' ? { rows: '3', maxlength: '1000' } : { type }) });
-                input.value = value;
-                input.addEventListener('input', () => { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); });
-                form.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label' }, label), input));
-                return input;
+            function discard() {
+                if (!live() || busy || pending || needsRefresh || !window.confirm(t.discard)) return;
+                draft = null; refused = false; draw(); announce('discarded', false);
             }
-            function formFor(parent, item = null, action = 'schedule') {
-                const key = item?.id || 'create';
-                activeDraft = key;
-                container.querySelectorAll('form').forEach(form => form.remove());
-                creation = null;
-                const draft = drafts.get(key) || { message: '', start: item?.time.start || '', end: item?.time.end || '', host: hosts[0]?.advisor_person_id || '' };
-                draft.action = action;
-                if (item) { draft.operation ??= item.new_operation; draft.version ??= item.version; }
-                drafts.set(key, draft);
-                const form = node('form', { class: 'border rounded bg-white p-3 mb-3' });
-                form.append(node('h4', { class: 'h6' }, t[action] || t.schedule));
-                if (action.startsWith('correct_')) form.append(node('p', { class: 'form-text' }, t.correction_help));
-                let host = null, start = null, end = null;
-                if (action === 'schedule') {
-                    host = node('select', { id: `${identity}-host`, name: 'host_person_id', class: 'form-select mb-3', required: true },
-                        ...hosts.map(h => node('option', { value: h.advisor_person_id }, `${h.name} · ${h.starts_on}${h.ends_on ? ` – ${h.ends_on}` : ''}`)));
-                    host.value = draft.host;
-                    form.append(node('label', { for: host.id, class: 'form-label' }, t.host), host);
-                }
-                if (['schedule', 'reschedule'].includes(action)) {
-                    form.append(node('p', { class: 'form-text' }, `${t.timezone}: ${zone}`), node('p', { class: 'form-text' }, t.limits));
-                    const times = node('div', { class: 'row g-3' });
-                    const left = node('div', { class: 'col-12 col-lg-6' }), right = node('div', { class: 'col-12 col-lg-6' });
-                    start = field(left, 'start', t.start, 'datetime-local', draft.start);
-                    end = field(right, 'end', t.end, 'datetime-local', draft.end);
-                    times.append(left, right); form.append(times);
-                }
-                const message = field(form, 'message', t.message, 'textarea', draft.message);
-                const remember = () => Object.assign(draft, { message: message.value, start: start?.value || '', end: end?.value || '', host: host?.value || draft.host });
-                form.addEventListener('input', remember); form.addEventListener('change', remember);
-                const save = node('button', { type: 'submit', class: `btn ${portal ? 'campus-button' : 'btn-primary'}` },
-                    node('i', { class: 'bi bi-check2 me-2', 'aria-hidden': 'true' }), action === 'schedule' ? t.save : t.confirm);
-                const keep = button(t.keep, () => { parent.replaceChildren(); activeDraft = null; if (!item) creation = null; else drafts.delete(key); }, 'arrow-left');
-                form.append(node('div', { class: 'd-flex gap-2 flex-wrap' }, save, keep));
-                form.addEventListener('submit', event => {
-                    event.preventDefault();
-                    work(async () => {
-                        if (!form.reportValidity()) return;
-                        remember();
-                        const data = { appointment_id: item?.id || createId, message: draft.message };
-                        if (start) Object.assign(data, { start: draft.start, end: draft.end, timezone: zone });
-                        if (item) Object.assign(data, { operation_id: draft.operation, version: draft.version, action });
-                        else data.host_person_id = draft.host;
-                        await recovery.submit(data, original => request(endpoint + (item ? 'act/' : 'schedule/'), 'POST', original), save);
-                        if (!live()) return;
-                        drafts.delete(key); activeDraft = null; if (!item) { editor.replaceChildren(); creation = null; createId = null; finished = false; after = null; stack = []; switcher.lastChild.textContent = t.finished; }
-                        await load(); status.textContent = item ? t.changed : t.saved; status.focus();
-                    });
-                });
-                parent.replaceChildren(form); message.focus(); return form;
-            }
-            function card(item) {
-                const box = node('article', { class: 'border rounded bg-white p-3 mb-3 text-break' });
-                const local = time => `${time.start.replace('T', ' ')} – ${time.end.slice(11)} · ${time.timezone}`;
-                box.append(node('h4', { class: 'h6' }, item.host_name), node('p', { class: 'fw-semibold' }, local(item.time)),
-                    node('p', {}, t.status[item.status]), node('p', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, item.message));
-                const changes = node('details', { class: 'mb-3' }, node('summary', { class: 'fw-semibold' }, t.history));
-                for (const change of item.changes) changes.append(node('div', { class: 'border-top pt-2 mt-2' },
-                    node('p', { class: 'form-text' }, `${t.actions[change.action]} · ${change.at}`),
-                    ...(change.time ? [node('p', {}, local(change.time))] : []),
-                    node('p', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, change.message),
-                    ...(change.booking_policy ? [window.advisingBookingPolicySummary(node, t, change.booking_policy, t.applied_policy)] : [])));
-                box.append(changes);
-                if (item.can_act || item.can_correct) {
-                    const actions = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' }), host = node('div');
-                    const open = action => formFor(host, item, action);
-                    if (item.can_reschedule) actions.append(button(t.reschedule, () => open('reschedule'), 'calendar2-week'));
-                    if (item.can_act) actions.append(button(t.cancel, () => open('cancel'), 'x-circle'));
-                    if (item.can_act && !owner && !item.cancel_only) actions.append(button(t.held, () => open('held'), 'check2-circle'), button(t.no_show, () => open('no_show'), 'person-x'));
-                    if (!owner && item.can_correct) {
-                        const target = item.status === 'held' ? 'correct_no_show' : 'correct_held';
-                        actions.append(button(t[target], () => open(target), 'pencil-square'));
-                    }
-                    if (item.cancel_only) box.append(node('p', { class: 'form-text' }, t.cancel_only));
-                    if (!owner && item.version >= 10) box.append(node('p', { class: 'form-text' }, t.reschedule_limit));
-                    box.append(actions, host);
-                    const draft = drafts.get(item.id);
-                    if (draft && activeDraft === item.id) { draft.operation = item.new_operation; draft.version = item.version; formFor(host, item, draft.action); }
-                }
-                return box;
-            }
-            const refresh = button(t.refresh, () => load(), 'arrow-clockwise');
-            const switcher = button(t.finished, async () => { finished = !finished; after = null; stack = []; switcher.lastChild.textContent = finished ? t.active : t.finished; await load(); }, 'archive');
-            const previous = button(t.previous, async () => { after = stack.pop(); await load(); }, 'arrow-left');
-            const more = button(t.more, async () => { stack.push(after); after = next; await load(); }, 'arrow-right');
-            const add = button(t.schedule, () => { creation ||= formFor(editor); }, 'calendar2-plus', true);
-            previous.hidden = more.hidden = add.hidden = true;
-            if (onBack) controls.append(button(t.back_calendar, onBack, 'arrow-left'));
+            const refresh = button(t.refresh, () => load(view), 'arrow-clockwise');
+            const switcher = button(t.finished, () => changePage({ finished: !view.finished, after: null, stack: [] }), 'archive');
+            const previous = button(t.previous, () => changePage({ ...view, after: view.stack.at(-1), stack: view.stack.slice(0, -1) }), 'arrow-left');
+            const more = button(t.more, () => changePage({ ...view, after: packet.next_after, stack: [...view.stack, view.after] }));
+            const add = button(t.schedule, () => begin(null, 'schedule'), 'calendar2-plus', true);
+            const retry = button(t.retry, () => send(), 'arrow-clockwise');
+            if (onBack) controls.append(button(t.back_calendar, () => beforeLeave() && onBack(), 'arrow-left'));
             controls.append(refresh, ...(selectedAppointment ? [] : [switcher, previous, more]), ...(owner ? [] : [add]));
             if (owner && !selectedAppointment) {
                 const labels = JSON.parse(document.getElementById('advising-availability-labels').textContent);
                 const book = button(labels.book, async () => {
-                    controls.hidden = true; editor.replaceChildren(); creation = null; content.replaceChildren(); availability.hidden = true;
+                    if (!beforeLeave()) return;
+                    draft = null; controls.hidden = true; editor.replaceChildren(); content.replaceChildren(); policyInfo.replaceChildren();
                     await window.createAdvisingAvailability({ node, request, labels }).book(content, endpoint, {
-                        back: () => work(async () => { controls.hidden = false; await load(); }),
+                        back: () => { controls.hidden = false; void load(view); },
                     });
-                }, 'calendar2-plus', true);
-                book.hidden = true; book.dataset.ownerBooking = '';
-                controls.append(book);
+                }, 'calendar2-plus', true); book.dataset.ownerBooking = ''; controls.append(book);
             }
-            if (!selectedAppointment) controls.append(button(t.calendar, async () => {
-                controls.hidden = true; editor.replaceChildren(); creation = null; content.replaceChildren();
-                availability.hidden = true;
-                await window.createAdvisingAppointmentCalendar({ node, request, labels: t }).mount(content, endpoint + 'calendar/', {
+            if (!selectedAppointment) controls.append(button(t.calendar, () => {
+                if (!beforeLeave()) return;
+                draft = null; controls.hidden = true; editor.replaceChildren(); content.replaceChildren(); policyInfo.replaceChildren();
+                child = window.createAdvisingAppointmentCalendar({ node, request, labels: t }).mount(content, endpoint + 'calendar/', {
                     owner, portal, detailEndpoint: () => endpoint,
-                    onDenied: () => { drafts.clear(); activeDraft = null; },
-                    onBack: () => work(async () => { controls.hidden = false; await load(); }),
+                    onDenied: () => deny(),
+                    onBack: () => { child = null; controls.hidden = false; void load(view); },
                 });
             }, 'calendar3'));
-            container.append(node('h3', { class: 'h5' }, t.title), node('p', { class: 'form-text' }, t.intro), controls, availability, status, policyInfo, editor, content);
-            async function load() {
-                const current = ++generation;
-                const data = await request(endpoint + 'list/', 'POST', { finished, after, ...(selectedAppointment ? { appointment_id: selectedAppointment } : {}) });
-                if (!live() || current !== generation) return;
-                hosts = data.hosts; zone = data.timezone; createId ||= data.new_id;
-                policyInfo.replaceChildren(window.advisingBookingPolicySummary(node, t, data.booking_policy));
-                if (data.capacity_reached) policyInfo.append(node('p', { class: 'form-text', role: 'status' }, t.capacity_reached));
-                add.hidden = owner || !data.can_schedule;
-                const booking = controls.querySelector('[data-owner-booking]');
-                if (booking) booking.hidden = !data.can_book;
-                availability.hidden = owner || Boolean(selectedAppointment) || data.can_schedule;
-                if (!data.can_schedule) { editor.replaceChildren(); creation = null; drafts.delete('create'); if (activeDraft === 'create') activeDraft = null; }
-                next = data.next_after; more.hidden = !next; previous.hidden = !stack.length;
-                content.replaceChildren(...data.items.map(card));
-                if (!data.items.length) content.append(node('p', {}, t.empty));
+            root.append(node('h3', { class: 'h5' }, t.title), node('p', { class: 'form-text' }, t.intro), controls, status, retry, policyInfo, fields); container.append(root);
+            function sync() {
+                if (!live()) return;
+                fields.disabled = busy || !!pending || needsRefresh;
+                controls.querySelectorAll('button').forEach(control => { control.disabled = busy || !!pending || needsRefresh; });
+                refresh.disabled = busy || !!pending;
+                switcher.lastChild.textContent = view.finished ? t.active : t.finished;
+                more.hidden = !packet?.next_after; previous.hidden = !view.stack.length;
+                add.hidden = owner || !packet?.can_schedule || draft?.action === 'schedule';
+                const book = controls.querySelector('[data-owner-booking]'); if (book) book.hidden = !packet?.can_book;
+                retry.hidden = !pending; retry.disabled = busy;
+                root.toggleAttribute('data-private-confirmation-pending', !!pending);
             }
-            work(load);
+            function deny() {
+                denied = true; generation++; pending = null; draft = null; packet = null; child = null;
+                root.replaceChildren(status); root.removeAttribute('data-private-confirmation-pending'); announce('denied');
+                try { onDenied?.(); } catch { /* Private details have already been cleared. */ }
+            }
+            function valid(data) {
+                const time = value => value && ['start', 'end', 'timezone'].every(key => typeof value[key] === 'string');
+                return data && Array.isArray(data.items) && data.items.length <= 10 && new Set(data.items.map(item => item?.id)).size === data.items.length &&
+                    typeof data.new_id === 'string' && typeof data.timezone === 'string' && typeof data.can_schedule === 'boolean' &&
+                    (!owner || !data.can_schedule) && (data.next_after === null || typeof data.next_after === 'string') && Array.isArray(data.hosts) && data.hosts.length <= 50 &&
+                    data.hosts.every(host => host && typeof host.advisor_person_id === 'string' && typeof host.name === 'string' && typeof host.starts_on === 'string' && (host.ends_on === null || typeof host.ends_on === 'string')) &&
+                    (!selectedAppointment || data.items.length === 1 && data.items[0]?.id === selectedAppointment) &&
+                    data.items.every(item => item && typeof item.id === 'string' && Number.isSafeInteger(item.version) && item.version >= 0 &&
+                        ['scheduled', 'cancelled', 'held', 'no_show'].includes(item.status) && time(item.time) && typeof item.message === 'string' && typeof item.host_name === 'string' &&
+                        typeof item.new_operation === 'string' && ['can_act', 'can_reschedule', 'can_correct', 'cancel_only'].every(key => typeof item[key] === 'boolean') &&
+                        Array.isArray(item.changes) && item.changes.length <= 17 && item.changes.every(change => change && typeof t.actions[change.action] === 'string' &&
+                            typeof change.at === 'string' && typeof change.message === 'string' && (change.time === null || time(change.time))));
+            }
+            async function changePage(target) { if (beforeLeave()) await load(target, null, true); }
+            async function load(target = view, accepted = null, discardDraft = false) {
+                if (!live() || busy || pending && accepted !== pending) return;
+                const ticket = ++generation; busy = true; sync(); status.textContent = t.loading; status.setAttribute('role', 'status');
+                try {
+                    const data = await request(endpoint + 'list/', 'POST', { finished: target.finished, after: target.after, ...(selectedAppointment ? { appointment_id: selectedAppointment } : {}) });
+                    if (!current(ticket)) return;
+                    if (!valid(data)) { deny(); return; }
+                    if (accepted) { pending = null; draft = null; refused = false; }
+                    else if (discardDraft) { draft = null; refused = false; }
+                    if (draft) {
+                        if (draft.action === 'schedule') {
+                            if (refused) {
+                                draft.obsolete = data.items.some(item => item.id === draft.id);
+                                if (!draft.obsolete) draft.id = data.new_id;
+                            }
+                        } else {
+                            const item = data.items.find(item => item.id === draft.id);
+                            if (item) { draft.version = item.version; draft.operation = item.new_operation; }
+                        }
+                    }
+                    packet = data; view = { ...target, stack: [...target.stack] }; needsRefresh = false; draw();
+                    if (accepted) announce(accepted.body.action ? 'changed' : 'saved', false);
+                    else if (refused) announce('retained'); else status.textContent = '';
+                } catch (error) {
+                    if (!current(ticket)) return;
+                    if ([401, 403, 404].includes(error.status)) deny(); else announce(accepted ? 'refresh_pending' : 'load_failed');
+                } finally { busy = false; if (current(ticket)) sync(); }
+            }
+            async function send() {
+                if (!live() || busy || !pending) return;
+                const command = pending, ticket = generation; busy = true; sync(); status.textContent = t.saving; status.setAttribute('role', 'status');
+                let accepted = false;
+                try { await request(endpoint + command.path, 'POST', command.body); if (current(ticket)) accepted = true; }
+                catch (error) {
+                    if (!current(ticket)) return;
+                    if ([401, 403, 404].includes(error.status)) { deny(); return; }
+                    if ([400, 409, 410, 422].includes(error.status)) {
+                        pending = null; refused = true; needsRefresh = true; announce('refused');
+                        for (const field of Array.isArray(error.fields) ? error.fields : []) {
+                            if (typeof field.field !== 'string') continue;
+                            const input = root.querySelector(`form [name="${CSS.escape(field.field)}"]`);
+                            if (input) { input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', status.id); }
+                        }
+                    } else announce('uncertain');
+                } finally { busy = false; if (current(ticket)) sync(); }
+                if (accepted && current(ticket)) await load(command.target, command);
+            }
+            function allowed(item) {
+                return [...(item.can_reschedule && !owner ? ['reschedule'] : []), ...(item.can_act ? ['cancel'] : []),
+                    ...(item.can_act && !owner && !item.cancel_only ? ['held', 'no_show'] : []),
+                    ...(item.can_correct && !owner ? [item.status === 'held' ? 'correct_no_show' : 'correct_held'] : [])];
+            }
+            function begin(item, action) {
+                if (!live() || busy || pending || needsRefresh || draft && !beforeLeave()) return;
+                draft = { action, id: item?.id || packet.new_id, message: '', start: item?.time.start || '', end: item?.time.end || '',
+                    timezone: packet.timezone, host: packet.hosts[0]?.advisor_person_id || '', hostLabel: packet.hosts[0]?.name || '',
+                    operation: item?.new_operation, version: item?.version, obsolete: false };
+                refused = false; draw(); root.querySelector('form textarea')?.focus();
+            }
+            function formFor(parent, available) {
+                const proposal = draft, source = packet;
+                const form = node('form', { class: 'border rounded bg-white p-3 mb-3' });
+                const inputs = node('fieldset', { class: 'border-0 p-0 m-0', disabled: !available }, node('legend', { class: 'h6' }, t[proposal.action]));
+                if (!available) form.append(node('p', { class: 'form-text' }, t.unsent));
+                if (proposal.action.startsWith('correct_')) inputs.append(node('p', { class: 'form-text' }, t.correction_help));
+                const field = (key, label, type = 'textarea') => {
+                    const id = `appointments-field-${++sequence}`;
+                    const input = node(type === 'textarea' ? 'textarea' : 'input', { id, name: key, class: 'form-control', required: true,
+                        ...(type === 'textarea' ? { rows: '3', maxlength: '1000' } : { type }) }); input.value = proposal[key];
+                    input.addEventListener('input', () => { if (form.isConnected && live() && draft === proposal) { proposal[key] = input.value; input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); } });
+                    inputs.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label' }, label), input)); return input;
+                };
+                let host = null;
+                if (proposal.action === 'schedule') {
+                    const choices = [...packet.hosts];
+                    if (!choices.some(item => item.advisor_person_id === proposal.host)) choices.push({ advisor_person_id: proposal.host, name: proposal.hostLabel });
+                    host = node('select', { id: `appointments-host-${++sequence}`, name: 'host_person_id', class: 'form-select mb-3', required: true },
+                        ...choices.map(item => node('option', { value: item.advisor_person_id }, item.starts_on ? `${item.name} · ${item.starts_on}${item.ends_on ? ` – ${item.ends_on}` : ''}` : item.name)));
+                    host.value = proposal.host;
+                    host.addEventListener('change', () => { if (form.isConnected && live() && draft === proposal) { proposal.host = host.value; proposal.hostLabel = host.selectedOptions[0]?.textContent || ''; } });
+                    inputs.append(node('label', { for: host.id, class: 'form-label' }, t.host), host);
+                }
+                if (['schedule', 'reschedule'].includes(proposal.action)) {
+                    inputs.append(node('p', { class: 'form-text' }, `${t.timezone}: ${proposal.timezone}`), node('p', { class: 'form-text' }, t.limits));
+                    field('start', t.start, 'datetime-local'); field('end', t.end, 'datetime-local');
+                }
+                field('message', t.message);
+                inputs.append(node('button', { type: 'submit', class: `btn ${portal ? 'campus-button' : 'btn-primary'}` }, proposal.action === 'schedule' ? t.save : t.confirm));
+                form.append(inputs, button(t.keep, discard, 'arrow-left'));
+                form.addEventListener('submit', event => {
+                    event.preventDefault();
+                    if (!form.isConnected || !live() || busy || pending || needsRefresh || draft !== proposal || packet !== source || !available || !form.reportValidity()) return;
+                    const body = { appointment_id: proposal.id, message: proposal.message };
+                    if (['schedule', 'reschedule'].includes(proposal.action)) Object.assign(body, { start: proposal.start, end: proposal.end, timezone: proposal.timezone });
+                    if (proposal.action === 'schedule') body.host_person_id = proposal.host;
+                    else Object.assign(body, { operation_id: proposal.operation, version: proposal.version, action: proposal.action });
+                    pending = { path: proposal.action === 'schedule' ? 'schedule/' : 'act/', body: structuredClone(body),
+                        target: proposal.action === 'schedule' ? { finished: false, after: null, stack: [] } : { ...view, stack: [...view.stack] } };
+                    sync(); void send();
+                }); parent.append(form);
+            }
+            function draw() {
+                if (!live() || !packet) return;
+                editor.replaceChildren(); content.replaceChildren();
+                policyInfo.replaceChildren(window.advisingBookingPolicySummary(node, t, packet.booking_policy));
+                if (packet.capacity_reached) policyInfo.append(node('p', { class: 'form-text', role: 'status' }, t.capacity_reached));
+                if (!owner && !selectedAppointment && !packet.can_schedule) policyInfo.append(node('p', { class: 'form-text' }, t.unavailable));
+                if (draft?.action === 'schedule') formFor(editor, packet.can_schedule && !draft.obsolete && packet.hosts.some(item => item.advisor_person_id === draft.host));
+                let found = false;
+                const local = time => `${time.start.replace('T', ' ')} – ${time.end.slice(11)} · ${time.timezone}`;
+                for (const item of packet.items) {
+                    const box = node('article', { class: 'border rounded bg-white p-3 mb-3 text-break' }, node('h4', { class: 'h6' }, item.host_name), node('p', { class: 'fw-semibold' }, local(item.time)),
+                        node('p', {}, t.status[item.status]), node('p', { class: 'private-text', style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, item.message));
+                    const changes = node('details', { class: 'mb-3' }, node('summary', { class: 'fw-semibold' }, t.history));
+                    for (const change of item.changes) changes.append(node('div', { class: 'border-top pt-2 mt-2' }, node('p', { class: 'form-text' }, `${t.actions[change.action]} · ${change.at}`),
+                        ...(change.time ? [node('p', {}, local(change.time))] : []), node('p', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, change.message),
+                        ...(change.booking_policy ? [window.advisingBookingPolicySummary(node, t, change.booking_policy, t.applied_policy)] : [])));
+                    box.append(changes);
+                    const actions = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' });
+                    for (const action of allowed(item)) actions.append(button(t[action], () => begin(item, action)));
+                    if (item.cancel_only) box.append(node('p', { class: 'form-text' }, t.cancel_only));
+                    if (!owner && item.version >= 10) box.append(node('p', { class: 'form-text' }, t.reschedule_limit));
+                    box.append(actions);
+                    if (draft?.id === item.id && draft.action !== 'schedule') { found = true; formFor(box, allowed(item).includes(draft.action)); }
+                    content.append(box);
+                }
+                if (draft && draft.action !== 'schedule' && !found) formFor(editor, false);
+                if (!packet.items.length) content.append(node('p', {}, t.empty)); sync();
+            }
+            const surface = root.closest('dialog, .offcanvas, .modal');
+            const hiding = event => { if (live() && !beforeLeave()) event.preventDefault(); };
+            const cancel = event => { if (pending && live()) { event.preventDefault(); event.stopImmediatePropagation(); announce('pending'); } };
+            const navigation = event => { if (pending && live() && event.target.closest?.('button, a[href], input, select') && !root.contains(event.target)) { event.preventDefault(); event.stopImmediatePropagation(); announce('pending'); } };
+            const unloading = event => { if (live() && (pending || draft)) { event.preventDefault(); event.returnValue = ''; } };
+            function exit() {
+                disposed = true; generation++; pending = null; draft = null; packet = null; child = null; root.replaceChildren(); root.removeAttribute('data-private-confirmation-pending');
+                observer.disconnect(); surface?.removeEventListener('hide.bs.offcanvas', hiding); surface?.removeEventListener('hide.bs.modal', hiding); surface?.removeEventListener('cancel', cancel, true);
+                document.removeEventListener('click', navigation, true); window.removeEventListener('beforeunload', unloading); window.removeEventListener('pagehide', exit);
+            }
+            const observer = new MutationObserver(() => { if (!root.isConnected) exit(); }); observer.observe(document.body, { childList: true, subtree: true });
+            surface?.addEventListener('hide.bs.offcanvas', hiding); surface?.addEventListener('hide.bs.modal', hiding); surface?.addEventListener('cancel', cancel, true);
+            document.addEventListener('click', navigation, true); window.addEventListener('beforeunload', unloading); window.addEventListener('pagehide', exit);
+            void load(); return { beforeLeave };
         },
     });
 })();

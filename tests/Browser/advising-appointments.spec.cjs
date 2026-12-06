@@ -318,9 +318,10 @@ test('participant class policy reviews both controls and preserves chosen rules 
 test('participant class conflict keeps the office appointment draft and allows an explicit new time', async ({ page }) => {
     const f = await fixture(page, 'staff', { policy: true, classMode: 'block', teachingMode: 'block', classConflict: true });
     await openStaff(page); await create(page);
-    await expect(page.locator('#drawer-body')).toContainText('overlaps a published class for a participant');
+    await expect(page.locator('#drawer-body')).toContainText('Your draft is retained.');
     await expect(page.getByLabel('Starts at', { exact: true })).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByLabel('Appointment details or reason visible to the student', { exact: true })).toHaveValue('Fictional <b>meeting</b> instructions.');
+    await page.getByRole('button', { name: 'Refresh appointments', exact: true }).click();
     await page.getByLabel('Starts at', { exact: true }).fill('2026-08-11T11:00');
     await page.getByLabel('Ends at', { exact: true }).fill('2026-08-11T11:30');
     await page.getByRole('button', { name: 'Save appointment', exact: true }).click();
@@ -351,6 +352,7 @@ test('staff schedules, reschedules and reviews original changes with professiona
     await openStaff(page); await create(page);
     await expect(page.getByLabel('Appointment details or reason visible to the student', { exact: true })).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByLabel('Appointment details or reason visible to the student', { exact: true })).toHaveValue('Fictional <b>meeting</b> instructions.');
+    await page.getByRole('button', { name: 'Refresh appointments', exact: true }).click();
     await page.getByRole('button', { name: 'Save appointment', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Appointment saved.');
     await page.getByRole('button', { name: 'Reschedule appointment', exact: true }).click();
@@ -442,7 +444,7 @@ test('staff time form reflows at 320 pixels and 200 percent text with keyboard c
     await expect(page.locator('#drawer-body')).toContainText('Appointment saved.');
 });
 
-test('a delayed save cannot replace the student record after Back to programs', async ({ page }) => {
+test('a delayed save guards Back and cannot replace an unexpectedly replaced student record', async ({ page }) => {
     const f = await fixture(page);
     let release, began;
     const started = new Promise(resolve => { began = resolve; });
@@ -450,11 +452,12 @@ test('a delayed save cannot replace the student record after Back to programs', 
     await page.route('**/appointments/schedule/', async route => { began(); await gate; await route.fallback(); });
     await openStaff(page); await create(page); await started;
     await page.getByRole('button', { name: 'Back to programs', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Student programs', exact: true })).toBeVisible();
+    await expect(page.locator('#drawer-body')).toContainText('Recover the original appointment action');
+    await page.locator('#drawer-body').evaluate(e => e.replaceChildren(Object.assign(document.createElement('section'), {textContent: 'Fictional replacement student record.'})));
     const accepted = page.waitForResponse(response => response.url().includes('/appointments/schedule/'));
     release(); await accepted;
-    await expect(page.getByRole('region', { name: 'Student programs', exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Advising appointments', exact: true })).toHaveCount(0);
+    await expect(page.locator('#drawer-body')).toContainText('Fictional replacement student record.');
+    await expect(page.locator('#drawer-body .advising-appointments')).toHaveCount(0);
     expect(f.errors).toEqual([]);
 });
 
@@ -851,4 +854,27 @@ test('availability creation and closure preserve their original times and reason
     await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(page.locator('#campus-service-content')).toContainText('Availability closed.');
     expect(created).toHaveLength(2); expect(closed).toHaveLength(2); expect(f.errors).toEqual([]);
+});
+
+for (const channel of ['staff', 'owner']) test(`${channel} selected calendar appointment guards return through uncertain cancellation and conflicting current read`, async ({ page }) => {
+    const f = await fixture(page, channel, { seed: true });
+    if (channel === 'staff') { await openStaff(page); await page.getByRole('button', { name: 'Appointment calendar', exact: true }).click(); }
+    else await page.goto('/portal/timetable/');
+    await page.getByRole('button', { name: 'View appointment · Fictional Advisor', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel appointment', exact: true }).click();
+    const message = page.getByLabel('Appointment details or reason visible to the student', { exact: true });
+    await message.fill('Fictional selected calendar cancellation.');
+    if (channel === 'staff') { page.once('dialog', dialog => dialog.dismiss()); await page.getByRole('button', { name: 'Back to programs', exact: true }).click(); await expect(message).toHaveValue('Fictional selected calendar cancellation.'); }
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.getByRole('button', { name: 'Back to appointment calendar', exact: true }).click(); await expect(message).toHaveValue('Fictional selected calendar cancellation.');
+    const commands = await interruptWorkingAction(page, '**/appointments/act/');
+    await page.getByRole('button', { name: 'Save appointment change', exact: true }).click();
+    const retry = page.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Back to appointment calendar', exact: true })).toBeDisabled();
+    const pattern = '**/appointments/list/'; await page.route(pattern, route => route.fulfill({ status: 409, json: { error: 'Fictional private read conflict.' } }));
+    await retry.click(); await expect(page.locator('.advising-appointments').last()).toContainText('action was saved'); await expect(retry).toBeEnabled();
+    await page.unroute(pattern); await retry.press('Enter'); await expect(retry).toBeHidden();
+    expect(commands).toHaveLength(3); expect(commands[2]).toEqual(commands[0]); expect(commands[0].appointment_id).toBe(id(10));
+    await page.getByRole('button', { name: 'Back to appointment calendar', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Refresh appointment calendar', exact: true })).toBeVisible(); expect(f.errors).toEqual([]);
 });
