@@ -81,6 +81,7 @@ async function mockServices(page, options = {}) {
         if (data) { expect(req.headers()['x-csrf-token']).toBe('fictional-test-token'); mutations.push({ path, data }); }
         let result = {};
         if (path === '/portal/api/me/') result = options.me ? options.me(me) : me;
+        else if (path === '/portal/api/accounts/context/') result = options.me ? options.me(me) : me;
         else if (path.endsWith('/degree-programs/')) {
             if (options.pursuitsDenied) return route.fulfill({ status: 403, json: { error: 'Fictional unavailable pursuits.' } });
             result = { items: options.pursuits || [{ id: id(17), program_code: 'BS.CS',
@@ -669,4 +670,181 @@ test('grade reader rejects malformed nested calculation details before presentin
     await expect(page.getByRole('dialog')).toContainText('Private grade and coursework details have been cleared');
     await expect(page.locator('#campus-dialog-title')).toHaveText('Assignment scores');
     expect((await page.locator('#campus-main, #campus-dialog').allTextContents()).join(' ')).not.toContain('Fictional malformed private score');
+});
+
+const statementReply = (balance = 15000, extra = {}) => ({ id: account, currency: 'USD', balance_minor: balance,
+    entries: [{ type: 'charge', minor: 15000, currency: 'USD', reversed: false, charge_source_label: 'Fictional private course charge' }], ...extra });
+const accountStatement = page => page.getByRole('button', { name: 'View statement', exact: true });
+const accountsRefresh = page => page.getByRole('button', { name: 'Refresh balances and accounts', exact: true });
+const paymentOptions = { enabled: true, methods: ['card'], pending: null, available_minor: 20000 };
+
+for (const kind of ['statement', 'payment']) test(`account reader ${kind} failures open a focused exact retry while invoice failure leaves account actions usable`, async ({ page }) => {
+    const mutations = await mockServices(page); let statements = 0, payments = 0;
+    await page.route('**/portal/api/tuition/bills/**', route => route.fulfill({ status: 503, json: { error: 'Fictional private bill failure.' } }));
+    await page.route(`**/portal/api/accounts/${account}/`, route => ++statements === 1 && kind === 'statement'
+        ? route.fulfill({ status: 503, json: { error: 'Fictional private statement trace.' } }) : route.fulfill({ json: statementReply() }));
+    await page.route('**/portal/api/payments/status/**', route => ++payments === 1 && kind === 'payment'
+        ? route.fulfill({ status: 409, json: { error: 'Fictional private payment trace.' } }) : route.fulfill({ json: { enabled: false } }));
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: kind === 'statement' ? 'View statement' : 'Pay bill', exact: true }).click();
+    const dialog = page.getByRole('dialog'); await expect(dialog.getByRole('alert')).toBeFocused();
+    const retry = dialog.getByRole('button', { name: kind === 'statement' ? 'Retry account statement' : 'Retry payment options', exact: true });
+    await retry.focus(); await page.keyboard.press('Enter');
+    await expect(dialog).toContainText(kind === 'statement' ? 'Fictional private course charge' : 'Online payment setup is not yet available.');
+    expect(await dialog.innerText()).not.toMatch(/private.*trace|private bill failure/);
+    expect(statements).toBe(2); expect(payments).toBe(kind === 'statement' ? 0 : 2); expect(mutations).toEqual([]);
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).click();
+    await expect(page.getByRole('button', { name: kind === 'statement' ? 'View statement' : 'Pay bill', exact: true })).toBeFocused();
+});
+
+test('account reader payment setup uses the verified current balance and separate available amount without inferring a payment', async ({ page }) => {
+    const mutations = await mockServices(page); let statements = 0, payments = 0;
+    await page.route(`**/portal/api/accounts/${account}/`, route => { statements++; return route.fulfill({ json: statementReply(27500) }); });
+    await page.route('**/portal/api/payments/status/**', route => { payments++; return route.fulfill({ json: paymentOptions }); });
+    await page.goto('/portal/student/accounts/?checkout=returned');
+    await expect(page.locator('.student-accounts-workspace')).toContainText('Returning from checkout does not confirm payment');
+    await page.getByRole('button', { name: 'Pay bill', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('$275.00');
+    await expect(page.getByLabel('Payment amount', { exact: true })).toHaveValue('200');
+    await expect(page.getByLabel('Payment amount', { exact: true })).toHaveAttribute('max', '200');
+    expect({ statements, payments }).toEqual({ statements: 1, payments: 1 }); expect(mutations).toEqual([]);
+});
+
+for (const pending of [null, { amount_minor: 1000, collection: 'ach', state: 'processing', can_resume: false }]) {
+    test(`account reader preserves ${pending ? 'a bank reservation' : 'zero availability'} without offering an additional payment`, async ({ page }) => {
+        const mutations = await mockServices(page);
+        await page.route(`**/portal/api/accounts/${account}/`, route => route.fulfill({ json: statementReply() }));
+        await page.route('**/portal/api/payments/status/**', route => route.fulfill({ json: { ...paymentOptions, available_minor: 0, pending } }));
+        await page.goto('/portal/student/accounts/'); await page.getByRole('button', { name: 'Pay bill', exact: true }).click();
+        await expect(page.getByRole('dialog').getByRole('heading', { name: 'Review your account payment', exact: true })).toBeVisible();
+        await expect(page.getByLabel('Payment amount', { exact: true })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Continue to secure checkout', exact: true })).toHaveCount(0); expect(mutations).toEqual([]);
+    });
+}
+
+for (const kind of ['statement', 'payment']) for (const failure of [401, 403, 404, 'account', 'currency', 'malformed']) {
+    test(`account reader ${kind} ${failure} clears private balances, invoice context, actions and account-specific title`, async ({ page }) => {
+        await mockServices(page);
+        const malformed = failure === 'account' ? statementReply(15000, { id: id(80) })
+            : failure === 'currency' ? statementReply(15000, { currency: 'EUR' }) : statementReply(15000, { entries: [{ type: 'charge', minor: null }] });
+        await page.route(`**/portal/api/accounts/${account}/`, route => typeof failure === 'number'
+            ? route.fulfill({ status: failure, json: { error: 'Fictional private financial refusal.' } }) : route.fulfill({ json: malformed }));
+        await page.goto('/portal/student/accounts/');
+        await page.getByRole('button', { name: kind === 'statement' ? 'View statement' : 'Pay bill', exact: true }).click();
+        if (failure === 401) {
+            await expect(page).toHaveURL(/\/login\//); expect(await page.locator('body').innerText()).not.toMatch(/26\/FA|\$150.00|private financial refusal/); return;
+        }
+        const dialog = page.getByRole('dialog'); await expect(dialog).toContainText('Private account details have been cleared');
+        await expect(dialog.getByRole('alert')).toBeFocused(); await expect(page.locator('#campus-dialog-title')).toHaveText('Student account');
+        await expect(accountStatement(page)).toHaveCount(0); await expect(page.locator('.student-accounts-workspace')).not.toContainText('$150.00');
+        expect(await dialog.innerText()).not.toMatch(/26\/FA|private financial refusal|course charge/);
+        await expect(page.getByRole('button', { name: 'Pay bill', exact: true })).toHaveCount(0);
+        expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    });
+}
+
+test('account reader refuses malformed payment choices before creating a checkout form', async ({ page }) => {
+    await mockServices(page); await page.route(`**/portal/api/accounts/${account}/`, route => route.fulfill({ json: statementReply() }));
+    await page.route('**/portal/api/payments/status/**', route => route.fulfill({ json: { ...paymentOptions, available_minor: null } }));
+    await page.goto('/portal/student/accounts/'); await page.getByRole('button', { name: 'Pay bill', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('Private account details have been cleared'); await expect(page.getByLabel('Payment amount')).toHaveCount(0);
+});
+
+for (const late of ['success', 'denied']) test(`account reader ignores a closed statement's late ${late} while a different currency account is selected`, async ({ page }) => {
+    const second = id(82), old = gate(); let firstCalls = 0;
+    await mockServices(page, { me: me => ({ ...me, accounts: [...me.accounts, { ...me.accounts[0], id: second, currency: 'EUR' }] }) });
+    await page.route(`**/portal/api/accounts/${account}/`, async route => { firstCalls++; await old.pending;
+        return late === 'denied' ? route.fulfill({ status: 403, json: { error: 'Fictional obsolete private refusal.' } }) : route.fulfill({ json: statementReply(99900) }); });
+    await page.route(`**/portal/api/accounts/${second}/`, route => route.fulfill({ json: statementReply(12500, { id: second, currency: 'EUR', entries: [] }) }));
+    await page.goto('/portal/student/accounts/'); await accountStatement(page).nth(0).click(); const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Loading the selected account'); await dialog.getByRole('button', { name: 'Close details', exact: true }).click();
+    await accountStatement(page).nth(1).click(); await expect(dialog).toContainText('€125.00'); old.release(); await page.waitForTimeout(100);
+    await expect(dialog).toContainText('€125.00'); expect(await dialog.innerText()).not.toMatch(/999|cleared|obsolete/); expect(firstCalls).toBe(1);
+});
+
+test('account reader overview retry gets fresh account membership and retired controls cannot read removed accounts', async ({ page }) => {
+    let reads = 0, contexts = 0; await mockServices(page, { me: me => ++contexts === 1 ? me : { ...me, accounts: [] } });
+    await page.route(`**/portal/api/accounts/${account}/`, route => { reads++; return route.fulfill({ json: statementReply() }); });
+    await page.goto('/portal/student/accounts/'); await expect(accountStatement(page)).toBeVisible();
+    await accountStatement(page).evaluate(control => { window.retiredAccountAction = control; }); let fail = true;
+    await page.route('**/portal/api/accounts/context/', route => { if (fail) { fail = false; return route.fulfill({ status: 503, json: { error: 'Fictional private context trace.' } }); } return route.fallback(); });
+    await accountsRefresh(page).click(); await expect(page.getByRole('button', { name: 'Retry account overview', exact: true })).toBeVisible();
+    await expect(accountStatement(page)).toHaveCount(0); await page.getByRole('button', { name: 'Retry account overview', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'A clear starting point.', exact: true })).toBeVisible();
+    await page.evaluate(() => window.retiredAccountAction.click()); expect(reads).toBe(0); expect(contexts).toBe(2);
+    expect(await page.locator('.student-accounts-workspace').innerText()).not.toMatch(/\$150.00|private context trace/);
+});
+
+test('account reader refreshed negative balance stays an account credit and zero stays a current balance', async ({ page }) => {
+    let contexts = 0; await mockServices(page, { me: me => ({ ...me, accounts: me.accounts.map(item => ({ ...item, balance_minor: ++contexts === 1 ? -2500 : 0 })) }) });
+    await page.goto('/portal/student/accounts/'); await expect(page.locator('.student-accounts-workspace')).toContainText('$25.00');
+    await expect(page.getByRole('button', { name: 'Pay bill', exact: true })).toHaveCount(0);
+    await accountsRefresh(page).click(); await expect(page.locator('.student-accounts-workspace')).toContainText('$0.00');
+    await expect(page.getByRole('button', { name: 'Pay bill', exact: true })).toHaveCount(0);
+});
+
+for (const leaving of ['pagehide', 'hidden', 'detached']) test(`account reader ${leaving} clears pending private reads and prevents retained actions`, async ({ page }) => {
+    const pending = gate(); let reads = 0; await mockServices(page);
+    await page.route(`**/portal/api/accounts/${account}/`, async route => { reads++; await pending.pending; return route.fulfill({ json: statementReply(99900) }); });
+    await page.goto('/portal/student/accounts/'); await accountStatement(page).click(); await expect(page.getByRole('dialog')).toContainText('Loading the selected account');
+    await page.locator('.student-accounts-workspace').evaluate((root, leaving) => {
+        window.retiredAccountAction = [...root.querySelectorAll('button')].find(button => button.textContent === 'View statement');
+        if (leaving === 'pagehide') dispatchEvent(new Event('pagehide')); else if (leaving === 'hidden') root.hidden = true; else root.remove();
+    }, leaving);
+    pending.release(); await page.waitForTimeout(100); await page.evaluate(() => window.retiredAccountAction.click());
+    expect(reads).toBe(1); expect(await page.locator('#campus-dialog').innerText()).not.toMatch(/26\/FA|999/);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+for (const theme of ['campus-harbor', 'campus-quad', 'campus-horizon']) test(`account reader ${theme} supports keyboard retry, doubled text and narrow statement scrolling`, async ({ page }) => {
+    await mockServices(page); let reads = 0;
+    await page.route(`**/portal/api/accounts/${account}/`, route => ++reads === 1 ? route.fulfill({ status: 503, json: { error: 'Fictional private trace.' } })
+        : route.fulfill({ json: statementReply(12500, { entries: [...statementReply().entries, { type: 'charge_credit', minor: 2500, currency: 'USD', reversed: false }] }) }));
+    await page.setViewportSize({ width: 320, height: 950 }); await page.goto(`/portal/student/accounts/?theme=${theme}`);
+    const original = await page.locator('html').evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+    await page.addStyleTag({ content: `html { font-size: ${original * 2}px !important; }` });
+    await accountStatement(page).focus(); await page.keyboard.press('Enter'); const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('alert')).toBeFocused(); await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Retry account statement', exact: true })).toBeFocused(); await page.keyboard.press('Enter');
+    const result = dialog.getByRole('region', { name: 'Your student account entries', exact: true }); await expect(result).toBeFocused();
+    await expect(result).toContainText('-$25.00'); await accessible(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await result.focus(); await result.scrollIntoViewIfNeeded(); await page.screenshot({ path: `test-results/accounts-${theme}-320-double.png`, fullPage: true });
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).click(); await expect(accountStatement(page)).toBeFocused(); await accessible(page);
+});
+
+test('account reader discards closed payment availability and cannot replace a later statement with checkout', async ({ page }) => {
+    const pending = gate(); let payments = 0; await mockServices(page);
+    await page.route(`**/portal/api/accounts/${account}/`, route => route.fulfill({ json: statementReply() }));
+    await page.route('**/portal/api/payments/status/**', async route => { payments++; await pending.pending; return route.fulfill({ json: paymentOptions }); });
+    await page.goto('/portal/student/accounts/'); await page.getByRole('button', { name: 'Pay bill', exact: true }).click();
+    await expect.poll(() => payments).toBe(1); const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).click(); await accountStatement(page).click();
+    await expect(dialog).toContainText('Fictional private course charge'); pending.release(); await page.waitForTimeout(100);
+    await expect(dialog).toContainText('Fictional private course charge'); await expect(page.getByLabel('Payment amount')).toHaveCount(0);
+});
+
+test('account reader repeated course-account controls issue only one current statement read', async ({ page }) => {
+    const pending = gate(); let reads = 0; await mockServices(page);
+    await page.route(`**/portal/api/accounts/${account}/`, async route => { reads++; await pending.pending; return route.fulfill({ json: statementReply() }); });
+    await page.goto('/portal/student/accounts/'); await accountStatement(page).evaluate(control => { control.click(); control.click(); });
+    await expect(page.getByRole('dialog')).toContainText('Loading the selected account');
+    await accountStatement(page).evaluate(control => control.click()); pending.release();
+    await expect(page.getByRole('dialog')).toContainText('Fictional private course charge'); expect(reads).toBe(1);
+});
+
+test('account reader malformed refreshed membership clears all account choices before starting dependent reads', async ({ page }) => {
+    let contexts = 0; await mockServices(page, { me: me => ++contexts === 1 ? me : { ...me, accounts: [me.accounts[0], me.accounts[0]] } });
+    await page.goto('/portal/student/accounts/'); await expect(accountStatement(page)).toBeVisible(); await accountsRefresh(page).click();
+    await expect(page.locator('.student-accounts-workspace')).toContainText('Private account details have been cleared');
+    await expect(accountStatement(page)).toHaveCount(0); await expect(page.getByRole('button', { name: 'Pay bill', exact: true })).toHaveCount(0);
+});
+
+test('account reader recovers initial owner-context failure before loading private account or invoice details', async ({ page }) => {
+    await mockServices(page); let fail = true;
+    await page.route('**/portal/api/accounts/context/', route => { if (fail) { fail = false; return route.fulfill({ status: 503, json: { error: 'Fictional initial owner trace.' } }); } return route.fallback(); });
+    await page.goto('/portal/student/accounts/'); const retry = page.getByRole('button', { name: 'Retry account overview', exact: true });
+    await expect(retry).toBeVisible(); await expect(accountStatement(page)).toHaveCount(0);
+    await retry.focus(); await page.keyboard.press('Enter'); await expect(accountStatement(page)).toBeVisible();
+    expect(await page.locator('.student-accounts-workspace').innerText()).not.toContain('initial owner trace');
 });

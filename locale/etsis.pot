@@ -23744,3 +23744,139 @@ msgstr ""
 #: resources/views/shared/student-grades-labels.php:51
 msgid "Private grade and coursework details have been cleared because access or the current record could not be verified. Refresh grades and coursework to check your current access."
 msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:8
+msgid "Your student accounts"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:9
+msgid "Refresh balances and accounts"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:10
+msgid "Loading your current accounts and balances…"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:11
+msgid "Your accounts could not be refreshed. Retry the current account overview."
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:12
+msgid "Retry account overview"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:13
+msgid "Private account details have been cleared because access or the selected account could not be verified. Refresh balances and accounts to check your current access."
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:17
+msgid "A clear starting point."
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:18
+msgid "Student account statements will appear when the institution opens an account for you."
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:21
+msgid "View statement"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:22
+msgid "{term} — account statement"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:24
+msgid "Loading the selected account’s statement…"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:25
+msgid "Your statement could not be read. Retry this account when ready."
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:26
+msgid "Retry account statement"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:27
+msgid "Pay bill"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:28
+msgid "Paying your student bill"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:29
+msgid "Checking the selected account’s balance and payment options…"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:30
+msgid "Payment options could not be checked. Retry this account when ready."
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:31
+msgid "Retry payment options"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:32
+msgid "Online payment setup is not yet available. Contact student accounts for the institution’s current payment options."
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:36
+msgid "Your balance and payment history remain available in your statement."
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:37
+msgid "Entry"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:40
+msgid "Your student account entries"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:41
+msgid "Detailed charge source not recorded"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:42
+msgid "{credits} credits × {rate} per credit"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:43
+msgid "For payment {payment} · {amount}"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:44
+msgid "charge"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:45
+msgid "charge credit"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:46
+msgid "payment"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:47
+msgid "refund"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:48
+msgid "Reversed"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:49
+msgid "Posted"
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:50
+msgid "Balances are shown separately by account and currency. A payment appears after it has been verified by the provider."
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:54
+msgid "Welcome back. Returning from checkout does not confirm payment; your statement updates after verification."
+msgstr ""
+
+#: resources/views/shared/student-accounts-labels.php:57
+msgid "Checkout was cancelled. You can review your statement or start again when you’re ready."
+msgstr ""

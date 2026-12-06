@@ -275,18 +275,94 @@ final readonly class CampusService
     }
 
     /** @return array<string, mixed> */
+    /** @return array<string, mixed> */
+    public function accountOverview(): array
+    {
+        $user = $this->access->authenticatedUserId();
+        return $this->transactions->run(function () use ($user): array {
+            $data = $this->repository->accountOverview($user);
+            $person = new EntityId($data['person_id']);
+            $students = [];
+            foreach ($data['students'] as $student) {
+                $id = new EntityId($student['id']);
+                $this->repository->ownedStudent($user, $id);
+                $students[] = ['id' => $id->value];
+            }
+            $accounts = [];
+            foreach ($data['accounts'] as $row) {
+                $account = $this->accounts->account(new AccountId($row['id']));
+                if (
+                    $account->studentId()->value !== $row['student_id']
+                    || $account->termId()->value !== $row['term_id']
+                    || $account->balance()->currency !== $row['currency']
+                ) {
+                    throw new AccessDeniedException();
+                }
+                $this->repository->ownedStudent($user, $account->studentId());
+                $accounts[] = [
+                    'id' => $row['id'], 'student_id' => $row['student_id'], 'term_id' => $row['term_id'],
+                    'currency' => $account->balance()->currency, 'balance_minor' => $account->balance()->minor,
+                ];
+            }
+            foreach ($students as $student) {
+                $this->repository->ownedStudent($user, new EntityId($student['id']));
+            }
+            foreach ($accounts as $account) {
+                $this->repository->requireOwnedAccount($user, new EntityId($account['id']));
+            }
+            if (
+                $this->repository->personForUser($user)->value !== $person->value
+                || $this->access->authenticatedUserId()->value !== $user->value
+            ) {
+                throw new AccessDeniedException();
+            }
+            return ['students' => $students, 'accounts' => $accounts, 'payment_id' => EntityId::generate()->value];
+        });
+    }
+
     public function statement(AccountId $id): array
     {
         $user = $this->access->authenticatedUserId();
-        $this->repository->requireOwnedAccount($user, new EntityId((string) $id));
-        $account = $this->accounts->account($id);
-        $this->repository->ownedStudent($user, $account->studentId());
-        return [
-            "id" => (string) $id,
-            "currency" => $account->balance()->currency,
-            "balance_minor" => $account->balance()->minor,
-            "entries" => $account->entries(),
-        ];
+        return $this->transactions->run(function () use ($user, $id): array {
+            $accountId = new EntityId((string) $id);
+            $this->repository->requireOwnedAccount($user, $accountId);
+            $account = $this->accounts->account($id);
+            $result = [
+                "id" => (string) $id,
+                "currency" => $account->balance()->currency,
+                "balance_minor" => $account->balance()->minor,
+                "entries" => array_map(self::statementEntry(...), $account->entries()),
+            ];
+            $this->repository->requireOwnedAccount($user, $accountId);
+            $this->repository->ownedStudent($user, $account->studentId());
+            if ($this->access->authenticatedUserId()->value !== $user->value) {
+                throw new AccessDeniedException();
+            }
+            return $result;
+        });
+    }
+
+    /** @return array<string, mixed> */
+    private static function statementEntry(array $entry): array
+    {
+        $result = array_intersect_key($entry, array_flip([
+            'operation_id', 'type', 'minor', 'currency', 'reversed',
+            'charge_source_label', 'registration_price', 'refund_allocations',
+        ]));
+        if (isset($result['registration_price'])) {
+            $result['registration_price'] = array_intersect_key($result['registration_price'], array_flip([
+                'name', 'credits_milli', 'rate_minor', 'currency', 'rounding',
+            ]));
+        }
+        if (isset($result['refund_allocations'])) {
+            $result['refund_allocations'] = array_map(
+                static fn(array $link): array => array_intersect_key($link, array_flip([
+                    'payment_operation_id', 'amount_minor',
+                ])),
+                $result['refund_allocations'],
+            );
+        }
+        return $result;
     }
 
     public function requestTranscript(

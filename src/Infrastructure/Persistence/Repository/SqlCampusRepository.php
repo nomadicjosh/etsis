@@ -406,6 +406,20 @@ final readonly class SqlCampusRepository implements CampusRepository
         ];
     }
 
+    public function accountOverview(EntityId $user): array
+    {
+        $person = $this->personForUser($user);
+        $students = array_map(
+            static fn(array $student): array => ['id' => $student['id']],
+            $this->sql->rows('sis_students', ['person_id' => $person->value], 20),
+        );
+        $accounts = [];
+        foreach ($students as $student) {
+            array_push($accounts, ...$this->sql->rows('sis_student_accounts', ['student_id' => $student['id']], 50));
+        }
+        return ['person_id' => $person->value, 'students' => $students, 'accounts' => $accounts];
+    }
+
     public function applications(EntityId $user): array
     {
         $person = $this->personForUser($user);

@@ -31,6 +31,8 @@ interface CampusRepository
     public function requireOwnedAccount(EntityId $user, EntityId $account): void;
     /** @return array<string, mixed> */
     public function overview(EntityId $user): array;
+    /** @return array<string, mixed> */
+    public function accountOverview(EntityId $user): array;
     /** @return array{person_id: string, items: list<array<string, mixed>>} */
     public function applications(EntityId $user): array;
     /** @return array<string, mixed> */

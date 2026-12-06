@@ -104,3 +104,69 @@ test('a competing resend and independently revoked finance duties refuse unfinis
     await review(s); const recovered = await recover(s, true); const sent = await worker(page, 'mail', true); expect(sent.sent).toBe(1); expect(sent.mail_hashes).toEqual([s.hash, s.hash, s.hash]);
     expect(await json(p, '/sis/payment-receipts/confirm/', recovered, staff)).toEqual({ status: 'sent' }); await privateOwner(s, page, 'Accepted by mail transport'); expect(await facts(page)).toEqual(s.paid);
 });
+
+test('owner account reads recover through genuine payment, later reviewed charges and current payment availability while original receipts retain every fact', async ({ page }) => {
+    test.setTimeout(180000); const s = await setup(page), accountPath = `/portal/api/accounts/${s.paid.account_id}/`;
+    let statements = 0, options = 0;
+    await page.route('**' + accountPath, route => ++statements === 1
+        ? route.fulfill({ status: 503, json: { error: 'Fictional private statement trace.' } }) : route.continue());
+    await page.goto('/portal/student/accounts/');
+    const overview = await json(page, '/portal/api/accounts/context/');
+    expect(Object.keys(overview)).toEqual(['students', 'accounts', 'payment_id']);
+    expect(overview.accounts).toMatchObject([{ id: s.paid.account_id, balance_minor: 7001 }]);
+    expect(JSON.stringify(overview)).not.toMatch(/given_name|phone|contact|applications|transcript_requests|news/);
+    await page.getByRole('button', { name: 'View statement', exact: true }).click();
+    const dialog = page.getByRole('dialog'); await expect(dialog.getByRole('alert')).toBeFocused();
+    await dialog.getByRole('button', { name: 'Retry account statement', exact: true }).click();
+    await expect(dialog.getByRole('table', { name: 'Your student account entries', exact: true })).toContainText('payment');
+    await expect(dialog).toContainText('$70.01'); expect(statements).toBe(2); expect(await facts(page)).toEqual(s.paid);
+    const statement = await json(page, accountPath);
+    expect(JSON.stringify(statement)).not.toMatch(/payment_origin|provider|cs_test_|pi_test_|capture|reason|actor|example.invalid/);
+    expect(statement.entries.map(entry => entry.type)).toContain('payment');
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).click();
+    const base = `/sis/accounts/${s.paid.account_id}/`, current = await json(s.office, base, undefined, staff);
+    const reviewed = await json(s.office, base + 'entries/review/', { position: current.position, currency: 'USD', type: 'charge',
+        amount_minor: 500, reason: 'Fictional later verified charge with private evidence.' }, staff);
+    const command = { review_token: reviewed.review_token }, postingReceipt = await json(s.office, base + 'entries/commit/', command, staff);
+    const later = await facts(page); expect(later.balance_minor).toBe(7501); expect(identity(later)).toEqual(identity(s.before));
+    await page.getByRole('button', { name: 'Refresh balances and accounts', exact: true }).click();
+    await expect(page.locator('.student-accounts-workspace')).toContainText('$75.01');
+    await page.route('**/portal/api/payments/status/**', route => ++options === 1
+        ? route.fulfill({ status: 409, json: { error: 'Fictional private payment options trace.' } }) : route.continue());
+    await page.getByRole('button', { name: 'Pay bill', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Retry payment options', exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Retry payment options', exact: true }).focus(); await page.keyboard.press('Enter');
+    await expect(page.getByLabel('Payment amount', { exact: true })).toHaveValue('75.01'); await expect(dialog).toContainText('$75.01'); expect(options).toBe(2);
+    expect(await dialog.innerText()).not.toMatch(/private.*trace|private evidence|sk_test_|whsec_|cs_test_|pi_test_/);
+    expect(await json(s.office, base + 'entries/commit/', command, staff)).toEqual(postingReceipt); expect(await facts(page)).toEqual(later);
+    const receipt = (await json(page, s.ownerPath)).items[0].receipts[0]; expect(receipt.id).toBe(s.receipt.id);
+    const refused = await page.request.get(accountPath, { headers: { 'X-Fictional-Outsider': '1' } });
+    expect(refused.status()).toBe(404); expect(refused.headers()['cache-control']).toContain('no-store'); expect(refused.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('a genuine non-owner statement refusal clears balances and a prior accepted reply cannot reopen payment or statement details', async ({ page }) => {
+    test.setTimeout(180000); const s = await setup(page), accountPath = `/portal/api/accounts/${s.paid.account_id}/`;
+    let release, accepted, reads = 0; const held = new Promise(resolve => { release = resolve; });
+    await page.route('**' + accountPath, async route => {
+        reads++;
+        if (reads === 1) {
+            const response = await route.fetch(); expect(response.status()).toBe(200); accepted = await response.json();
+            await held; return route.fulfill({ response });
+        }
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'X-Fictional-Outsider': '1' } });
+        expect(response.status()).toBe(404); return route.fulfill({ response });
+    });
+    await page.goto('/portal/student/accounts/'); await page.getByRole('button', { name: 'View statement', exact: true }).click();
+    await expect.poll(() => accepted?.id).toBe(s.paid.account_id); const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).click(); await page.getByRole('button', { name: 'Pay bill', exact: true }).click();
+    await expect(dialog).toContainText('Private account details have been cleared'); await expect(page.locator('#campus-dialog-title')).toHaveText('Student account');
+    release(); await page.waitForTimeout(100);
+    await expect(page.getByRole('button', { name: 'View statement', exact: true })).toHaveCount(0);
+    await expect(page.locator('.student-accounts-workspace')).not.toContainText('$70.01'); await expect(page.getByLabel('Payment amount')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).click(); await page.unroute('**' + accountPath);
+    await page.getByRole('button', { name: 'Refresh balances and accounts', exact: true }).click();
+    await page.getByRole('button', { name: 'View statement', exact: true }).click(); await expect(dialog).toContainText('$70.01');
+    await expect(dialog.getByRole('table', { name: 'Your student account entries', exact: true })).toContainText('payment');
+    expect(await facts(page)).toEqual(s.paid); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});

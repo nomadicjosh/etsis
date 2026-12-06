@@ -319,6 +319,11 @@ final readonly class CampusPortalController
         return new JsonResponse($this->service->gradebookOverview(new EntityId($id), new EntityId($section)));
     }
 
+    public function accountOverview(): ResponseInterface
+    {
+        return new JsonResponse($this->service->accountOverview());
+    }
+
     public function statement(string $id): ResponseInterface
     {
         return new JsonResponse($this->service->statement(new AccountId($id)));

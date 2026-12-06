@@ -112,3 +112,6 @@
 .student-grades-workspace, .student-grades-workspace section, .student-score-reader { min-width: 0; overflow-wrap: anywhere; }
 .student-grades-workspace .btn, .student-score-reader .btn { min-height: 2.75rem; white-space: normal; }
 .student-grades-workspace .campus-table, .student-score-reader .campus-table { min-width: 32rem; overflow-wrap: normal; }
+.student-accounts-workspace, .student-accounts-workspace section, .student-account-reader { min-width: 0; overflow-wrap: anywhere; }
+.student-accounts-workspace .btn, .student-account-reader .btn { min-height: 2.75rem; white-space: normal; }
+.student-account-reader .campus-table { min-width: 32rem; overflow-wrap: normal; }

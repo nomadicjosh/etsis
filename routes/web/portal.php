@@ -521,6 +521,8 @@ return static function (Psr7Router $router): void {
     $router
         ->map(["GET"], "/portal/api/students/{id}/sections/{section}/scores/", [Portal::class, "scores"])
         ->name("portal.scores");
+    $router->map(['GET'], '/portal/api/accounts/context/', [Portal::class, 'accountOverview'])
+        ->name('portal.accountOverview');
     $router
         ->map(["GET"], "/portal/api/accounts/{id}/", [Portal::class, "statement"])
         ->name("portal.statement");

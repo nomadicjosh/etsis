@@ -2403,157 +2403,72 @@
     }
 
     function accounts(container) {
-        const invoices = el('section', { class: 'mb-4', 'aria-label': config.tuition_labels.title });
-        container.append(invoices);
-        // Mount after the service container has joined the document; never retain private data between pages.
-        requestAnimationFrame(() => { if (!pageLeaving && invoices.isConnected) void window.createTuitionInvoices({
-            node: el, request, task, labels: config.tuition_labels, refundLabels: config.tuition_refund_labels, planLabels: config.payment_plan_labels,
-            close: () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
-            active: body => !pageLeaving && body.isConnected && one('#campus-dialog').classList.contains('show'),
-            open: title => { const body = el('div'); dialog(title, body); return body; }
-        }).mount(invoices); });
-        if (!me.accounts.length) {
-            container.append(
-                empty(
-                    'A clear starting point.',
-                    'Student account statements will appear when the institution opens an account for you.',
-                ),
-            );
-            return;
-        }
-        for (const account of me.accounts) {
-            const balance = Number(account.balance_minor);
-            container.append(
-                surface(
-                    termName(account.term_id),
-                    el(
-                        'p',
-                        { class: 'campus-muted mb-1' },
-                        balance > 0
-                            ? config.student_account_labels.amount_due
-                            : balance < 0
-                              ? config.student_account_labels.credit_balance
-                              : config.student_account_labels.current_balance,
-                    ),
-                    el(
-                        'p',
-                        { class: 'campus-amount' },
-                        amount(Math.abs(balance), account.currency),
-                    ),
-                    balance < 0
-                        ? el('p', { class: 'campus-muted' }, config.student_account_labels.credit_review)
-                        : null,
-                    el(
-                        'div',
-                        { class: 'campus-actions mt-3' },
-                        button(config.payment_activity_labels.title, () => paymentActivity.open('account', account.id, async () => { bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(); await renderService(); })),
-                        button(config.attendance_cost_labels.title, () => window.createAttendanceBudgets({ node: el, request, task,
-                            staff: false, labels: config.attendance_cost_labels,
-                            open: title => { const body = el('div'); dialog(title, body); return body; }
-                        }).list(account.id, async () => { bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(); await renderService(); })),
-                        button(config.aid_labels.title, () => window.createInstitutionalAid({ node: el, request, task,
-                            staff: false, labels: config.aid_labels,
-                            open: title => { const body = el('div'); dialog(title, body); return body; }
-                        }).list(account.id, async () => { bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(); await renderService(); })),
-                        button(config.payment_sharing_labels.share, () => accountPayments.link(account, () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide())),
-                        button('View statement', async () => {
-                            const statement = await request(
-                                `/portal/api/accounts/${account.id}/`,
-                            );
-                            dialog(
-                                `${termName(account.term_id)} — account statement`,
-                                el(
-                                    'p',
-                                    { class: 'campus-amount' },
-                                    amount(
-                                        statement.balance_minor,
-                                        statement.currency,
-                                    ),
-                                ),
-                                Number(statement.balance_minor) < 0
-                                    ? el('p', { class: 'campus-muted' }, config.student_account_labels.credit_review)
-                                    : null,
-                                table(
-                                    ['Entry', 'Amount', 'Status'],
-                                    statement.entries.map((entry) => [
-                                        entry.registration_price
-                                            ? el('span', {}, entry.registration_price.name, el('small', { class: 'd-block text-secondary' },
-                                                `${entry.registration_price.credits_milli / 1000} credits × ${amount(entry.registration_price.rate_minor, entry.currency)} per credit`),
-                                                el('small', { class: 'd-block text-secondary' },
-                                                    entry.charge_source_label || 'Detailed charge source not recorded'))
-                                            : entry.refund_allocations?.length
-                                            ? el('span', {}, 'refund', ...entry.refund_allocations.map(p =>
-                                                el('small', { class: 'd-block text-secondary' },
-                                                    `For payment ${p.payment_operation_id.slice(-8)} · ${amount(p.amount_minor, entry.currency)}`)))
-                                            : el('span', {}, entry.type.replaceAll('_', ' '),
-                                                ...(['charge', 'charge_credit'].includes(entry.type)
-                                                    ? [el('small', { class: 'd-block text-secondary' },
-                                                        entry.charge_source_label || 'Detailed charge source not recorded')]
-                                                    : [])),
-                                        amount(entry.type === 'charge_credit' ? -entry.minor : entry.minor, entry.currency),
-                                        entry.reversed ? 'Reversed' : 'Posted',
-                                    ]),
-                                    'Your student account entries',
-                                ),
-                            );
-                        }),
-                        balance > 0
-                            ? button(
-                                  'Pay bill',
-                                  async () => {
-                                      const status = await request(
-                                          `/portal/api/payments/status/?account_id=${encodeURIComponent(account.id)}`,
-                                      );
-                                      if (!status.enabled) {
-                                          dialog(
-                                              'Paying your student bill',
-                                              el(
-                                                  'p',
-                                                  {},
-                                                  'Online payment setup is not yet available. Contact student accounts for the institution’s current payment options.',
-                                              ),
-                                              el(
-                                                  'p',
-                                                  { class: 'campus-muted' },
-                                                  'Your balance and payment history remain available in your statement.',
-                                              ),
-                                          );
-                                          return;
-                                      }
-                                      await accountPayments.ownerPay(account, me.payment_id, termName(account.term_id),
-                                          () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(), status.pending, status.available_minor, status.methods);
-                                  },
-                                  true,
-                              )
-                            : null,
-                    ),
-                ),
-            );
-        }
-        container.append(
-            el(
-                'p',
-                { class: 'campus-muted' },
-                'Balances are shown separately by account and currency. A payment appears after it has been verified by the provider.',
-            ),
-        );
-        const returned = new URLSearchParams(location.search).get('checkout');
-        if (returned === 'returned')
-            container.prepend(
-                el(
-                    'p',
-                    { class: 'alert alert-info' },
-                    'Welcome back. Returning from checkout does not confirm payment; your statement updates after verification.',
-                ),
-            );
-        if (returned === 'cancelled')
-            container.prepend(
-                el(
-                    'p',
-                    { class: 'alert alert-info' },
-                    'Checkout was cancelled. You can review your statement or start again when you’re ready.',
-                ),
-            );
+        const labels = JSON.parse(one('#student-accounts-labels').textContent);
+        const snapshot = value => ({ students: value?.students, payment_id: value?.payment_id,
+            accounts: Array.isArray(value?.accounts) ? value.accounts.map(account => account
+                && ({ ...account, term_label: termName(account.term_id) })) : value?.accounts });
+        const close = () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide();
+        const changed = async () => { close(); await renderService(); };
+        return window.createStudentAccountsWorkspace({ node: el, request, labels, active: () => !pageLeaving,
+            refreshContext: async () => snapshot(await request('/portal/api/accounts/context/')),
+            openDialog: (title, body) => dialog(title, body),
+            neutralDialog: title => { one('#campus-dialog-title').textContent = title; },
+            closeDialog: () => { close(); one('#campus-dialog-body').replaceChildren(); one('#campus-dialog-title').textContent = labels.neutral; },
+            pay: (account, status, payment) => accountPayments.ownerPay(account, payment, account.term_label,
+                close, status.pending, status.available_minor, status.methods),
+            renderStatement: statement => el('div', {},
+                el('p', { class: 'campus-amount' }, amount(statement.balance_minor, statement.currency)),
+                statement.balance_minor < 0 ? el('p', { class: 'campus-muted' }, config.student_account_labels.credit_review) : null,
+                table([labels.entry, labels.amount, labels.status], statement.entries.map(entry => [
+                    entry.registration_price ? el('span', {}, entry.registration_price.name,
+                        el('small', { class: 'd-block text-secondary' }, labels.price
+                            .replace('{credits}', entry.registration_price.credits_milli / 1000)
+                            .replace('{rate}', amount(entry.registration_price.rate_minor, entry.currency))),
+                        el('small', { class: 'd-block text-secondary' }, entry.charge_source_label || labels.source_unknown))
+                        : entry.refund_allocations?.length ? el('span', {}, labels.entry_refund,
+                            ...entry.refund_allocations.map(link => el('small', { class: 'd-block text-secondary' }, labels.payment_link
+                                .replace('{payment}', link.payment_operation_id.slice(-8)).replace('{amount}', amount(link.amount_minor, entry.currency)))))
+                        : el('span', {}, labels[`entry_${entry.type}`], ...(['charge', 'charge_credit'].includes(entry.type)
+                            ? [el('small', { class: 'd-block text-secondary' }, entry.charge_source_label || labels.source_unknown)] : [])),
+                    amount(entry.type === 'charge_credit' ? -entry.minor : entry.minor, entry.currency),
+                    entry.reversed ? labels.reversed : labels.posted,
+                ]), labels.entries)),
+            renderAccounts: (body, context, workspace) => {
+                const invoices = el('section', { class: 'mb-4', 'aria-label': config.tuition_labels.title });
+                body.append(invoices);
+                requestAnimationFrame(() => { if (!pageLeaving && invoices.isConnected) void window.createTuitionInvoices({
+                    node: el, request, task, labels: config.tuition_labels, refundLabels: config.tuition_refund_labels, planLabels: config.payment_plan_labels,
+                    close, active: body => !pageLeaving && body.isConnected && one('#campus-dialog').classList.contains('show'),
+                    open: title => { const body = el('div'); dialog(title, body); return body; }
+                }).mount(invoices); });
+                if (!context.accounts.length) { body.append(empty(labels.no_accounts, labels.no_accounts_help)); return; }
+                for (const account of context.accounts) {
+                    const balance = account.balance_minor;
+                    const action = (label, run, primary = false) => button(label, workspace.action(account, run), primary);
+                    body.append(surface(account.term_label,
+                        el('p', { class: 'campus-muted mb-1' }, balance > 0 ? config.student_account_labels.amount_due
+                            : balance < 0 ? config.student_account_labels.credit_balance : config.student_account_labels.current_balance),
+                        el('p', { class: 'campus-amount' }, amount(Math.abs(balance), account.currency)),
+                        balance < 0 ? el('p', { class: 'campus-muted' }, config.student_account_labels.credit_review) : null,
+                        el('div', { class: 'campus-actions mt-3' },
+                            action(config.payment_activity_labels.title, () => paymentActivity.open('account', account.id, changed)),
+                            action(config.attendance_cost_labels.title, () => window.createAttendanceBudgets({ node: el, request, task,
+                                staff: false, labels: config.attendance_cost_labels,
+                                open: title => { const body = el('div'); dialog(title, body); return body; }
+                            }).list(account.id, changed)),
+                            action(config.aid_labels.title, () => window.createInstitutionalAid({ node: el, request, task,
+                                staff: false, labels: config.aid_labels,
+                                open: title => { const body = el('div'); dialog(title, body); return body; }
+                            }).list(account.id, changed)),
+                            action(config.payment_sharing_labels.share, () => accountPayments.link(account, close)),
+                            action(labels.statement, () => workspace.statement(account)),
+                            balance > 0 ? action(labels.pay, () => workspace.payment(account), true) : null)));
+                }
+                body.append(el('p', { class: 'campus-muted' }, labels.balances_help));
+                const returned = new URLSearchParams(location.search).get('checkout');
+                if (['returned', 'cancelled'].includes(returned)) body.prepend(el('p', { class: 'alert alert-info' }, labels[`checkout_${returned}`]));
+            },
+        }).mount(container);
     }
 
     function updates(container) {
@@ -2674,7 +2589,7 @@
             const context = await readApplicationContext();
             if (pageLeaving) return;
             me = { person: { id: context.person_id }, applications: context.items };
-        } else if (!['timetable', 'bookings', 'admissionsupdates'].includes(config.section)) {
+        } else if (!['timetable', 'bookings', 'admissionsupdates', 'accounts'].includes(config.section)) {
             if (observed !== null) me = observed; else await refreshMe();
         }
         const restoreFocus = container.contains(document.activeElement);
