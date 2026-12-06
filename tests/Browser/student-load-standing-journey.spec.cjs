@@ -244,3 +244,46 @@ test('revoking the independent correction duty clears an uncertain accepted corr
     await expect(office.locator('#drawer-body article')).toHaveCount(1);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
+
+test('owner load terms and retained history recover independently after genuine registered-credit and determination changes', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, ids, base } = state;
+    await loadReview(office); await loadProof(office);
+    await interrupted(office, '**/load/record-confirm/', 'Confirm load determination', 'Back to determination editing');
+    const original = (await json(office, base + '/load/determinations/', { term_id: ids.term })).items[0];
+    await correctionReview(office, ids.course_code);
+    await office.getByRole('button', { name: 'Confirm registered-credit correction', exact: true }).click();
+    await office.getByRole('button', { name: 'Refresh enrollment load', exact: true }).click();
+    await loadProof(office); await office.getByRole('button', { name: 'Confirm load determination', exact: true }).click();
+    await expect(office.getByRole('heading', { name: 'Recorded enrollment load · 27/FA', exact: true })).toBeVisible();
+    const beforeReads = await facts(page), ownerBase = `/portal/api/students/${ids.student}/programs/${state.pursuit}/load/`;
+    await page.goto('/portal/student/progress/'); await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    const requests = [], pattern = '**/portal/api/students/*/programs/*/load/terms/';
+    await page.route(pattern, route => {
+        requests.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
+        return requests.length === 1 ? route.fulfill({ status: 503, json: { error: 'Fictional temporary term outage.' } }) : route.continue();
+    });
+    await page.getByRole('button', { name: 'Review enrollment load', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry enrollment-load terms', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Back to program pursuits', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Retry enrollment-load terms', exact: true }).press('Enter');
+    await page.getByRole('button', { name: /^27\/FA ·/ }).click();
+    const root = page.getByRole('region', { name: 'Enrollment load', exact: true });
+    await expect(root).toContainText('1.5 registered credits · Fictional part time');
+    let histories = 0;
+    await page.route('**/portal/api/students/*/programs/*/load/determinations/', route => ++histories === 1
+        ? route.fulfill({ status: 503, json: { error: 'Fictional retained-history outage.' } }) : route.continue());
+    await page.getByRole('button', { name: 'Recorded determinations for this term', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry recorded determinations', exact: true }).click();
+    await expect(root).toContainText('3 credits · Fictional full time'); await expect(root).toContainText('1.5 credits · Fictional part time');
+    expect(await root.innerText()).not.toMatch(/Fictional dated load evidence|Fictional verified registered quantity/);
+    await page.getByRole('button', { name: 'Back to current load review', exact: true }).click();
+    await expect(root).toContainText('1.5 registered credits');
+    expect(requests).toHaveLength(2); expect(requests[1]).toEqual(requests[0]); expect(histories).toBe(2);
+    const retained = await json(page, ownerBase + 'determinations/', { term_id: ids.term }, {});
+    expect(retained.items).toHaveLength(2); expect(retained.items.every(item => item.id === undefined)).toBe(true);
+    expect((await json(office, base + '/load/determinations/', { term_id: ids.term })).items.find(item => item.id === original.id)).toEqual(original);
+    expect((await post(page, ownerBase + 'review/', { term_id: ids.term }, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, ownerBase + 'determinations/', { term_id: ids.term }, { 'X-Fictional-Outsider': '1' })).status()).toBe(403);
+    expect(await facts(page)).toEqual(beforeReads);
+});

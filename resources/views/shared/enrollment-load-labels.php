@@ -2,50 +2,49 @@
 
 declare(strict_types=1);
 
-use function Codefy\Framework\Helpers\trans_html;
 use function Codefy\Framework\Helpers\trans;
 
 return [
-    'policy' => trans_html('Policy for this determination'),
-    'current' => trans_html('Use the current effective policy'),
-    'current_help' => trans_html('The institution policy applies unless this program has a current override.'),
-    'select' => trans_html('Choose a published policy'),
-    'selection_help' => trans_html(
+    'policy' => trans('Policy for this determination'),
+    'current' => trans('Use the current effective policy'),
+    'current_help' => trans('The institution policy applies unless this program has a current override.'),
+    'select' => trans('Choose a published policy'),
+    'selection_help' => trans(
         'Select a publication only when the institution authorizes its use for this determination. '
         . 'The reason must explain the choice. Registration quantities are verified as of today; '
         . 'this selection does not reconstruct an earlier census or set a default for this pursuit.',
     ),
-    'source' => trans_html('Publication scope'),
-    'global' => trans_html('Institution'),
-    'program' => trans_html('This program'),
-    'publication' => trans_html('Publication {version} · {date}'),
-    'threshold' => trans_html('{label}: from {credits} credits'),
-    'pick' => trans_html('Use publication {version}'),
-    'cleared' => trans_html('No credit bands in this publication. It cannot be selected.'),
-    'empty' => trans_html('No policy publications are available in this scope.'),
-    'more' => trans_html('More publications'),
-    'previous' => trans_html('Previous publications'),
-    'close' => trans_html('Back to determination'),
-    'retry' => trans_html('Retry publication list'),
-    'loading' => trans_html('Loading verified policy publications…'),
-    'failed' => trans_html('Policy publications could not be loaded. Retry or return to the determination.'),
-    'selected' => trans_html('Explicitly selected publication for this determination'),
-    'effective' => trans_html('Current effective policy at determination'),
-    'unrecorded' => trans_html('The selection basis and publication date were not separately recorded.'),
-    'record_help' => trans_html(
+    'source' => trans('Publication scope'),
+    'global' => trans('Institution'),
+    'program' => trans('This program'),
+    'publication' => trans('Publication {version} · {date}'),
+    'threshold' => trans('{label}: from {credits} credits'),
+    'pick' => trans('Use publication {version}'),
+    'cleared' => trans('No credit bands in this publication. It cannot be selected.'),
+    'empty' => trans('No policy publications are available in this scope.'),
+    'more' => trans('More publications'),
+    'previous' => trans('Previous publications'),
+    'close' => trans('Back to determination'),
+    'retry' => trans('Retry publication list'),
+    'loading' => trans('Loading verified policy publications…'),
+    'failed' => trans('Policy publications could not be loaded. Retry or return to the determination.'),
+    'selected' => trans('Explicitly selected publication for this determination'),
+    'effective' => trans('Current effective policy at determination'),
+    'unrecorded' => trans('The selection basis and publication date were not separately recorded.'),
+    'record_help' => trans(
         'Record the current term using verified registered credits and the reviewed policy. '
         . 'This action does not backdate a census, replace an earlier determination '
         . 'or change registrations or charges.',
     ),
-    'record_region' => trans_html('Confirm enrollment load determination'),
-    'record_heading' => trans_html('Review this retained determination'),
-    'record_summary' => trans_html('{term} · {date} · {credits} registered credits · {classification}'),
-    'record_source' => trans_html('Policy: {scope} · {count} active registrations'),
-    'record_details' => trans_html('Reviewed policy and registrations'),
-    'record_item' => trans_html('{code} · {title} · {credits} credits'),
-    'not_registered' => trans_html('Not registered'),
-    'record_revise' => trans_html('Back to determination editing'),
-    'record_confirm' => trans_html('Confirm load determination'),
+    'record_region' => trans('Confirm enrollment load determination'),
+    'record_heading' => trans('Review this retained determination'),
+    'record_summary' => trans('{term} · {date} · {credits} registered credits · {classification}'),
+    'record_source' => trans('Policy: {scope} · {count} active registrations'),
+    'record_details' => trans('Reviewed policy and registrations'),
+    'record_item' => trans('{code} · {title} · {credits} credits'),
+    'not_registered' => trans('Not registered'),
+    'record_revise' => trans('Back to determination editing'),
+    'record_confirm' => trans('Confirm load determination'),
     'credit_region' => trans('Registered-credit correction'),
     'credit_loading' => trans('Loading registered-credit evidence…'),
     'credit_back' => trans('Back to enrollment load'),
@@ -108,5 +107,77 @@ return [
     'credit_receipt_help' => trans(
         'This result confirms the original correction. Later changes may already exist. '
         . 'Review current registered credits or refresh enrollment load to see current evidence.'
+    ),
+    'load_title' => trans('Enrollment load'),
+    'load_open' => trans('Review enrollment load'),
+    'load_records' => trans('Recorded determinations'),
+    'load_recorded_terms' => trans('Choose a recorded load term'),
+    'load_find_term' => trans('Find a term'),
+    'load_search' => trans('Search'),
+    'load_no_terms' => trans('No terms match your search.'),
+    'load_previous_terms' => trans('Previous terms'),
+    'load_more_terms' => trans('More terms'),
+    'load_home' => trans('Back to load options'),
+    'load_loading' => trans('Loading private enrollment-load evidence…'),
+    'load_retry_terms' => trans('Retry enrollment-load terms'),
+    'load_retry_review' => trans('Retry current enrollment load'),
+    'load_retry_history' => trans('Retry recorded determinations'),
+    'load_failed' => trans('Enrollment-load evidence could not be loaded. Retry this request or return.'),
+    'load_fresh' => trans(
+        'This load context is no longer current. Return and choose an available term or pursuit.'
+    ),
+    'load_page_limit' => trans('The load page limit was reached. Narrow the term search or reopen load history.'),
+    'load_pending' => trans('Resolve the original load determination before changing or leaving this workflow.'),
+    'load_review_title' => trans('Enrollment load · {term}'),
+    'load_limited' => trans(
+        'This review needs a larger historical review by the registrar. No partial total is shown.'
+    ),
+    'load_needs_review' => trans(
+        'Some registration records could not be verified. Ask the registrar to review them before relying '
+        . 'on a total.'
+    ),
+    'load_not_registered' => trans('No active registrations in this term.'),
+    'load_total' => trans('{credits} registered credits · {classification}'),
+    'load_unclassified' => trans('No load classification configured'),
+    'load_program' => trans(
+        '{code} · {title}. All active registrations in this term count, including registrations made '
+        . 'before a program change.'
+    ),
+    'load_notice' => trans(
+        'Working review of current registrations, not an official census or financial-aid determination. '
+        . 'Credits reflect recorded registrations and any explicit registered-credit corrections. Catalog '
+        . 'and award/grade edits do not replace those quantities.'
+    ),
+    'load_program_policy' => trans('Using this program\'s load policy.'),
+    'load_global_policy' => trans('Using the institutional load policy.'),
+    'load_item' => trans('{code} · {title} · {credits}'),
+    'load_unknown' => trans('Credits need review'),
+    'load_credits' => trans('{credits} credits'),
+    'load_correct' => trans('Registered credits · {code}'),
+    'load_refresh' => trans('Refresh review'),
+    'load_change_term' => trans('Change term'),
+    'load_term_records' => trans('Recorded determinations for this term'),
+    'load_history_title' => trans('Recorded enrollment load · {term}'),
+    'load_history_notice' => trans(
+        'These are separate retained determinations. Later registration and policy changes do not replace '
+        . 'them. They do not reconstruct an earlier census or determine financial-aid eligibility.'
+    ),
+    'load_basis' => trans('Recorded policy and basis'),
+    'load_history_program' => trans('{code} · {title}. Policy: {scope}. Basis: accepted registered credits.'),
+    'load_sources_private' => trans('Individual registration sources remain in protected academic history.'),
+    'load_history_item' => trans('{date} · {credits} credits · {classification}'),
+    'load_history_recorded' => trans('Recorded {date} · {count} active registrations'),
+    'load_check' => trans('Check retained load history'),
+    'load_history_empty' => trans('No load determinations have been recorded for this pursuit and term.'),
+    'load_newer' => trans('Newer determinations'),
+    'load_older' => trans('Older determinations'),
+    'load_history_refresh' => trans('Refresh recorded determinations'),
+    'load_change_recorded_term' => trans('Change recorded term'),
+    'load_back_review' => trans('Back to current load review'),
+    'load_record_review' => trans('Review load determination'),
+    'load_record_reason' => trans('Reason for recording load'),
+    'load_record_failed' => trans(
+        'The load determination review could not be completed. Your reason and policy choice are '
+        . 'retained; review again or refresh the evidence.'
     ),
 ];

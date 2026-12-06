@@ -25243,3 +25243,187 @@ msgstr ""
 #: resources/views/shared/enrollment-load-labels.php
 msgid "This result confirms the original correction. Later changes may already exist. Review current registered credits or refresh enrollment load to see current evidence."
 msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Enrollment load"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Review enrollment load"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Recorded determinations"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Choose a recorded load term"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "No terms match your search."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Back to load options"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Loading private enrollment-load evidence…"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Retry enrollment-load terms"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Retry current enrollment load"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Retry recorded determinations"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Enrollment-load evidence could not be loaded. Retry this request or return."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "This load context is no longer current. Return and choose an available term or pursuit."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "The load page limit was reached. Narrow the term search or reopen load history."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Resolve the original load determination before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Enrollment load · {term}"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "This review needs a larger historical review by the registrar. No partial total is shown."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Some registration records could not be verified. Ask the registrar to review them before relying on a total."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "No active registrations in this term."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "{credits} registered credits · {classification}"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "No load classification configured"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "{code} · {title}. All active registrations in this term count, including registrations made before a program change."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Working review of current registrations, not an official census or financial-aid determination. Credits reflect recorded registrations and any explicit registered-credit corrections. Catalog and award/grade edits do not replace those quantities."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Using this program's load policy."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Using the institutional load policy."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "{code} · {title} · {credits}"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Credits need review"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "{credits} credits"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Registered credits · {code}"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Change term"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Recorded determinations for this term"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Recorded enrollment load · {term}"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "These are separate retained determinations. Later registration and policy changes do not replace them. They do not reconstruct an earlier census or determine financial-aid eligibility."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Recorded policy and basis"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "{code} · {title}. Policy: {scope}. Basis: accepted registered credits."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Individual registration sources remain in protected academic history."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "{date} · {credits} credits · {classification}"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Recorded {date} · {count} active registrations"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "No load determinations have been recorded for this pursuit and term."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Newer determinations"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Older determinations"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Refresh recorded determinations"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Change recorded term"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Back to current load review"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Review load determination"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Reason for recording load"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "The load determination review could not be completed. Your reason and policy choice are retained; review again or refresh the evidence."
+msgstr ""

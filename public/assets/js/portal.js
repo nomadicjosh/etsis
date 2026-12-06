@@ -1237,16 +1237,9 @@
                 appointmentAction(host, item.student_id, item.pursuit_id, true, guard.denied);
             },
             afterProgress: (host, item, guard) => {
-                const scopedRequest = async (...args) => {
-                    try { return await request(...args); }
-                    catch (error) {
-                        if (guard.active() && [401, 403, 404].includes(error.status)) guard.denied();
-                        throw Object.assign(new Error(labels.load_failed), { status: error.status });
-                    }
-                };
-                window.createEnrollmentLoadReview({ node: el, request: scopedRequest, task: run => run().catch(() => {
-                    if (guard.active() && host.isConnected) host.replaceChildren(el('p', { role: 'status' }, labels.load_failed));
-                }) })(host, `/portal/api/advising/students/${item.student_id}/programs/${item.pursuit_id}/load/`);
+                window.createEnrollmentLoadReview({ node: el, request, isCurrent: guard.active, onDenied: guard.denied,
+                    task: run => run().catch(() => { if (guard.active()) guard.failed?.(); })
+                })(host, `/portal/api/advising/students/${item.student_id}/programs/${item.pursuit_id}/load/`);
                 if (graduateRegistration) host.append(button(config.graduate_registration_labels.open_approvals, () => {
                     if (!guard.active()) return;
                     return graduateRegistration.choose(item.student_id, item.pursuit_id, async () => {
@@ -1308,9 +1301,9 @@
                 appointmentAction(host, student, pursuit, false, guard.denied);
             },
             afterProgress: (host, student, pursuit, guard) => {
-                window.createEnrollmentLoadReview({ node: el, request: scopedRequest(guard, labels.load_failed), task: run => run().catch(() => {
-                    if (guard.active() && host.isConnected) host.replaceChildren(el('p', { role: 'status' }, labels.load_failed));
-                }) })(host, `/portal/api/students/${student}/programs/${pursuit}/load/`);
+                window.createEnrollmentLoadReview({ node: el, request, isCurrent: guard.active, onDenied: guard.denied,
+                    task: run => run().catch(() => { if (guard.active()) guard.failed(); })
+                })(host, `/portal/api/students/${student}/programs/${pursuit}/load/`);
             },
             views: {
                 graduation: (host, student, pursuit, guard) => window.createGraduation({ node: el,

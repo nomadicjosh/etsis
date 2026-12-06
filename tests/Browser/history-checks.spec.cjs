@@ -27,9 +27,9 @@ async function fixture(page, kind, { denied = false, delay = null, outcome = nul
         else if (path.endsWith('/degree-requirements/')) result = {selection: null, cohort_changed: false,
             scope: {status: 'active'}, requirements: null};
         else if (path.endsWith('/load/terms/')) result = { items: [{ id: term, code: '26/FA', starts_on: '2026-08-01', ends_on: '2026-12-15' }], next_after: null };
-        else if (path.endsWith('/load/determinations/')) result = { items: [{ id: data.after ? id(12) : id(11), as_of_date: '2026-08-10', credits_milli: 3000, enrollment_count: 1,
+        else if (path.endsWith('/load/determinations/')) result = { items: [{ term: { code: '26/FA' }, id: data.after ? id(12) : id(11), as_of_date: '2026-08-10', credits_milli: 3000, enrollment_count: 1,
             classification: { label: 'Fictional full time' }, program: { code: 'ARTS-UG', title: 'Arts' }, recorded_at: '2026-08-10T17:00:00Z',
-            policy: { source: 'global', definition: { bands: [{ label: 'Fictional full time', min_credits_milli: 3000 }] } } }], next_after: data.after ? null : id(90) };
+            policy: { source: 'global', definition: { bands: [{ label: 'Fictional full time', min_credits_milli: 0 }] } } }], next_after: data.after ? null : id(90) };
         else if (path === `/sis/accounts/${account}/`) result = { id: account, institutional_id: 'S-FICTIONAL', balance_minor: 1000, currency: 'USD', position: 1, entries: [], active_charge_total_minor: 1000 };
         else if (path === `/sis/applications/${application}/review/`) result = {
             application: { id: { value: application }, status: 'submitted' },

@@ -13,7 +13,7 @@ async function fixture(page, kind, options = {}) {
     const held = new Promise(resolve => { release = resolve; });
     let rows = [];
     const program = { id: id(4), code: 'FICT', title: 'Fictional program' }, term = { id: id(5), code: '26/FA', starts_on: '2026-08-01', ends_on: '2026-12-15' };
-    const policy = { source: 'global', basis: 'current_policy', definition: { bands: [{ code: 'FULL', label: 'Fictional full time', min_credits_milli: 0 }] } };
+    const policy = { source: 'global', basis: 'current_policy', publication_version: 1, published_at: '2026-08-01T12:00:00Z', definition: { bands: [{ code: 'FULL', label: 'Fictional full time', min_credits_milli: 0 }] } };
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
         const path = new URL(route.request().url()).pathname, raw = route.request().postData();
@@ -44,7 +44,7 @@ async function fixture(page, kind, options = {}) {
             if (commits === 1 && options.commitFailure) return route.fulfill({ status: options.commitFailure, json: { error: 'Fictional command failure.' } });
             applied = true; if (data.rows) rows = data.rows;
             if (options.delay === 'commit') await held;
-            json = kind === 'credits' ? { operation_id: data.operation_id, first_version: data.expected_position + 1, last_version: data.expected_position + 1, event_ids: [id(99)] } : { status: 'saved' };
+            json = kind === 'credits' ? { operation_id: data.operation_id, first_version: data.expected_position + 1, last_version: data.expected_position + 1, event_ids: [id(99)] } : kind === 'load' ? { status: 'recorded', operation_id: data.operation_id } : { status: 'saved' };
         }
         await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
     });

@@ -996,3 +996,39 @@ test('owner cancellation recovery precedes record switching and lost ownership r
     const current = (await (await post(page, base + 'list/', { appointment_id: booking.command.appointment_id })).json()).items[0];
     expect(current.status).toBe('cancelled'); expect(current.version).toBe(1); expect(await facts(page)).toEqual(assigned);
 });
+
+test('advisor load recovery retires an accepted delayed read after the genuine dated advising relationship ends', async ({ page }) => {
+    test.setTimeout(150000);
+    const { ids, assigned } = await setup(page);
+    const advisorPage = await page.context().newPage(); await advisorPage.setExtraHTTPHeaders(advisor);
+    await advisorPage.goto('/portal/student/advising/');
+    await advisorPage.getByRole('button', { name: 'Program and degree progress', exact: true }).click();
+    await advisorPage.getByRole('button', { name: 'Review enrollment load', exact: true }).click();
+    await advisorPage.getByRole('button', { name: /^2026FA ·/ }).click();
+    await expect(advisorPage.getByRole('region', { name: 'Enrollment load', exact: true })).toContainText('3 registered credits');
+    let release, started; const held = new Promise(resolve => { release = resolve; }), pending = new Promise(resolve => { started = resolve; });
+    const pattern = '**/portal/api/advising/students/*/programs/*/load/review/';
+    await advisorPage.route(pattern, async route => {
+        const response = await route.fetch(); expect(response.status()).toBe(200); started(); await held; await route.fulfill({ response });
+    });
+    await advisorPage.getByRole('button', { name: 'Refresh review', exact: true }).click(); await pending;
+    await advisorPage.getByRole('button', { name: 'Back to load options', exact: true }).click();
+    await student(page); await recordAction(page, 'Academic advisors');
+    await page.getByText('Fictional Assigned Advisor · Primary', { exact: false }).click();
+    await page.getByLabel('Ends on', { exact: true }).fill('2026-08-09');
+    await page.getByLabel('Reason for change', { exact: true }).fill('Fictional dated advisor scope ends before a retired load read returns.');
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click(); await page.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+    await expect(page.locator('.advising-assignments')).toContainText('Advisor assignments saved.'); const ended = await facts(page);
+    expect(ended).toMatchObject({ financial_digest: assigned.financial_digest, enrollment_id: assigned.enrollment_id, credit_id: assigned.credit_id, balance_minor: assigned.balance_minor });
+    await advisorPage.getByRole('button', { name: 'Review enrollment load', exact: true }).click();
+    const root = advisorPage.locator('.advising-workspace'); await expect(root).toContainText('selected private details have been cleared');
+    const response = advisorPage.waitForResponse(r => r.url().endsWith('/load/review/')); release(); await (await response).finished();
+    await advisorPage.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(root).not.toContainText('3 registered credits'); await expect(root).not.toContainText('Fictional Browser Student');
+    await expect(advisorPage.getByRole('button', { name: 'Refresh review', exact: true })).toHaveCount(0);
+    expect((await post(page, `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/load/review/`, { term_id: ids.term }, advisor)).status()).toBe(403);
+    await page.setExtraHTTPHeaders({}); await page.goto('/portal/student/progress/'); await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    await page.getByRole('button', { name: 'Review enrollment load', exact: true }).click(); await page.getByRole('button', { name: /^2026FA ·/ }).click();
+    await expect(page.getByRole('region', { name: 'Enrollment load', exact: true })).toContainText('3 registered credits');
+    expect(await facts(page)).toEqual(ended); await advisorPage.close();
+});
