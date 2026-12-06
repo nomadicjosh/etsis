@@ -56,6 +56,7 @@ return [
     'next_period' => trans_html('Next period'),
     'show_cancelled' => trans_html('Show cancelled appointments'),
     'refresh_calendar' => trans_html('Refresh appointment calendar'),
+    'retry_calendar' => trans_html('Retry calendar read'),
     'download_title' => trans_html('Take your advising calendar with you'),
     'download_calendar' => trans_html('Download advising calendar (.ics)'),
     'download_scope' => trans_html('Download the displayed week or month for your calendar app. '

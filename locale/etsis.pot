@@ -23160,3 +23160,7 @@ msgstr ""
 #: resources/views/shared/advising-booking-policy-labels.php
 msgid "Leave this unfinished booking-policy change? Your unsent draft will be discarded. Accepted policies and appointments stay saved."
 msgstr ""
+
+#: resources/views/shared/advising-appointment-labels.php
+msgid "Retry calendar read"
+msgstr ""

@@ -135,16 +135,22 @@ async function fixture(page, channel = 'staff', options = {}) {
         else if (path.endsWith('/appointments/calendar/') || path === '/portal/api/advising-appointments/calendar/') {
             if (deny) return route.fulfill({ status: 403, json: { error: 'Fictional calendar access ended.' } });
             const period = data.view || 'week';
-            const from = data.date || '2026-08-10';
-            const values = items.filter(i => data.include_cancelled || i.status !== 'cancelled').map(i => ({
+            const first = new Date(`${data.date || '2026-08-10'}T12:00:00Z`);
+            if (period === 'month') first.setUTCDate(1); else first.setUTCDate(first.getUTCDate() - (first.getUTCDay() + 6) % 7);
+            const after = new Date(first), before = new Date(first);
+            if (period === 'month') { after.setUTCMonth(after.getUTCMonth() + 1); before.setUTCMonth(before.getUTCMonth() - 1); }
+            else { after.setUTCDate(after.getUTCDate() + 7); before.setUTCDate(before.getUTCDate() - 7); }
+            const last = new Date(after); last.setUTCDate(last.getUTCDate() - 1);
+            const from = first.toISOString().slice(0, 10), through = last.toISOString().slice(0, 10);
+            const values = items.filter(i => from <= '2026-08-11' && through >= '2026-08-11' && (data.include_cancelled || i.status !== 'cancelled')).map(i => ({
                 id: i.id, student_id: student, pursuit_id: pursuit, host_name: i.host_name,
                 program_code: 'BS.CS', program_title: 'Computing', starts_at: '2026-08-11T17:00:00Z',
                 ends_at: '2026-08-11T17:30:00Z', status: i.status,
             }));
-            result = { from, through: period === 'month' ? '2026-08-31' : '2026-08-16', view: period,
-                previous: '2026-08-03', next: '2026-08-17', timezone: 'America/Los_Angeles',
+            result = { from, through, view: period,
+                previous: before.toISOString().slice(0, 10), next: after.toISOString().slice(0, 10), timezone: 'America/Los_Angeles',
                 include_cancelled: Boolean(data.include_cancelled), items: values,
-                days: [{ date: '2026-08-11', items: values.map(i => ({ id: i.id })) }] };
+                days: values.length ? [{ date: '2026-08-11', items: values.map(i => ({ id: i.id })) }] : [] };
         }
         else if (path.endsWith('/appointments/list/')) {
             if (deny) return route.fulfill({ status: 403, json: { error: 'Fictional access ended.' } });

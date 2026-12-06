@@ -82,3 +82,13 @@
 .advising-booking-policy .row { margin-inline: 0; }
 .advising-booking-policy .row > *, .advising-booking-policy :is(input, select) { min-width: 0; max-width: 100%; }
 .advising-booking-policy .btn { min-height: 2.75rem; white-space: normal; }
+
+/* Appointment periods and recovery controls reflow with enlarged text. */
+.advising-appointment-calendar, .advising-appointment-calendar :is(form, article, section) { min-width: 0; overflow-wrap: anywhere; }
+.record-drawer .advising-appointment-calendar :is(.btn, .form-control, .form-select, .form-label, p, h4) { font-size: .875rem; }
+.advising-appointment-calendar .row { margin-inline: 0; }
+.advising-appointment-calendar .row > *, .advising-appointment-calendar :is(input, select) { min-width: 0; max-width: 100%; }
+.advising-appointment-calendar .btn { min-height: 2.75rem; white-space: normal; }
+@media (max-width: 575.98px) {
+    .advising-appointment-calendar .row > * { padding-inline: 0; }
+}

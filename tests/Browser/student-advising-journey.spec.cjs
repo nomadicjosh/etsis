@@ -611,3 +611,108 @@ test('revoked policy authority and a genuine competing publication require a fre
     const appointment = (await (await post(page, `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/list/`, { appointment_id: booking.command.appointment_id })).json()).items[0];
     expect(appointment.changes[0].booking_policy.publication_id).toBe(saved.command.id); expect(appointment.status).toBe('scheduled'); expect(await facts(page)).toEqual(assigned);
 });
+
+async function advisingCalendarDownload(page) {
+    const response = page.waitForResponse(result => result.url().endsWith('/advising-appointments/export/'));
+    const arrival = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download advising calendar (.ics)', exact: true }).click();
+    const [reply, download] = await Promise.all([response, arrival]);
+    expect(reply.status()).toBe(200); expect(reply.headers()['cache-control']).toContain('no-store');
+    expect(reply.headers()['phpdebugbar-id']).toBeUndefined(); expect(reply.request().headers()['x-csrf-token']).toBeTruthy();
+    const file = await require('node:fs/promises').readFile(await download.path(), 'utf8');
+    expect(file).toBe((await reply.json()).calendar); expect(download.suggestedFilename()).toBe('my-advising-appointments.ics');
+    const plain = file.replaceAll('\r\n ', '');
+    expect(plain).toContain('CLASS:PRIVATE'); expect(plain).toContain('SUMMARY:Advising appointment');
+    expect(plain).not.toMatch(/Fictional|ATTENDEE:|METHOD:|student_id|pursuit_id|BEGIN:VALARM/);
+    expect(plain).toContain('LOCATION:\r\n'); expect(plain).toContain('DESCRIPTION:This calendar is a snapshot. Check My timetable for appointment changes.');
+    return { file: plain, query: JSON.parse(new URLSearchParams(reply.request().postData()).get('_workspace_json')) };
+}
+
+test('private advising calendar returns recover the exact period and export a genuine cancellation without changing charged registration', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, assigned } = await setup(page); const booking = await book(page);
+    const base = `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/`;
+    await page.goto('/portal/timetable/');
+    const calendar = page.locator('.advising-appointment-calendar');
+    const selected = page.getByRole('button', { name: 'View appointment · Fictional Assigned Advisor', exact: true });
+    await expect(selected).toBeVisible();
+    await page.getByLabel('Appointment calendar view', { exact: true }).selectOption('month');
+    await page.getByLabel('Show cancelled appointments', { exact: true }).check();
+    await page.getByRole('button', { name: 'Refresh appointment calendar', exact: true }).click();
+    const before = await advisingCalendarDownload(page);
+    expect(before.query).toEqual({ date: '2026-08-01', view: 'month', include_cancelled: true });
+    expect(before.file).toContain('STATUS:CONFIRMED');
+    await selected.click(); await expect(calendar).toContainText('Fictional advising room 101.');
+    await page.getByRole('button', { name: 'Cancel appointment', exact: true }).click();
+    await page.getByLabel('Appointment details or reason visible to the student', { exact: true }).fill('Fictional calendar cancellation after reviewing the booked time.');
+    const cancelled = await lose(page, '**/portal/api/students/*/programs/*/appointments/act/');
+    await page.getByRole('button', { name: 'Save appointment change', exact: true }).click(); await recoverAppointment(page, cancelled);
+    const pattern = '**/portal/api/advising-appointments/calendar/';
+    let failedQuery;
+    await page.route(pattern, route => {
+        failedQuery = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        return route.fulfill({ status: 409, json: { error: 'Fictional PRIVATE interrupted calendar source.' } });
+    });
+    await page.getByRole('button', { name: 'Back to appointment calendar', exact: true }).click();
+    const retry = page.getByRole('button', { name: 'Retry calendar read', exact: true });
+    await expect(retry).toBeEnabled(); await expect(calendar).not.toContainText('Fictional calendar cancellation');
+    await expect(page.getByRole('button', { name: 'Download advising calendar (.ics)', exact: true })).toBeHidden();
+    await expect(calendar).not.toContainText('PRIVATE'); expect(failedQuery).toEqual(before.query);
+    await page.unroute(pattern); await retry.press('Enter'); await expect(selected).toBeFocused();
+    await expect(page.getByLabel('Appointment calendar view', { exact: true })).toHaveValue('month');
+    await expect(page.getByLabel('Show cancelled appointments', { exact: true })).toBeChecked();
+    const after = await advisingCalendarDownload(page);
+    expect(after.query).toEqual(before.query); expect(after.file).toContain('STATUS:CANCELLED'); expect(after.file).toContain('TRANSP:TRANSPARENT');
+    expect(after.file.match(/^UID:(.+)\r$/m)[1]).toBe(before.file.match(/^UID:(.+)\r$/m)[1]);
+    expect(Number(after.file.match(/^SEQUENCE:(\d+)\r$/m)[1])).toBeGreaterThan(Number(before.file.match(/^SEQUENCE:(\d+)\r$/m)[1]));
+    const original = await post(page, base + 'book/', booking.command); expect(await original.json()).toEqual(booking.receipt);
+    const receipt = await post(page, base + 'act/', cancelled.command); expect(await receipt.json()).toEqual(cancelled.receipt);
+    const current = (await (await post(page, base + 'list/', { appointment_id: booking.command.appointment_id })).json()).items[0];
+    expect(current.status).toBe('cancelled'); expect(current.version).toBe(1); expect(current.changes[0].message).toBe('Fictional advising room 101.');
+    expect((await post(page, '/portal/api/advising-appointments/export/', after.query, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, base + 'calendar/', after.query, { 'X-Fictional-Outsider': '1' })).status()).toBe(403);
+    expect(await facts(page)).toEqual(assigned);
+    await page.setViewportSize({ width: 320, height: 1100 });
+    expect((await new AxeBuilder({ page }).include('.advising-appointment-calendar').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await calendar.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+});
+
+test('ended advisor calendar scope clears an exact private selection while owner exports and original booking receipts remain separate', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, assigned } = await setup(page); const booking = await book(page);
+    const advisorPage = await page.context().newPage(); await advisorPage.setExtraHTTPHeaders(advisor);
+    await advisorPage.goto('/portal/student/advising/');
+    await advisorPage.getByRole('button', { name: 'Program and degree progress', exact: true }).click();
+    await advisorPage.getByRole('button', { name: 'Advising appointments', exact: true }).click();
+    await advisorPage.getByRole('button', { name: 'Appointment calendar', exact: true }).click();
+    await expect(advisorPage.getByRole('button', { name: 'View appointment · Fictional Assigned Advisor', exact: true })).toBeVisible();
+    await student(page); await recordAction(page, 'Academic advisors');
+    await page.getByText('Fictional Assigned Advisor · Primary', { exact: false }).click();
+    await page.getByLabel('Ends on', { exact: true }).fill('2026-08-09');
+    await page.getByLabel('Reason for change', { exact: true }).fill('Fictional advisor scope ended before calendar selection.');
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm changes', exact: true }).click(); await expect(drawer(page)).toContainText('2026-08-09');
+    const ended = await facts(page);
+    expect(ended).toMatchObject({ financial_digest: assigned.financial_digest, enrollment_id: assigned.enrollment_id, credit_id: assigned.credit_id,
+        persons: assigned.persons, students: assigned.students, credits: assigned.credits, balance_minor: assigned.balance_minor });
+    await advisorPage.getByRole('button', { name: 'View appointment · Fictional Assigned Advisor', exact: true }).click();
+    await expect(advisorPage.locator('.advising-appointments').first()).toContainText('Appointment access is unavailable');
+    await expect(advisorPage.locator('.advising-appointments').first()).not.toContainText('Fictional advising room 101.');
+    await expect(advisorPage.getByRole('button', { name: /View appointment ·/ })).toHaveCount(0); await advisorPage.close();
+    const query = { date: '2026-08-11', view: 'week', include_cancelled: false };
+    const scoped = `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/appointments/calendar/`;
+    expect((await post(page, scoped, query, advisor)).status()).toBe(403);
+    const office = await post(page, `/sis/students/${ids.student}/programs/${ids.pursuit}/appointments/calendar/`, query, staff);
+    expect(office.status()).toBe(200); expect((await office.json()).items).toHaveLength(1);
+    const privileged = await post(page, '/portal/api/advising-appointments/calendar/', query, staff);
+    expect(privileged.status()).toBe(200); expect((await privileged.json()).items).toEqual([]);
+    const outsider = await post(page, '/portal/api/advising-appointments/export/', query, { 'X-Fictional-Outsider': '1' });
+    expect(outsider.status()).toBe(200); expect((await outsider.json()).calendar).not.toContain('BEGIN:VEVENT');
+    await page.setExtraHTTPHeaders({}); await page.goto('/portal/timetable/');
+    await expect(page.getByRole('button', { name: 'View appointment · Fictional Assigned Advisor', exact: true })).toBeVisible();
+    const owner = await advisingCalendarDownload(page); expect(owner.file).toContain('STATUS:CONFIRMED');
+    const base = `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/`;
+    expect(await (await post(page, base + 'book/', booking.command)).json()).toEqual(booking.receipt);
+    expect((await (await post(page, base + 'list/', { appointment_id: booking.command.appointment_id })).json()).items[0].version).toBe(0);
+    expect(await facts(page)).toEqual(ended);
+});

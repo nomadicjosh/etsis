@@ -36,16 +36,19 @@ async function fixture(page, theme = 'campus-harbor') {
             const month = data.view === 'month';
             const start = new Date(`${data.date || '2026-08-10'}T12:00:00Z`);
             start.setUTCDate(month ? 1 : start.getUTCDate() - (start.getUTCDay() + 6) % 7);
-            const count = month ? 31 : 7, from = start.toISOString().slice(0, 10);
+            const count = month ? new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate() : 7, from = start.toISOString().slice(0, 10);
             const next = new Date(start); next.setUTCDate(next.getUTCDate() + count);
-            const previous = new Date(start); previous.setUTCDate(previous.getUTCDate() - count);
+            const previous = new Date(start);
+            if (month) previous.setUTCMonth(previous.getUTCMonth() - 1); else previous.setUTCDate(previous.getUTCDate() - 7);
+            const through = new Date(next); through.setUTCDate(through.getUTCDate() - 1);
             const item = { id: id(11), student_id: id(1), pursuit_id: id(2), host_name: 'Fictional Advisor',
                 program_code: 'ARTS-UG', program_title: 'Fictional Arts', status: 'scheduled',
                 starts_at: '2026-08-11T10:00:00-07:00', ends_at: '2026-08-11T10:30:00-07:00' };
-            result = { from, through: month ? '2026-08-31' : '2026-08-16', previous: previous.toISOString().slice(0, 10),
+            const items = from <= '2026-08-11' && through.toISOString().slice(0, 10) >= '2026-08-11' ? [item] : [];
+            result = { from, through: through.toISOString().slice(0, 10), previous: previous.toISOString().slice(0, 10),
                 next: next.toISOString().slice(0, 10), view: month ? 'month' : 'week', timezone: 'America/Los_Angeles',
-                include_cancelled: Boolean(data.include_cancelled), items: [item], days: [{ date: '2026-08-11',
-                    items: [{ id: item.id, continues_before: false, continues_after: false }] }] };
+                include_cancelled: Boolean(data.include_cancelled), items, days: items.length ? [{ date: '2026-08-11',
+                    items: [{ id: item.id, continues_before: false, continues_after: false }] }] : [] };
         }
         await route.fulfill({ json: result }).catch(() => {});
     });
@@ -74,7 +77,10 @@ for (const theme of ['campus-harbor', 'campus-quad', 'campus-horizon']) {
         await expect.poll(() => page.evaluate(() => advisingBlobs.revoked)).toBe(1);
         await expect(control).toBeEnabled();
         await page.setViewportSize({ width: 320, height: 900 });
-        await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+        const controlSize = await control.evaluate(e => parseFloat(getComputedStyle(e).fontSize));
+        const fontSize = await page.locator('html').evaluate(e => parseFloat(getComputedStyle(e).fontSize));
+        await page.locator('html').evaluate((e, size) => e.style.setProperty('font-size', `${size * 2}px`, 'important'), fontSize);
+        await expect.poll(() => control.evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(controlSize * 2);
         await control.scrollIntoViewIfNeeded();
         const scan = await new AxeBuilder({ page }).include('section[aria-label="Take your advising calendar with you"]')
             .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
