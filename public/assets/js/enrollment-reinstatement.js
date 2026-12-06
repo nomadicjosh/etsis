@@ -25,172 +25,131 @@ window.createEnrollmentReinstatement = function (ui) {
             recordedAt ? node('p', {}, labels.recorded.replace('{when}', recordedAt)) : null,
             node('p', {}, labels.help), list);
     };
-    const button = (label, run, primary = false) =>
-        node(
-            "button",
-            {
-                type: "button",
-                class: `btn ${primary ? "btn-primary" : "btn-outline-primary"}`,
-                onclick: (event) => task(run, event.currentTarget),
-            },
-            label,
-        );
-    const guidance = () =>
-        node(
-            "p",
-            {},
-            "Reinstatement restores this same attempt and its original ungraded academic credit. Earlier withdrawal decisions and issued documents remain retained. Existing tuition, fee, payment and refund postings stay unchanged; this confirmation creates no new account posting.",
-        );
-    async function open(student, record, back) {
-        const body = openDrawer("Reinstate withdrawn enrollment", "REVIEWED REGISTRAR DECISION");
-        const base = `/sis/students/${student}/sections/${record.section_id}/enrollments/${record.enrollment_id}/reinstatement/`;
-        const reason = node("textarea", {
-            id: "enrollment-reinstatement-reason",
-            name: "reason",
-            class: "form-control",
-            required: true,
-            maxlength: 1000,
-            rows: 4,
-        });
-        const error = node("div", { role: "alert", class: "text-danger" });
-        const submit = node(
-            "button",
-            { type: "submit", class: "btn btn-primary" },
-            "Review reinstatement",
-        );
-        const form = node(
-            "form",
-            { class: "record-form", "aria-label": "Withdrawal reinstatement" },
-            node(
-                "label",
-                { for: reason.id, class: "form-label" },
-                "Reason for reinstating this withdrawal",
-            ),
-            reason,
-            error,
-            submit,
-        );
-        let generation = 0;
-        const edit = () => {
-            generation++;
-            body.replaceChildren(guidance(), form, button("Back to registration history", back));
-            reason.focus();
-        };
-        function failure(target, e, version) {
-            if (!body.isConnected || generation !== version) return;
-            if (e.status === 403) {
-                body.replaceChildren(
-                    node(
-                        "p",
-                        { role: "alert" },
-                        "Access to reinstatement changed. Reopen the task after checking your access.",
-                    ),
-                );
-                return;
-            }
-            target.textContent =
-                e.fields
-                    ?.map((field) => field.message)
-                    .filter(Boolean)
-                    .join(" ") || e.message;
-        }
-        edit();
-        form.addEventListener("submit", (event) => {
-            event.preventDefault();
-            task(async () => {
-                const version = generation;
-                error.textContent = "";
-                try {
-                    const r = await request(base + "review/", "POST", { reason: reason.value });
-                    if (!body.isConnected || generation !== version) return;
-                    const outcome = node("div", { role: "alert", class: "text-danger" });
-                    const checks = window.createRegistrationSchedule({ node });
-                    const confirm = button(
-                        "Confirm reinstatement",
-                        async () => {
-                            try {
-                                await request(base + "confirm/", "POST", {
-                                    operation_id: r.operation_id,
-                                    revision: r.revision,
-                                    reason: r.reason,
-                                    review_token: r.review_token,
-                                });
-                                if (!body.isConnected || generation !== version) return;
-                                body.replaceChildren(
-                                    node(
-                                        "p",
-                                        { role: "status", class: "alert alert-success" },
-                                        "Enrollment reinstated. Original attempt and academic-credit references are preserved.",
-                                    ),
-                                    button("View registration history", back),
-                                );
-                            } catch (e) {
-                                failure(outcome, e, version);
-                            }
-                        },
-                        true,
-                    );
-                    confirm.disabled = !r.can_confirm;
-                    body.replaceChildren(
-                        node(
-                            "h3",
-                            {},
-                            `${r.section.code} · ${r.student.given_name} ${r.student.family_name}`,
-                        ),
-                        guidance(),
-                        node(
-                            "p",
-                            {},
-                            `Withdrawn ${r.withdrawn_at}. Restore ${r.restored_status === "A" ? "staff-registration" : "self-registration"} origin with ${r.attempted_milli / 1000} attempted credits, no final grade and zero earned credit. This takes effect when accepted.`,
-                        ),
-                        r.registered_credit_restoration
-                            ? node("p", {class: "alert alert-info"},
-                                `Keep ${r.registered_credit_restoration.registered_milli / 1000} registered credits. Accepted corrections: ${r.registered_credit_restoration.correction_count}. Originally registered: ${r.registered_credit_restoration.original_milli / 1000} credits. This quantity is used for current enrollment load; it does not replace the academic attempted or earned credits. Earlier load determinations remain unchanged.`)
-                            : null,
-                        r.ceu_preservation ? node('p', { class: 'alert alert-info text-break' },
-                            window.reinstatementCeuText(r.ceu_preservation, ui.ceuLabels)) : null,
-                        offeringChanges(r.offering_changes),
-                        !r.section.section_version_id
-                            ? node(
-                                  "p",
-                                  { class: "alert alert-info" },
-                                  labels.original_publication,
-                              )
-                            : null,
-                        checks.readiness(r.student.readiness),
-                        checks.panel(r.student.schedule),
-                        checks.prerequisites(
-                            r.student.prerequisites,
-                            r.section.prerequisite_courses,
-                        ),
-                        checks.corequisites(r.student.corequisites, r.section.corequisite_courses),
-                        !r.can_confirm
-                            ? node(
-                                  "p",
-                                  { role: "status" },
-                                  "Reinstatement is blocked. Resolve eligibility, timetable, companion-course, waitlist-priority or seat issues, then refresh this review.",
-                              )
-                            : null,
-                        node("p", {}, r.reason),
-                        node(
-                            "p",
-                            {},
-                            "This review expires in twenty minutes. Retry the same confirmation after an interrupted response to recover its original result.",
-                        ),
-                        outcome,
-                        confirm,
-                        button("Revise reason", edit),
-                        button("Refresh reinstatement review", () => {
-                            edit();
-                            form.requestSubmit();
-                        }),
-                        button("Back to registration history", back),
-                    );
-                } catch (e) {
-                    failure(error, e, version);
-                }
-            }, submit);
-        });
+    const common = JSON.parse(document.getElementById('registration-change-labels').textContent);
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
+    const text = value => typeof value === 'string' && value.length <= 2000;
+    const integer = value => Number.isSafeInteger(value) && value >= 0 && value <= 2147483646;
+    const instant = value => text(value) && Number.isFinite(Date.parse(value));
+    const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        && Number.isFinite(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;
+    const list = (value, max, valid) => Array.isArray(value) && value.length <= max && value.every(valid);
+    const trim = value => value.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, '');
+    const format = (key, values = {}) => labels[key].replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
+    const paragraph = value => node('p', { class: 'text-break' }, value);
+    const validChanges = value => list(value, 5, change => change && ['publication', 'capacity', 'web_registration', 'fee_minor', 'faculty_user_id'].includes(change.field)
+        && (change.field === 'faculty_user_id' ? Object.keys(change).length === 1
+            : change.field === 'web_registration' ? typeof change.previous === 'boolean' && typeof change.current === 'boolean'
+                : integer(change.previous) && integer(change.current) && (change.field !== 'fee_minor' || /^[A-Z]{3}$/.test(change.currency))))
+        && new Set(value.map(change => change.field)).size === value.length;
+    function bounded(value, depth = 0, budget = { left: 24000 }) {
+        if (--budget.left < 0 || depth > 20) return false;
+        if (value == null || typeof value === 'boolean') return true;
+        if (typeof value === 'string') return text(value);
+        if (typeof value === 'number') return Number.isFinite(value);
+        if (Array.isArray(value)) return value.length <= 2000 && value.every(item => bounded(item, depth + 1, budget));
+        return typeof value === 'object' && Object.keys(value).length <= 1000 && Object.values(value).every(item => bounded(item, depth + 1, budget));
     }
-    return { open, changes: offeringChanges };
+    let session = null;
+    function start(title, eyebrow = labels.eyebrow) {
+        if (session && !session.beforeLeave()) return null;
+        session?.dispose();
+        session = window.createRegistrationChangeSession({ node, request, task,
+            open: title => openDrawer(title, eyebrow),
+            labels: { ...common, refresh: labels.refresh, loading: labels.loading, read_failed: labels.read_failed,
+                fresh: labels.fresh, pending: labels.pending, saved: labels.saved, return: labels.view_history } }, title);
+        return session;
+    }
+    function validReview(plan, student, record, reason) {
+        if (!plan || plan.enrollment_id !== record.enrollment_id || !id(plan.operation_id) || !/^[a-f0-9]{64}$/.test(plan.revision)
+            || typeof plan.review_token !== 'string' || !plan.review_token || plan.review_token.length > 8192
+            || plan.reason !== trim(reason) || typeof plan.can_confirm !== 'boolean' || plan.previous_status !== 'W'
+            || !['A', 'N'].includes(plan.restored_status) || !instant(plan.withdrawn_at) || !instant(plan.expires_at)
+            || !integer(plan.attempted_milli) || plan.financial_effect !== 'preserve_existing_postings'
+            || !bounded(plan.section) || !bounded(plan.student)) return false;
+        const section = plan.section, owner = plan.student;
+        if (!section || section.id !== record.section_id || !text(section.code) || !integer(section.seats_remaining)
+            || typeof section.active !== 'boolean' || !(section.section_version_id === null || id(section.section_version_id))
+            || !list(section.prerequisite_courses, 1000, item => item && (item.code === null || text(item.code)) && (item.title === null || text(item.title)))
+            || !list(section.corequisite_courses, 1000, item => item && (item.code === null || text(item.code)) && (item.title === null || text(item.title)))
+            || !owner || owner.id !== student || owner.enrollment_id !== null
+            || !['given_name', 'family_name', 'institutional_id'].every(key => text(owner[key]))
+            || !list(owner.issues, 1000, text) || !list(owner.readiness, 100, check => check && text(check.label) && text(check.status)
+                && text(check.message) && (check.next_step == null || text(check.next_step)))
+            || !owner.schedule || !text(owner.schedule.status) || typeof owner.schedule.blocked !== 'boolean'
+            || !integer(owner.schedule.conflict_count) || !integer(owner.schedule.unpublished_count)
+            || owner.schedule.conflicts !== undefined && !list(owner.schedule.conflicts, 1000, item => item && text(item.section_code) && instant(item.starts_at) && instant(item.ends_at))
+            || !owner.prerequisites || !text(owner.prerequisites.status) || !owner.corequisites || !text(owner.corequisites.status)) return false;
+        if (plan.can_confirm && (!section.active || section.seats_remaining < 1 || owner.issues.length || owner.schedule.blocked
+            || owner.prerequisites.status === 'missing' || owner.corequisites.status === 'missing')) return false;
+        const quantity = plan.registered_credit_restoration, ceus = plan.ceu_preservation;
+        return (quantity === undefined || quantity && integer(quantity.original_milli) && integer(quantity.registered_milli)
+                && integer(quantity.correction_count) && quantity.correction_count > 0)
+            && (ceus === undefined || ceus && integer(ceus.decision_count) && ceus.decision_count > 0 && ceus.award
+                && integer(ceus.award.offered_milli) && (ceus.award.earned_milli === null || integer(ceus.award.earned_milli) && ceus.award.earned_milli <= ceus.award.offered_milli)
+                && id(ceus.award.section_version_id) && date(ceus.award.completed_on))
+            && validChanges(plan.offering_changes);
+    }
+    function open(student, record, back) {
+        if (!id(student) || !id(record.section_id) || !id(record.enrollment_id)) return;
+        const s = start(labels.title); if (!s) return;
+        const base = `/sis/students/${student}/sections/${record.section_id}/enrollments/${record.enrollment_id}/reinstatement/`;
+        const checks = window.createRegistrationSchedule({ node });
+        function edit(draft = '') {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const reason = node('textarea', { id: 'enrollment-reinstatement-reason', name: 'reason', class: 'form-control', required: true, maxlength: 1000, rows: 4 });
+            reason.value = draft;
+            const form = node('form', { class: 'record-form', 'aria-label': labels.form },
+                node('label', { for: reason.id, class: 'form-label' }, labels.reason), reason,
+                node('button', { type: 'submit', class: 'btn btn-primary mw-100 text-wrap' }, labels.review));
+            s.root.replaceChildren(s.status, paragraph(labels.guidance), form, s.button(labels.back_history, () => {
+                if (s.current(turn)) { s.dispose(); return back(); }
+            }));
+            s.announce(''); reason.focus({ preventScroll: true });
+            form.addEventListener('submit', event => { event.preventDefault();
+                if (s.current(turn) && form.reportValidity()) void compare(reason.value);
+            });
+        }
+        function compare(reason) {
+            let reviewedReason = reason;
+            return s.review({ label: labels.confirm,
+                read: () => request(base + 'review/', 'POST', { reason }),
+                valid: plan => validReview(plan, student, record, reason), blocked: plan => !plan.can_confirm,
+                present: plan => { reviewedReason = plan.reason;
+                    return [node('h3', { class: 'text-break' }, `${plan.section.code} · ${plan.student.given_name} ${plan.student.family_name}`),
+                        paragraph(labels.guidance), paragraph(format('restoration', { when: plan.withdrawn_at,
+                            origin: plan.restored_status === 'A' ? labels.staff_origin : labels.self_origin, credits: plan.attempted_milli / 1000 })),
+                        ...plan.registered_credit_restoration ? [paragraph(format('quantity', {
+                            current: plan.registered_credit_restoration.registered_milli / 1000, count: plan.registered_credit_restoration.correction_count,
+                            original: plan.registered_credit_restoration.original_milli / 1000 }))] : [],
+                        ...plan.ceu_preservation ? [paragraph(window.reinstatementCeuText(plan.ceu_preservation, ui.ceuLabels))] : [],
+                        offeringChanges(plan.offering_changes), ...plan.section.section_version_id ? [] : [paragraph(labels.original_publication)],
+                        checks.readiness(plan.student.readiness), checks.panel(plan.student.schedule),
+                        checks.prerequisites(plan.student.prerequisites, plan.section.prerequisite_courses),
+                        checks.corequisites(plan.student.corequisites, plan.section.corequisite_courses),
+                        ...plan.can_confirm ? [] : [paragraph(labels.blocked)], paragraph(plan.reason), paragraph(labels.expiry)].filter(Boolean);
+                },
+                command: plan => ({ operation_id: plan.operation_id, revision: plan.revision, reason: plan.reason, review_token: plan.review_token }),
+                binding: plan => ({ status: plan.restored_status }),
+                refresh: () => compare(reviewedReason), returns: [[labels.revise, () => edit(reviewedReason)],
+                    [labels.back_history, () => { s.dispose(); return back(); }]],
+                submit: proof => request(base + 'confirm/', 'POST', proof),
+                validReceipt: (receipt, proof, binding) => receipt && receipt.operation_id === proof.operation_id
+                    && receipt.enrollment_id === record.enrollment_id && receipt.status === binding.status
+                    && id(receipt.academic_credit_id) && integer(receipt.version) && receipt.version >= 2
+                    && integer(receipt.academic_version) && receipt.academic_version > 0,
+                done: receipt => {
+                    const turn = s.next(); if (turn === null) return;
+                    s.root.replaceChildren(s.status, paragraph(labels.original_result),
+                        node('dl', { class: 'row' }, node('dt', { class: 'col-sm-4' }, labels.enrollment_reference),
+                            node('dd', { class: 'col-sm-8 text-break' }, receipt.enrollment_id),
+                            node('dt', { class: 'col-sm-4' }, labels.credit_reference), node('dd', { class: 'col-sm-8 text-break' }, receipt.academic_credit_id)),
+                        s.button(labels.view_history, () => { if (s.current(turn)) { s.dispose(); return back(); } }));
+                    s.announce(labels.saved); s.status.focus({ preventScroll: true });
+                },
+            });
+        }
+        s.begin(() => edit());
+    }
+    const history = window.createEnrollmentHistory({ ...ui, labels, start, open, changes: offeringChanges, id, text, integer, instant, bounded, validChanges });
+    return { open, changes: offeringChanges, history };
 };

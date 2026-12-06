@@ -476,6 +476,107 @@ test('waitlist recovery clears a genuinely refused owner context and ignores an 
     await fresh.close();
 });
 
+async function withdrawnAttempt(page) {
+    const ids = await start(page, '?registration=withdrawal'); await register(page);
+    const original = await facts(page); await page.request.post('/fixture/advance/?phase=withdrawal');
+    await page.reload(); await drop(page);
+    const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff);
+    office.on('pageerror', error => diagnostics.get(page).push(error.message));
+    return { ids, original, office,
+        base: `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${original.enrollment_id}/reinstatement/` };
+}
+async function openHistoryOnly(office) {
+    await office.goto('/admin/workspace/students/');
+    await office.locator('#directory-search').fill('Browser Student'); await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await office.getByRole('button', { name: 'Registration history', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Refresh registration history', exact: true })).toBeVisible();
+}
+
+test('reinstatement recovery preserves a later withdrawal and newer restoration after its original accepted reply is lost', async ({ page }) => {
+    const { ids, original, office, base } = await withdrawnAttempt(page); await openReinstatement(office);
+    let command, receipt, count = 0;
+    await office.route('**/reinstatement/confirm/', async route => {
+        const current = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++count === 1) { command = current; const response = await route.fetch(); expect(response.status()).toBe(200);
+            receipt = await response.json(); return route.abort('failed'); }
+        expect(current).toEqual(command); return route.continue();
+    });
+    await office.getByRole('button', { name: 'Confirm reinstatement', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    await expect(office.getByRole('button', { name: 'Revise reason', exact: true })).toBeDisabled();
+    await page.goto('/portal/student/registration/'); await drop(page); const withdrawn = await facts(page);
+    expect(withdrawn).toMatchObject({ enrollment_status: 'W', credit_id: original.credit_id, financial_digest: original.financial_digest });
+    await retry.focus(); await office.keyboard.press('Enter');
+    await expect(office.locator('#drawer-body')).toContainText('original accepted reinstatement result');
+    expect(count).toBe(2); expect(await facts(page)).toEqual(withdrawn);
+    await office.unroute('**/reinstatement/confirm/');
+    let failHistory = true;
+    await office.route('**/registration-history/', route => failHistory ? (failHistory = false, route.fulfill({ status: 409,
+        json: { error: 'Fictional interrupted current history.' } })) : route.continue());
+    await office.getByRole('button', { name: 'View registration history', exact: true }).click();
+    await office.getByRole('button', { name: 'Retry registration history page', exact: true }).click();
+    await expect(office.locator(`[data-enrollment-history="${original.enrollment_id}"]`)).toBeFocused();
+    const history = await json(office, `/sis/students/${ids.student}/registration-history/`, {}, staff);
+    expect(history.items[0].items.map(item => item.action)).toEqual(['registered', 'late_drop', 'reinstated', 'late_drop']);
+    expect(await json(office, base + 'confirm/', command, staff)).toEqual(receipt); expect(await facts(page)).toEqual(withdrawn);
+    await office.getByRole('button', { name: 'Reinstate this withdrawal', exact: true }).click();
+    await office.getByLabel('Reason for reinstating this withdrawal').fill('Fictional later separately reviewed restoration.');
+    await office.getByRole('button', { name: 'Review reinstatement', exact: true }).click();
+    await office.getByRole('button', { name: 'Confirm reinstatement', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Enrollment reinstated.'); const later = await facts(page);
+    expect(later).toMatchObject({ enrollment_id: original.enrollment_id, credit_id: original.credit_id,
+        enrollment_status: original.enrollment_status, financial_digest: original.financial_digest });
+    expect(await json(office, base + 'confirm/', command, staff)).toEqual(receipt); expect(await facts(page)).toEqual(later);
+    expect((await post(office, base + 'confirm/', command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(await facts(page)).toEqual(later);
+});
+
+test('reinstatement recovery retries a failed review and clears a genuinely revoked accepted-result retry', async ({ page }) => {
+    const { office, base } = await withdrawnAttempt(page); await openReinstatement(office); const before = await facts(page);
+    let first = true;
+    await office.route('**/reinstatement/review/', route => first ? (first = false, route.fulfill({ status: 409,
+        json: { error: 'Fictional interrupted review.' } })) : route.continue());
+    await office.getByRole('button', { name: 'Refresh reinstatement review', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('The reinstatement details changed.');
+    await office.getByRole('button', { name: 'Refresh reinstatement review', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Confirm reinstatement', exact: true })).toBeEnabled(); expect(await facts(page)).toEqual(before);
+    let command, receipt;
+    await office.route('**/reinstatement/confirm/', async route => {
+        command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); return route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Confirm reinstatement', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    const accepted = await facts(page); await office.unroute('**/reinstatement/confirm/'); await page.request.post('/fixture/reinstatement-authority/');
+    await office.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    await expect(office.locator('#drawer-body')).not.toContainText('Fictional registrar withdrawal correction.'); expect(await facts(page)).toEqual(accepted);
+    await page.request.post('/fixture/reinstatement-authority/?restore=1');
+    expect(await json(office, base + 'confirm/', command, staff)).toEqual(receipt); expect(await facts(page)).toEqual(accepted);
+});
+
+test('reinstatement recovery rejects an older accepted history after real registrar history access is revoked', async ({ page }) => {
+    const { ids, office } = await withdrawnAttempt(page); await openHistoryOnly(office);
+    const path = `/sis/students/${ids.student}/registration-history/`; let release, arrive, reads = 0;
+    const held = new Promise(resolve => { release = resolve; }), arrived = new Promise(resolve => { arrive = resolve; });
+    await office.route('**/registration-history/', async route => {
+        if (++reads > 1) return route.continue();
+        const response = await route.fetch(); expect(response.status()).toBe(200); arrive(); await held; return route.fulfill({ response });
+    });
+    await office.getByRole('button', { name: 'Refresh registration history', exact: true }).click(); await arrived;
+    await office.getByRole('button', { name: 'Back to student', exact: true }).click(); const before = await facts(page);
+    await page.request.post('/fixture/registration-history-authority/');
+    await office.getByRole('button', { name: 'Registration history', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    const returned = office.waitForResponse(response => new URL(response.url()).pathname === path); release(); await returned;
+    await expect(office.locator('#drawer-body')).not.toContainText('Late drop / withdrawal');
+    await expect(office.getByRole('button', { name: 'Reinstate this withdrawal', exact: true })).toHaveCount(0); expect(await facts(page)).toEqual(before);
+    await page.request.post('/fixture/registration-history-authority/?restore=1'); await openHistoryOnly(office);
+    await expect(office.getByRole('button', { name: 'Reinstate this withdrawal', exact: true })).toBeVisible();
+    await json(page, path, {}, {}, 403); expect(await facts(page)).toEqual(before);
+});
+
 test('a registrar reinstates the same late withdrawal with current duties, lost-response recovery and unchanged charges', async ({ page }) => {
     test.setTimeout(90000);
     const ids = await start(page, '?registration=withdrawal');
@@ -494,7 +595,7 @@ test('a registrar reinstates the same late withdrawal with current duties, lost-
     await openReinstatement(page);
     await page.request.post('/fixture/reinstatement-authority/');
     await page.getByRole('button', { name: 'Confirm reinstatement', exact: true }).click();
-    await expect(page.locator('#drawer-body')).toContainText('Access to reinstatement changed.');
+    await expect(page.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
     await expect(page.getByLabel('Reason for reinstating this withdrawal')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Confirm reinstatement', exact: true })).toHaveCount(0);
     expect(await facts(page)).toEqual(withdrawn);
@@ -512,7 +613,7 @@ test('a registrar reinstates the same late withdrawal with current duties, lost-
     }, { times: 1 });
     await page.getByRole('button', { name: 'Confirm reinstatement', exact: true }).click();
     await expect.poll(async () => (await facts(page)).enrollment_status).toBe(original.enrollment_status);
-    await page.getByRole('button', { name: 'Confirm reinstatement', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Enrollment reinstated.');
     expect(await facts(page)).toMatchObject({ enrollment_id: original.enrollment_id, credit_id: original.credit_id,
         balance_minor: 10000, financial_digest: original.financial_digest });

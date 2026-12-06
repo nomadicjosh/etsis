@@ -13,6 +13,8 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Curated registrar history, including restricted records removed during early add/drop. */
 final readonly class EnrollmentHistoryService
 {
@@ -32,7 +34,7 @@ final readonly class EnrollmentHistoryService
         return $this->transactions->run(function () use ($student, $after, $actor): array {
             $this->registration->lockStudent($student);
             if ($this->access->requirePermission("sis:registration:manage")->value !== $actor->value) {
-                throw new AccessDeniedException("The registration actor changed.");
+                throw new AccessDeniedException(trans('The registration actor changed.'));
             }
             if (
                 $after !== null &&
@@ -47,6 +49,9 @@ final readonly class EnrollmentHistoryService
                 $items[] = $this->ledger->summary(new EntityId($r["id"]), $budget);
             }
             $this->audit->record($actor, "registration.history_read", $student);
+            if ($this->access->requirePermission('sis:registration:manage')->value !== $actor->value) {
+                throw new AccessDeniedException(trans('The registration actor changed.'));
+            }
             return ["items" => $items, "next_after" => count($rows) > 20 ? $rows[19]["id"] : null];
         });
     }

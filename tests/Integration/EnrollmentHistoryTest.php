@@ -16,6 +16,8 @@ use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository;
+use Domain\Audit\Repository\AuditTrail;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class EnrollmentHistoryTest extends TestCase
@@ -35,7 +37,7 @@ final class EnrollmentHistoryTest extends TestCase
         }
         return $root;
     }
-    private function history(SisFixture $f): EnrollmentHistoryService
+    private function history(SisFixture $f, ?AuditTrail $audit = null): EnrollmentHistoryService
     {
         return new EnrollmentHistoryService(
             new SqlEnrollmentHistoryRepository($f->sql),
@@ -43,8 +45,60 @@ final class EnrollmentHistoryTest extends TestCase
             $f->enrollmentLedger(),
             $f->access,
             $f->transactions,
-            $f->audit,
+            $audit ?? $f->audit,
         );
+    }
+    #[TestWith(['permission'])]
+    #[TestWith(['actor'])]
+    public function testHistoryRechecksCurrentAuthorityAfterRequiredAuditAndRollsBackTheRead(string $change): void
+    {
+        $f = new SisFixture();
+        $student = $f->student();
+        $section = $f->section();
+        $enrollment = $f->service->register($student->id, $section->id);
+        $actor = $f->access->actor;
+        $facts = array_map($f->sql->rows(...), [
+            'sis_history_events', 'sis_history_streams', 'sis_history_operations',
+            'sis_registration_streams', 'sis_enrollments', 'sis_academic_credits',
+        ]);
+        $beforeAudit = $f->audit->forSubject($student->id);
+        $audit = new class ($f, $change) implements AuditTrail {
+            public function __construct(private SisFixture $fixture, private string $change)
+            {
+            }
+
+            public function record(EntityId $actor, string $action, EntityId $subject): void
+            {
+                $this->fixture->audit->record($actor, $action, $subject);
+                if ($this->change === 'permission') {
+                    $this->fixture->access->staff = false;
+                } else {
+                    $this->fixture->access->actor = EntityId::generate();
+                }
+            }
+
+            public function forSubject(EntityId $subject): array
+            {
+                return $this->fixture->audit->forSubject($subject);
+            }
+        };
+        try {
+            $this->history($f, $audit)->student($student->id);
+            self::fail('Changed current history authority must refuse the private response.');
+        } catch (AccessDeniedException) {
+            self::assertSame($beforeAudit, $f->audit->forSubject($student->id));
+            self::assertSame($facts, array_map($f->sql->rows(...), [
+                'sis_history_events', 'sis_history_streams', 'sis_history_operations',
+                'sis_registration_streams', 'sis_enrollments', 'sis_academic_credits',
+            ]));
+        }
+        $f->access->staff = true;
+        $f->access->actor = $actor;
+        self::assertSame(
+            $enrollment->id->value,
+            $this->history($f)->student($student->id)['items'][0]['enrollment_id']
+        );
+        self::assertCount(count($beforeAudit) + 1, $f->audit->forSubject($student->id));
     }
     private function oldEnrollment(SisFixture $f): array
     {

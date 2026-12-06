@@ -5,6 +5,116 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'eyebrow' => trans('REVIEWED REGISTRAR DECISION'),
+    'title' => trans('Reinstate withdrawn enrollment'),
+    'form' => trans('Withdrawal reinstatement'),
+    'reason' => trans('Reason for reinstating this withdrawal'),
+    'review' => trans('Review reinstatement'),
+    'confirm' => trans('Confirm reinstatement'),
+    'revise' => trans('Revise reason'),
+    'refresh' => trans('Refresh reinstatement review'),
+    'back_history' => trans('Back to registration history'),
+    'view_history' => trans('View registration history'),
+    'loading' => trans('Checking this withdrawn attempt and current reinstatement details…'),
+    'read_failed' => trans(
+        'This reinstatement review could not be read. Refresh the same attempt and reason to try again.'
+    ),
+    'fresh' => trans('The reinstatement details changed. Refresh this review and compare the current effects.'),
+    'pending' => trans('Resolve the original reinstatement before changing or leaving this workflow.'),
+    'saved' => trans('Enrollment reinstated. Original attempt and academic-credit references are preserved.'),
+    'original_result' => trans(
+        'This is the original accepted reinstatement result. Later withdrawals and academic decisions remain '
+        . 'separate facts. View registration history reads the current history without repeating reinstatement.'
+    ),
+    'enrollment_reference' => trans('Original enrollment reference'),
+    'credit_reference' => trans('Academic credit reference'),
+    'guidance' => trans(
+        'Reinstatement restores this same attempt and its original ungraded academic credit. Earlier withdrawal '
+        . 'decisions and issued documents remain retained. Existing tuition, fee, payment and refund postings '
+        . 'stay unchanged; this confirmation creates no new account posting.'
+    ),
+    'restoration' => trans(
+        'Withdrawn {when}. Restore {origin} origin with {credits} attempted credits, no final grade and zero '
+        . 'earned credit. This takes effect when accepted.'
+    ),
+    'staff_origin' => trans('staff-registration'),
+    'self_origin' => trans('self-registration'),
+    'quantity' => trans(
+        'Keep {current} registered credits. Accepted corrections: {count}. Originally registered: {original} credits. '
+        . 'This quantity is used for current enrollment load; it does not replace the academic attempted or '
+        . 'earned credits. Earlier load determinations remain unchanged.'
+    ),
+    'blocked' => trans(
+        'Reinstatement is blocked. Resolve eligibility, timetable, companion-course, waitlist-priority or '
+        . 'seat issues, then refresh this review.'
+    ),
+    'expiry' => trans(
+        'This review expires in twenty minutes. Retry the original confirmation after an interrupted response '
+        . 'to recover its original result.'
+    ),
+    'history_title' => trans('Registration history'),
+    'history_eyebrow' => trans('RESTRICTED REGISTRAR HISTORY'),
+    'history_loading' => trans('Loading record details…'),
+    'history_retry' => trans('Retry registration history page'),
+    'history_failed' => trans('This registration history page could not be read. Retry the same page.'),
+    'history_refresh' => trans('Refresh registration history'),
+    'history_next' => trans('Next history page'),
+    'history_previous' => trans('Previous history page'),
+    'history_limit' => trans('The page limit was reached. Refresh to start again or contact the registrar.'),
+    'history_empty' => trans(
+        'No recorded enrollment decisions yet. Reading this screen does not create historical events.'
+    ),
+    'history_help' => trans(
+        'Recorded enrollment decisions, including early drops. Section order reflects committed server decisions; '
+        . 'it does not describe browser click order. Earlier unrecorded activity may be unavailable.'
+    ),
+    'back_student' => trans('Back to student'),
+    'removed' => trans(
+        'Current records removed during add/drop. This restricted history is retained for registrar review.'
+    ),
+    'unknown_history' => trans(
+        'Earlier enrollment decisions are unknown; existing facts were observed at the recorded action.'
+    ),
+    'accepted_timetable' => trans('Timetable at acceptance: {schedule}.'),
+    'selected_credits' => trans('Originally selected academic credits: {credits}'),
+    'accepted_window' => trans(
+        'Accepted registration window: {opens} through {closes}; maximum {limit} courses. {publication}'
+    ),
+    'window_version' => trans('Published revision {version}.'),
+    'unknown_window' => trans('Earlier publication history is not recorded.'),
+    'nested_prerequisites' => trans(
+        'Prerequisites at acceptance: the nested rule across {total} requirements was satisfied using '
+        . '{records} verified academic records.'
+    ),
+    'group_prerequisites' => trans(
+        'Prerequisites at acceptance: {required} of {total} prerequisite requirements satisfied using '
+        . '{records} verified academic records.'
+    ),
+    'course_prerequisites' => trans(
+        'Prerequisites at acceptance: {count} required {courses} matched to {records} verified academic {record}.'
+    ),
+    'one_course' => trans('course'),
+    'many_courses' => trans('courses'),
+    'one_record' => trans('record'),
+    'many_records' => trans('records'),
+    'prerequisite_permission' => trans(
+        'Registration accepted with a registrar prerequisite exception. This did not award prerequisite completion '
+        . 'or credit.'
+    ),
+    'no_prerequisites' => trans('No course prerequisites were required at acceptance.'),
+    'unknown_prerequisites' => trans('Supporting prerequisite references were not recorded for this earlier decision.'),
+    'decisions' => trans('Recorded registration decisions'),
+    'decision' => trans('Decision'),
+    'order' => trans('Section order'),
+    'effective' => trans('Effective'),
+    'recorded_column' => trans('Recorded'),
+    'unknown' => trans('Unknown'),
+    'registered' => trans('Registration accepted'),
+    'observed_existing' => trans('Existing enrollment observed'),
+    'early_drop' => trans('Early drop'),
+    'late_drop' => trans('Late drop / withdrawal'),
+    'reinstated' => trans('Withdrawal reinstated'),
+    'open_withdrawal' => trans('Reinstate this withdrawal'),
     'changes' => trans('Reviewed section changes'),
     'recorded' => trans('Recorded {when}'),
     'help' => trans(

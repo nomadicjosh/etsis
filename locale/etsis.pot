@@ -24975,3 +24975,235 @@ msgstr ""
 #: resources/views/backend/workspace/waitlist-staff-labels.php
 msgid "SECTION WAITLIST"
 msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Accepted registration window: {opens} through {closes}; maximum {limit} courses. {publication}"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Back to registration history"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Checking this withdrawn attempt and current reinstatement details…"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Confirm reinstatement"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Current records removed during add/drop. This restricted history is retained for registrar review."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Earlier enrollment decisions are unknown; existing facts were observed at the recorded action."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Earlier publication history is not recorded."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Early drop"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Effective"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Enrollment reinstated. Original attempt and academic-credit references are preserved."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Existing enrollment observed"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Keep {current} registered credits. Accepted corrections: {count}. Originally registered: {original} credits. This quantity is used for current enrollment load; it does not replace the academic attempted or earned credits. Earlier load determinations remain unchanged."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Late drop / withdrawal"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Loading record details…"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Next history page"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "No course prerequisites were required at acceptance."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "No recorded enrollment decisions yet. Reading this screen does not create historical events."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Original enrollment reference"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Originally selected academic credits: {credits}"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Prerequisites at acceptance: the nested rule across {total} requirements was satisfied using {records} verified academic records."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Prerequisites at acceptance: {count} required {courses} matched to {records} verified academic {record}."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Prerequisites at acceptance: {required} of {total} prerequisite requirements satisfied using {records} verified academic records."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Published revision {version}."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "RESTRICTED REGISTRAR HISTORY"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "REVIEWED REGISTRAR DECISION"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Reason for reinstating this withdrawal"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Recorded enrollment decisions, including early drops. Section order reflects committed server decisions; it does not describe browser click order. Earlier unrecorded activity may be unavailable."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Recorded registration decisions"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Refresh registration history"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Refresh reinstatement review"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Registration accepted"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Registration accepted with a registrar prerequisite exception. This did not award prerequisite completion or credit."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Registration history"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Reinstate this withdrawal"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Reinstate withdrawn enrollment"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Reinstatement is blocked. Resolve eligibility, timetable, companion-course, waitlist-priority or seat issues, then refresh this review."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Reinstatement restores this same attempt and its original ungraded academic credit. Earlier withdrawal decisions and issued documents remain retained. Existing tuition, fee, payment and refund postings stay unchanged; this confirmation creates no new account posting."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Resolve the original reinstatement before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Retry registration history page"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Review reinstatement"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Supporting prerequisite references were not recorded for this earlier decision."
+msgstr ""
+
+#: src/Domain/Registration/Service/EnrollmentHistoryService.php
+msgid "The registration actor changed."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "The reinstatement details changed. Refresh this review and compare the current effects."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "This is the original accepted reinstatement result. Later withdrawals and academic decisions remain separate facts. View registration history reads the current history without repeating reinstatement."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "This registration history page could not be read. Retry the same page."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "This reinstatement review could not be read. Refresh the same attempt and reason to try again."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "This review expires in twenty minutes. Retry the original confirmation after an interrupted response to recover its original result."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Timetable at acceptance: {schedule}."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "View registration history"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Withdrawal reinstated"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Withdrawal reinstatement"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Withdrawn {when}. Restore {origin} origin with {credits} attempted credits, no final grade and zero earned credit. This takes effect when accepted."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "course"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "courses"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "record"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "records"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "self-registration"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "staff-registration"
+msgstr ""

@@ -1,0 +1,103 @@
+/* Private, curated enrollment history retries one selected page without creating academic facts. */
+window.createEnrollmentHistory = function (ui) {
+    'use strict';
+    const { node, request, labels: t, start, id, text, integer, instant, bounded, validChanges } = ui;
+    const format = (key, values = {}) => t[key].replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
+    const paragraph = value => node('p', { class: 'form-text text-break' }, value);
+    const schedule = window.createRegistrationSchedule({ node });
+    return function history(student, back, after = '', stack = [], focus = null) {
+        if (!id(student) || after !== '' && !id(after) || stack.length > 49) return;
+        const s = start(t.history_title, t.history_eyebrow); if (!s) return;
+        function validPage(data, cursor, previous) {
+            if (!data || !Array.isArray(data.items) || data.items.length > 20
+                || new Set(data.items.map(item => item?.enrollment_id)).size !== data.items.length) return false;
+            let last = cursor;
+            for (const record of data.items) {
+                if (!record || !bounded(record) || !id(record.enrollment_id) || record.enrollment_id <= last
+                    || record.student_id !== student || !id(record.section_id) || !text(record.section_code) || !text(record.term_code)
+                    || !['A', 'N', 'D', 'W', 'C'].includes(record.status) || typeof record.current_records_removed !== 'boolean'
+                    || record.current_records_removed !== (record.status === 'D') || typeof record.earlier_history_unknown !== 'boolean'
+                    || !Array.isArray(record.items) || !record.items.length || record.items.length > 2000
+                    || record.selected_credits_milli !== undefined && !integer(record.selected_credits_milli)) return false;
+                for (const item of record.items) {
+                    if (!item || !['registered', 'observed_existing', 'early_drop', 'late_drop', 'reinstated'].includes(item.action)
+                        || !(item.section_sequence === null || integer(item.section_sequence) && item.section_sequence > 0)
+                        || !(item.effective_at === null || instant(item.effective_at)) || !instant(item.recorded_at)
+                        || item.offering_changes !== undefined && !validChanges(item.offering_changes)) return false;
+                }
+                const window = record.registration_window, prerequisites = record.prerequisites;
+                if (window?.opens_at && (!instant(window.opens_at) || !instant(window.closes_at) || !integer(window.course_limit)
+                    || window.status === 'published' && !integer(window.version))) return false;
+                if (prerequisites?.status === 'verified' && (!integer(prerequisites.supporting_record_count)
+                    || !(prerequisites.requirement_group_count != null ? integer(prerequisites.requirement_group_count)
+                        && (prerequisites.required_group_count == null || integer(prerequisites.required_group_count))
+                        : integer(prerequisites.required_course_count)))) return false;
+                last = record.enrollment_id;
+            }
+            return data.next_after === null || data.items.length > 0 && data.next_after === last && last > cursor && !previous.includes(last);
+        }
+        function controls(turn, label, run) {
+            return s.button(label, () => { if (s.current(turn)) return run(); });
+        }
+        async function page(cursor, previous, selected = null) {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const restoreFocus = s.root.contains(document.activeElement);
+            const retry = controls(turn, t.history_retry, () => page(cursor, previous, selected)); retry.hidden = true;
+            const returnButton = back ? controls(turn, t.back_student, () => { s.dispose(); return back(); }) : null;
+            s.root.replaceChildren(s.status, retry, ...returnButton ? [returnButton] : []); s.announce(t.history_loading);
+            if (restoreFocus) s.status.focus({ preventScroll: true });
+            try {
+                const result = await request(`/sis/students/${student}/registration-history/`, 'POST', { after: cursor });
+                if (!s.current(turn)) return;
+                if (!validPage(result, cursor, previous)) { s.deny(); return; }
+                const cards = result.items.map(record => {
+                    const heading = node('h3', { tabindex: '-1', 'data-enrollment-history': record.enrollment_id }, `${record.section_code} · ${record.term_code}`);
+                    const panel = node('section', { class: 'record-section' }, heading);
+                    if (record.current_records_removed) panel.append(paragraph(t.removed));
+                    if (record.earlier_history_unknown) panel.append(paragraph(t.unknown_history));
+                    panel.append(paragraph(format('accepted_timetable', { schedule: schedule.text(record.schedule) })));
+                    if (record.selected_credits_milli != null) panel.append(paragraph(format('selected_credits', { credits: record.selected_credits_milli / 1000 })));
+                    const window = record.registration_window;
+                    if (window?.opens_at) panel.append(paragraph(format('accepted_window', {
+                        opens: new Date(window.opens_at).toLocaleString(), closes: new Date(window.closes_at).toLocaleString(), limit: window.course_limit,
+                        publication: window.status === 'published' ? format('window_version', { version: window.version }) : t.unknown_window,
+                    })));
+                    const p = record.prerequisites;
+                    const explanation = p?.status === 'verified'
+                        ? p.requirement_group_count != null
+                            ? format(p.nested_rule ? 'nested_prerequisites' : 'group_prerequisites', {
+                                total: p.requirement_group_count, required: p.required_group_count ?? p.requirement_group_count, records: p.supporting_record_count,
+                            }) : format('course_prerequisites', { count: p.required_course_count, records: p.supporting_record_count,
+                                courses: p.required_course_count === 1 ? t.one_course : t.many_courses,
+                                record: p.supporting_record_count === 1 ? t.one_record : t.many_records })
+                        : p?.status === 'permission' ? t.prerequisite_permission : p?.status === 'not_required' ? t.no_prerequisites : t.unknown_prerequisites;
+                    panel.append(paragraph(explanation), node('div', { class: 'table-responsive', tabindex: '0', role: 'region', 'aria-label': t.decisions },
+                        ui.table([t.decision, t.order, t.effective, t.recorded_column], record.items.map(item => [
+                            t[item.action], item.section_sequence ?? t.unknown, item.effective_at ?? t.unknown, item.recorded_at,
+                        ]), t.decisions)));
+                    for (const item of record.items) if (item.offering_changes?.length) panel.append(ui.changes(item.offering_changes, item.recorded_at));
+                    if (record.status === 'W' && !record.earlier_history_unknown && ui.can('sis:registration:reinstate') && ui.can('sis:gradebook:closed'))
+                        panel.append(controls(turn, t.open_withdrawal, () => ui.open(student, record,
+                            () => history(student, back, cursor, previous, record.enrollment_id))));
+                    return panel;
+                });
+                const nav = node('div', { class: 'inline-actions' });
+                if (previous.length) nav.append(controls(turn, t.history_previous, () => page(previous.at(-1), previous.slice(0, -1))));
+                if (result.next_after !== null && previous.length < 49) nav.append(controls(turn, t.history_next, () => page(result.next_after, [...previous, cursor])));
+                nav.append(controls(turn, t.history_refresh, () => page('', [])));
+                s.root.replaceChildren(s.status, paragraph(t.history_help), ...cards,
+                    ...cards.length ? [] : [paragraph(t.history_empty)],
+                    ...result.next_after !== null && previous.length >= 49 ? [paragraph(t.history_limit)] : [], nav,
+                    ...returnButton ? [returnButton] : []);
+                s.announce('');
+                if (selected) s.root.querySelector(`[data-enrollment-history="${selected}"]`)?.focus({ preventScroll: true });
+                else if (restoreFocus) (s.root.querySelector('[data-enrollment-history]') || s.status).focus({ preventScroll: true });
+            } catch (error) {
+                if (!s.current(turn)) return;
+                if ([401, 403, 404].includes(error.status)) s.deny();
+                else { retry.hidden = false; s.announce(t.history_failed, true); }
+            }
+        }
+        s.begin(() => page(after, stack, focus));
+    };
+};

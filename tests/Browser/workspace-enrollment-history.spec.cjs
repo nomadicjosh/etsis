@@ -42,7 +42,7 @@ async function fixture(page, limited = false) {
             result = {
                 items: [
                     {
-                        enrollment_id: data.after ? id(3) : cursor,
+                        student_id: student, section_id: id(20), enrollment_id: data.after ? id(3) : cursor,
                         section_code: data.after ? "HIST.101" : "MATH.101 <img src=x onerror=alert(1)>",
                         term_code: "26/FA",
                         status: data.after ? "W" : "D",
