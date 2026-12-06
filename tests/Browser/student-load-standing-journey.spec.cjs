@@ -159,3 +159,88 @@ test('stale GPA and revoked load authority refuse standing confirmation while fr
     expect((await post(page, `/portal/api/students/${ids.student}/programs/${state.pursuit}/standing/`, {}, { 'X-Fictional-Outsider': '1' })).status()).toBe(403);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
+
+test('original credit receipt survives a later zero-credit correction and failed current read without changing retained load or awards', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, ids, base, registered } = state;
+    await loadReview(office); await loadProof(office);
+    await interrupted(office, '**/load/record-confirm/', 'Confirm load determination', 'Back to determination editing');
+    const retained = await json(office, base + '/load/determinations/', { term_id: ids.term });
+    const creditBase = `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${registered.enrollment_id}/registered-credits/`;
+    await correctionReview(office, ids.course_code);
+    let original, accepted, attempts = 0;
+    await office.route('**/registered-credits/confirm/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++attempts === 1) {
+            original = command; const response = await route.fetch(); expect(response.status()).toBe(200); accepted = await response.json();
+            return route.abort('failed');
+        }
+        expect(command).toEqual(original); await route.continue();
+    });
+    await office.getByRole('button', { name: 'Confirm registered-credit correction', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    const evidence = await json(office, creditBase + 'view/', {});
+    const later = await json(office, creditBase + 'review/', { expected_version: evidence.expected_version, expected_position: evidence.expected_position,
+        registered_milli: 0, reason: 'Fictional later separately verified zero-credit registration.', acknowledged: true });
+    await json(office, creditBase + 'confirm/', Object.fromEntries(['operation_id', 'expected_version', 'expected_position', 'previous_registered_milli', 'registered_milli', 'reason', 'acknowledged', 'review_token'].map(key => [key, later[key]])));
+    const afterLater = await facts(page); expect(preserved(afterLater)).toEqual(preserved(state.registered));
+    await retry.click(); await expect(office.locator('#drawer-body')).toContainText('This result confirms the original correction.');
+    expect(attempts).toBe(2); expect(await facts(page)).toEqual(afterLater);
+    expect(await json(office, creditBase + 'confirm/', original)).toEqual(accepted); expect(await facts(page)).toEqual(afterLater);
+    expect(await json(office, base + '/load/determinations/', { term_id: ids.term })).toEqual(retained);
+    let reads = 0;
+    await office.route('**/registered-credits/view/', route => ++reads === 1
+        ? route.fulfill({ status: 503, json: { error: 'Fictional current evidence outage.' } }) : route.continue());
+    await office.getByRole('button', { name: 'Review current registered credits', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Retry registered-credit read', exact: true })).toBeEnabled();
+    expect(await facts(page)).toEqual(afterLater);
+    await office.getByRole('button', { name: 'Retry registered-credit read', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Original registered credits: 3. Current accepted registered credits: 0.');
+    await expect(office.locator('#drawer-body')).toContainText('Awarded attempted credits: 3; completed credits: 3.');
+    await office.getByRole('button', { name: 'Registered-credit history', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('3 → 1.5 registered credits');
+    await expect(office.locator('#drawer-body')).toContainText('1.5 → 0 registered credits');
+    expect(await office.locator('#drawer-body').innerText()).not.toContain('Fictional later separately');
+    await office.getByRole('button', { name: 'Back to enrollment load', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('0 registered credits');
+    const ownerBase = `/portal/api/students/${ids.student}/programs/${state.pursuit}/load/`;
+    const owner = await json(page, ownerBase + 'review/', { term_id: ids.term }, {});
+    expect(owner.credits_milli).toBe(0);
+    const ownerRetained = await json(page, ownerBase + 'determinations/', { term_id: ids.term }, {});
+    expect(ownerRetained.items[0].credits_milli).toBe(3000);
+    expect(JSON.stringify(ownerRetained)).not.toMatch(/enrollment_id|review_token|Fictional dated load evidence/);
+    expect(await json(office, base + '/standing/propose/', { load_id: retained.items[0].id })).toMatchObject({ gpa_milli: 4000, gpa_credits_milli: 3000 });
+    expect(await facts(page)).toEqual(afterLater);
+});
+
+test('revoking the independent correction duty clears an uncertain accepted correction without losing its original receipt', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, ids, registered } = state;
+    const creditBase = `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${registered.enrollment_id}/registered-credits/`;
+    await correctionReview(office, ids.course_code);
+    let original, accepted;
+    await office.route('**/registered-credits/confirm/', async route => {
+        original = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        const response = await route.fetch(); expect(response.status()).toBe(200); accepted = await response.json(); await route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Confirm registered-credit correction', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    const afterAccepted = await facts(page);
+    expect((await page.request.post('/fixture/registered-credit-authority/')).status()).toBe(200);
+    await office.unroute('**/registered-credits/confirm/'); await retry.click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    expect(await office.locator('#drawer-body').innerText()).not.toMatch(/Fictional verified|registered credits:|→/);
+    expect(await facts(page)).toEqual(afterAccepted);
+    await json(office, creditBase + 'history/', {}, staff, 403);
+    expect((await page.request.post('/fixture/registered-credit-authority/?restore=1')).status()).toBe(200);
+    expect(await json(office, creditBase + 'confirm/', original)).toEqual(accepted);
+    expect(await facts(page)).toEqual(afterAccepted);
+    expect((await post(office, creditBase + 'confirm/', original, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, creditBase + 'view/', {}, {})).status()).toBe(403);
+    expect(await facts(page)).toEqual(afterAccepted);
+    await loadReview(office); await office.getByRole('button', { name: `Registered credits · ${ids.course_code}`, exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Current accepted registered credits: 1.5.');
+    await office.getByRole('button', { name: 'Registered-credit history', exact: true }).click();
+    await expect(office.locator('#drawer-body article')).toHaveCount(1);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});

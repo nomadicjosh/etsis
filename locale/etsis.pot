@@ -25207,3 +25207,39 @@ msgstr ""
 #: resources/views/shared/reinstatement-labels.php
 msgid "staff-registration"
 msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Retry registered-credit read"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Retry registered-credit review"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Registered-credit evidence could not be loaded. Retry or return."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "This registered-credit page is no longer available. Return and reload the evidence."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "The correction review could not be loaded. Retry or return to your draft."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Loading retained registered-credit history…"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Return to enrollment load and reopen history to continue with a new bounded read."
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "Effective {date}"
+msgstr ""
+
+#: resources/views/shared/enrollment-load-labels.php
+msgid "This result confirms the original correction. Later changes may already exist. Review current registered credits or refresh enrollment load to see current evidence."
+msgstr ""

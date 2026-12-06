@@ -97,4 +97,16 @@ return [
     'credit_previous' => trans('Previous credit history page'),
     'credit_more' => trans('More credit history'),
     'credit_back_correction' => trans('Back to correction'),
+    'credit_retry_read' => trans('Retry registered-credit read'),
+    'credit_retry_review' => trans('Retry registered-credit review'),
+    'credit_read_failed' => trans('Registered-credit evidence could not be loaded. Retry or return.'),
+    'credit_read_fresh' => trans('This registered-credit page is no longer available. Return and reload the evidence.'),
+    'credit_review_failed' => trans('The correction review could not be loaded. Retry or return to your draft.'),
+    'credit_history_loading' => trans('Loading retained registered-credit history…'),
+    'credit_page_limit' => trans('Return to enrollment load and reopen history to continue with a new bounded read.'),
+    'credit_effective' => trans('Effective {date}'),
+    'credit_receipt_help' => trans(
+        'This result confirms the original correction. Later changes may already exist. '
+        . 'Review current registered credits or refresh enrollment load to see current evidence.'
+    ),
 ];

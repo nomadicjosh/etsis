@@ -37,14 +37,14 @@ async function fixture(page, kind, options = {}) {
         else if (path === '/sis/academic-standing/choices/') json = { items: [{ id: id(10), code: 'GOOD', title: 'Fictional good standing', active: true }], next_after: null };
         else if (path.endsWith('/load/record-review/')) json = { ...data, operation_id: id(++proofs + 20), revision: 'b'.repeat(64), review_token: `fictional-load-${proofs}`,
             result: { term, program, as_of_date: '2026-08-10', credits_milli: 3000, classification: { label: 'Fictional full time' }, policy, items: [], enrollment_count: 1 } };
-        else if (path.endsWith('/registered-credits/review/')) json = { ...data, operation_id: id(++proofs + 20), previous_registered_milli: 3000, review_token: `fictional-credits-${proofs}` };
+        else if (path.endsWith('/registered-credits/review/')) json = { ...data, course_code: 'FICT.101', course_title: 'Fictional course', current_registered_milli: 3000, original_registered_milli: 3000, awarded_attempted_milli: 3000, awarded_completed_milli: 3000, operation_id: id(++proofs + 20), previous_registered_milli: 3000, review_token: `fictional-credits-${proofs}` };
         else if (path.endsWith('/standing/review/')) json = { ...data, before: [], after: data.rows, operation_id: id(++proofs + 20), review_token: `fictional-standing-${proofs}` };
         else if (path.endsWith(mode.command)) {
             commits++;
             if (commits === 1 && options.commitFailure) return route.fulfill({ status: options.commitFailure, json: { error: 'Fictional command failure.' } });
             applied = true; if (data.rows) rows = data.rows;
             if (options.delay === 'commit') await held;
-            json = { status: 'saved' };
+            json = kind === 'credits' ? { operation_id: data.operation_id, first_version: data.expected_position + 1, last_version: data.expected_position + 1, event_ids: [id(99)] } : { status: 'saved' };
         }
         await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -76,7 +76,7 @@ async function saved(page, kind) {
 }
 for (const kind of Object.keys(modes)) {
     const mode = modes[kind];
-    for (const phase of ['command', 'current read']) test(`${kind} ${phase} uncertainty keeps original facts and proof locked for keyboard retry`, async ({ page }) => {
+    for (const phase of kind === 'credits' ? ['command'] : ['command', 'current read']) test(`${kind} ${phase} uncertainty keeps original facts and proof locked for keyboard retry`, async ({ page }) => {
         const f = await fixture(page, kind, phase === 'command' ? { commitFailure: 503 } : { readFailure: 503 });
         await page.getByRole('button', { name: mode.confirm, exact: true }).press('Enter');
         const retry = page.getByRole('button', { name: 'Retry original request', exact: true });
@@ -108,6 +108,7 @@ for (const kind of Object.keys(modes)) {
     });
     test(`${kind} denied current read clears private facts and confirmation controls`, async ({ page }) => {
         const f = await fixture(page, kind, { readFailure: 403 }); await page.getByRole('button', { name: mode.confirm, exact: true }).click();
+        if (kind === 'credits') await page.getByRole('button', { name: 'Review current registered credits', exact: true }).click();
         await expect(page.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
         expect(await page.locator('#drawer-body').innerText()).not.toMatch(/Fictional private|Fictional course|Fictional good standing/);
         await expect(page.getByRole('button', { name: mode.confirm, exact: true })).toHaveCount(0); expect(f.errors).toEqual([]);

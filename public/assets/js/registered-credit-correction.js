@@ -1,0 +1,156 @@
+/* Registered quantities retain their own reviewed command, separate from awards and charges. */
+window.createRegisteredCreditCorrection = function (ui) {
+    'use strict';
+    const { node, request, task } = ui;
+    const labels = JSON.parse(document.getElementById('enrollment-load-labels').textContent);
+    const common = JSON.parse(document.getElementById('registration-change-labels').textContent);
+    const t = (key, values = {}) => labels[key].replace(/\{([a-z_]+)\}/g, (_, name) => String(values[name] ?? ''));
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
+    const text = value => typeof value === 'string' && value.length <= 2000;
+    const integer = value => Number.isSafeInteger(value) && value >= 0 && value <= 2147483646;
+    const quantity = value => value === null ? t('credit_unknown') : (value / 1000).toLocaleString(undefined, { maximumFractionDigits: 3 });
+    const summary = ['current_registered_milli', 'original_registered_milli', 'awarded_attempted_milli', 'awarded_completed_milli', 'course_code', 'course_title'];
+    const validSummary = data => data && ['current_registered_milli', 'original_registered_milli'].every(key => data[key] === null || integer(data[key]))
+        && ['awarded_attempted_milli', 'awarded_completed_milli'].every(key => integer(data[key]))
+        && text(data.course_code) && text(data.course_title);
+    const trim = value => value.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, '');
+    let session = null;
+    return function open(container, student, item, back) {
+        if (!id(student) || !id(item.section_id) || !id(item.enrollment_id)) return;
+        if (session && !session.beforeLeave()) return;
+        session?.dispose();
+        let draft = null, evidence = null, historyView = { cursor: null, previous: [] };
+        session = window.createRegistrationChangeSession({ node, request, task,
+            open: () => {
+                const panel = node('section', { 'aria-label': t('credit_region'), class: 'registered-credit-correction text-break' });
+                container.replaceChildren(panel); return panel;
+            },
+            clear: () => { draft = evidence = null; historyView = null; },
+            labels: { ...common, loading: t('credit_loading'), refresh: t('credit_retry_review'),
+                read_failed: t('credit_review_failed'), saved: t('credit_saved') },
+        }, t('credit_region'));
+        const s = session, base = `/sis/students/${student}/sections/${item.section_id}/enrollments/${item.enrollment_id}/registered-credits/`;
+        const action = (turn, key, run, primary = false) => s.button(t(key), () => { if (s.current(turn)) return run(); }, primary);
+        const leave = () => { if (s.beforeLeave()) { s.dispose(); return back(); } };
+        const paragraph = value => node('p', { class: 'text-break' }, value);
+        const field = (label, input) => node('div', { class: 'mb-3' }, node('label', { for: input.id, class: 'form-label' }, label), input);
+        async function read(path, body, valid, present, retry, returns, loading) {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const retryButton = action(turn, 'credit_retry_read', retry);
+            s.root.replaceChildren(s.status, node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, retryButton,
+                ...returns.map(([key, run]) => action(turn, key, run))));
+            retryButton.disabled = true; s.announce(t(loading));
+            try {
+                const result = await request(base + path, 'POST', structuredClone(body));
+                if (!s.current(turn)) return;
+                if (!valid(result)) { s.deny(); return; }
+                present(result, turn);
+            } catch (error) {
+                if (!s.current(turn)) return;
+                if ([401, 403, 404].includes(error.status)) s.deny();
+                else s.announce(t([400, 409, 410, 422].includes(error.status) ? 'credit_read_fresh' : 'credit_read_failed'), true);
+            } finally { if (s.current(turn)) retryButton.disabled = false; }
+        }
+        function load() {
+            return read('view/', {}, data => validSummary(data) && text(data.term_code)
+                && integer(data.expected_version) && integer(data.expected_position) && data.expected_position > 0
+                && typeof data.can_correct === 'boolean'
+                && (!data.can_correct || data.original_registered_milli !== null && data.current_registered_milli !== null), data => {
+                    evidence = data;
+                    draft ??= { credits: data.current_registered_milli === null ? '' : String(data.current_registered_milli / 1000), reason: '', acknowledged: false };
+                    edit();
+                }, load, [['credit_history', () => history()], ['credit_back', leave]], 'credit_loading');
+        }
+        function edit() {
+            if (!evidence) return load();
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const data = evidence;
+            const heading = node('h3', { class: 'h5', tabindex: '-1' }, t('credit_title'));
+            s.root.replaceChildren(s.status, heading,
+                paragraph(t('credit_course', { code: data.course_code, title: data.course_title, term: data.term_code })),
+                paragraph(t('credit_quantities', { original: quantity(data.original_registered_milli), current: quantity(data.current_registered_milli) })),
+                paragraph(t('credit_awards', { attempted: quantity(data.awarded_attempted_milli), completed: quantity(data.awarded_completed_milli) })),
+                node('p', { class: 'form-text' }, t('credit_warning'))); s.announce('');
+            const actions = node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, action(turn, 'credit_history', () => history()),
+                action(turn, 'credit_reload', load), action(turn, 'credit_back', leave));
+            if (!data.can_correct) { s.root.append(paragraph(t('credit_blocked')), actions); heading.focus({ preventScroll: true }); return; }
+            const amount = node('input', { id: 'registered-credit-amount', type: 'number', min: '0', max: '999.999', step: '0.001', required: true, class: 'form-control', value: draft.credits });
+            const reason = node('textarea', { id: 'registered-credit-reason', rows: '3', maxlength: '1000', required: true, class: 'form-control' }); reason.value = draft.reason;
+            const acknowledged = node('input', { id: 'registered-credit-evidence', type: 'checkbox', required: true, class: 'form-check-input' }); acknowledged.checked = draft.acknowledged;
+            amount.addEventListener('input', () => { if (s.current(turn)) { draft.credits = amount.value; amount.setCustomValidity(''); } });
+            reason.addEventListener('input', () => { if (s.current(turn)) draft.reason = reason.value; });
+            acknowledged.addEventListener('change', () => { if (s.current(turn)) draft.acknowledged = acknowledged.checked; });
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, t('credit_review'));
+            actions.prepend(submit);
+            const form = node('form', {}, node('fieldset', { class: 'border-0 p-0 m-0' }, node('legend', { class: 'visually-hidden' }, t('credit_region')),
+                field(t('credit_amount'), amount), field(t('credit_reason'), reason),
+                node('div', { class: 'form-check mb-3' }, acknowledged, node('label', { for: acknowledged.id, class: 'form-check-label' }, t('credit_acknowledge'))), actions));
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!s.current(turn) || !form.reportValidity()) return;
+                if (!/^(?:0|[1-9]\d{0,2})(?:\.\d{1,3})?$/.test(draft.credits)) { amount.setCustomValidity(t('credit_invalid')); amount.reportValidity(); return; }
+                const [whole, fraction = ''] = draft.credits.split('.');
+                const input = { expected_version: data.expected_version, expected_position: data.expected_position,
+                    registered_milli: Number(whole) * 1000 + Number(fraction.padEnd(3, '0')), reason: draft.reason, acknowledged: draft.acknowledged };
+                task(() => review(data, input), submit);
+            });
+            s.root.append(form); amount.focus({ preventScroll: true });
+        }
+        function review(data, input) {
+            return s.review({
+                read: () => request(base + 'review/', 'POST', structuredClone(input)),
+                valid: plan => validSummary(plan) && summary.every(key => plan[key] === data[key]) && id(plan.operation_id)
+                    && plan.expected_version === input.expected_version && plan.expected_position === input.expected_position
+                    && plan.previous_registered_milli === data.current_registered_milli && plan.registered_milli === input.registered_milli
+                    && plan.reason === trim(input.reason) && plan.acknowledged === true
+                    && typeof plan.review_token === 'string' && plan.review_token.length > 0 && plan.review_token.length <= 8192,
+                command: plan => Object.fromEntries(['operation_id', 'expected_version', 'expected_position', 'previous_registered_milli',
+                    'registered_milli', 'reason', 'acknowledged', 'review_token'].map(key => [key, plan[key]])),
+                submit: command => request(base + 'confirm/', 'POST', command),
+                validReceipt: (receipt, command) => receipt && receipt.operation_id === command.operation_id
+                    && receipt.first_version === command.expected_position + 1 && receipt.last_version === receipt.first_version
+                    && Array.isArray(receipt.event_ids) && receipt.event_ids.length === 1 && id(receipt.event_ids[0]),
+                label: t('credit_confirm'),
+                present: plan => [node('h3', { class: 'h5' }, t('credit_review')),
+                    paragraph(t('credit_comparison', { code: data.course_code, before: quantity(plan.previous_registered_milli), after: quantity(plan.registered_milli) })),
+                    node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, plan.reason), paragraph(t('credit_warning')),
+                    node('p', { class: 'form-text' }, t('credit_effect'))],
+                returns: [['credit_revise', edit], ['credit_reload', load], ['credit_back', leave]].map(([key, run]) => [t(key), run]),
+                done: () => {
+                    const turn = s.next(); if (turn === null || !s.live()) return;
+                    draft = evidence = null; historyView = { cursor: null, previous: [] };
+                    s.root.replaceChildren(s.status, paragraph(t('credit_receipt_help')),
+                        node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, action(turn, 'credit_refresh', leave),
+                            action(turn, 'credit_current', load), action(turn, 'credit_history', () => history())));
+                    s.announce(t('credit_saved')); s.status.focus({ preventScroll: true });
+                },
+            });
+        }
+        function history(source = historyView) {
+            if (!s.live()) return;
+            if (source.previous.length >= 50) { s.announce(t('credit_page_limit'), true); return; }
+            const snapshot = { cursor: source.cursor, previous: [...source.previous] };
+            historyView = snapshot;
+            const valid = page => page && Array.isArray(page.items) && page.items.length <= 20
+                && page.items.every(entry => entry && integer(entry.previous_registered_milli) && integer(entry.registered_milli)
+                    && integer(entry.version) && entry.version > 0 && text(entry.recorded_at) && Number.isFinite(Date.parse(entry.recorded_at))
+                    && text(entry.effective_at) && Number.isFinite(Date.parse(entry.effective_at)))
+                && new Set(page.items.map(entry => entry.version)).size === page.items.length
+                && (page.next_cursor === null || typeof page.next_cursor === 'string' && page.next_cursor.length > 0
+                    && page.next_cursor.length <= 8192 && page.next_cursor !== snapshot.cursor && !snapshot.previous.includes(page.next_cursor));
+            return read('history/', { cursor: snapshot.cursor }, valid, (page, turn) => {
+                const heading = node('h3', { class: 'h5', tabindex: '-1' }, t('credit_history'));
+                s.root.replaceChildren(s.status, heading, node('p', { class: 'form-text' }, t('credit_history_help'))); s.announce('');
+                for (const entry of page.items) s.root.append(node('article', { class: 'surface border p-3 my-2' },
+                    node('h4', { class: 'h6' }, t('credit_history_comparison', { before: quantity(entry.previous_registered_milli), after: quantity(entry.registered_milli) })),
+                    paragraph(t('credit_effective', { date: entry.effective_at })), paragraph(t('credit_recorded', { date: entry.recorded_at }))));
+                if (!page.items.length) s.root.append(paragraph(t('credit_empty')));
+                const actions = node('div', { class: 'd-flex flex-wrap gap-2 my-3' });
+                if (snapshot.previous.length) actions.append(action(turn, 'credit_previous', () => history({ cursor: snapshot.previous.at(-1), previous: snapshot.previous.slice(0, -1) })));
+                if (page.next_cursor) actions.append(action(turn, 'credit_more', () => history({ cursor: page.next_cursor, previous: [...snapshot.previous, snapshot.cursor] })));
+                actions.append(action(turn, 'credit_back_correction', edit), action(turn, 'credit_back', leave)); s.root.append(actions); heading.focus({ preventScroll: true });
+            }, () => history(snapshot), [['credit_back_correction', edit], ['credit_back', leave]], 'credit_history_loading');
+        }
+        s.begin(load);
+    };
+};
