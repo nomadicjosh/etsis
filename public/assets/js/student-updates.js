@@ -45,7 +45,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
     };
     const icon = name => node('i', { class: `bi bi-${name}`, 'aria-hidden': 'true' });
     let root, status, content, include, refresh, disposed = false, serial = 0, busy = false;
-    let cursor = null, previous = [], baseline = false, newest = '';
+    let cursor = null, previous = [], baseline = false, newest = '', checkInEditor = null;
     const seen = new Set();
     const active = turn => !disposed && root?.isConnected && turn === serial;
     const button = (key, glyph, run) => {
@@ -58,7 +58,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
     };
     function controls(disabled) {
         busy = disabled;
-        root?.querySelectorAll('button, input').forEach(control => { control.disabled = disabled; });
+        root?.querySelectorAll('button, input, textarea, select').forEach(control => { control.disabled = disabled; });
     }
     function failed(turn, error) {
         if (!active(turn)) return;
@@ -71,6 +71,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
         status.focus();
     }
     async function load(after = null, stack = [], announce = false) {
+        if (!(checkInEditor?.beforeLeave() ?? true)) return false;
         const turn = ++serial; controls(true);
         status.setAttribute('role', 'status'); status.textContent = text('registration_loading');
         try {
@@ -268,7 +269,10 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             if (!active(turn)) return;
             changed();
             const back = button('registration_back', 'arrow-left', async () => {
-                if (backToFeed) return backToFeed();
+                if (backToFeed) {
+                    if (!(checkInEditor?.beforeLeave() ?? true)) return;
+                    return backToFeed();
+                }
                 const loaded = await load(cursor, previous);
                 if (loaded) {
                     const original = [...content.querySelectorAll('[data-update-id]')].find(card => card.dataset.updateId === item.id);
@@ -280,7 +284,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             status.textContent = `${item.program_code} · ${item.program_title}`;
             const title = node('h3', { class: 'h6 text-break', tabindex: '-1' }, text('registration_link'));
             selected.append(title); title.focus();
-            window.createAdvisingCheckIns({ node, request }).mount(selected,
+            checkInEditor = window.createAdvisingCheckIns({ node, request }).mount(selected,
                 `/portal/api/students/${item.student_id}/programs/${item.pursuit_id}/checkins/`,
                 { owner: true, selectedCheckIn: item.checkin_id, onDenied: error => failed(turn, error) });
         } catch (error) { failed(turn, error); }
@@ -311,5 +315,5 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
         } else void load();
     }
     function destroy() { disposed = true; ++serial; seen.clear(); root?.replaceChildren(); root = null; }
-    return { mount, destroy };
+    return { mount, destroy, beforeLeave: () => checkInEditor?.beforeLeave() ?? true };
 };

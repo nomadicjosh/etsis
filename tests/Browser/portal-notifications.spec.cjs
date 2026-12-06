@@ -46,7 +46,8 @@ test('portal notifications clear after access denial and page leave without chan
     await expect(page.locator('#campus-notice .toast')).toHaveCount(1);
     f.deny();
     await page.getByRole('button', { name: 'Save personal information', exact: true }).click();
-    await expect(page.locator('#campus-error')).toContainText('additional access');
+    await expect(page.getByRole('region', { name: 'Personal information', exact: true }).getByRole('alert')).toContainText('Private workflow details have been cleared');
+    await expect(page.getByRole('button', { name: 'Save personal information', exact: true })).toHaveCount(0);
     await expect(page.locator('#campus-notice .toast')).toHaveCount(0);
     await trigger(page).click();
     await expect(dialog(page)).toContainText('You have no notifications.');

@@ -172,6 +172,7 @@ window.createNotificationFeed = ({ node, request, labels, importLabels = {}, moo
         finally { if (active(turn)) controls(false); }
     }
     async function refresh() {
+        if (!(reader?.beforeLeave?.() ?? true)) return false;
         reader?.destroy(); reader = null; selected = null; ++serial;
         content.replaceChildren(); paging.replaceChildren();
         sources = includePrivate ? definitions.map(source => ({ ...source, rows: [], cursor: null, done: false })) : [];
@@ -226,6 +227,7 @@ window.createNotificationFeed = ({ node, request, labels, importLabels = {}, moo
         }
         ++serial; selected = row; toolbar.hidden = true; paging.replaceChildren(); content.replaceChildren();
         const backToFeed = async (deleted = false) => {
+            if (!(reader?.beforeLeave?.() ?? true)) return;
             if (deleted) {
                 pages = pages.map(page => page.filter(item => key(item) !== key(row)));
                 sources.forEach(source => { source.rows = source.rows.filter(item => key(item) !== key(row)); });
@@ -242,6 +244,11 @@ window.createNotificationFeed = ({ node, request, labels, importLabels = {}, moo
         const privateRequest = async (...args) => {
             try { return await request(...args); }
             catch (error) {
+                // The check-in owns command recovery and denied-detail cleanup.
+                if (row.kind === 'advising' && /\/checkins\/(list|act|record)\/$/.test(args[0])) {
+                    if ([401, 403].includes(error.status)) fail(error);
+                    throw error;
+                }
                 if ([401, 403].includes(error.status)) fail(error);
                 else if ([404, 409].includes(error.status)) { await backToFeed(); fail(error); }
                 throw error;
@@ -257,6 +264,7 @@ window.createNotificationFeed = ({ node, request, labels, importLabels = {}, moo
         reader.mount(detail);
     }
     return {
+        beforeLeave: () => reader?.beforeLeave?.() ?? true,
         mount(container) {
             root = container; status = node('p', { role: 'status', tabindex: '-1', class: 'form-text' });
             toolbar = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' },

@@ -147,3 +147,38 @@ test('selected advising follow-up supports keyboard use and 320px enlarged-text 
     await expect(f.trigger).toBeFocused();
     expect(f.errors).toEqual([]);
 });
+
+for (const staff of [false, true]) test(`${staff ? 'workspace' : 'portal'} exact notice response guards return and modal closure through uncertain save and conflicting current read`, async ({ page }) => {
+    const f = await fixture(page, staff); await f.section.getByRole('button', { name: 'View check-in', exact: true }).click();
+    await f.section.getByLabel('Your response', { exact: true }).fill('Fictional selected notice response retained.');
+    const commands = []; let failRead = false;
+    await page.route('**/checkins/act/', route => {
+        commands.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
+        if (commands.length === 1) return route.fulfill({ status: 503, json: { error: 'Fictional private unconfirmed response.' } });
+        expect(commands.at(-1)).toEqual(commands[0]); return route.fallback();
+    });
+    await page.route('**/checkins/list/', route => failRead ? route.fulfill({ status: 409, json: { error: 'Fictional unavailable current record.' } }) : route.fallback());
+    await f.section.getByRole('button', { name: 'Send response', exact: true }).click();
+    const retry = f.section.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    await f.section.getByRole('button', { name: 'Back to notifications', exact: true }).click(); await expect(retry).toBeVisible();
+    await page.keyboard.press('Escape'); await expect(f.dialog).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 1100 }); const font = await retry.evaluate(e => parseFloat(getComputedStyle(e).fontSize));
+    const root = await page.locator('html').evaluate(e => parseFloat(getComputedStyle(e).fontSize));
+    await page.locator('html').evaluate((e, size) => e.style.setProperty('font-size', `${size * 2}px`, 'important'), root);
+    await expect.poll(() => retry.evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(font * 2);
+    expect((await new AxeBuilder({ page }).include('.workspace-notification-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await f.dialog.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    failRead = true; await retry.click(); await expect(f.section).toContainText('The action was saved'); await expect(retry).toBeEnabled();
+    failRead = false; await retry.press('Enter'); await expect(retry).toBeHidden(); expect(commands).toHaveLength(3);
+    await f.section.getByRole('button', { name: 'Back to notifications', exact: true }).click(); await expect(f.section).toContainText('New advising follow-up');
+    expect(f.errors).toEqual([]);
+});
+test('an unsent exact-notice response requires deliberate discard before returning to the personal feed', async ({ page }) => {
+    const f = await fixture(page); await f.section.getByRole('button', { name: 'View check-in', exact: true }).click();
+    await f.section.getByLabel('Your response', { exact: true }).fill('Fictional unsent selected response.');
+    page.once('dialog', dialog => dialog.dismiss()); await f.section.getByRole('button', { name: 'Back to notifications', exact: true }).click();
+    await expect(f.section.getByLabel('Your response', { exact: true })).toHaveValue('Fictional unsent selected response.');
+    page.once('dialog', dialog => dialog.accept()); await f.section.getByRole('button', { name: 'Back to notifications', exact: true }).click();
+    await expect(f.section).toContainText('New advising follow-up'); expect(f.calls.filter(call => call.path.endsWith('/checkins/act/'))).toEqual([]);
+    expect(f.errors).toEqual([]);
+});

@@ -230,8 +230,9 @@ window.createWorkspaceNotifications = function (ui) {
         renderHistory();
         void sound();
     }
-    function closeHistory() {
-        if (!dialog) return;
+    function closeHistory(force = false) {
+        if (!dialog) return true;
+        if (force !== true && !(feed?.beforeLeave?.() ?? true)) return false;
         feed?.destroy(); feed = null;
         const previous = dialog;
         dialog = null;
@@ -241,7 +242,7 @@ window.createWorkspaceNotifications = function (ui) {
         stack.hidden = false;
         trigger.setAttribute('aria-expanded', 'false');
         if (trigger.isConnected && !document.querySelector('dialog[open], .modal.show, .offcanvas.show')) trigger.focus();
-        mount();
+        mount(); return true;
     }
     function openHistory() {
         if (dialog || disposed) return;
@@ -276,7 +277,7 @@ window.createWorkspaceNotifications = function (ui) {
     function clear(close = true) {
         [...visible.keys()].forEach(remove); history.length = 0; renderHistory();
         stopSound();
-        if (close) closeHistory();
+        if (close) closeHistory(true);
     }
     function onPageShow() { importStopped = false; refreshPrivateCounts(); }
     function onPageHide() { importStopped = true; clearTimeout(importTimer); clear(); stopSound(); }

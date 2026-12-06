@@ -53,3 +53,10 @@
 .record-drawer .casework-recovery :is(p, summary, legend) { font-size: .875rem; }
 .casework-recovery .btn, .admission-guidance .btn { min-height: 2.75rem; white-space: normal; }
 .casework-current p { white-space: pre-wrap; }
+
+/* Advising follow-up supports narrow screens and actual enlarged text. */
+.advising-checkins, .advising-checkins :is(fieldset, form, article) { min-width: 0; overflow-wrap: anywhere; }
+.record-drawer .advising-checkins :is(.btn, .form-control, .form-select, .form-label, p, h4, h5),
+.workspace-notification-dialog .advising-checkins :is(.btn, .form-control, .form-select, .form-label, p, h4, h5) { font-size: .875rem; }
+.advising-checkins .btn { min-height: 2.75rem; white-space: normal; }
+.advising-checkins .private-text { overflow-wrap: anywhere; }

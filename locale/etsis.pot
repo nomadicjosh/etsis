@@ -22684,3 +22684,219 @@ msgstr ""
 #: resources/views/shared/admission-casework-labels.php:164
 msgid "Done"
 msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:8
+msgid "STUDENT PROGRAM"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:10
+msgid "Local check-in draft discarded. Recorded actions stay saved."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:11
+msgid "Advising check-ins"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:14
+msgid "Check-in details"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:17
+msgid "Completed check-ins and follow-up for this program. Next steps and outcomes are visible to the student. This does not change academic records or schedule an appointment."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:21
+msgid "Refresh check-ins"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:24
+msgid "Finished check-ins"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:27
+msgid "Active check-ins"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:30
+msgid "Older check-ins"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:33
+msgid "Previous check-ins"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:36
+msgid "Record a check-in"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:42
+msgid "Held on"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:45
+msgid "Follow-up due (optional)"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:48
+msgid "Next step visible to the student"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:51
+msgid "Private advising note (optional)"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:54
+msgid "Private notes are available to authorized advising staff only. Keep notes relevant to advising; follow institutional privacy and retention rules. Original wording is retained. Cancel with a reason to correct a check-in. Up to 20 active check-ins per program."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:59
+msgid "Save check-in"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:62
+msgid "Check-in saved. The student can review the next step and respond."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:65
+msgid "Your response was saved."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:68
+msgid "Follow-up outcome saved."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:71
+msgid "Awaiting student response"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:74
+msgid "Ready for advisor review"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:83
+msgid "Check-in · {date}"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:86
+msgid "Recorded {at}"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:89
+msgid "Follow-up due {date}"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:92
+msgid "Next step"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:95
+msgid "Private advising note"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:98
+msgid "Student response"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:104
+msgid "Responded {at}"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:107
+msgid "Resolved {at}"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:110
+msgid "Outcome type"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:113
+msgid "Close follow-up"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:116
+msgid "Cancel with a reason"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:119
+msgid "Your response"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:122
+msgid "Outcome visible to the student"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:125
+msgid "Send response"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:128
+msgid "Save follow-up outcome"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:131
+msgid "The student account link changed. Cancel this earlier check-in before recording fresh follow-up."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:134
+msgid "No finished check-ins on this page."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:137
+msgid "No active check-ins on this page."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:140
+msgid "Loading current advising check-ins…"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:143
+msgid "Saving the original advising check-in action…"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:146
+msgid "Check-ins could not be refreshed. Your previous page and unsent drafts are retained. Refresh check-ins to try again."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:150
+msgid "The action was saved, but current check-ins could not be loaded. Retry the original request to recover its result and refresh the same check-in page."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:158
+msgid "This check-in changed or the action was refused. Your draft is retained. Refresh check-ins before saving a new action."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:162
+msgid "Current check-ins are loaded. Your unsent draft is retained. Review the original check-in and action before saving again."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:166
+msgid "Private advising check-in details have been cleared because access is unavailable."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:169
+msgid "Recover the original check-in action before leaving or changing this workflow."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:172
+msgid "Leave unfinished advising check-ins? Your unsent drafts will be discarded. Accepted actions stay saved."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:176
+msgid "The original check-in action is no longer available. Your unsent wording is retained separately; it has not been applied to another action or check-in."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:180
+msgid "Unsent check-in wording"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:183
+msgid "Discard this draft"
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:186
+msgid "Discard this local check-in draft? Accepted actions and recorded original wording stay saved."
+msgstr ""
+
+#: resources/views/shared/advising-checkin-labels.php:189
+msgid "The check-in request could not be completed. Your unsent draft is retained. Try again."
+msgstr ""

@@ -1213,11 +1213,12 @@
     }
 
     function checkInAction(container, student, pursuit, advisor = false) {
+        const labels = JSON.parse(document.getElementById('advising-checkin-labels').textContent);
         const host = el("div");
-        const open = button("Advising check-ins", () => {
+        const open = button(labels.title, () => {
             if (!container.isConnected) return;
             open.remove();
-            window.createAdvisingCheckIns({ node: el, request }).mount(host,
+            container.checkInEditor = window.createAdvisingCheckIns({ node: el, request }).mount(host,
                 `/portal/api/${advisor ? "advising/" : ""}students/${student}/programs/${pursuit}/checkins/`, { owner: !advisor, portal: true });
         }, true);
         container.append(open, host);
@@ -1263,6 +1264,7 @@
         container.append(search, list, standing, checkins, result);
         let generation = 0;
         async function show(student, pursuit) {
+            if (!(checkins.checkInEditor?.beforeLeave() ?? true)) return;
             const current = ++generation;
             standing.replaceChildren();
             checkins.replaceChildren();
@@ -1362,6 +1364,7 @@
         container.append(choices, advisors, standing, checkins, result);
         let generation = 0;
         async function review(student, pursuit) {
+            if (!(checkins.checkInEditor?.beforeLeave() ?? true)) return;
             const current = ++generation;
             checkins.replaceChildren();
             checkInAction(checkins, student, pursuit);

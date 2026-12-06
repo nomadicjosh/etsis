@@ -139,9 +139,11 @@ window.createWorkspaceAdvising = function (ui) {
         render();
     }
     function checkins(student, pursuit, back) {
-        const body = openDrawer("Advising check-ins", "STUDENT PROGRAM");
-        if (back) body.append(button("Back to programs", back, "btn-link"));
-        window.createAdvisingCheckIns({ node, request }).mount(body,
+        const labels = JSON.parse(document.getElementById('advising-checkin-labels').textContent);
+        const body = openDrawer(labels.title, labels.context);
+        let editor = null;
+        if (back) body.append(button(labels.back_programs, () => (editor?.beforeLeave() ?? true) && back(), "btn-link"));
+        editor = window.createAdvisingCheckIns({ node, request }).mount(body,
             `/sis/students/${student}/programs/${pursuit}/checkins/`);
     }
     function appointments(student, pursuit, back) {

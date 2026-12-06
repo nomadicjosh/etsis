@@ -1,174 +1,237 @@
-/* Working follow-up stays in memory. Server scopes every read and action independently. */
+/* Private working follow-up retains one exact command through its required current read. */
 (() => {
     'use strict';
     let sequence = 0;
-    const statuses = { open: 'Awaiting student response', responded: 'Ready for advisor review', closed: 'Closed', cancelled: 'Cancelled' };
     window.createAdvisingCheckIns = ({ node, request }) => ({
         mount(container, endpoint, { owner = false, portal = false, selectedCheckIn = null, onDenied = null } = {}) {
-            const live = () => window.privateWorkflowActive(container);
-            const recovery = window.createPrivateWorkflowAction({ root: container });
-            const identity = `checkins-${++sequence}`;
-            const controls = node('div', { class: 'd-flex gap-2 flex-wrap mb-3' });
-            const status = node('p', { role: 'status', 'aria-live': 'polite', class: 'form-text text-break', tabindex: '-1' });
-            status.id = `${identity}-status`;
-            const content = node('div'), editor = node('div');
-            let finished = false, after = null, next = null, stack = [], generation = 0, busy = false, createForm = null, createId = null, createButton = null;
+            const L = JSON.parse(document.getElementById('advising-checkin-labels').textContent);
+            const text = (key, values = {}) => L[key].replace(/\{([a-z_]+)\}/g, (_, key) => String(values[key] ?? ''));
+            const root = node('section', { class: 'advising-checkins', 'aria-label': L.title });
+            const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', class: 'form-text text-break', tabindex: '-1' });
+            status.id = `checkins-status-${++sequence}`;
+            const header = node('div', { class: 'd-flex gap-2 flex-wrap mb-3' }), editor = node('div'), content = node('div');
+            const fields = node('fieldset', { class: 'border-0 p-0 m-0' }, node('legend', { class: 'visually-hidden' }, L.details), editor, content);
+            let view = { finished: false, after: null, stack: [], selected: selectedCheckIn }, packet = null, next = null;
+            let generation = 0, busy = false, pending = null, needsRefresh = false, refused = null, disposed = false, denied = false;
+            let recording = null;
             const drafts = new Map();
-            const buttons = new Set();
+            const live = () => !disposed && !denied && window.privateWorkflowActive(root);
+            const current = ticket => live() && ticket === generation;
+            function announce(key, alert = true) {
+                status.textContent = L[key]; status.setAttribute('role', alert ? 'alert' : 'status'); status.focus({ preventScroll: true });
+            }
             const button = (label, run) => {
-                const control = node('button', { type: 'button', class: portal ? 'btn campus-button-outline' : 'btn btn-outline-primary', onclick: () => work(run) }, label);
-                buttons.add(control);
-                return control;
+                const control = node('button', { type: 'button', class: portal ? 'btn campus-button-outline mw-100 text-wrap' : 'btn btn-outline-primary mw-100 text-wrap' }, label);
+                control.addEventListener('click', () => {
+                    if (!control.isConnected || control.disabled || !live()) return;
+                    Promise.resolve().then(run).catch(() => { if (live() && !pending) announce('failed'); });
+                }); return control;
             };
-            async function work(run) {
-                if (busy || !live()) return;
-                busy = true;
-                for (const control of buttons) control.disabled = true;
-                status.textContent = '';
-                try { await run(); }
-                catch (error) {
-                    if (!live()) return;
-                    if ([401, 403, 404].includes(error.status)) {
-                        recovery.reset(); content.replaceChildren(); editor.replaceChildren(); controls.replaceChildren(); drafts.clear();
-                        createButton?.remove(); createButton = null; createForm = null; createId = null;
-                        onDenied?.(error);
-                        status.textContent = recovery.labels.denied; status.focus(); return;
-                    }
-                    const fields = Array.isArray(error.fields) ? error.fields : [];
-                    const messages = fields.map(field => field.message).filter(message => typeof message === 'string');
-                    status.textContent = messages.length ? messages.join(' ') : error.message || 'Unable to save. Your draft remains here. Refresh and review the current check-in before trying again.';
-                    for (const field of fields) {
-                        if (typeof field.field !== 'string') continue;
-                        const input = container.querySelector(`[name="${CSS.escape(field.field)}"]`);
-                        if (input) { input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', status.id); }
-                    }
-                    status.focus();
-                }
-                finally {
-                    busy = false;
-                    if (live()) {
-                        for (const control of buttons) if (control.isConnected) control.disabled = false;
-                        recovery.sync();
-                    }
-                }
-            }
-            const refresh = button('Refresh check-ins', () => load());
-            const switcher = button('Finished check-ins', async () => {
-                finished = !finished; selectedCheckIn = null; after = null; stack = [];
-                switcher.textContent = finished ? 'Active check-ins' : 'Finished check-ins';
-                await load();
+            const refresh = button(L.refresh, () => load(view));
+            const switcher = button(L.finished, () => load({ finished: !view.finished, after: null, stack: [], selected: null }));
+            const older = button(L.older, () => load({ ...view, after: next, stack: [...view.stack, view.after] }));
+            const previous = button(L.previous, () => load({ ...view, after: view.stack.at(-1), stack: view.stack.slice(0, -1) }));
+            const add = button(L.record, () => {
+                if (busy || pending || needsRefresh || !packet?.can_record) return;
+                recording ||= { id: packet.new_id, held_on: packet.today, due_on: '', next_step: '', private_note: '', obsolete: false };
+                draw(); editor.querySelector('input')?.focus();
             });
-            const older = button('Older check-ins', async () => { stack.push(after); after = next; await load(); });
-            const previous = button('Previous check-ins', async () => { after = stack.pop(); await load(); });
-            older.hidden = previous.hidden = true;
-            controls.append(refresh, switcher, previous, older);
-            container.append(node('h3', {}, 'Advising check-ins'), node('p', { class: 'form-text' },
-                'Completed check-ins and follow-up for this program. Next steps and outcomes are visible to the student. This does not change academic records or schedule an appointment.'), controls, status, editor, content);
-            function field(form, label, key, { value = '', type = null, required = true } = {}) {
-                const input = node(type ? 'input' : 'textarea', { id: `${identity}-${key}`, name: key, class: 'form-control', required,
-                    ...(type ? { type } : { rows: '3', maxlength: '1000' }) });
-                input.value = value;
+            const retry = button(L.retry, () => send());
+            header.append(refresh, switcher, previous, older, add);
+            root.append(node('h3', {}, L.title), node('p', { class: 'form-text' }, L.help), header, status, retry, fields); container.append(root);
+            function sync() {
+                if (!live()) return;
+                fields.disabled = busy || !!pending || needsRefresh;
+                refresh.disabled = busy || !!pending;
+                switcher.disabled = busy || !!pending || needsRefresh;
+                switcher.textContent = view.finished ? L.active : L.finished;
+                previous.hidden = !view.stack.length; older.hidden = !next;
+                previous.disabled = older.disabled = busy || !!pending || needsRefresh;
+                add.hidden = owner || !!recording || !packet?.can_record;
+                add.disabled = busy || !!pending || needsRefresh;
+                retry.hidden = !pending; retry.disabled = busy;
+                if (pending) root.setAttribute('data-private-confirmation-pending', '');
+                else root.removeAttribute('data-private-confirmation-pending');
+            }
+            function dirty() {
+                return !!recording && (!!recording.next_step.trim() || !!recording.private_note.trim() || !!recording.due_on || recording.held_on !== packet?.today)
+                    || [...drafts.values()].some(draft => draft.message.trim() || draft.action === 'cancel');
+            }
+            function beforeLeave() {
+                if (!live()) return true;
+                if (pending) { announce('pending'); return false; }
+                return !dirty() || window.confirm(L.leave);
+            }
+            function deny(error) {
+                denied = true; generation++; busy = false; pending = null; recording = null; packet = null; drafts.clear();
+                root.removeAttribute('data-private-confirmation-pending'); root.replaceChildren(status); announce('denied');
+                try { onDenied?.(Object.assign(new Error(L.denied), { status: error?.status || 403 })); } catch { /* The private panel is already cleared. */ }
+            }
+            function valid(data, target) {
+                return data && Array.isArray(data.items) && data.items.length <= 10 && typeof data.new_id === 'string' &&
+                    typeof data.today === 'string' && (data.next_after === null || typeof data.next_after === 'string') && typeof data.can_record === 'boolean' && (!owner || !data.can_record) &&
+                    (!target.selected || (data.items.length === 1 && data.items[0].id === target.selected)) &&
+                    new Set(data.items.map(item => item.id)).size === data.items.length &&
+                    data.items.every(item => item && typeof item.id === 'string' && Number.isSafeInteger(item.version) && item.version >= 0 &&
+                        ['open', 'responded', 'closed', 'cancelled'].includes(item.status) && typeof item.held_on === 'string' &&
+                        (item.due_on === null || typeof item.due_on === 'string') && typeof item.next_step === 'string' &&
+                        ['response', 'resolution', 'responded_at', 'resolved_at'].every(key => item[key] === null || typeof item[key] === 'string') &&
+                        typeof item.created_at === 'string' && (owner ? !Object.hasOwn(item, 'private_note') :
+                            typeof item.private_note === 'string' && typeof item.owner_changed === 'boolean'));
+            }
+            async function load(target = view, accepted = null) {
+                if (!live() || busy || (pending && pending !== accepted)) return;
+                const ticket = ++generation; busy = true; sync(); status.setAttribute('role', 'status'); status.textContent = L.loading;
+                try {
+                    const data = await request(endpoint + 'list/', 'POST', { finished: target.finished, after: target.after,
+                        ...(target.selected ? { checkin_id: target.selected } : {}) });
+                    if (!current(ticket)) return;
+                    if (!valid(data, target)) { deny(); return; }
+                    if (accepted) {
+                        pending = null;
+                        if (accepted.kind === 'record') recording = null;
+                        else drafts.delete(accepted.body.checkin_id);
+                        if (refused?.body.checkin_id === accepted.body.checkin_id) refused = null;
+                    }
+                    if (recording && refused?.kind === 'record') {
+                        recording.obsolete = data.items.some(item => item.id === refused.body.checkin_id);
+                        if (!recording.obsolete) recording.id = data.new_id;
+                    }
+                    packet = data; view = { ...target, stack: [...target.stack] }; next = data.next_after; needsRefresh = false; draw();
+                    if (accepted) announce(accepted.kind === 'record' ? 'recorded' : owner ? 'responded' : 'resolved', false);
+                    else if (refused) announce('retained');
+                    else status.textContent = '';
+                    return true;
+                } catch (error) {
+                    if (!current(ticket)) return;
+                    if ([401, 403, 404].includes(error.status)) deny(error);
+                    else announce(accepted ? 'refresh_pending' : 'load_failed');
+                } finally { busy = false; if (current(ticket)) sync(); }
+            }
+            async function send() {
+                if (!live() || busy || !pending) return;
+                const command = pending, ticket = generation; busy = true; sync(); status.setAttribute('role', 'status'); status.textContent = L.saving;
+                let accepted = false;
+                try {
+                    await request(endpoint + command.path, 'POST', command.body);
+                    if (!current(ticket)) return;
+                    accepted = true;
+                } catch (error) {
+                    if (!current(ticket)) return;
+                    if ([401, 403, 404].includes(error.status)) { deny(error); return; }
+                    if ([400, 409, 410, 422].includes(error.status)) {
+                        refused = command; pending = null; needsRefresh = true; announce('changed');
+                        for (const field of Array.isArray(error.fields) ? error.fields : []) {
+                            if (typeof field.field !== 'string') continue;
+                            const host = command.kind === 'record' ? editor : content.querySelector(`[data-checkin-form="${CSS.escape(command.body.checkin_id)}"]`);
+                            const input = host?.querySelector(`[name="${CSS.escape(field.field)}"]`);
+                            if (input) { input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', status.id); }
+                        }
+                    } else announce('uncertain');
+                } finally { busy = false; if (current(ticket)) sync(); }
+                if (accepted && current(ticket)) await load(command.target, command);
+            }
+            function capture(kind, body, source) {
+                if (!live() || busy || pending || needsRefresh || source !== packet) return;
+                pending = { kind, path: kind === 'record' ? 'record/' : 'act/', body: structuredClone(body),
+                    target: kind === 'record' ? { finished: false, after: null, stack: [], selected: null } : { ...view, stack: [...view.stack] } };
+                sync(); void send();
+            }
+            function field(form, label, name, value = '', type = null, required = true) {
+                const id = `checkins-field-${++sequence}`;
+                const input = node(type ? 'input' : 'textarea', { id, name, class: 'form-control', required,
+                    ...(type ? { type } : { rows: '3', maxlength: '1000' }) }); input.value = value;
                 input.addEventListener('input', () => { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); });
-                form.append(node('label', { for: input.id, class: 'form-label mt-2' }, label), input);
-                return input;
+                form.append(node('label', { for: id, class: 'form-label mt-2' }, label), input); return input;
             }
-            function card(item) {
-                const box = node('article', { class: 'border rounded p-3 mb-3 text-break' });
-                box.append(node('h4', { class: 'h6' }, `Check-in · ${item.held_on}`), node('p', {}, statuses[item.status]),
-                    node('p', { class: 'form-text' }, `Recorded ${item.created_at}${item.due_on ? ` · Follow-up due ${item.due_on}` : ''}`));
-                const text = (label, value) => { if (value) box.append(node('h5', { class: 'h6' }, label), node('p', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, value)); };
-                text('Next step', item.next_step);
-                if (!owner) text('Private advising note', item.private_note);
-                text('Student response', item.response);
-                if (item.responded_at) box.append(node('p', { class: 'form-text' }, `Responded ${item.responded_at}`));
-                text('Outcome', item.resolution);
-                if (item.resolved_at) box.append(node('p', { class: 'form-text' }, `Resolved ${item.resolved_at}`));
-                if (finished || !['open', 'responded'].includes(item.status) || (owner && item.status !== 'open')) return box;
-                const form = node('form');
-                const draft = drafts.get(item.id) || { message: '', action: 'close' };
-                let action = null;
-                if (!owner) {
-                    action = node('select', { id: `${identity}-${item.id}-action`, class: 'form-select' },
-                        ...(item.owner_changed ? [] : [node('option', { value: 'close' }, 'Close follow-up')]),
-                        node('option', { value: 'cancel' }, 'Cancel with a reason'));
-                    action.value = item.owner_changed ? 'cancel' : draft.action;
-                    form.append(node('label', { for: action.id, class: 'form-label' }, 'Outcome type'), action);
-                    if (item.owner_changed) form.append(node('p', { class: 'form-text' }, 'The student account link changed. Cancel this earlier check-in before recording fresh follow-up.'));
-                }
-                const input = field(form, owner ? 'Your response' : 'Outcome visible to the student', `${item.id}-message`, { value: draft.message });
-                input.name = 'message';
-                const remember = () => drafts.set(item.id, { message: input.value, action: action?.value || 'respond' });
-                input.addEventListener('input', remember);
-                action?.addEventListener('change', remember);
-                const save = node('button', { type: 'submit', class: portal ? 'btn campus-button mt-3' : 'btn btn-primary mt-3' }, owner ? 'Send response' : 'Save follow-up outcome');
-                buttons.add(save);
-                form.append(save);
-                form.addEventListener('submit', event => {
-                    event.preventDefault();
-                    work(async () => {
-                        if (!form.reportValidity()) return;
-                        await recovery.submit({ checkin_id: item.id, action: owner ? 'respond' : action.value, version: item.version, message: input.value },
-                            original => request(endpoint + 'act/', 'POST', original), save);
-                        drafts.delete(item.id);
-                        if (!live()) return;
-                        await load();
-                        status.textContent = owner ? 'Your response was saved.' : 'Follow-up outcome saved.';
+            function discard(id = null) {
+                if (!live() || busy || pending || needsRefresh || !window.confirm(L.discard_help)) return;
+                if (id === null) recording = null; else drafts.delete(id);
+                if (refused?.body.checkin_id === id || (id === null && refused?.kind === 'record')) refused = null;
+                draw(); announce('discarded', false);
+            }
+            function unsent(parent, id, message) {
+                parent.append(node('p', { class: 'form-text' }, L.unavailable));
+                const copy = field(parent, L.unsent, 'unsent', message, null, false); copy.readOnly = true;
+                parent.append(button(L.discard, () => discard(id)));
+            }
+            function draw() {
+                if (!live() || !packet) return;
+                const source = packet; editor.replaceChildren(); content.replaceChildren();
+                if (recording) {
+                    const draft = recording;
+                    const form = node('form', { class: 'border rounded p-3 mb-4' });
+                    const controls = node('fieldset', { class: 'border-0 p-0 m-0', disabled: !packet.can_record || recording.obsolete });
+                    const held = field(controls, L.held, 'held_on', recording.held_on, 'date'); held.max = packet.today;
+                    const due = field(controls, L.due, 'due_on', recording.due_on, 'date', false); due.min = held.value;
+                    const step = field(controls, L.next_step, 'next_step', recording.next_step);
+                    const note = field(controls, L.private_note, 'private_note', recording.private_note, null, false);
+                    for (const input of [held, due, step, note]) input.addEventListener('input', () => {
+                        if (input.isConnected && live() && recording === draft) { recording[input.name] = input.value; due.min = held.value; }
                     });
-                });
-                box.append(form);
-                return box;
-            }
-            function create(data) {
-                if (owner || createForm || !data.can_record) return;
-                createId = data.new_id;
-                createForm = node('form', { class: 'border rounded p-3 mb-4', hidden: true });
-                const add = button('Record a check-in', () => { createForm.hidden = false; held.focus(); });
-                createButton = add;
-                controls.append(add);
-                const held = field(createForm, 'Held on', 'held_on', { type: 'date', value: data.today });
-                held.max = data.today;
-                const due = field(createForm, 'Follow-up due (optional)', 'due_on', { type: 'date', required: false });
-                due.min = held.value;
-                held.addEventListener('input', () => { due.min = held.value; });
-                const step = field(createForm, 'Next step visible to the student', 'next_step');
-                const note = field(createForm, 'Private advising note (optional)', 'private_note', { required: false });
-                createForm.append(node('p', { class: 'form-text' }, 'Private notes are available to authorized advising staff only. Keep notes relevant to advising; follow institutional privacy and retention rules. Original wording is retained. Cancel with a reason to correct a check-in. Up to 20 active check-ins per program.'));
-                const save = node('button', { type: 'submit', class: portal ? 'btn campus-button mt-3' : 'btn btn-primary mt-3' }, 'Save check-in');
-                buttons.add(save);
-                createForm.append(save);
-                createForm.addEventListener('submit', event => {
-                    event.preventDefault();
-                    work(async () => {
-                        if (!createForm.reportValidity() || !createId) return;
-                        await recovery.submit({ checkin_id: createId, held_on: held.value, due_on: due.value || null, next_step: step.value, private_note: note.value },
-                            original => request(endpoint + 'record/', 'POST', original), save);
-                        if (!live()) return;
-                        createForm.reset(); createForm.remove(); createForm = null; add.remove(); buttons.delete(add);
-                        createId = null; finished = false; after = null; stack = [];
-                        switcher.textContent = 'Finished check-ins';
-                        await load();
-                        status.textContent = 'Check-in saved. The student can review the next step and respond.';
-                    });
-                });
-                editor.append(createForm);
-            }
-            async function load() {
-                const current = ++generation;
-                const data = await request(endpoint + 'list/', 'POST', { finished, after, ...(selectedCheckIn ? {checkin_id: selectedCheckIn} : {}) });
-                if (!live() || current !== generation) return;
-                for (const control of buttons) if (!control.isConnected) buttons.delete(control);
-                create(data);
-                if (createForm) {
-                    createButton.hidden = !data.can_record;
-                    if (!data.can_record) createForm.hidden = true;
-                    createForm.querySelectorAll('input,textarea,button').forEach(input => { input.disabled = !data.can_record; });
+                    controls.append(node('p', { class: 'form-text' }, L.privacy), node('button', { type: 'submit', class: portal ? 'btn campus-button mt-3' : 'btn btn-primary mt-3' }, L.save));
+                    form.append(controls, button(L.discard, () => discard()));
+                    if (!packet.can_record || recording.obsolete) form.append(node('p', { class: 'form-text' }, L.unavailable));
+                    form.addEventListener('submit', event => {
+                        event.preventDefault(); if (recording !== draft || !form.isConnected || controls.disabled || !form.reportValidity()) return;
+                        capture('record', { checkin_id: recording.id, held_on: held.value, due_on: due.value || null,
+                            next_step: step.value, private_note: note.value }, source);
+                    }); editor.append(form);
                 }
-                next = data.next_after;
-                older.hidden = !next; previous.hidden = !stack.length;
-                content.replaceChildren(...data.items.map(card));
-                if (!data.items.length) content.append(node('p', { role: 'status' }, finished ? 'No finished check-ins on this page.' : 'No active check-ins on this page.'));
+                const found = new Set();
+                for (const item of packet.items) {
+                    found.add(item.id);
+                    const box = node('article', { class: 'border rounded p-3 mb-3 text-break' }, node('h4', { class: 'h6' }, text('checkin', { date: item.held_on })),
+                        node('p', {}, L[`status_${item.status}`]), node('p', { class: 'form-text' }, text('created', { at: item.created_at })),
+                        ...(item.due_on ? [node('p', { class: 'form-text' }, text('due_at', { date: item.due_on }))] : []));
+                    const detail = (label, value) => { if (value) box.append(node('h5', { class: 'h6' }, label), node('p', { class: 'private-text', style: 'white-space: pre-wrap; overflow-wrap: anywhere' }, value)); };
+                    detail(L.step, item.next_step); if (!owner) detail(L.note, item.private_note);
+                    detail(L.response, item.response); if (item.responded_at) box.append(node('p', { class: 'form-text' }, text('responded_at', { at: item.responded_at })));
+                    detail(L.outcome, item.resolution); if (item.resolved_at) box.append(node('p', { class: 'form-text' }, text('resolved_at', { at: item.resolved_at })));
+                    const allowed = owner ? item.status === 'open' ? ['respond'] : [] : ['open', 'responded'].includes(item.status) ? item.owner_changed ? ['cancel'] : ['close', 'cancel'] : [];
+                    const draft = drafts.get(item.id) || { message: '', action: allowed[0] };
+                    if (drafts.has(item.id) && !allowed.includes(draft.action)) unsent(box, item.id, draft.message);
+                    else if (allowed.length && !view.finished) {
+                        const form = node('form', { 'data-checkin-form': item.id }); let action = null;
+                        if (!owner) {
+                            const id = `checkins-outcome-${++sequence}`;
+                            action = node('select', { id, class: 'form-select' }, ...allowed.map(value => node('option', { value }, L[`action_${value}`])));
+                            action.value = draft.action; form.append(node('label', { for: id, class: 'form-label' }, L.outcome_type), action);
+                            if (item.owner_changed) form.append(node('p', { class: 'form-text' }, L.owner_changed));
+                        }
+                        const input = field(form, owner ? L.your_response : L.outcome_visible, 'message', draft.message);
+                        const remember = () => { if (form.isConnected && live()) drafts.set(item.id, { message: input.value, action: action?.value || 'respond' }); };
+                        input.addEventListener('input', remember); action?.addEventListener('change', remember);
+                        form.append(node('button', { type: 'submit', class: portal ? 'btn campus-button mt-3' : 'btn btn-primary mt-3' }, owner ? L.respond : L.resolve));
+                        form.addEventListener('submit', event => {
+                            event.preventDefault(); if (!form.isConnected || !form.reportValidity()) return;
+                            capture('act', { checkin_id: item.id, action: action?.value || 'respond', version: item.version, message: input.value }, source);
+                        }); box.append(form);
+                    }
+                    content.append(box);
+                }
+                if (refused?.kind === 'act' && !found.has(refused.body.checkin_id) && drafts.has(refused.body.checkin_id))
+                    unsent(content, refused.body.checkin_id, drafts.get(refused.body.checkin_id).message);
+                if (!packet.items.length) content.append(node('p', {}, view.finished ? L.empty_finished : L.empty_active)); sync();
             }
-            work(load);
+            const surface = root.closest('dialog, .offcanvas, .modal');
+            const hiding = event => { if (live() && !beforeLeave()) event.preventDefault(); };
+            const cancelling = event => { if (live() && pending) { event.preventDefault(); event.stopImmediatePropagation(); announce('pending'); } };
+            const navigation = event => {
+                if (pending && live() && event.target.closest?.('button, a[href], input, select') && !root.contains(event.target)) {
+                    event.preventDefault(); event.stopImmediatePropagation(); announce('pending');
+                }
+            };
+            const unloading = event => { if (live() && (pending || dirty())) { event.preventDefault(); event.returnValue = ''; } };
+            const exiting = () => { disposed = true; generation++; pending = null; recording = null; packet = null; drafts.clear(); root.replaceChildren(); root.removeAttribute('data-private-confirmation-pending'); cleanup(); };
+            const cleanup = () => {
+                observer.disconnect(); surface?.removeEventListener('cancel', cancelling, true); surface?.removeEventListener('hide.bs.offcanvas', hiding); surface?.removeEventListener('hide.bs.modal', hiding);
+                document.removeEventListener('click', navigation, true); window.removeEventListener('beforeunload', unloading); window.removeEventListener('pagehide', exiting);
+            };
+            const observer = new MutationObserver(() => { if (!root.isConnected) exiting(); });
+            observer.observe(document.body, { childList: true, subtree: true }); surface?.addEventListener('cancel', cancelling, true); surface?.addEventListener('hide.bs.offcanvas', hiding); surface?.addEventListener('hide.bs.modal', hiding);
+            document.addEventListener('click', navigation, true); window.addEventListener('beforeunload', unloading); window.addEventListener('pagehide', exiting);
+            void load(); return { beforeLeave };
         },
     });
 })();
