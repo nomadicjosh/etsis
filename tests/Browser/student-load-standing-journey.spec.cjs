@@ -660,3 +660,116 @@ test('retired standing load evidence cannot restore private drafts after the act
     expect((await json(office, base + '/load/determinations/', { term_id: ids.term })).items[0]).toEqual(load);
     expect(await facts(page)).toEqual(before);
 });
+
+async function definitionOffice(office, code = null) {
+    await office.goto('/admin/workspace/students/');
+    await office.getByRole('button', { name: 'Configure academic standing definitions', exact: true }).click();
+    if (code) await office.locator('#drawer-body section').filter({ hasText: code }).getByRole('button', { name: 'Edit definition', exact: true }).click();
+}
+async function saveDefinition(office, row, changes = {}) {
+    const operation = await json(office, '/sis/ui/operation-id/');
+    return json(office, '/sis/academic-standing/save/', { id: row.id, version: row.version, code: row.code,
+        title: row.title, active: row.active, ...changes, operation_id: operation.id });
+}
+
+test('definition creation original recovery preserves later retirement and an accepted student label without changing academic facts', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, ids, base } = state, academic = await facts(page);
+    await definitionOffice(office); await office.getByRole('button', { name: 'Add definition', exact: true }).click();
+    await office.getByLabel('Code', { exact: true }).fill('FICT.NEW');
+    await office.getByLabel('Name', { exact: true }).fill('Fictional original new standing');
+    let original, receipt, attempts = 0;
+    await office.route('**/academic-standing/save/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++attempts === 1) { original = command; const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); return route.abort('failed'); }
+        expect(command).toEqual(original); await route.continue();
+    });
+    await office.getByRole('button', { name: 'Save definition', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    const definition = receipt.definition, period = await json(office, '/sis/ui/operation-id/');
+    const current = await json(office, base + '/standing/');
+    const review = await json(office, base + '/standing/review/', { rows: [{ id: period.id, definition_id: definition.id, code: definition.code,
+        title: definition.title, starts_on: '2027-08-20', ends_on: null, policy_reference: 'Fictional original handbook.' }], revision: current.revision,
+        reason: 'Fictional separately accepted student determination.', historical_evidence: false, proposal: null });
+    await json(office, base + '/standing/commit/', Object.fromEntries(['rows', 'revision', 'reason', 'operation_id', 'review_token', 'historical_evidence', 'proposal'].map(key => [key, review[key] ?? null])));
+    const acceptedHistory = await json(office, base + '/standing/history/', {});
+    const later = await saveDefinition(office, definition, { title: 'Fictional later renamed library label' });
+    const retired = await saveDefinition(office, later.definition, { active: false }); const afterLater = await facts(page);
+    await retry.press('Enter'); await expect(office.locator('#drawer-body')).toContainText('Fictional original new standing');
+    expect(attempts).toBe(2); expect(await facts(page)).toEqual(afterLater);
+    await office.unroute('**/academic-standing/save/');
+    let reads = 0;
+    await office.route(`**/academic-standing/definitions/${definition.id}/`, async route => {
+        if (++reads === 1) return route.fulfill({ status: 503, json: { error: 'Fictional interrupted definition read.' } });
+        await route.continue();
+    });
+    await office.getByRole('button', { name: 'Read current standing definition', exact: true }).click();
+    await office.getByRole('button', { name: 'Retry standing definition read', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Fictional later renamed library label');
+    await expect(office.locator('#drawer-body')).toContainText('Retired');
+    expect(await json(office, '/sis/academic-standing/save/', original)).toEqual(receipt);
+    expect(await json(office, `/sis/academic-standing/definitions/${definition.id}/`, {})).toEqual(retired.definition);
+    expect(await json(office, base + '/standing/history/', {})).toEqual(acceptedHistory);
+    const owner = await json(page, `/portal/api/students/${ids.student}/programs/${state.pursuit}/standing/`, {}, {});
+    expect(owner.items[0].title).toBe('Fictional original new standing'); expect(JSON.stringify(owner)).not.toMatch(/handbook|separately accepted|review_token/);
+    expect(preserved(await facts(page))).toEqual(preserved(academic)); expect(await facts(page)).toEqual(afterLater);
+    await json(page, `/sis/academic-standing/definitions/${definition.id}/`, {}, {}, 403);
+    expect((await post(office, '/sis/academic-standing/save/', original, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+});
+
+test('definition stale comparison retains the raw draft and accepted save survives actual configuration-duty loss', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, base } = state, load = await recordedLoad(state);
+    await standingReview(office, load.id); await office.getByRole('button', { name: 'Confirm changes', exact: true }).click(); await notice(page);
+    const standing = await json(office, base + '/standing/history/', {});
+    const definition = (await json(office, '/sis/academic-standing/definitions/', { search: 'FICT-GOOD' })).items[0];
+    await definitionOffice(office, 'FICT-GOOD');
+    await office.getByLabel('Name', { exact: true }).fill('  Fictional private retained label draft  ');
+    const intervening = await saveDefinition(office, definition, { title: 'Fictional intervening library title' });
+    await office.getByRole('button', { name: 'Save definition', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Save definition', exact: true })).toBeDisabled();
+    await office.getByRole('button', { name: 'Compare current definition', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Fictional intervening library title');
+    await office.getByRole('button', { name: 'Keep my draft with this current version', exact: true }).click();
+    await expect(office.getByLabel('Name', { exact: true })).toHaveValue('  Fictional private retained label draft  ');
+    let original, receipt;
+    await office.route('**/academic-standing/save/', async route => {
+        original = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); await route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Save definition', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled(); await office.unroute('**/academic-standing/save/');
+    expect(receipt.definition.version).toBe(intervening.definition.version + 1); const accepted = await facts(page);
+    await page.request.post('/fixture/standing-policy-authority/'); await retry.click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    await expect(office.getByLabel('Name', { exact: true })).toHaveCount(0); expect(await facts(page)).toEqual(accepted);
+    await page.request.post('/fixture/standing-policy-authority/?restore=1');
+    expect(await json(office, '/sis/academic-standing/save/', original)).toEqual(receipt); expect(await facts(page)).toEqual(accepted);
+    expect(await json(office, base + '/standing/history/', {})).toEqual(standing);
+    await notice(page); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('retired manual standing choices cannot restore a private draft after actual standing-management duty loss', async ({ page }) => {
+    test.setTimeout(150000);
+    const state = await setup(page), { office, base } = state, load = await recordedLoad(state);
+    await standingReview(office, load.id); await office.getByRole('button', { name: 'Confirm changes', exact: true }).click(); await notice(page);
+    const originalHistory = await json(office, base + '/standing/history/', {});
+    await officeView(office, 'Academic standing'); await office.getByLabel('Reason for change', { exact: true }).fill('Fictional private manual selection draft.');
+    let release, arrived; const gate = new Promise(resolve => { release = resolve; }), accepted = new Promise(resolve => { arrived = resolve; }); let reads = 0;
+    await office.route('**/academic-standing/choices/', async route => {
+        if (++reads === 1) { const response = await route.fetch(); expect(response.status()).toBe(200); arrived(); await gate; return route.fulfill({ response }); }
+        await route.continue();
+    });
+    await office.getByRole('button', { name: 'Add period', exact: true }).click(); await accepted;
+    await office.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(office.getByLabel('Reason for change', { exact: true })).toHaveValue('Fictional private manual selection draft.');
+    await page.request.post('/fixture/standing-authority/?standing=1'); const before = await facts(page);
+    await office.getByRole('button', { name: 'Add period', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared'); release();
+    await expect(office.getByRole('button', { name: 'Use standing', exact: true })).toHaveCount(0);
+    await expect(office.getByLabel('Reason for change', { exact: true })).toHaveCount(0); expect(await facts(page)).toEqual(before);
+    await page.request.post('/fixture/standing-authority/?standing=1&restore=1');
+    await office.getByRole('button', { name: 'Reopen academic standing', exact: true }).click();
+    await expect(office.getByLabel('Reason for change', { exact: true })).toHaveValue('');
+    expect(await json(office, base + '/standing/history/', {})).toEqual(originalHistory); expect(await facts(page)).toEqual(before);
+});

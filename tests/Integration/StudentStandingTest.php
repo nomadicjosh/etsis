@@ -91,7 +91,14 @@ final class StudentStandingTest extends TestCase
         $p = $this->pursuit($s, $student->id);
         $service = $this->service($s);
         $events = $s->sql->rows("sis_history_events");
-        $definition = $service->saveDefinition(null, "good", "Good standing", true, null);
+        $definition = $service->saveDefinition(
+            null,
+            "good",
+            "Good standing",
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         self::assertSame($events, $s->sql->rows("sis_history_events"));
         $review = $this->review($service, $student->id, $p, [$this->row($definition)]);
         self::assertSame($events, $s->sql->rows("sis_history_events"));
@@ -117,7 +124,14 @@ final class StudentStandingTest extends TestCase
         $student = $s->student();
         $p = $this->pursuit($s, $student->id);
         $service = $this->service($s);
-        $definition = $service->saveDefinition(null, "PROB", "Academic review", true, null);
+        $definition = $service->saveDefinition(
+            null,
+            "PROB",
+            "Academic review",
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $this->commit(
             $service,
             $student->id,
@@ -130,6 +144,7 @@ final class StudentStandingTest extends TestCase
             "Renamed label",
             false,
             $definition["version"],
+            \Domain\Shared\ValueObject\EntityId::generate(),
         );
         self::assertSame("Academic review", $service->view($student->id, $p)["rows"][0]["title"]);
         $s->access->staff = false;
@@ -170,7 +185,14 @@ final class StudentStandingTest extends TestCase
         $student = $s->student();
         $p = $this->pursuit($s, $student->id);
         $service = $this->service($s);
-        $definition = $service->saveDefinition(null, "GOOD", "Good standing", true, null);
+        $definition = $service->saveDefinition(
+            null,
+            "GOOD",
+            "Good standing",
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $row = $this->row($definition);
         $first = $this->review($service, $student->id, $p, [$row]);
         $receipt = $this->commit($service, $student->id, $p, $first);
@@ -207,19 +229,47 @@ final class StudentStandingTest extends TestCase
         $student = $s->student();
         $p = $this->pursuit($s, $student->id);
         $service = $this->service($s);
-        $d = $service->saveDefinition(null, "GOOD", "Good standing", true, null);
+        $d = $service->saveDefinition(
+            null,
+            "GOOD",
+            "Good standing",
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $row = $this->row($d);
         $pending = $this->review($service, $student->id, $p, [$row]);
-        $service->saveDefinition(new EntityId($d["id"]), "GOOD", "Good standing", false, $d["version"]);
+        $service->saveDefinition(
+            new EntityId($d["id"]),
+            "GOOD",
+            "Good standing",
+            false,
+            $d["version"],
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         try {
             $this->commit($service, $student->id, $p, $pending);
             self::fail("A retired definition must require another review.");
         } catch (ValidationException) {
             self::assertSame([], $service->view($student->id, $p)["rows"]);
         }
-        $service->saveDefinition(new EntityId($d["id"]), "GOOD", "Good standing", true, 2);
+        $service->saveDefinition(
+            new EntityId($d["id"]),
+            "GOOD",
+            "Good standing",
+            true,
+            2,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $this->commit($service, $student->id, $p, $this->review($service, $student->id, $p, [$row]));
-        $service->saveDefinition(new EntityId($d["id"]), "GOOD", "Good standing", false, 3);
+        $service->saveDefinition(
+            new EntityId($d["id"]),
+            "GOOD",
+            "Good standing",
+            false,
+            3,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $row["ends_on"] = "2026-08-09";
         $this->commit($service, $student->id, $p, $this->review($service, $student->id, $p, [$row]));
         $row["ends_on"] = "2026-08-10";
@@ -233,7 +283,14 @@ final class StudentStandingTest extends TestCase
         $service = $this->service($s);
         $s->access->staff = false;
         $s->access->grants = [StudentStandingService::CONFIGURE];
-        $definition = $service->saveDefinition(null, "GOOD", "Good standing", true, null);
+        $definition = $service->saveDefinition(
+            null,
+            "GOOD",
+            "Good standing",
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         self::assertCount(1, $service->definitions(setup: true)["items"]);
         try {
             $service->definitions();
@@ -241,9 +298,23 @@ final class StudentStandingTest extends TestCase
         } catch (AccessDeniedException) {
             self::assertTrue(true);
         }
-        $service->saveDefinition(new EntityId($definition["id"]), "GOOD", "Updated standing", true, 1);
+        $service->saveDefinition(
+            new EntityId($definition["id"]),
+            "GOOD",
+            "Updated standing",
+            true,
+            1,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $this->expectException(ConcurrentModificationException::class);
-        $service->saveDefinition(new EntityId($definition["id"]), "GOOD", "Lost update", true, 1);
+        $service->saveDefinition(
+            new EntityId($definition["id"]),
+            "GOOD",
+            "Lost update",
+            true,
+            1,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
     }
 
     public function testTamperedProjectionCannotBeReadOrConfirmed(): void
@@ -252,7 +323,14 @@ final class StudentStandingTest extends TestCase
         $student = $s->student();
         $p = $this->pursuit($s, $student->id);
         $service = $this->service($s);
-        $d = $service->saveDefinition(null, "GOOD", "Good standing", true, null);
+        $d = $service->saveDefinition(
+            null,
+            "GOOD",
+            "Good standing",
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $row = $this->row($d);
         $this->commit($service, $student->id, $p, $this->review($service, $student->id, $p, [$row]));
         $s->sql->update("sis_student_standing", ["title" => "Unrecorded decision"], ["id" => $row["id"]]);
@@ -268,7 +346,14 @@ final class StudentStandingTest extends TestCase
             $student = $s->student();
             $p = $this->pursuit($s, $student->id);
             $setup = $this->service($s);
-            $d = $setup->saveDefinition(null, "GOOD", "Good standing", true, null);
+            $d = $setup->saveDefinition(
+                null,
+                "GOOD",
+                "Good standing",
+                true,
+                null,
+                \Domain\Shared\ValueObject\EntityId::generate(),
+            );
             $review = $this->review($setup, $student->id, $p, [$this->row($d)]);
             $audit = $this->createStub(AuditTrail::class);
             $audit->method("record")->willReturnCallback(static function () use ($s, $failure, $d, $p): void {
@@ -301,7 +386,14 @@ final class StudentStandingTest extends TestCase
         $s = new SisFixture();
         $service = $this->service($s);
         for ($i = 0; $i < 23; $i++) {
-            $service->saveDefinition(null, "S." . $i, "Fictional standing " . $i, true, null);
+            $service->saveDefinition(
+                null,
+                "S." . $i,
+                "Fictional standing " . $i,
+                true,
+                null,
+                \Domain\Shared\ValueObject\EntityId::generate(),
+            );
         }
         $first = $service->definitions();
         self::assertCount(20, $first["items"]);
@@ -316,7 +408,14 @@ final class StudentStandingTest extends TestCase
         $student = $s->student();
         $p = $this->pursuit($s, $student->id);
         $service = $this->service($s);
-        $d = $service->saveDefinition(null, "GOOD", "Good standing", true, null);
+        $d = $service->saveDefinition(
+            null,
+            "GOOD",
+            "Good standing",
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $a = $this->row($d);
         $b = array_replace($a, ["starts_on" => "2026-08-02"]);
         $first = $this->review($service, $student->id, $p, [$a]);
@@ -384,7 +483,14 @@ final class StudentStandingTest extends TestCase
         $student = $s->student();
         $p = $this->pursuit($s, $student->id);
         $service = $this->service($s);
-        $definition = $service->saveDefinition(null, "GOOD", "Retained standing label", true, null);
+        $definition = $service->saveDefinition(
+            null,
+            "GOOD",
+            "Retained standing label",
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $row = $this->row($definition);
         $earlier = array_replace($row, [
             "id" => EntityId::generate()->value,
@@ -397,7 +503,14 @@ final class StudentStandingTest extends TestCase
             $p,
             $this->review($service, $student->id, $p, [$earlier, $row]),
         );
-        $service->saveDefinition(new EntityId($definition["id"]), "GOOD", "New library label", true, 1);
+        $service->saveDefinition(
+            new EntityId($definition["id"]),
+            "GOOD",
+            "New library label",
+            true,
+            1,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $reports = new \Domain\Reporting\Service\RelationalReportService(
             new \Infrastructure\Persistence\Repository\SqlReportRepository($s->sql, $s->clock),
             new \Infrastructure\Persistence\Repository\SqlRelationalReportRepository($s->sql),
@@ -460,7 +573,14 @@ final class StudentStandingTest extends TestCase
         $student = $s->student();
         $p = $this->pursuit($s, $student->id);
         $service = $this->service($s);
-        $definition = $service->saveDefinition(null, "GOOD", "Good standing", true, null);
+        $definition = $service->saveDefinition(
+            null,
+            "GOOD",
+            "Good standing",
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $accepted = $this->review($service, $student->id, $p, [$this->row($definition)]);
         $this->commit($service, $student->id, $p, $accepted);
         $program = EntityId::generate();
@@ -509,7 +629,14 @@ final class StudentStandingTest extends TestCase
         $student = $s->student();
         $p = $this->pursuit($s, $student->id);
         $service = $this->service($s);
-        $d = $service->saveDefinition(null, "GOOD", "Good standing", true, null);
+        $d = $service->saveDefinition(
+            null,
+            "GOOD",
+            "Good standing",
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $row = $this->row($d);
         $original = $this->review($service, $student->id, $p, [$row]);
         $this->commit($service, $student->id, $p, $original);
@@ -580,7 +707,14 @@ final class StudentStandingTest extends TestCase
         $student = $s->student();
         $p = $this->pursuit($s, $student->id);
         $service = $this->service($s);
-        $d = $service->saveDefinition(null, "GOOD", "Good standing", true, null);
+        $d = $service->saveDefinition(
+            null,
+            "GOOD",
+            "Good standing",
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $s->transactions->run(
             fn() => $s
                 ->programStatusLedger()

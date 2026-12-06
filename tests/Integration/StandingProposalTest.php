@@ -141,7 +141,11 @@ final class StandingProposalTest extends TestCase
             'policy' => $f->publish(), // Same bands; a new publication must not replace a reviewed source.
             'definition' => $s->standingService()->saveDefinition(
                 new EntityId($f->definitions[1]['id']),
-                'GOOD', 'Fictional renamed standing', true, $f->definitions[1]['version']
+                'GOOD',
+                'Fictional renamed standing',
+                true,
+                $f->definitions[1]['version'],
+                \Domain\Shared\ValueObject\EntityId::generate(),
             ),
             'day' => $s->clock->time = $s->clock->time->modify('+1 day'),
             'expired' => $s->clock->time = $s->clock->time->modify('+21 minutes'),

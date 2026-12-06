@@ -18,8 +18,8 @@ for (const historical of [false, true]) test(`registrar ${historical ? 'corrects
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/operation-id/') result = { id: id(sequence++) };
         else if (path === '/sis/academic-standing/save/') {
-            result = { ...data, id: data.id || id(6), version: (data.version || 0) + 1 };
-            definitions = [result];
+            const saved = { id: data.id || id(6), version: (data.version || 0) + 1, code: data.code, title: data.title, active: data.active };
+            definitions = [saved]; result = { operation_id: data.operation_id, definition: saved };
         } else if (path === '/sis/academic-standing/definitions/' || path === '/sis/academic-standing/choices/') result = { items: definitions, next_after: null };
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, person_id: person,
             given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }], next_after: null };

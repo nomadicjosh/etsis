@@ -78,8 +78,22 @@ final class TranscriptReleasePolicyTest extends TestCase
     {
         $t = new TranscriptFixture();
         $s = $t->sis;
-        $first = $s->standingService()->saveDefinition(null, 'GOOD', 'Fictional good', true, null);
-        $second = $s->standingService()->saveDefinition(null, 'REVIEW', 'Fictional review', false, null);
+        $first = $s->standingService()->saveDefinition(
+            null,
+            'GOOD',
+            'Fictional good',
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
+        $second = $s->standingService()->saveDefinition(
+            null,
+            'REVIEW',
+            'Fictional review',
+            false,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $setup = $this->policyService($t);
         $saved = $setup->save(
             0,
@@ -132,7 +146,14 @@ final class TranscriptReleasePolicyTest extends TestCase
     public function testInvalidOrUnknownStandingSelectionsCannotBroadenTheAnnotationPolicy(): void
     {
         $t = new TranscriptFixture();
-        $definition = $t->sis->standingService()->saveDefinition(null, 'GOOD', 'Fictional good', true, null);
+        $definition = $t->sis->standingService()->saveDefinition(
+            null,
+            'GOOD',
+            'Fictional good',
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $id = $definition['id'];
         $cases = [[], [$id, $id], [['id' => $id]], ['fictional-invalid-id'], array_fill(0, 26, $id)];
         foreach ($cases as $ids) {
@@ -167,7 +188,14 @@ final class TranscriptReleasePolicyTest extends TestCase
     {
         $t = new TranscriptFixture();
         for ($i = 0; $i < 22; $i++) {
-            $t->sis->standingService()->saveDefinition(null, 'REF' . $i, 'Fictional definition ' . $i, $i !== 1, null);
+            $t->sis->standingService()->saveDefinition(
+                null,
+                'REF' . $i,
+                'Fictional definition ' . $i,
+                $i !== 1,
+                null,
+                \Domain\Shared\ValueObject\EntityId::generate(),
+            );
         }
         $t->sis->access->staff = false;
         $t->sis->access->grants = ['sis:transcript:manage', 'sis:student:read', 'sis:transcript:policy'];
@@ -190,7 +218,10 @@ final class TranscriptReleasePolicyTest extends TestCase
     public function testSelectedStandingDisappearingDuringAuditRollsBackConfigurationAndNestedChanges(): void
     {
         $t = new TranscriptFixture();
-        $definition = $t->sis->standingService()->saveDefinition(null, 'GOOD', 'Fictional good', true, null);
+        // A retained reference from before save receipts still needs the final application-level check.
+        $definition = ['id' => EntityId::generate()->value, 'code' => 'GOOD', 'title' => 'Fictional good',
+            'active' => 1, 'version' => 1];
+        $t->sis->sql->insert('sis_standing_definitions', $definition);
         $tables = ['sis_transcript_policy', 'sis_standing_definitions', 'sis_audit', 'sis_history_events'];
         $before = array_map($t->sis->sql->rows(...), $tables);
         $audit = $this->createStub(AuditTrail::class);

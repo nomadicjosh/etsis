@@ -30,7 +30,14 @@ final class StudentDecisionFixture
             1,
         )[0]['id']);
         $standing = $s->standingService();
-        $definition = $standing->saveDefinition(null, 'REVIEW', 'Fictional retained standing', true, null);
+        $definition = $standing->saveDefinition(
+            null,
+            'REVIEW',
+            'Fictional retained standing',
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $r = $standing->review($this->student, $this->pursuit, [[
             'id' => EntityId::generate()->value, 'definition_id' => $definition['id'],
             'code' => $definition['code'], 'title' => $definition['title'],

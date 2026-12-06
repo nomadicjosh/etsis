@@ -870,6 +870,8 @@ return static function (Psr7Router $router): void {
             ->name('sis.standing.proposal-policy.' . $method);
     }
     $standing = \Application\Http\Controller\SisStudentStandingController::class;
+    $router->post('/sis/academic-standing/definitions/{id}/', [$standing, 'definition'])
+        ->name('sis.standing.definition');
     foreach (['definitions', 'choices', 'save'] as $method) {
         $router->map(['POST'], '/sis/academic-standing/' . $method . '/', [$standing, $method])
             ->name('sis.standing.' . $method);

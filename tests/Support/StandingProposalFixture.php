@@ -41,8 +41,22 @@ final class StandingProposalFixture
         $f->version = new EntityId($f->f->publishDegree()['operation_id']);
         $f->assign();
         $service = $s->standingService();
-        $this->definitions = [$service->saveDefinition(null, 'REVIEW', 'Fictional academic review', true, null),
-            $service->saveDefinition(null, 'GOOD', 'Fictional good standing', true, null)];
+        $this->definitions = [$service->saveDefinition(
+            null,
+            'REVIEW',
+            'Fictional academic review',
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        ),
+            $service->saveDefinition(
+                null,
+                'GOOD',
+                'Fictional good standing',
+                true,
+                null,
+                \Domain\Shared\ValueObject\EntityId::generate(),
+            )];
         $this->rules = ['enabled' => true, 'minimum_gpa_credits_milli' => 0, 'bands' => []];
         foreach ($this->definitions as $i => $definition) {
             $this->rules['bands'][] = ['minimum_gpa_milli' => $i * 2000,

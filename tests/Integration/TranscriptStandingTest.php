@@ -54,7 +54,14 @@ final class TranscriptStandingTest extends TestCase
         );
         $definition = $t->sis
             ->standingService()
-            ->saveDefinition(null, "GOOD", "Fictional <b>Good standing</b>", true, null);
+            ->saveDefinition(
+                null,
+                "GOOD",
+                "Fictional <b>Good standing</b>",
+                true,
+                null,
+                \Domain\Shared\ValueObject\EntityId::generate(),
+            );
         $row = [
             "id" => EntityId::generate()->value,
             "definition_id" => $definition["id"],
@@ -123,14 +130,28 @@ final class TranscriptStandingTest extends TestCase
     public function testPreparedSelectionSurvivesPolicyAndLabelChanges(): void
     {
         [$t, $request, $student, $pursuit, $row, $good] = $this->fixture();
-        $other = $t->sis->standingService()->saveDefinition(null, 'REVIEW', 'Excluded fictional standing', true, null);
+        $other = $t->sis->standingService()->saveDefinition(
+            null,
+            'REVIEW',
+            'Excluded fictional standing',
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $row['ends_on'] = '2026-08-04';
         $otherRow = array_replace($row, [
             'id' => EntityId::generate()->value, 'definition_id' => $other['id'], 'code' => $other['code'],
             'title' => $other['title'], 'starts_on' => '2026-08-05', 'ends_on' => null,
         ]);
         $this->standing($t, $student, $pursuit, [$row, $otherRow]);
-        $t->sis->standingService()->saveDefinition(new EntityId($good['id']), 'RENAMED', 'New library title', false, 1);
+        $t->sis->standingService()->saveDefinition(
+            new EntityId($good['id']),
+            'RENAMED',
+            'New library title',
+            false,
+            1,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $this->enable($t, definitions: [$good['id']]);
         $service = $t->service();
         [$document, $review, $accepted] = $this->prepare($service, $request);
@@ -169,7 +190,14 @@ final class TranscriptStandingTest extends TestCase
     public function testNoSelectedPeriodsDoesNotClaimThatNoStandingWasRecorded(): void
     {
         [$t, $request] = $this->fixture();
-        $unused = $t->sis->standingService()->saveDefinition(null, 'HONORS', 'Fictional honors', true, null);
+        $unused = $t->sis->standingService()->saveDefinition(
+            null,
+            'HONORS',
+            'Fictional honors',
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $this->enable($t, definitions: [$unused['id']]);
         $service = $t->service($this->renderer());
         [$document] = $this->prepare($service, $request);
@@ -229,7 +257,14 @@ final class TranscriptStandingTest extends TestCase
         $this->standing($t, $student, $pursuit, [$row, $future]);
         $t->sis
             ->standingService()
-            ->saveDefinition(new EntityId($definition["id"]), "GOOD", "Renamed library label", true, 1);
+            ->saveDefinition(
+                new EntityId($definition["id"]),
+                "GOOD",
+                "Renamed library label",
+                true,
+                1,
+                \Domain\Shared\ValueObject\EntityId::generate(),
+            );
         $this->enable($t);
         $events = $t->sis->sql->rows("sis_history_events");
         $service = $t->service();

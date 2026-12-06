@@ -323,7 +323,8 @@ final class StandingPolicyScopeTest extends TestCase
                     'REVIEW',
                     'Fictional retired outcome',
                     false,
-                    $f->base->definitions[0]['version']
+                    $f->base->definitions[0]['version'],
+                    \Domain\Shared\ValueObject\EntityId::generate(),
                 ),
             };
         });

@@ -791,7 +791,8 @@ try {
         return;
     }
     if ($path === '/fixture/standing-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-        $name = ($_GET['credits'] ?? '') === '1' ? 'sis:registration:credits:amend' : 'sis:load:determine';
+        $name = ($_GET['standing'] ?? '') === '1' ? 'sis:standing:manage'
+        : (($_GET['credits'] ?? '') === '1' ? 'sis:registration:credits:amend' : 'sis:load:determine');
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
@@ -986,6 +987,10 @@ try {
             'students' => count($httpSis->sql->rows('sis_students')),
             'events' => count($httpSis->sql->rows('sis_history_events')),
             'history_digest' => EventStoreFixture::historyDigest($httpSis->sql),
+            'definition_digest' => hash('sha256', json_encode([
+                $httpSis->sql->rows('sis_standing_definitions'),
+                $httpSis->sql->rows('sis_standing_definition_saves'),
+            ], JSON_THROW_ON_ERROR)),
             'account_id' => $account['id'] ?? null,
             'balance_minor' => $accountState?->balance()->minor,
             'financial_digest' => $accountState === null ? null : hash(

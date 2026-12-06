@@ -57,6 +57,21 @@ final readonly class SqlStudentStandingRepository implements StudentStandingRepo
         $this->sql->lock("sis_standing_definitions", $id->value, "version");
     }
 
+    public function lockDefinitionAuthor(EntityId $actor): void
+    {
+        $this->sql->lock('users', $actor->value, 'user_id', 'user_id');
+    }
+
+    public function definitionReceipt(EntityId $operation): ?array
+    {
+        return $this->sql->current('sis_standing_definition_saves', $operation->value);
+    }
+
+    public function recordDefinitionReceipt(#[\SensitiveParameter] array $receipt): void
+    {
+        $this->sql->insert('sis_standing_definition_saves', $receipt);
+    }
+
     public function definitionLabels(array $ids): array
     {
         if (!array_is_list($ids) || count($ids) > 25) {

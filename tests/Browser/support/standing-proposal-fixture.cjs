@@ -5,13 +5,13 @@ const { recordAction } = require('./workspace-actions.cjs');
 const id = n => String(n).padStart(26, '0');
 
 async function fixture(page) {
-    const definitions = [{ id: id(11), code: 'REVIEW', title: 'Fictional academic review', active: true },
-        { id: id(12), code: 'GOOD', title: 'Fictional <Good>', active: true }];
+    const definitions = [{ id: id(11), code: 'REVIEW', title: 'Fictional academic review', active: true, version: 1 },
+        { id: id(12), code: 'GOOD', title: 'Fictional <Good>', active: true, version: 1 }];
     const targets = { program: [{ id: id(4), code: 'ARTS.UG', title: 'Fictional <Arts>', active: true }],
         academic_level: [{ id: id(70), code: 'UG', title: 'Fictional undergraduate', active: true }] };
     const terms = Array.from({ length: 23 }, (_, n) => ({ id: id(200 + n), code: `TERM.${n}`,
         starts_on: '2026-01-01', ends_on: '2026-05-31' }));
-    const state = { definitions, targets, terms, faults: {}, gates: {}, release: {}, damage: null, lost: false, receipts: new Map(), accepted: 0, policySequence: 50, standingSequence: 60, standingReceipts: new Map(), many: null, rows: [], requests: [], errors: [], failed: false, denied: false,
+    const state = { definitions, targets, terms, faults: {}, gates: {}, release: {}, damage: null, lost: false, receipts: new Map(), accepted: 0, policySequence: 50, standingSequence: 60, standingReceipts: new Map(), definitionReceipts: new Map(), operationSequence: 900, definitionSequence: 800, many: null, rows: [], requests: [], errors: [], failed: false, denied: false,
         rules: { enabled: false, minimum_gpa_credits_milli: 0, bands: [] }, version: 0, sequence: 30 };
     state.pause = stage => { state.gates[stage] = new Promise(resolve => { state.release[stage] = resolve; }); };
     state.publish = data => {
@@ -32,7 +32,10 @@ async function fixture(page) {
                 : path.endsWith('/standing/') ? 'standing_view' : path.endsWith('/standing/proposal-terms/') ? 'terms'
                 : path.endsWith('/load/determinations/') ? 'loads' : path.endsWith('/standing/propose/') ? 'calculate'
                 : path.endsWith('/standing/review/') ? 'standing_review' : path.endsWith('/standing/commit/') ? 'standing_commit'
-                : path.endsWith('/standing/history/') ? 'standing_history' : 'other';
+                : path.endsWith('/standing/history/') ? 'standing_history'
+                : /\/academic-standing\/definitions\/[^/]+\/$/.test(path) ? 'definition_current'
+                : path.endsWith('/academic-standing/save/') ? 'definition_save' : path.endsWith('/academic-standing/choices/') ? 'choice'
+                : path.endsWith('/operation-id/') ? 'operation' : 'other';
         const fault = state.faults[stage], gate = state.gates[stage]; delete state.faults[stage];
         state.requests.push({ path, data, stage, csrf: route.request().headers()['x-csrf-token'] });
         if (fault && [400, 401, 403, 404, 409, 410, 422].includes(fault)) {
@@ -40,13 +43,26 @@ async function fixture(page) {
             return route.fulfill({ status: fault, json: { error: 'Fictional private upstream standing policy details.' } });
         }
         let result = { items: [], next_after: null };
-        if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
+        if (path === '/sis/ui/operation-id/') result = { id: id(++state.operationSequence) };
+        else if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: id(1), person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }], next_after: null };
         else if (path === `/sis/students/${id(1)}/`) result = { id: id(1), person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true,
             primary_program: { id: id(4), code: 'ARTS.UG', title: 'Fictional Arts' }, entry_term: { id: id(5), code: '26/FA' }, revision: 'a'.repeat(64) };
         else if (path.endsWith('/programs/')) result = { items: [{ id: id(3), program_id: id(4), program_code: 'ARTS.UG', program_title: 'Fictional Arts', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
-        else if (path === '/sis/academic-standing/definitions/') {
-            const rows = state.definitions.filter(item => `${item.code} ${item.title}`.toLowerCase().includes((data.search || '').toLowerCase()) && (!data.after || item.id > data.after));
+        else if (stage === 'definition_current') { result = state.definitions.find(row => row.id === path.split('/').at(-2)); }
+        else if (stage === 'definition_save') {
+            if (!state.definitionReceipts.has(data.operation_id)) {
+                const row = state.definitions.find(row => row.id === data.id);
+                if (row && row.version !== data.version) return route.fulfill({ status: 409, json: { error: 'Fictional stale definition.' } });
+                const next = { id: data.id || id(++state.definitionSequence), code: data.code.trim().toUpperCase(), title: data.title.trim(), active: data.active, version: (data.version || 0) + 1 };
+                if (row) Object.assign(row, next); else state.definitions.push(next);
+                state.definitionReceipts.set(data.operation_id, { operation_id: data.operation_id, definition: structuredClone(next) });
+            }
+            result = state.definitionReceipts.get(data.operation_id);
+            if (state.definitionLost) { state.definitionLost = false; return route.abort('failed'); }
+        }
+        else if (path === '/sis/academic-standing/definitions/' || stage === 'choice') {
+            const rows = state.definitions.filter(item => (stage !== 'choice' || item.active) && `${item.code} ${item.title}`.toLowerCase().includes((data.search || '').toLowerCase()) && (!data.after || item.id > data.after));
             result = { items: rows.slice(0, 20), next_after: rows.length > 20 ? rows[19].id : null };
         }
         else if (path.startsWith('/sis/academic-standing/proposal-policy/') && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access denied.' } });
@@ -100,7 +116,7 @@ async function fixture(page) {
         else if (path.endsWith('/degree-requirements/progress/')) result = { status: 'needs_selection' };
         if (state.many === stage) {
             const next = id(data.after ? Number(data.after) + 1 : 1000);
-            result = { items: [{ id: next, code: 'FICT', title: 'Fictional bounded choice', active: true,
+            result = { items: [{ id: next, code: 'FICT', title: 'Fictional bounded choice', active: true, version: 1,
                 ...(stage === 'terms' ? { starts_on: '2026-01-01', ends_on: '2026-05-31' } : {}),
                 ...(stage === 'loads' ? { term: { id: data.term_id, code: 'FICT' }, as_of_date: '2026-05-01', credits_milli: 0, classification: null } : {}) }], next_after: next };
         }

@@ -38,7 +38,14 @@ final class StandingUpdatesFixture
             'student_id' => $this->student->id->value,
         ], 1)[0]['id']);
         $this->service = $s->standingService();
-        $this->definition = $this->service->saveDefinition(null, 'GOOD', 'Fictional good standing', true, null);
+        $this->definition = $this->service->saveDefinition(
+            null,
+            'GOOD',
+            'Fictional good standing',
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $this->row = ['id' => EntityId::generate()->value, 'definition_id' => $this->definition['id'],
             'code' => 'GOOD', 'title' => 'Fictional good standing', 'starts_on' => '2026-08-01',
             'ends_on' => null, 'policy_reference' => 'Fictional private policy evidence'];

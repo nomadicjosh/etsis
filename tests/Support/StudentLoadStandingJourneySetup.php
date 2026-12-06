@@ -29,8 +29,22 @@ final class StudentLoadStandingJourneySetup
             $review['review_token']
         );
         $standing = $sis->standingService();
-        $reviewDefinition = $standing->saveDefinition(null, 'FICT-REVIEW', 'Fictional academic review', true, null);
-        $good = $standing->saveDefinition(null, 'FICT-GOOD', 'Fictional good standing', true, null);
+        $reviewDefinition = $standing->saveDefinition(
+            null,
+            'FICT-REVIEW',
+            'Fictional academic review',
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
+        $good = $standing->saveDefinition(
+            null,
+            'FICT-GOOD',
+            'Fictional good standing',
+            true,
+            null,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         $policies = $sis->standingPolicies();
         $policy = $policies->review([
             'enabled' => true, 'minimum_gpa_credits_milli' => 0, 'gpa_basis' => 'cumulative',

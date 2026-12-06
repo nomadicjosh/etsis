@@ -446,6 +446,7 @@ final class SisFixture
     public function standingService(
         ?\Domain\Audit\Repository\AuditTrail $audit = null,
         ?\Domain\Advising\Service\AdvisorProgressAccess $advisors = null,
+        ?\Domain\Student\Repository\StudentStandingRepository $records = null,
     ): \Domain\Student\Service\StudentStandingService {
         $advisors ??= new class implements \Domain\Advising\Service\AdvisorProgressAccess {
             public function requireAdvisor(EntityId $student, EntityId $pursuit): EntityId
@@ -454,7 +455,7 @@ final class SisFixture
             }
         };
         return new \Domain\Student\Service\StudentStandingService(
-            new \Infrastructure\Persistence\Repository\SqlStudentStandingRepository($this->sql),
+            $records ?? new \Infrastructure\Persistence\Repository\SqlStudentStandingRepository($this->sql),
             $this->admissions,
             new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($this->sql),
             $this->programStatusLedger(),
@@ -475,6 +476,7 @@ final class SisFixture
                 new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($this->sql),
                 $this->clock,
             ),
+            $this->dropCipher,
         );
     }
 

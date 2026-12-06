@@ -13,47 +13,9 @@ window.createWorkspaceStanding = function (ui) {
     const facts = rows => rows.map(({ id, definition_id, code, title, starts_on, ends_on, policy_reference }) =>
         ({ id, definition_id, code, title, starts_on, ends_on: ends_on || null, policy_reference: policy_reference || null }));
 
-    async function definitions(back = null, choose = null, search = "", after = null, stack = []) {
-        const body = openDrawer(choose ? "Choose standing" : "Standing definitions", "INSTITUTION SETUP");
-        const endpoint = choose ? "choices" : "definitions";
-        const page = await request(`/sis/academic-standing/${endpoint}/`, "POST", { search, ...(after ? { after } : {}) });
-        if (!body.isConnected) return;
-        const input = node("input", { id: "standing-search", type: "search", class: "form-control", maxlength: "80", value: search });
-        const form = node("form", { class: "mb-3" }, field("Find a standing", input),
-            node("button", { type: "submit", class: "btn btn-primary" }, "Search"));
-        form.addEventListener("submit", event => { event.preventDefault(); task(() => definitions(back, choose, input.value)); });
-        const again = () => definitions(back, choose, search, after, stack);
-        body.append(node("p", { class: "form-text" }, "Definitions are labels chosen by your institution. They do not set GPA rules, registration holds or student activity. Earlier decisions retain their accepted labels."), form);
-        for (const item of page.items) body.append(node("article", { class: "surface border p-3 mb-2" },
-            node("h3", { class: "h6" }, `${item.code} · ${item.title}`), node("p", { class: "form-text" }, item.active ? "Active" : "Retired"),
-            choose ? button("Use standing", () => choose(item)) : button("Edit definition", () => editDefinition(item, again))));
-        if (!page.items.length) body.append(node("p", { role: "status" }, "No standing definitions match. An authorized administrator can add your institution's definitions."));
-        body.append(node("div", { class: "inline-actions" },
-            !choose && can("sis:standing:configure") ? button(proposals.t("policy"), () => proposals.policy(again)) : null,
-            !choose && can("sis:standing:configure") ? button("Add definition", () => editDefinition(null, again), "btn-primary") : null,
-            ...(stack.length ? [button("Previous definitions", () => definitions(back, choose, search, stack.at(-1), stack.slice(0, -1)))] : []),
-            ...(page.next_after ? [button("More definitions", () => definitions(back, choose, search, page.next_after, [...stack, after]))] : []),
-            back ? button("Back", back, "btn-link") : null));
-    }
-
-    function editDefinition(saved, back) {
-        const body = openDrawer(saved ? "Edit standing definition" : "Add standing definition", "INSTITUTION SETUP");
-        const code = node("input", { id: "standing-code", class: "form-control", required: true, maxlength: "32", value: saved?.code || "" });
-        const title = node("input", { id: "standing-title", class: "form-control", required: true, maxlength: "120", value: saved?.title || "" });
-        const active = node("input", { id: "standing-active", type: "checkbox", class: "form-check-input", checked: saved?.active ?? true });
-        const save = node("button", { type: "submit", class: "btn btn-primary" }, "Save definition");
-        const form = node("form", {}, field("Code", code), field("Name", title),
-            node("div", { class: "form-check mb-3" }, active, node("label", { for: active.id, class: "form-check-label" }, "Available for new decisions")),
-            node("p", { class: "form-text" }, "Retire a definition instead of deleting it. Existing student standing keeps its original name and dates."),
-            node("div", { class: "inline-actions" }, save, button("Cancel", back, "btn-link")));
-        form.addEventListener("submit", event => { event.preventDefault(); task(async () => {
-            if (!form.reportValidity()) return;
-            await request("/sis/academic-standing/save/", "POST", { id: saved?.id || null, version: saved?.version ?? null,
-                code: code.value, title: title.value, active: active.checked });
-            if (body.isConnected) await back();
-        }, save); });
-        body.append(form);
-    }
+    const library = window.createStandingDefinitions({ ...ui, policy: proposals.policy,
+        reopen: options => library.open(options) });
+    const definitions = (back = null, choose = null, options = {}) => library.open({ back, choose, ...options });
 
     const R = JSON.parse(document.getElementById('standing-evidence-labels').textContent);
     const tr = (key, values = {}) => R[key].replace(/\{([a-z_]+)\}/g, (_, key) => String(values[key] ?? ''));
@@ -182,21 +144,29 @@ window.createWorkspaceStanding = function (ui) {
         }
         async function choose(existing = null) {
             handoff(); const turn = serial;
-            await definitions(render, async value => {
-                if (work !== standingSequence || turn !== serial || !window.privateWorkflowActive(document.getElementById('standing-search'))) return;
+            await definitions(() => { if (work === standingSequence && turn === serial && !revoked) render(); }, async value => {
+                if (work !== standingSequence || turn !== serial || revoked) return;
                 const chosen = { definition_id: value.id, code: value.code, title: value.title };
                 if (existing) {
                     if (proposal?.period_id === existing.id) clearProposal();
-                    Object.assign(existing, chosen);
+                    Object.assign(existing, chosen); render();
+                } else {
+                    const target = enter(R.title, R.edit_context), next = serial;
+                    target.append(node('p', { role: 'status' }, R.loading));
+                    try {
+                        const generated = await request('/sis/ui/operation-id/');
+                        if (!current(next, target)) return;
+                        if (!id(generated?.id)) { denySources(); render(); return; }
+                        rows.push({ id: generated.id, ...chosen, starts_on: '', ends_on: null, policy_reference: null }); render();
+                    } catch (error) {
+                        if (!current(next, target)) return;
+                        if ([401, 403, 404].includes(error.status)) denySources();
+                        else notice = R.read_failed;
+                        render();
+                    }
                 }
-                else {
-                    const chooser = document.getElementById("standing-search");
-                    const generated = await request("/sis/ui/operation-id/");
-                    if (!chooser?.isConnected || work !== standingSequence || turn !== serial || !id(generated?.id)) return;
-                    rows.push({ id: generated.id, ...chosen, starts_on: "", ends_on: null, policy_reference: null });
-                }
-                render();
-            });
+            }, { isCurrent: () => work === standingSequence && turn === serial && !revoked,
+                denied: () => { if (work === standingSequence) { denySources(); render(); } }, retire: denySources });
         }
         function render() {
             if (work !== standingSequence) return;
@@ -259,7 +229,10 @@ window.createWorkspaceStanding = function (ui) {
                     ? editAction(proposals.t("calculate"), () => propose()) : null,
                 failedCalculation ? action(R.retry_calculation, () => propose(failedCalculation)) : null, review,
                 action(R.progress, () => { handoff(); return ui.degreeAudit().studentProgress(student, pursuit, render, R.back_standing); }),
-                can("sis:standing:configure") ? action(R.definitions, () => { handoff(); return definitions(render); }) : null,
+                can("sis:standing:configure") ? action(R.definitions, () => { handoff(); const turn = serial; return definitions(
+                    () => { if (work === standingSequence && turn === serial && !revoked) render(); }, null, {
+                    isCurrent: () => work === standingSequence && turn === serial && !revoked,
+                    denied: () => { if (work === standingSequence) { denySources(); render(); } }, retire: denySources }); }) : null,
                 can("sis:audit:read") ? action(R.history_title, () => history()) : null,
                 back ? action(R.programs, () => { denySources(); return back(); }, "btn-link") : null));
             form.addEventListener('submit', event => { event.preventDefault(); task(async () => {

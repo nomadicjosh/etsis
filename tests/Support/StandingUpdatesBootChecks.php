@@ -9,7 +9,14 @@ $pursuit = new \Domain\Shared\ValueObject\EntityId($sis->sql->rows('sis_student_
     'student_id' => $student->id->value,
 ], 1)[0]['id']);
 $service = $app->make(\Domain\Student\Service\StudentStandingService::class);
-$definition = $service->saveDefinition(null, 'GOOD', 'Fictional good standing', true, null);
+$definition = $service->saveDefinition(
+    null,
+    'GOOD',
+    'Fictional good standing',
+    true,
+    null,
+    \Domain\Shared\ValueObject\EntityId::generate(),
+);
 $period = ['id' => \Domain\Shared\ValueObject\EntityId::generate()->value,
     'definition_id' => $definition['id'], 'code' => 'GOOD', 'title' => 'Fictional good standing',
     'starts_on' => '2026-08-01', 'ends_on' => null, 'policy_reference' => 'Fictional private policy'];

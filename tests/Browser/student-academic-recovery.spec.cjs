@@ -34,7 +34,7 @@ async function fixture(page, kind, options = {}) {
         else if (path.endsWith('/registered-credits/view/')) json = { course_code: 'FICT.101', course_title: 'Fictional course', term_code: term.code,
             original_registered_milli: 3000, current_registered_milli: applied ? 1500 : 3000, awarded_attempted_milli: 3000, awarded_completed_milli: 3000, expected_version: 0, expected_position: 1, can_correct: true };
         else if (path.endsWith('/standing/')) json = { rows, revision: 'a'.repeat(64), editable: true, historical_correction: false, program, status: 'active' };
-        else if (path === '/sis/academic-standing/choices/') json = { items: [{ id: id(10), code: 'GOOD', title: 'Fictional good standing', active: true }], next_after: null };
+        else if (path === '/sis/academic-standing/choices/') json = { items: [{ id: id(10), code: 'GOOD', title: 'Fictional good standing', active: true, version: 1 }], next_after: null };
         else if (path.endsWith('/load/record-review/')) json = { ...data, operation_id: id(++proofs + 20), revision: 'b'.repeat(64), review_token: `fictional-load-${proofs}`,
             result: { term, program, as_of_date: '2026-08-10', credits_milli: 3000, classification: { label: 'Fictional full time' }, policy, items: [], enrollment_count: 1 } };
         else if (path.endsWith('/registered-credits/review/')) json = { ...data, course_code: 'FICT.101', course_title: 'Fictional course', current_registered_milli: 3000, original_registered_milli: 3000, awarded_attempted_milli: 3000, awarded_completed_milli: 3000, operation_id: id(++proofs + 20), previous_registered_milli: 3000, review_token: `fictional-credits-${proofs}` };

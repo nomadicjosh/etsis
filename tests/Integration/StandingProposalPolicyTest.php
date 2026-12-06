@@ -32,7 +32,8 @@ final class StandingProposalPolicyTest extends TestCase
             'GOOD',
             'Fictional retired label',
             false,
-            $f->definitions[1]['version']
+            $f->definitions[1]['version'],
+            \Domain\Shared\ValueObject\EntityId::generate(),
         );
         $s->clock->time = $s->clock->time->modify('+1 day');
         $before = $f->facts();
@@ -62,7 +63,11 @@ final class StandingProposalPolicyTest extends TestCase
             match ($failure) {
                 'definition' => $s->standingService()->saveDefinition(
                     new EntityId($f->definitions[1]['id']),
-                    'GOOD', 'Fictional changed policy label', false, $f->definitions[1]['version']
+                    'GOOD',
+                    'Fictional changed policy label',
+                    false,
+                    $f->definitions[1]['version'],
+                    \Domain\Shared\ValueObject\EntityId::generate(),
                 ),
                 'authority' => $s->access->staff = false,
                 'expiry' => $s->clock->time = $s->clock->time->modify('+21 minutes'),

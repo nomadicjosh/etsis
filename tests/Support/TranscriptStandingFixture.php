@@ -37,7 +37,8 @@ final class TranscriptStandingFixture
                 $code,
                 'Fictional <b>' . $code . '</b>',
                 true,
-                null
+                null,
+                \Domain\Shared\ValueObject\EntityId::generate(),
             );
             $this->rows[] = ['id' => EntityId::generate()->value, 'definition_id' => $definition['id'],
                 'code' => $code, 'title' => $definition['title'],

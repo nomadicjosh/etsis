@@ -25811,3 +25811,147 @@ msgstr ""
 #: resources/views/backend/workspace/standing-evidence-labels.php
 msgid "No recorded standing periods."
 msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Standing definitions"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Choose standing"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Find a standing"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Definition version {version}"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Definitions are labels chosen by your institution. They do not set GPA rules, registration holds or student activity. Earlier decisions retain their accepted labels."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "No standing definitions match. An authorized administrator can add your institution's definitions."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Use standing"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Edit definition"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Add definition"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Refresh standing definitions"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Edit standing definition"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Add standing definition"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Available for new decisions"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Retire a definition instead of deleting it. Existing student standing keeps its original name and dates."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Save definition"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Keep editing definition"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Check the standing code and name, correct the draft and choose Keep editing definition before saving again."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Retry standing definition read"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Loading current standing definitions…"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Standing definitions could not be read. Retry this request or return to your draft."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "The standing definition changed. Compare current values before saving the draft again."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "The standing definition page limit was reached. Narrow the search or reopen definitions."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Resolve the original standing definition save before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Compare current definition"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Your unsaved definition"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Keep my draft with this current version"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Replace my draft with current values"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Back to definition draft"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Standing definition saved"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "This receipt confirms the original save. Later edits may already exist. Read the current definition separately. Accepted student standing keeps its earlier labels and dates."
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Read current standing definition"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Edit current definition"
+msgstr ""
+
+#: resources/views/backend/workspace/standing-definition-labels.php
+msgid "Back to standing definitions"
+msgstr ""
+
+#: src/Domain/Student/Service/StudentStandingService.php
+msgid "The standing save receipt changed. Retry its read."
+msgstr ""
+
+#: src/Domain/Student/Service/StudentStandingService.php
+msgid "The standing save receipt does not match this instruction."
+msgstr ""
+
+#: src/Application/Http/Controller/SisStudentStandingController.php
+msgid "Provide the standing definition identity and version explicitly."
+msgstr ""

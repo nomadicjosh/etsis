@@ -39,7 +39,14 @@ if (
     throw new RuntimeException('The institutional release policy read lost its private provider boundary.');
 }
 $checkId = \Domain\Shared\ValueObject\EntityId::generate()->value;
-$standingChoice = $sis->standingService()->saveDefinition(null, 'SHOW', 'Fictional transcript annotation', false, null);
+$standingChoice = $sis->standingService()->saveDefinition(
+    null,
+    'SHOW',
+    'Fictional transcript annotation',
+    false,
+    null,
+    \Domain\Shared\ValueObject\EntityId::generate(),
+);
 $choicesPath = $policyPath . 'standings/?search=annotation';
 $choicesResponse = $app->router->match($get->withUri(new \Laminas\Diactoros\Uri(
     'https://campus.example.invalid' . $choicesPath,

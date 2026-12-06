@@ -11,6 +11,8 @@ use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class SisStudentStandingController
 {
     public function __construct(private StudentStandingService $service)
@@ -38,15 +40,29 @@ final readonly class SisStudentStandingController
     public function save(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse(
-            $this->service->saveDefinition(
+        $operation = $f->id('operation_id');
+        if (!$f->has('id') || !$f->has('version')) {
+            throw new \Domain\Shared\Exception\ValidationException([
+                ['field' => 'version',
+                    'message' => trans('Provide the standing definition identity and version explicitly.')],
+            ]);
+        }
+        return new JsonResponse([
+            'operation_id' => $operation->value,
+            'definition' => $this->service->saveDefinition(
                 $f->optionalId("id"),
                 $f->text("code", 32),
                 $f->text("title", 120),
                 $f->requiredBoolean("active"),
                 $f->optionalInteger("version"),
+                $operation,
             ),
-        );
+        ]);
+    }
+
+    public function definition(string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->definition(new EntityId($id)));
     }
 
     public function view(string $student, string $pursuit): ResponseInterface

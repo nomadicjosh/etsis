@@ -86,7 +86,14 @@ final class StandingUpdatesTest extends TestCase
         $f = new StandingUpdatesFixture();
         $f->commit($f->review());
         $rows = $f->sis->sql->rows('sis_standing_updates');
-        $f->service->saveDefinition(new EntityId($f->definition['id']), 'GOOD', 'Renamed working definition', true, 1);
+        $f->service->saveDefinition(
+            new EntityId($f->definition['id']),
+            'GOOD',
+            'Renamed working definition',
+            true,
+            1,
+            \Domain\Shared\ValueObject\EntityId::generate(),
+        );
         self::assertSame($rows, $f->sis->sql->rows('sis_standing_updates'));
         $f->owner();
         $detail = $f->updates()->detail(new EntityId($rows[0]['id']));

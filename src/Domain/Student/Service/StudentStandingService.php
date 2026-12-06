@@ -7,6 +7,7 @@ namespace Domain\Student\Service;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Advising\Service\AdvisorProgressAccess;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
@@ -28,6 +29,8 @@ use Domain\Student\Repository\StudentStandingRepository;
 use Domain\Student\StudentStanding;
 use Domain\Student\ValueObject\StandingPeriods;
 use Domain\Student\ValueObject\StudentStandingId;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class StudentStandingService
 {
@@ -52,6 +55,7 @@ final readonly class StudentStandingService
         private StandingProposalService $proposals,
         private \Domain\Student\Repository\StandingProposalTermRepository $proposalTerms,
         private StandingNotifications $notifications,
+        private MessageCipher $cipher,
     ) {
     }
 
@@ -79,6 +83,7 @@ final readonly class StudentStandingService
         string $title,
         bool $active,
         ?int $version,
+        EntityId $operation,
     ): array {
         $actor = $this->authorize(self::CONFIGURE);
         $code = strtoupper(trim($code));
@@ -88,7 +93,7 @@ final readonly class StudentStandingService
         } catch (\InvalidArgumentException $invalid) {
             throw new ValidationException([["field" => "code", "message" => $invalid->getMessage()]]);
         }
-        if (($id === null) !== ($version === null) || ($version !== null && $version < 1)) {
+        if (($id === null) !== ($version === null) || ($version !== null && ($version < 1 || $version >= 2147483646))) {
             throw new ConcurrentModificationException("Reload the standing definition before saving.");
         }
         return $this->transactions->run(function () use (
@@ -98,23 +103,96 @@ final readonly class StudentStandingService
             $active,
             $version,
             $actor,
+            $operation,
         ): array {
+            $this->records->lockDefinitionAuthor($actor);
+            $this->authorize(self::CONFIGURE, $actor);
+            $command = hash('sha256', json_encode(
+                [$id?->value, $code, $title, $active, $version],
+                JSON_THROW_ON_ERROR
+            ));
+            $receipt = $this->records->definitionReceipt($operation);
+            if ($receipt !== null) {
+                if ($receipt['actor_id'] !== $actor->value) {
+                    throw new AccessDeniedException();
+                }
+                $original = $this->definitionReceipt($receipt, $command);
+                $definition = new EntityId($original['id']);
+                $this->records->lockDefinition($definition);
+                $current = $this->records->definition($definition);
+                $this->audit->record($actor, 'standing.definition_receipt_read', $definition);
+                $this->authorize(self::CONFIGURE, $actor);
+                if (
+                    $receipt !== $this->records->definitionReceipt($operation)
+                    || $current !== $this->records->definition($definition)
+                ) {
+                    throw new ConcurrentModificationException(
+                        trans('The standing save receipt changed. Retry its read.')
+                    );
+                }
+                return $original;
+            }
             if ($id !== null) {
                 $this->records->lockDefinition($id);
             }
             $id ??= EntityId::generate();
             $result = $this->records->saveDefinition($id, $code, $title, $active, $version);
+            $receipt = ['id' => $operation->value, 'definition_id' => $id->value, 'actor_id' => $actor->value];
+            $receipt['protected_data'] = $this->cipher->seal(json_encode([
+                'header' => $receipt, 'command' => $command, 'result' => $result,
+                'recorded_at' => $this->clock->now()->format('Y-m-d\TH:i:sP'),
+            ], JSON_THROW_ON_ERROR));
+            $this->records->recordDefinitionReceipt($receipt);
             $this->audit->record(
                 $actor,
                 $version === null ? "standing.definition_created" : "standing.definition_updated",
                 $id,
             );
             $this->authorize(self::CONFIGURE, $actor);
-            if ($result !== $this->records->definition($id)) {
+            if (
+                $result !== $this->records->definition($id)
+                || $receipt !== $this->records->definitionReceipt($operation)
+            ) {
                 throw new ConcurrentModificationException("The standing definition changed during saving.");
             }
             return $result;
         });
+    }
+
+    public function definition(EntityId $id): array
+    {
+        $actor = $this->authorize(self::CONFIGURE);
+        $result = $this->records->definition($id);
+        $this->authorize(self::CONFIGURE, $actor);
+        return $result;
+    }
+
+    private function definitionReceipt(#[\SensitiveParameter] array $receipt, string $command): array
+    {
+        try {
+            if (!is_string($receipt['protected_data']) || strlen($receipt['protected_data']) > 8192) {
+                throw new \InvalidArgumentException();
+            }
+            $data = json_decode($this->cipher->open($receipt['protected_data']), true, 8, JSON_THROW_ON_ERROR);
+            unset($receipt['protected_data']);
+            if (
+                !is_array($data) || count($data) !== 4 || ($data['header'] ?? null) !== $receipt
+                || !is_string($data['command'] ?? null) || !hash_equals($data['command'], $command)
+                || !is_array($data['result'] ?? null) || count($data['result']) !== 5
+                || ($data['result']['id'] ?? null) !== $receipt['definition_id']
+                || !is_bool($data['result']['active'] ?? null) || !is_int($data['result']['version'] ?? null)
+                || $data['result']['version'] < 1 || !is_string($data['recorded_at'] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            new EntityId($data['result']['id']);
+            StandingPeriods::label($data['result']['code'] ?? null, $data['result']['title'] ?? null);
+            return $data['result'];
+        } catch (\Throwable) {
+            throw new ConcurrentModificationException(
+                trans('The standing save receipt does not match this instruction.')
+            );
+        }
     }
 
     public function view(EntityId $student, EntityId $pursuit): array
@@ -475,8 +553,7 @@ final readonly class StudentStandingService
         bool $advisor = false,
         ?int $expectedVersion = null,
         ?EntityId $expectedOperation = null,
-    ): array
-    {
+    ): array {
         $actor = $this->reader($student, $pursuit, $advisor);
         [, $p] = $this->scope($student, $pursuit);
         $this->programs->verify($p);
