@@ -98,3 +98,8 @@
 .record-drawer .advising-assignments :is(.btn, .form-control, .form-select, .form-label, p, summary, li, h4) { font-size: .875rem; }
 .advising-assignments .btn { min-height: 2.75rem; white-space: normal; }
 .advising-assignments :is(input, select) { min-width: 0; max-width: 100%; }
+
+/* Advisor worklists and selected reviews support narrow screens and enlarged text. */
+.advising-workspace, .advising-workspace :is(section, form, article, nav) { min-width: 0; overflow-wrap: anywhere; }
+.advising-workspace .btn { min-height: 2.75rem; white-space: normal; }
+.advising-workspace input { min-width: 0; max-width: 100%; }

@@ -23368,3 +23368,127 @@ msgstr ""
 #: resources/views/backend/workspace/advising-assignment-labels.php
 msgid "The unsaved advisor assignment proposal was discarded."
 msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "My advisees"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Current dated assignments provide access to program and degree progress. Advisors with check-in permission can record follow-up. Academic changes belong with the registrar."
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Your academic advisors are shown with each program's degree progress."
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "My program and advisors"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Find an advisee by name, ID or program"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Refresh advisees"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Retry advisee read"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Previous advisees"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "More advisees"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Advisee pages"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Narrow your search to review further advisees."
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "No current advisees match this search."
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Loading current advisees…"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "The advisee list could not be read. Retry this read or search again."
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Program and degree progress"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Selected advisee"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Back to advisees"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Refresh advising review"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Degree progress"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Reviewing recorded degree progress…"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Loading recorded academic standing…"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "This advising review is unavailable. Retry degree progress or contact the registrar."
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Standing information is unavailable. Retry standing or contact the registrar."
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Retry degree progress"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Retry academic standing"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Current advising access is unavailable. The advisee list and selected private details have been cleared. Refresh advisees to check your current assignments."
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Checking your availability access…"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Availability access could not be checked. Retry this read when ready."
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Retry availability access"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "My advising availability"
+msgstr ""
+
+#: resources/views/shared/advising-workspace-labels.php
+msgid "Enrollment load is unavailable. Reopen this advising review to try again."
+msgstr ""

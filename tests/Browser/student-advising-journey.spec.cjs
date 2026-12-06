@@ -704,8 +704,8 @@ test('ended advisor calendar scope clears an exact private selection while owner
     expect(ended).toMatchObject({ financial_digest: assigned.financial_digest, enrollment_id: assigned.enrollment_id, credit_id: assigned.credit_id,
         persons: assigned.persons, students: assigned.students, credits: assigned.credits, balance_minor: assigned.balance_minor });
     await advisorPage.getByRole('button', { name: 'View appointment · Fictional Assigned Advisor', exact: true }).click();
-    await expect(advisorPage.locator('.advising-appointments').first()).toContainText('Appointment access is unavailable');
-    await expect(advisorPage.locator('.advising-appointments').first()).not.toContainText('Fictional advising room 101.');
+    await expect(advisorPage.locator('.advising-workspace')).toContainText('selected private details have been cleared');
+    await expect(advisorPage.locator('.advising-workspace')).not.toContainText('Fictional advising room 101.');
     await expect(advisorPage.getByRole('button', { name: /View appointment ·/ })).toHaveCount(0); await advisorPage.close();
     const query = { date: '2026-08-11', view: 'week', include_cancelled: false };
     const scoped = `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/appointments/calendar/`;
@@ -814,4 +814,99 @@ test('revoked advisor-assignment authority clears a reviewed proposal and a comp
     expect(await (await post(page, ownerBase + 'book/', booking.command)).json()).toEqual(booking.receipt);
     expect((await (await post(page, ownerBase + 'list/', { appointment_id: booking.command.appointment_id })).json()).items[0].version).toBe(0);
     expect(await facts(page)).toEqual(completed);
+});
+
+
+test('assigned advisee reads recover independently while search guards unfinished follow-up and preserves a genuine charged booking', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, assigned } = await setup(page); const booking = await book(page);
+    await page.setExtraHTTPHeaders(advisor);
+    const listPattern = '**/portal/api/advising/', progressPattern = '**/portal/api/advising/students/*/programs/*/progress/';
+    await page.route(listPattern, route => route.fulfill({ status: 503, json: { error: 'Fictional PRIVATE interrupted advisee read.' } }));
+    let releaseCapability;
+    const heldCapability = new Promise(resolve => { releaseCapability = resolve; });
+    const capabilityPattern = '**/portal/api/advising-availability/context/';
+    await page.route(capabilityPattern, async route => { const response = await route.fetch(); await heldCapability; await route.fulfill({ response }); });
+    await page.goto('/portal/student/advising/');
+    const root = page.locator('.advising-workspace'), selection = page.getByRole('region', { name: 'Selected advisee', exact: true });
+    const retry = page.getByRole('button', { name: 'Retry advisee read', exact: true });
+    await expect(retry).toBeVisible(); await expect(root).not.toContainText('PRIVATE'); await page.unroute(listPattern);
+    const loaded = page.waitForResponse(response => response.url().endsWith('/portal/api/advising/'));
+    await retry.press('Enter'); const listResponse = await loaded;
+    expect(listResponse.status()).toBe(200); expect(listResponse.headers()['cache-control']).toContain('no-store'); expect(listResponse.headers()['phpdebugbar-id']).toBeUndefined();
+    await expect(page.getByRole('heading', { name: 'Fictional Browser Student', exact: true })).toBeVisible();
+    await expect(root).toContainText('Checking your availability access');
+    const capabilityReply = page.waitForResponse(response => response.url().endsWith('/advising-availability/context/'));
+    releaseCapability(); await capabilityReply; await page.unroute(capabilityPattern);
+    await page.route(progressPattern, route => route.fulfill({ status: 409, json: { error: 'Fictional PRIVATE interrupted degree source.' } }));
+    await page.getByRole('button', { name: 'Program and degree progress', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry degree progress', exact: true })).toBeVisible();
+    await expect(selection).toContainText('No academic standing is recorded'); await expect(root).not.toContainText('PRIVATE');
+    await page.unroute(progressPattern); const read = page.waitForResponse(response => response.url().includes('/advising/students/') && response.url().endsWith('/progress/'));
+    await page.getByRole('button', { name: 'Retry degree progress', exact: true }).press('Enter'); const response = await read;
+    expect(response.status()).toBe(200); expect(response.headers()['cache-control']).toContain('no-store'); expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    await expect(page.getByRole('button', { name: 'Refresh degree progress', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Advising check-ins', exact: true }).click();
+    await page.getByRole('button', { name: 'Record a check-in', exact: true }).click();
+    await page.getByLabel('Next step visible to the student', { exact: true }).fill('Fictional unsent plan remains with the selected student.');
+    await page.getByLabel('Private advising note (optional)', { exact: true }).fill('Fictional unsent private note in selected context.');
+    await page.getByLabel('Find an advisee by name, ID or program', { exact: true }).fill('Fictional');
+    let questions = 0; const dismiss = async dialog => { questions++; await dialog.dismiss(); }; page.on('dialog', dismiss);
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page.getByLabel('Private advising note (optional)', { exact: true })).toHaveValue('Fictional unsent private note in selected context.'); expect(questions).toBe(1); page.off('dialog', dismiss);
+    page.once('dialog', dialog => dialog.accept()); await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page.getByLabel('Private advising note (optional)', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Program and degree progress', exact: true }).click();
+    await page.route(listPattern, route => route.fulfill({ status: 409, json: { error: 'Fictional interrupted current advisee return.' } }));
+    await page.getByRole('button', { name: 'Back to advisees', exact: true }).click(); await expect(retry).toBeVisible();
+    await page.unroute(listPattern); await retry.press('Enter'); await expect(page.getByRole('button', { name: 'Program and degree progress', exact: true })).toBeFocused();
+    expect((await post(page, `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/progress/`, {}, { ...advisor, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(await facts(page)).toEqual(assigned);
+    await ownerAppointments(page);
+    const base = `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/`;
+    expect(await (await post(page, base + 'book/', booking.command)).json()).toEqual(booking.receipt);
+    expect((await (await post(page, base + 'list/', { appointment_id: booking.command.appointment_id })).json()).items[0].version).toBe(0);
+    expect(await facts(page)).toEqual(assigned);
+});
+
+test('ending actual advisee scope clears nested private work and rejects a previously accepted late degree response', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, assigned } = await setup(page); const booking = await book(page);
+    const checkinBase = `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/checkins/`;
+    const context = await (await post(page, checkinBase + 'list/', {}, advisor)).json();
+    expect((await post(page, checkinBase + 'record/', { checkin_id: context.new_id, held_on: '2026-08-10', due_on: null,
+        next_step: 'Fictional actual follow-up before relationship end.', private_note: 'Fictional private retained advising source.' }, advisor)).status()).toBe(200);
+    const advisorPage = await page.context().newPage(); await advisorPage.setExtraHTTPHeaders(advisor);
+    let release, arrived;
+    const held = new Promise(resolve => { release = resolve; }), started = new Promise(resolve => { arrived = resolve; });
+    const pattern = '**/portal/api/advising/students/*/programs/*/progress/';
+    let responseData; const extraReads = [];
+    advisorPage.on('request', request => { if (request.url().includes('/load/')) extraReads.push(request.url()); });
+    await advisorPage.route(pattern, async route => {
+        const response = await route.fetch(); expect(response.status()).toBe(200); expect(response.headers()['cache-control']).toContain('no-store');
+        responseData = await response.json(); arrived(); await held; await route.fulfill({ response });
+    });
+    await advisorPage.goto('/portal/student/advising/'); await advisorPage.getByRole('button', { name: 'Program and degree progress', exact: true }).click(); await started;
+    await advisorPage.getByRole('button', { name: 'Advising check-ins', exact: true }).click();
+    await expect(advisorPage.locator('.advising-workspace')).toContainText('Fictional private retained advising source.');
+    await advisorPage.getByLabel('Outcome visible to the student', { exact: true }).fill('Fictional unfinished outcome before scope ends.');
+    await student(page); await recordAction(page, 'Academic advisors'); await page.getByText('Fictional Assigned Advisor · Primary', { exact: false }).click();
+    await page.getByLabel('Ends on', { exact: true }).fill('2026-08-09'); await page.getByLabel('Reason for change', { exact: true }).fill('Fictional dated scope ends before a delayed review returns.');
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click(); await page.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+    await expect(page.locator('.advising-assignments')).toContainText('Advisor assignments saved.'); const ended = await facts(page);
+    expect(ended).toMatchObject({ financial_digest: assigned.financial_digest, enrollment_id: assigned.enrollment_id, credit_id: assigned.credit_id,
+        persons: assigned.persons, students: assigned.students, credits: assigned.credits, balance_minor: assigned.balance_minor });
+    await advisorPage.getByRole('button', { name: 'Refresh check-ins', exact: true }).click();
+    const root = advisorPage.locator('.advising-workspace'); await expect(root).toContainText('selected private details have been cleared');
+    await expect(root).not.toContainText('Fictional private retained advising source.'); await expect(root).not.toContainText('Fictional unfinished outcome'); await expect(root).not.toContainText('Fictional Browser Student');
+    const finished = advisorPage.waitForResponse(response => response.url().includes('/advising/students/') && response.url().endsWith('/progress/'));
+    release(); await finished; expect(responseData.status).toBeTruthy(); await advisorPage.unroute(pattern);
+    await expect(advisorPage.getByRole('button', { name: 'Refresh degree progress', exact: true })).toHaveCount(0); expect(extraReads).toEqual([]);
+    await advisorPage.getByRole('button', { name: 'Refresh advisees', exact: true }).click(); await expect(root).toContainText('No current advisees match'); await advisorPage.close();
+    expect((await post(page, `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/progress/`, {}, advisor)).status()).toBe(403);
+    await ownerAppointments(page); await expect(page.locator('main')).toContainText('Fictional advising room 101.');
+    const base = `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/`;
+    expect(await (await post(page, base + 'book/', booking.command)).json()).toEqual(booking.receipt);
+    const checkin = (await (await post(page, `/portal/api/students/${ids.student}/programs/${ids.pursuit}/checkins/list/`, { checkin_id: context.new_id })).json()).items[0];
+    expect(checkin.status).toBe('open'); expect(checkin).not.toHaveProperty('private_note'); expect(await facts(page)).toEqual(ended);
 });

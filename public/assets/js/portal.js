@@ -1199,7 +1199,7 @@
         return details;
     }
 
-    function appointmentAction(container, student, pursuit, advisor = false) {
+    function appointmentAction(container, student, pursuit, advisor = false, onDenied = null) {
         const labels = JSON.parse(document.getElementById('advising-appointment-labels').textContent);
         const host = el('div');
         const open = button(labels.title, () => {
@@ -1207,19 +1207,19 @@
             open.remove();
             container.appointmentEditor = window.createAdvisingAppointments({ node: el, request, labels }).mount(host,
                 `/portal/api/${advisor ? 'advising/' : ''}students/${student}/programs/${pursuit}/appointments/`,
-                { owner: !advisor, portal: true });
+                { owner: !advisor, portal: true, onDenied });
         }, true);
         container.append(open, host);
     }
 
-    function checkInAction(container, student, pursuit, advisor = false) {
+    function checkInAction(container, student, pursuit, advisor = false, onDenied = null) {
         const labels = JSON.parse(document.getElementById('advising-checkin-labels').textContent);
         const host = el("div");
         const open = button(labels.title, () => {
             if (!container.isConnected) return;
             open.remove();
             container.checkInEditor = window.createAdvisingCheckIns({ node: el, request }).mount(host,
-                `/portal/api/${advisor ? "advising/" : ""}students/${student}/programs/${pursuit}/checkins/`, { owner: !advisor, portal: true });
+                `/portal/api/${advisor ? "advising/" : ""}students/${student}/programs/${pursuit}/checkins/`, { owner: !advisor, portal: true, onDenied });
         }, true);
         container.append(open, host);
     }
@@ -1236,81 +1236,36 @@
         labels: config.graduate_registration_labels, prefix: '/portal/api',
         openDrawer: title => { const body = el('div'); dialog(title, body); return body; } });
 
-    async function advising(container) {
+    function advising(container) {
+        const labels = JSON.parse(document.getElementById('advising-workspace-labels').textContent);
         const availabilityLabels = JSON.parse(document.getElementById('advising-availability-labels').textContent);
-        const availabilityHost = el('section', { class: 'mb-4' });
-        const capability = await request('/portal/api/advising-availability/context/', 'POST', {}).catch(() => ({ can_manage: false }));
-        if (pageLeaving) return;
-        if (capability.can_manage) {
-            const openAvailability = button(availabilityLabels.mine, () => {
-                if (!availabilityHost.isConnected) return;
-                openAvailability.remove();
-                window.createAdvisingAvailability({ node: el, request, labels: availabilityLabels })
-                    .manage(availabilityHost, '/portal/api/advising-availability/', { portal: true });
-            }, true);
-            container.append(openAvailability, availabilityHost);
-        }
-
-        if (me.students.length) container.append(el("p", {}, "Your academic advisors are shown with each program's degree progress."),
-            el("a", { href: "/portal/student/progress/", class: "campus-button secondary" }, "My program and advisors"));
-        container.append(el("h2", {}, "My advisees"), el("p", { class: "campus-muted" },
-            "Current dated assignments provide access to program and degree progress. Advisors with check-in permission can record follow-up. Academic changes belong with the registrar."));
-        const input = el("input", { id: "advisee-search", type: "search", maxlength: "80", class: "form-control" });
-        const search = el("form", { class: "mb-3" }, el("label", { for: input.id }, "Find an advisee by name, ID or program"), input,
-            el("button", { type: "submit", class: "campus-button mt-2" }, "Search"));
-        const list = el("div", { class: "portal-progress-cards" }), result = el("div", { "aria-live": "polite" });
-        const standing = el("section", { class: "mb-4", "aria-label": "Academic standing" });
-        const checkins = el("section");
-        container.append(search, list, standing, checkins, result);
-        let generation = 0;
-        async function show(student, pursuit) {
-            if (!(checkins.checkInEditor?.beforeLeave() ?? true)) return;
-            if (!(checkins.appointmentEditor?.beforeLeave() ?? true)) return;
-            const current = ++generation;
-            standing.replaceChildren();
-            checkins.replaceChildren();
-            checkInAction(checkins, student, pursuit, true);
-            appointmentAction(checkins, student, pursuit, true);
-            result.replaceChildren(el("p", { role: "status" }, "Reviewing recorded degree progress…"));
-            try {
-                const responses = await Promise.allSettled([
-                    request(`/portal/api/advising/students/${student}/programs/${pursuit}/progress/`, "POST", {}),
-                    request(`/portal/api/advising/students/${student}/programs/${pursuit}/standing/`, "POST", {}),
-                ]);
-                if (pageLeaving || !result.isConnected || current !== generation) return;
-                renderStanding(standing, responses[1].status === "fulfilled" ? responses[1].value : null);
-                if (responses[0].status === "rejected") throw responses[0].reason;
-                renderPortalProgress(result, responses[0].value, () => show(student, pursuit));
-                enrollmentLoadAction(result, student, pursuit, true);
-                if (graduateRegistration) result.append(button(config.graduate_registration_labels.open_approvals,
-                    () => graduateRegistration.choose(student, pursuit, async () => {
-                        window.bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(); await show(student, pursuit); })));
-            } catch (error) {
-                if (!result.isConnected || current !== generation) return;
-                standing.replaceChildren();
-                result.replaceChildren(el("p", { class: "alert alert-info", role: "status" },
-                    "This advising review is unavailable. Check your current assignment or contact the registrar."));
-                throw error;
-            }
-        }
-        async function load(after = null, append = false) {
-            const serial = ++generation;
-            const wasConnected = list.isConnected;
-            const data = await request("/portal/api/advising/", "POST", { search: input.value, ...(after ? { after } : {}) });
-            if (pageLeaving || (wasConnected && !list.isConnected) || serial !== generation) return;
-            if (!append) { list.replaceChildren(); result.replaceChildren(); standing.replaceChildren(); }
-            list.querySelector("[data-more-advisees]")?.remove();
-            for (const item of data.items) list.append(el("article", { class: "portal-progress-card" },
-                el("h3", {}, item.name), el("p", { class: "campus-muted" }, `${item.institutional_id} · ${item.program.code} · ${item.program.title} · ${item.entry_term.code}`),
-                button("Program and degree progress", () => show(item.student_id, item.pursuit_id), true)));
-            if (!data.items.length && !append) list.append(el("p", { role: "status" }, "No current advisees match this search."));
-            if (data.next_after) {
-                const more = button("More advisees", () => load(data.next_after, true));
-                more.dataset.moreAdvisees = "true"; list.append(more);
-            }
-        }
-        search.addEventListener("submit", event => { event.preventDefault(); task(() => load()); });
-        await load();
+        return window.createAdvisingWorkspace({ node: el, request, labels, active: () => !pageLeaving,
+            renderProgress: renderPortalProgress, renderStanding,
+            actions: (host, item, guard) => {
+                checkInAction(host, item.student_id, item.pursuit_id, true, guard.denied);
+                appointmentAction(host, item.student_id, item.pursuit_id, true, guard.denied);
+            },
+            afterProgress: (host, item, guard) => {
+                const scopedRequest = async (...args) => {
+                    try { return await request(...args); }
+                    catch (error) {
+                        if (guard.active() && [401, 403, 404].includes(error.status)) guard.denied();
+                        throw Object.assign(new Error(labels.load_failed), { status: error.status });
+                    }
+                };
+                window.createEnrollmentLoadReview({ node: el, request: scopedRequest, task: run => run().catch(() => {
+                    if (guard.active() && host.isConnected) host.replaceChildren(el('p', { role: 'status' }, labels.load_failed));
+                }) })(host, `/portal/api/advising/students/${item.student_id}/programs/${item.pursuit_id}/load/`);
+                if (graduateRegistration) host.append(button(config.graduate_registration_labels.open_approvals, () => {
+                    if (!guard.active()) return;
+                    return graduateRegistration.choose(item.student_id, item.pursuit_id, async () => {
+                        window.bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(); guard.refresh();
+                    });
+                }));
+            },
+            mountAvailability: host => window.createAdvisingAvailability({ node: el, request, labels: availabilityLabels })
+                .manage(host, '/portal/api/advising-availability/', { portal: true }),
+        }).mount(container, { studentLink: me.students.length > 0 });
     }
     function renderStanding(container, data) {
         container.replaceChildren(el("h2", {}, "Academic standing"));
