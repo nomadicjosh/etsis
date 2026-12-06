@@ -74,3 +74,6 @@
 .record-drawer .advising-availability :is(.btn, .form-control, .form-label, p, legend, h4, summary) { font-size: .875rem; }
 .advising-availability .btn { min-height: 2.75rem; white-space: normal; }
 .advising-availability input { min-width: 0; max-width: 100%; }
+.advising-recurring, .advising-recurring :is(fieldset, form, article, li) { min-width: 0; overflow-wrap: anywhere; }
+.record-drawer .advising-recurring :is(.btn, .form-control, .form-label, p, legend, h4, h5, small, li) { font-size: .875rem; }
+.advising-recurring .btn { min-height: 2.75rem; white-space: normal; }

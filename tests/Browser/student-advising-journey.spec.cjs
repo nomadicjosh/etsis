@@ -453,3 +453,87 @@ test('revoked dated-offer authority clears an unfinished draft and a competing c
     const final = (await (await post(page, base + 'list/', { finished: true }, staff)).json()).items[0]; expect(final.status).toBe('closed'); expect(final.version).toBe(1);
     expect(await facts(page)).toEqual(assigned);
 });
+
+async function recurringOffice(page) {
+    await availabilityOffice(page); await page.getByRole('button', { name: 'Recurring availability', exact: true }).click();
+}
+async function recurringOfferDraft(page) {
+    await page.getByRole('button', { name: 'Add recurring availability', exact: true }).click();
+    await page.getByLabel('First pattern date', { exact: true }).fill('2026-08-11'); await page.getByLabel('Last pattern date', { exact: true }).fill('2026-08-25');
+    await page.getByLabel('Daily availability starts at', { exact: true }).fill('10:00'); await page.getByLabel('Daily availability ends at', { exact: true }).fill('11:00');
+    await page.getByLabel('Tuesday', { exact: true }).check(); await page.getByLabel('Skipped availability dates', { exact: true }).fill('2026-08-18');
+    await page.getByLabel('Meeting instructions visible to students', { exact: true }).fill('\u00a0Fictional reviewed recurring résumé – 行.\u00a0');
+    await page.getByRole('button', { name: 'Review dated windows', exact: true }).click();
+}
+async function recoverRecurring(page, original) {
+    const pattern = '**/advising-availability/*/series-view/';
+    await page.route(pattern, route => route.fulfill({ status: 409, json: { error: 'Fictional required current recurring-offer interruption.' } }));
+    const retry = page.getByRole('button', { name: 'Retry original request', exact: true }); await retry.click();
+    await expect(page.locator('.advising-recurring')).toContainText('action was saved'); await expect(retry).toBeEnabled();
+    await page.unroute(pattern); await retry.press('Enter'); await expect(retry).toBeHidden(); await page.unroute(original.pattern);
+}
+
+test('reviewed recurring offers and remaining closure recover original proofs while individual closures and genuine student bookings survive', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, assigned } = await setup(page); await recurringOffice(page); await recurringOfferDraft(page);
+    const created = await lose(page, '**/sis/advising-availability/*/create-series/');
+    await page.getByRole('button', { name: 'Confirm recurring offer', exact: true }).click(); await recoverRecurring(page, created);
+    expect(created.command.window_ids).toHaveLength(2); expect(created.command.excluded_dates).toEqual(['2026-08-18']);
+    const base = `/sis/advising-availability/${ids.advisor_person}/`;
+    const priorClosure = { window_id: created.command.window_ids[1], version: 0, message: 'Fictional individual closure retained separately from the series outcome.' };
+    expect((await post(page, base + 'close/', priorClosure, staff)).status()).toBe(200);
+    await ownerAppointments(page); await page.getByRole('button', { name: 'Book an available time', exact: true }).click();
+    await page.getByLabel('Availability date', { exact: true }).fill('2026-08-11'); await page.getByRole('button', { name: 'Find availability', exact: true }).click();
+    await page.locator('.advising-booking article').filter({ hasText: '2026-08-11 10:00' }).getByRole('button', { name: 'View available times', exact: true }).click();
+    await page.getByRole('button', { name: 'Choose this time · 10:00 – 10:30', exact: true }).click();
+    const booking = await lose(page, '**/portal/api/students/*/programs/*/appointments/book/');
+    await page.getByRole('button', { name: 'Confirm booking', exact: true }).click(); await recoverBooking(page, booking);
+    await page.getByRole('button', { name: 'Back to appointments', exact: true }).click(); await expect(page.locator('main')).toContainText('2026-08-11 10:00');
+    await recurringOffice(page); await page.getByRole('button', { name: 'View recurring offer', exact: true }).click();
+    await page.getByLabel('Reason for closing availability', { exact: true }).fill('Fictional reasoned closure of the remaining booked window.');
+    await page.getByRole('button', { name: 'Review remaining-window closure', exact: true }).click();
+    await expect(page.locator('.advising-recurring .list-group-item')).toHaveCount(1);
+    const closed = await lose(page, '**/sis/advising-availability/*/close-series/');
+    await page.getByRole('button', { name: 'Close listed windows', exact: true }).click(); await recoverRecurring(page, closed);
+    expect(closed.command.window_ids).toEqual([created.command.window_ids[0]]);
+    expect((await post(page, base + 'create-series/', created.command, staff)).status()).toBe(200); expect((await post(page, base + 'close-series/', closed.command, staff)).status()).toBe(200);
+    const final = await (await post(page, base + 'series-view/', { series_id: created.command.series_id }, staff)).json();
+    expect(final.series.status).toBe('closed'); expect(final.series.version).toBe(1); expect(final.remaining_ids).toEqual([]);
+    expect(final.windows[1].close_reason).toBe(priorClosure.message); expect(final.windows[0].close_reason).toBe(closed.command.message);
+    const appointmentBase = `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/`;
+    expect((await post(page, appointmentBase + 'book/', booking.command)).status()).toBe(200);
+    const appointment = (await (await post(page, appointmentBase + 'list/', { appointment_id: booking.command.appointment_id })).json()).items[0];
+    expect(appointment.status).toBe('scheduled'); expect(appointment.message).toBe(created.command.message); expect(appointment.version).toBe(0);
+    expect((await post(page, base + 'create-series/', created.command)).status()).toBe(403);
+    expect((await post(page, base + 'close-series/', closed.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(await facts(page)).toEqual(assigned);
+});
+
+test('revoked recurring authority clears reviewed work and a changed remaining set requires fresh reason-preserving closure review', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, assigned } = await setup(page); await recurringOffice(page); await recurringOfferDraft(page);
+    expect((await page.request.post('/fixture/availability-authority/')).status()).toBe(200);
+    await page.getByRole('button', { name: 'Confirm recurring offer', exact: true }).click(); await expect(drawer(page)).toContainText('availability access is unavailable');
+    await expect(page.locator('.advising-recurring')).toHaveCount(0); expect(await facts(page)).toEqual(assigned);
+    expect((await page.request.post('/fixture/availability-authority/?restore=1')).status()).toBe(200);
+    await recurringOffice(page); await recurringOfferDraft(page);
+    const created = await lose(page, '**/sis/advising-availability/*/create-series/');
+    await page.getByRole('button', { name: 'Confirm recurring offer', exact: true }).click(); await recoverRecurring(page, created);
+    await page.getByLabel('Reason for closing availability', { exact: true }).fill('Fictional retained closure after the remaining set changes.');
+    await page.getByRole('button', { name: 'Review remaining-window closure', exact: true }).click();
+    const base = `/sis/advising-availability/${ids.advisor_person}/`;
+    const competing = { window_id: created.command.window_ids[1], version: 0, message: 'Fictional competing individual closure before series confirmation.' };
+    expect((await post(page, base + 'close/', competing, staff)).status()).toBe(200);
+    await page.getByRole('button', { name: 'Close listed windows', exact: true }).click(); await expect(drawer(page)).toContainText('This recurring action changed or was refused.');
+    await expect(page.getByRole('button', { name: 'Close listed windows', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect(page.getByLabel('Reason for closing availability', { exact: true })).toHaveValue('Fictional retained closure after the remaining set changes.'); await expect(drawer(page)).toContainText(competing.message);
+    await page.getByRole('button', { name: 'Review remaining-window closure', exact: true }).click(); await expect(page.locator('.advising-recurring .list-group-item')).toHaveCount(1);
+    const closed = await lose(page, '**/sis/advising-availability/*/close-series/');
+    await page.getByRole('button', { name: 'Close listed windows', exact: true }).click(); await recoverRecurring(page, closed);
+    expect(closed.command.window_ids).toEqual([created.command.window_ids[0]]);
+    expect((await post(page, base + 'create-series/', created.command, staff)).status()).toBe(200); expect((await post(page, base + 'close-series/', closed.command, staff)).status()).toBe(200);
+    const final = await (await post(page, base + 'series-view/', { series_id: created.command.series_id }, staff)).json();
+    expect(final.remaining_ids).toEqual([]); expect(final.series.version).toBe(1); expect(final.windows[1].close_reason).toBe(competing.message); expect(final.windows[0].close_reason).toBe(closed.command.message);
+    expect(await facts(page)).toEqual(assigned);
+});

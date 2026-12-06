@@ -661,11 +661,14 @@ test('office reviews recurring windows, keeps the draft and retries the exact co
     await expect(page.getByLabel('Tuesday', { exact: true })).toBeChecked();
     await page.getByRole('button', { name: 'Review dated windows', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm recurring offer', exact: true }).click();
-    await expect(page.locator('#drawer-body')).toContainText('Fictional recurring offer changed.');
+    await expect(page.locator('#drawer-body')).toContainText('This recurring action changed or was refused.');
+    await expect(page.getByRole('button', { name: 'Confirm recurring offer', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await page.getByRole('button', { name: 'Review dated windows', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm recurring offer', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Recurring availability offered.');
     const commands = f.calls.filter(c => c.path.endsWith('/create-series/'));
-    expect(commands).toHaveLength(2); expect(commands[0].data).toEqual(commands[1].data);
+    expect(commands).toHaveLength(2); expect(commands[0].data.series_id).not.toBe(commands[1].data.series_id);
     expect(commands.every(c => c.csrf === 'fictional-test-token')).toBe(true);
     await page.getByRole('button', { name: 'Back to recurring offers', exact: true }).click();
     await expect(page.getByRole('button', { name: 'View recurring offer', exact: true })).toBeVisible();
@@ -689,7 +692,7 @@ test('advisor reviews and closes remaining windows with branded keyboard and pho
     await page.getByLabel('Reason for closing availability', { exact: true }).fill('Fictional remaining closure.');
     await page.getByRole('button', { name: 'Review remaining-window closure', exact: true }).click();
     await page.getByRole('button', { name: 'Close listed windows', exact: true }).click();
-    await expect(page.locator('#campus-service-content')).toContainText('Fictional remaining windows changed.');
+    await expect(page.locator('#campus-service-content')).toContainText('This recurring action changed or was refused.');
     await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
     await expect(page.getByLabel('Reason for closing availability', { exact: true })).toHaveValue('Fictional remaining closure.');
     await page.getByRole('button', { name: 'Review remaining-window closure', exact: true }).click();

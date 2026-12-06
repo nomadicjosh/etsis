@@ -157,6 +157,25 @@ return [
     'confirm_offer' => trans_html('Confirm recurring offer'),
     'keep_editing' => trans_html('Keep editing'),
     'recurring_saved' => trans_html('Recurring availability offered.'),
+    'recurring_loading' => trans_html('Loading current recurring availability…'),
+    'recurring_saving' => trans_html('Saving the original reviewed recurring action…'),
+    'recurring_pending' => trans_html('Recover the original recurring action before leaving '
+        . 'or changing this workflow.'),
+    'recurring_uncertain' => trans_html('The recurring action result is uncertain. Your reviewed confirmation '
+        . 'is locked. Retry the original request before making changes.'),
+    'recurring_current_failed' => trans_html('The recurring action was saved, but its current offer '
+        . 'could not be loaded. Retry the original request to recover the result and read that same offer.'),
+    'recurring_refused' => trans_html('This recurring action changed or was refused. Your draft is retained. '
+        . 'Use Keep editing to load current context, then review again before confirming.'),
+    'recurring_review_failed' => trans_html('The recurring action could not be reviewed. Your draft is retained. '
+        . 'Review the current draft again.'),
+    'recurring_load_failed' => trans_html('Current recurring availability could not be loaded. Your previous view '
+        . 'and unsent drafts are retained. Refresh or use Keep editing to try again.'),
+    'recurring_unavailable' => trans_html('New recurring offers are unavailable for this advisor. '
+        . 'Your unsent pattern is retained with reviewing disabled.'),
+    'recurring_leave' => trans_html('Leave unfinished recurring availability? Your unsent pattern and reasons '
+        . 'will be discarded. Accepted offers, closures and appointments stay saved.'),
+    'recurring_failed' => trans_html('The recurring action could not be completed. Your unsent drafts are retained.'),
     'review_remaining' => trans_html('Review remaining-window closure'),
     'confirm_remaining' => trans_html('Close listed windows'),
     'no_remaining' => trans_html('No open unexpired windows remain for series closure. Earlier individual closures '

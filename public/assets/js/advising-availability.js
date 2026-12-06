@@ -13,50 +13,6 @@
                 ? [node('p', { class: 'form-text mb-0' }, t.class_help)] : []))
         : node('div');
     window.createAdvisingAvailability = ({ node, request, labels: t }) => {
-        const setup = (container, portal) => {
-            const root = node('section'), output = node('div');
-            const live = () => window.privateWorkflowActive(root);
-            const recovery = window.createPrivateWorkflowAction({ root });
-            const status = node('p', { role: 'status', 'aria-live': 'polite', tabindex: '-1', id: `availability-status-${++sequence}`, class: 'form-text text-break' });
-            let busy = false;
-            const work = async (run, form = null) => {
-                if (busy || !live()) return;
-                busy = true; root.querySelectorAll('button').forEach(b => { b.disabled = true; }); status.textContent = '';
-                try { await run(); }
-                catch (error) {
-                    if (!live()) return;
-                    if ([401, 403, 404].includes(error.status)) {
-                        recovery.reset();
-                        const returns = [...root.querySelectorAll('[data-availability-return]')];
-                        root.dispatchEvent(new Event('availability-denied')); root.replaceChildren(...returns, status); status.textContent = t.denied;
-                    }
-                    else {
-                        status.textContent = (error.fields || []).map(f => f.message).join(' ') || error.message || t.error;
-                        for (const f of error.fields || []) {
-                            const input = typeof f.field === 'string' ? (form || root).querySelector(`[name="${CSS.escape(f.field)}"]`) : null;
-                            if (input) { input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', status.id); }
-                        }
-                    }
-                    status.focus();
-                } finally {
-                    busy = false;
-                    if (live()) { root.querySelectorAll('button').forEach(b => { b.disabled = false; }); recovery.sync(); }
-                }
-            };
-            const button = (label, run, icon = 'arrow-right', primary = false) => node('button', { type: 'button',
-                class: `btn ${portal ? primary ? 'campus-button' : 'campus-button-outline' : primary ? 'btn-primary' : 'btn-outline-primary'}`,
-                onclick: () => work(run) }, node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
-            const field = (form, key, label, type = 'textarea', value = '') => {
-                const id = `availability-${++sequence}-${key}`;
-                const input = node(type === 'textarea' ? 'textarea' : 'input', { id, name: key, class: 'form-control', required: true,
-                    ...(type === 'textarea' ? { maxlength: '1000', rows: '3' } : { type }) }); input.value = value;
-                input.addEventListener('input', () => { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); });
-                form.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label' }, label), input));
-                return input;
-            };
-            root.append(status, output); container.append(root);
-            return { root, output, status, work, button, field, live, recovery };
-        };
         return {
             manage(container, endpoint, { portal = false, back = null } = {}) {
                 const root = node('section', { class: 'advising-availability', 'aria-label': t.title });
@@ -64,7 +20,7 @@
                 const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', tabindex: '-1', id: `availability-status-${++sequence}`, class: 'form-text text-break' });
                 const fields = node('fieldset', { class: 'border-0 p-0 m-0' }, node('legend', { class: 'visually-hidden' }, t.title), editor, output);
                 let view = { finished: false, after: null, stack: [] }, packet = null, creation = null, pending = null, refused = null;
-                let busy = false, needsRefresh = false, disposed = false, denied = false, generation = 0;
+                let busy = false, needsRefresh = false, disposed = false, denied = false, generation = 0, recurringEditor = null;
                 const reasons = new Map();
                 const active = () => !disposed && window.privateWorkflowActive(root);
                 const live = () => active() && !denied;
@@ -81,7 +37,7 @@
                 function beforeLeave() {
                     if (!live()) return true;
                     if (pending) { announce('availability_pending'); return false; }
-                    return !dirty() || window.confirm(t.availability_leave);
+                    return (recurringEditor?.beforeLeave() ?? true) && (!dirty() || window.confirm(t.availability_leave));
                 }
                 const returnControl = back ? button(t.back_advisors, () => { if (beforeLeave()) { exit(); back(); } }, 'arrow-left') : null;
                 const refresh = button(t.refresh, () => load(view), 'arrow-clockwise');
@@ -97,12 +53,9 @@
                     if (!beforeLeave()) return;
                     creation = null; reasons.clear(); refused = null; controls.hidden = fields.hidden = true; status.textContent = '';
                     editor.replaceChildren(); output.replaceChildren();
-                    const nested = setup(recurringHost, portal);
-                    nested.root.addEventListener('availability-denied', deny, { once: true });
-                    return window.mountAdvisingRecurringAvailability({ root: nested.output, owner: nested.root, node, request, labels: t,
-                        button: nested.button, field: nested.field, work: nested.work, status: nested.status, endpoint, timezone: packet.timezone,
-                        submitClass: portal ? 'campus-button' : 'btn-primary',
-                        back: async () => { recurringHost.replaceChildren(); controls.hidden = fields.hidden = false; await load(view); recurring.focus(); } });
+                    recurringEditor = window.mountAdvisingRecurringAvailability({ root: recurringHost, node, request, labels: t,
+                        endpoint, timezone: packet.timezone, portal, onDenied: deny,
+                        back: async () => { recurringEditor = null; recurringHost.replaceChildren(); controls.hidden = fields.hidden = false; await load(view); recurring.focus(); } });
                 }, 'calendar2-week');
                 const retry = button(t.retry, () => send(), 'arrow-clockwise');
                 controls.append(...(returnControl ? [returnControl] : []), refresh, switcher, previous, more, add, recurring);

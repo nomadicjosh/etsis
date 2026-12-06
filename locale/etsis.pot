@@ -23056,3 +23056,47 @@ msgstr ""
 #: resources/views/shared/advising-availability-labels.php
 msgid "Unsent availability closure reason"
 msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "Loading current recurring availability…"
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "Saving the original reviewed recurring action…"
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "Recover the original recurring action before leaving or changing this workflow."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "The recurring action result is uncertain. Your reviewed confirmation is locked. Retry the original request before making changes."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "The recurring action was saved, but its current offer could not be loaded. Retry the original request to recover the result and read that same offer."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "This recurring action changed or was refused. Your draft is retained. Use Keep editing to load current context, then review again before confirming."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "The recurring action could not be reviewed. Your draft is retained. Review the current draft again."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "Current recurring availability could not be loaded. Your previous view and unsent drafts are retained. Refresh or use Keep editing to try again."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "New recurring offers are unavailable for this advisor. Your unsent pattern is retained with reviewing disabled."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "Leave unfinished recurring availability? Your unsent pattern and reasons will be discarded. Accepted offers, closures and appointments stay saved."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php
+msgid "The recurring action could not be completed. Your unsent drafts are retained."
+msgstr ""
