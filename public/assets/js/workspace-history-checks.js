@@ -88,7 +88,7 @@ window.createWorkspaceHistoryChecks = ({ node, request, task, openDrawer, labels
         }
         return statuses[state] || statuses.unverified;
     }
-    function open(kind, id, back) {
+    function open(kind, id, back, { onDenied = null } = {}) {
         if (!Object.hasOwn(kinds, kind)) throw new Error('Choose a supported history check.');
         const body = openDrawer('Record history check', kinds[kind].toUpperCase());
         const base = `/sis/history-checks/${kind}/${encodeURIComponent(id)}/`;
@@ -109,7 +109,7 @@ window.createWorkspaceHistoryChecks = ({ node, request, task, openDrawer, labels
             try { await action(); }
             catch (error) {
                 if (!body.isConnected) return;
-                if ([401, 403].includes(error.status)) { result.replaceChildren(); history.replaceChildren(); }
+                if ([401, 403].includes(error.status)) { result.replaceChildren(); history.replaceChildren(); onDenied?.(); }
                 status.textContent = error.message || 'This check is unavailable. Reopen the record or contact an authorized support operator.';
                 status.focus();
             } finally {

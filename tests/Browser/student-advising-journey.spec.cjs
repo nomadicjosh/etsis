@@ -30,9 +30,9 @@ async function setup(page, interrupted = false) {
     await page.getByRole('button', { name: 'Confirm changes', exact: true }).click();
     if (interrupted) {
         await expect(page.getByRole('button', { name: 'Keep editing', exact: true })).toBeDisabled();
-        await page.getByRole('button', { name: 'Retry original academic decision', exact: true }).click();
-        await page.unroute(lost.pattern);
+        await recoverAssignment(page, lost);
     }
+    await expect(page.locator('.advising-assignments')).toContainText('Advisor assignments saved.');
     await expect(drawer(page)).toContainText('Fictional Assigned Advisor');
     expect(await facts(page)).toMatchObject({ persons: before.persons, students: before.students, credits: 0, balance_minor: null });
     const assigned = await facts(page);
@@ -69,6 +69,14 @@ async function lose(page, pattern) {
     });
     return state;
 }
+async function recoverAssignment(page, saved) {
+    const pattern = '**/sis/students/*/programs/*/advisors/';
+    await page.route(pattern, route => route.fulfill({ status: 409, json: { error: 'Fictional PRIVATE required current assignment interruption.' } }));
+    const retry = page.getByRole('button', { name: 'Retry original academic decision', exact: true });
+    await retry.click(); await expect(page.locator('.advising-assignments')).toContainText('decision was saved, but current assignments could not be read');
+    await expect(retry).toBeEnabled(); await page.unroute(pattern); await retry.press('Enter'); await expect(retry).toBeHidden(); await page.unroute(saved.pattern);
+}
+
 async function recoverCheckIn(page, saved) {
     const pattern = '**/checkins/list/';
     await page.route(pattern, route => route.fulfill({ status: 409, json: { error: 'Fictional required current check-in interruption.' } }));
@@ -715,4 +723,95 @@ test('ended advisor calendar scope clears an exact private selection while owner
     expect(await (await post(page, base + 'book/', booking.command)).json()).toEqual(booking.receipt);
     expect((await (await post(page, base + 'list/', { appointment_id: booking.command.appointment_id })).json()).items[0].version).toBe(0);
     expect(await facts(page)).toEqual(ended);
+});
+
+
+test('original advisor-assignment recovery preserves a later relationship correction, private history and genuine charged booking', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, assigned } = await setup(page, true); const booking = await book(page);
+    expect((await page.request.post('/fixture/advisor-assignment-history-authority/?restore=1')).status()).toBe(200);
+    await student(page); await recordAction(page, 'Academic advisors');
+    await page.getByText('Fictional Assigned Advisor · Primary', { exact: false }).click();
+    await page.getByLabel('Ends on', { exact: true }).fill('2026-08-12');
+    await page.getByLabel('Reason for change', { exact: true }).fill('Fictional original advisor end-date proposal.');
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    const original = await lose(page, '**/sis/students/*/programs/*/advisors/commit/');
+    await page.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry original academic decision', exact: true })).toBeEnabled();
+    const base = `/sis/students/${ids.student}/programs/${ids.pursuit}/advisors/`;
+    const context = await (await page.request.get(base, { headers: staff })).json();
+    const laterReview = await post(page, base + 'review/', { rows: context.rows.map(({ name, ...row }) => ({ ...row, ends_on: '2026-08-09' })),
+        reason: 'Fictional later correction ends the advisor relationship yesterday.', revision: context.revision }, staff);
+    expect(laterReview.status()).toBe(200); const later = await laterReview.json();
+    expect((await post(page, base + 'commit/', { rows: later.rows, reason: later.reason, revision: later.revision, operation_id: later.operation_id, review_token: later.review_token }, staff)).status()).toBe(200);
+    const corrected = await facts(page);
+    expect(corrected).toMatchObject({ financial_digest: assigned.financial_digest, enrollment_id: assigned.enrollment_id, credit_id: assigned.credit_id,
+        persons: assigned.persons, students: assigned.students, credits: assigned.credits, balance_minor: assigned.balance_minor });
+    await recoverAssignment(page, original); await expect(page.locator('.advising-assignments')).toContainText('through 2026-08-09');
+    expect(await (await post(page, base + 'commit/', original.command, staff)).json()).toEqual(original.receipt);
+    await page.getByRole('button', { name: 'Assignment history', exact: true }).click();
+    await expect(page.locator('.advising-assignments')).toContainText('Fictional original advisor end-date proposal.');
+    await expect(page.locator('.advising-assignments')).toContainText('Fictional later correction ends the advisor relationship yesterday.');
+    await page.getByRole('button', { name: 'Back to assignments', exact: true }).click();
+    await expect(page.getByLabel('Reason for change', { exact: true })).toHaveValue('');
+    expect((await post(page, base + 'commit/', original.command)).status()).toBe(403);
+    expect((await post(page, base + 'commit/', original.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/appointments/list/`, {}, advisor)).status()).toBe(403);
+    await ownerAppointments(page); await expect(page.locator('main')).toContainText('Fictional advising room 101.');
+    const ownerBase = `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/`;
+    expect(await (await post(page, ownerBase + 'book/', booking.command)).json()).toEqual(booking.receipt);
+    expect((await (await post(page, ownerBase + 'list/', { appointment_id: booking.command.appointment_id })).json()).items[0].status).toBe('scheduled');
+    expect(await facts(page)).toEqual(corrected);
+});
+
+test('revoked advisor-assignment authority clears a reviewed proposal and a competing decision requires a fresh retained review', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, assigned } = await setup(page); const booking = await book(page);
+    expect((await page.request.post('/fixture/advisor-assignment-history-authority/?restore=1')).status()).toBe(200);
+    await student(page); await recordAction(page, 'Academic advisors');
+    await page.getByText('Fictional Assigned Advisor · Primary', { exact: false }).click();
+    await page.getByLabel('Ends on', { exact: true }).fill('2026-08-12');
+    await page.getByLabel('Reason for change', { exact: true }).fill('Fictional revoked advisor proposal.');
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    expect((await page.request.post('/fixture/advisor-assignment-authority/')).status()).toBe(200);
+    await page.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+    await expect(page.locator('.advising-assignments')).toContainText('Private academic decision details have been cleared');
+    await expect(page.locator('.advising-assignments')).not.toContainText('Fictional revoked advisor proposal.'); expect(await facts(page)).toEqual(assigned);
+    expect((await page.request.post('/fixture/advisor-assignment-authority/?restore=1')).status()).toBe(200);
+    await student(page); await recordAction(page, 'Academic advisors');
+    await page.getByText('Fictional Assigned Advisor · Primary', { exact: false }).click();
+    const wording = '\u00a0Fictional résumé advisor correction – 行\u00a0';
+    await page.getByLabel('Ends on', { exact: true }).fill('2026-08-12');
+    await page.getByLabel('Reason for change', { exact: true }).fill(wording);
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    const base = `/sis/students/${ids.student}/programs/${ids.pursuit}/advisors/`;
+    const context = await (await page.request.get(base, { headers: staff })).json();
+    const competingReply = await post(page, base + 'review/', { rows: context.rows.map(({ name, ...row }) => ({ ...row, ends_on: '2026-08-13' })),
+        reason: 'Fictional independent later advisor end date.', revision: context.revision }, staff);
+    expect(competingReply.status()).toBe(200); const competing = await competingReply.json();
+    expect((await post(page, base + 'commit/', { rows: competing.rows, reason: competing.reason, revision: competing.revision, operation_id: competing.operation_id, review_token: competing.review_token }, staff)).status()).toBe(200);
+    await page.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm changes', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect(page.locator('.advising-assignments')).toContainText('Current recorded assignments');
+    await expect(page.locator('.advising-assignments')).toContainText('through 2026-08-13');
+    await page.locator('.advising-assignments summary').last().click();
+    await expect(page.getByLabel('Ends on', { exact: true })).toHaveValue('2026-08-12');
+    await expect(page.getByLabel('Reason for change', { exact: true })).toHaveValue(wording);
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    const original = await lose(page, '**/sis/students/*/programs/*/advisors/commit/');
+    await page.getByRole('button', { name: 'Confirm changes', exact: true }).click(); await recoverAssignment(page, original);
+    expect(original.command.reason).toBe(wording); await expect(page.locator('.advising-assignments')).toContainText('through 2026-08-12');
+    const completed = await facts(page);
+    expect(completed).toMatchObject({ financial_digest: assigned.financial_digest, enrollment_id: assigned.enrollment_id, credit_id: assigned.credit_id,
+        persons: assigned.persons, students: assigned.students, credits: assigned.credits, balance_minor: assigned.balance_minor });
+    const history = await post(page, base + 'history/', {}, staff); expect(history.status()).toBe(200);
+    const decisions = (await history.json()).items; expect(decisions).toHaveLength(3);
+    expect(decisions.map(item => item.reason)).toContain(wording); expect(decisions.map(item => item.reason)).not.toContain('Fictional revoked advisor proposal.');
+    expect(await (await post(page, base + 'commit/', original.command, staff)).json()).toEqual(original.receipt);
+    await ownerAppointments(page);
+    const ownerBase = `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/`;
+    expect(await (await post(page, ownerBase + 'book/', booking.command)).json()).toEqual(booking.receipt);
+    expect((await (await post(page, ownerBase + 'list/', { appointment_id: booking.command.appointment_id })).json()).items[0].version).toBe(0);
+    expect(await facts(page)).toEqual(completed);
 });

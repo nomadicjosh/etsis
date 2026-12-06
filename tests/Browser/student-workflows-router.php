@@ -646,6 +646,27 @@ try {
         echo '{}';
         return;
     }
+    if (
+        in_array(
+            $path,
+            ['/fixture/advisor-assignment-authority/', '/fixture/advisor-assignment-history-authority/'],
+            true,
+        )
+        && $_SERVER['REQUEST_METHOD'] === 'POST'
+    ) {
+        $permission = $httpSis->sql->rows('sis_access_permissions', [
+            'name' => $path === '/fixture/advisor-assignment-authority/' ? 'sis:advising:manage' : 'sis:audit:read',
+        ], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1',
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     if ($path === '/fixture/booking-policy-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $permission = $httpSis->sql->rows('sis_access_permissions', [
             'name' => 'sis:advising:policy',

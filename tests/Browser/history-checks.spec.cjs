@@ -23,7 +23,7 @@ async function fixture(page, kind, { denied = false, delay = null, outcome = nul
         else if (path === `/sis/students/${student}/`) result = { id: student, person_id: person, given_name: 'Fictional', family_name: 'Person', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: program, code: 'BS.CS', title: 'Computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
         else if (path === `/sis/students/${student}/programs/`) result = { items: [{ id: id(8), program_code: 'ARTS-UG', program_title: 'Arts', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
         else if (path.endsWith('/advisors/')) result = {rows: [], revision: 'a'.repeat(64), editable: true,
-            known_history: false, program: {code: 'ARTS-UG', title: 'Arts'}, status: 'active'};
+            known_history: false, program: {id: program, code: 'ARTS-UG', title: 'Arts'}, status: 'active'};
         else if (path.endsWith('/degree-requirements/')) result = {selection: null, cohort_changed: false,
             scope: {status: 'active'}, requirements: null};
         else if (path.endsWith('/load/terms/')) result = { items: [{ id: term, code: '26/FA', starts_on: '2026-08-01', ends_on: '2026-12-15' }], next_after: null };
@@ -316,7 +316,7 @@ for (const kind of ['advisors', 'requirements']) {
         await page.getByRole('button', {name: 'Back to record', exact: true}).click();
         if (kind === 'advisors') {
             await expect(page.getByLabel('Reason for change', {exact: true})).toHaveValue('Unsaved fictional advisor correction.');
-            expect(calls.filter(c => c.path.endsWith('/advisors/'))).toHaveLength(1);
+            expect(calls.filter(c => c.path.endsWith('/advisors/'))).toHaveLength(2);
         } else {
             await expect(page.getByRole('heading', {name: 'Student degree requirements', exact: true})).toBeVisible();
         }

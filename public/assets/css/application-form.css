@@ -92,3 +92,9 @@
 @media (max-width: 575.98px) {
     .advising-appointment-calendar .row > * { padding-inline: 0; }
 }
+
+/* Dated advisor assignments retain readable controls and private review text. */
+.advising-assignments, .advising-assignments :is(form, fieldset, details, article) { min-width: 0; overflow-wrap: anywhere; }
+.record-drawer .advising-assignments :is(.btn, .form-control, .form-select, .form-label, p, summary, li, h4) { font-size: .875rem; }
+.advising-assignments .btn { min-height: 2.75rem; white-space: normal; }
+.advising-assignments :is(input, select) { min-width: 0; max-width: 100%; }

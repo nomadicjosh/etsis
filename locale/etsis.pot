@@ -23164,3 +23164,207 @@ msgstr ""
 #: resources/views/shared/advising-appointment-labels.php
 msgid "Retry calendar read"
 msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Academic advisors"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Choose one primary advisor at a time, with additional advisors where needed. Dates are inclusive. Active assigned advisors can read this current pursuit's program and degree progress."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "End the previous primary assignment before the new one starts. Removing a saved row records a correction; earlier facts stay in history."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "This is a historical pursuit. Its recorded assignments remain available; new advising changes belong to the current primary pursuit."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Advisor"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Additional"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "open"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Advisor type"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Primary advisor"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Additional advisor"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Starts on"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Ends on"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Remove assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "No advisor assignments are recorded for this pursuit."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Reason for change"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Add advisor"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Assignment history"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Find a faculty or staff member"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Choose advisor"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "No eligible advisors match this search."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Back to assignments"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "No recorded assignments."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Clear the current assignment list."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Only current dated assignments under the student's current primary pursuit provide advising access. Earlier academic work and registrar editing rights remain separate."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Decision"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "No advisor history has been recorded for this pursuit."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Previous history"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "More history"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Refresh advisor assignments"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Retry assignment read"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Loading current advisor assignments…"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Loading the selected advising records…"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "The advising records could not be read. Retry this read or return to assignments."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Reviewing the proposed advisor assignments…"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "The assignments could not be reviewed. Refresh current assignments, retain your proposal and review again."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "The reviewed context changed. Keep editing to refresh current assignments and review the retained proposal again."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Current assignments could not be refreshed. Your proposal is retained; refresh before reviewing again."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Current recorded assignments"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Your proposed assignments"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Current assignments match your proposal. No new assignment decision is needed; discard the remaining draft when ready."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Saving the original academic decision…"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Retry original academic decision"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "The result is uncertain. The original reviewed decision is locked. Retry it before revising or selecting new work."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "The advisor decision was saved, but current assignments could not be read. Retry the original decision to recover the current record."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Advisor assignments saved. Review the current record below."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Recover the original advisor decision before leaving or changing this workflow."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Private academic decision details have been cleared because access is unavailable."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Discard the unsaved advisor assignment proposal and leave this workflow?"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Discard assignment draft"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "Discard the unsaved advisor assignment proposal and reason?"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php
+msgid "The unsaved advisor assignment proposal was discarded."
+msgstr ""
