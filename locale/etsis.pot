@@ -24711,3 +24711,23 @@ msgstr ""
 
 msgid "Sun"
 msgstr ""
+
+#: resources/views/backend/workspace/waitlist-bypass-labels.php
+msgid "Checking this waitlist request, registration eligibility and charges…"
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-bypass-labels.php
+msgid "Resolve the original bypass registration before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-bypass-labels.php
+msgid "The bypass review could not be read. Refresh this same reason and request to try again."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-bypass-labels.php
+msgid "The queue or registration details changed. Refresh this bypass review and compare the current effects."
+msgstr ""
+
+#: resources/views/backend/workspace/waitlist-bypass-labels.php
+msgid "This is the original accepted registration result. Later drops and queue changes remain separate facts. Back to queue reads the current requests; it does not repeat the registration."
+msgstr ""

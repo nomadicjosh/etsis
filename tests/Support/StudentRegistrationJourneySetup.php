@@ -19,7 +19,7 @@ final class StudentRegistrationJourneySetup
         'admin:dashboard', 'sis:student:read', 'sis:person:manage', 'sis:registration:manage',
         'sis:registration:reinstate', 'sis:gradebook:closed', 'sis:registration:waitlist',
         'sis:catalog:manage', 'sis:finance:read',
-        'sis:registration:policy',
+        'sis:registration:policy', 'sis:registration:waitlist:bypass',
     ];
 
     public static function create(SisFixture $sis, string $mode): array

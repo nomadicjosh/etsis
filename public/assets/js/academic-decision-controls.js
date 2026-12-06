@@ -28,25 +28,29 @@ window.createAcademicDecisionControls = function (ui) {
             confirm.disabled = busy || rejected;
             for (const control of options.revise || []) control.disabled = busy || uncertain;
         };
-        confirm.addEventListener('click', () => task(async () => {
-            if (!active(body) || busy || rejected || options.beforeConfirm?.() === false) return;
-            busy = true; update(); status.textContent = L.decision_saving;
-            try {
-                const result = await options.commit();
-                if (active(body)) await options.saved(result);
-            } catch (error) {
-                if (!active(body)) return;
-                if ([401, 403, 404].includes(error.status)) { denied(body); return; }
-                status.className = 'alert alert-warning'; status.setAttribute('role', 'alert');
-                if ([400, 409, 410, 422].includes(error.status)) {
-                    rejected = true; uncertain = false; status.textContent = L.decision_changed;
-                } else {
-                    uncertain = true; status.textContent = L.decision_uncertain;
-                    confirm.textContent = L.decision_retry;
-                }
-                status.focus();
-            } finally { busy = false; if (active(body)) update(); }
-        }));
+        confirm.addEventListener('click', () => {
+            if (!active(body) || !confirm.isConnected || !body.contains(confirm) || confirm.disabled
+                || confirm.closest('[hidden], [inert]') || busy || rejected || options.beforeConfirm?.() === false) return;
+            return task(async () => {
+                if (!active(body) || busy || rejected || options.beforeConfirm?.() === false) return;
+                busy = true; update(); status.textContent = L.decision_saving;
+                try {
+                    const result = await options.commit();
+                    if (active(body)) await options.saved(result);
+                } catch (error) {
+                    if (!active(body)) return;
+                    if ([401, 403, 404].includes(error.status)) { denied(body); return; }
+                    status.className = 'alert alert-warning'; status.setAttribute('role', 'alert');
+                    if ([400, 409, 410, 422].includes(error.status)) {
+                        rejected = true; uncertain = false; status.textContent = L.decision_changed;
+                    } else {
+                        uncertain = true; status.textContent = L.decision_uncertain;
+                        confirm.textContent = L.decision_retry;
+                    }
+                    status.focus();
+                } finally { busy = false; if (active(body)) update(); }
+            });
+        });
         body.append(status, confirm);
         return confirm;
     }

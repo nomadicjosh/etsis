@@ -152,6 +152,110 @@ async function ownerWaitlist(page) {
     return ids;
 }
 
+async function staffBypass(page, recoverReview = false) {
+    const ids = await ownerWaitlist(page), base = `/sis/sections/${ids.section}/waitlist/`;
+    const earlier = await json(page, base + 'review/', { student_id: ids.later_student,
+        action: 'requested', entry_id: null }, staff);
+    await json(page, base + 'confirm/', { ...earlier, student_id: ids.later_student }, staff);
+    const ownerBase = `/portal/api/waitlists/${ids.student}/sections/${ids.section}/`;
+    const request = await json(page, ownerBase + 'review/', { action: 'requested', entry_id: null });
+    await json(page, ownerBase + 'confirm/', request);
+    const entry = await json(page, ownerBase);
+    expect(entry.rank).toBe(2);
+    const removal = await json(page, `/sis/students/${ids.occupant_student}/sections/${ids.section}/drop-review/`, {}, staff);
+    await json(page, '/sis/registrations/drop/', { ...removal, student_id: ids.occupant_student,
+        section_id: ids.section }, staff);
+    const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff);
+    office.on('pageerror', error => diagnostics.get(page).push(error.message));
+    await office.goto('/admin/workspace/sections/');
+    await office.getByRole('button', { name: ids.course_code + '-01', exact: true }).click();
+    await office.getByRole('button', { name: 'Section waitlist', exact: true }).click();
+    await office.getByRole('button', { name: 'Review priority bypass', exact: true }).click();
+    await office.getByLabel('Institutional reason for this bypass').fill('  Fictional confidential reviewed priority exception.  ');
+    if (recoverReview) {
+        let first = true;
+        await office.route('**/bypass/review/', route => first ? (first = false, route.fulfill({ status: 409,
+            json: { error: 'Fictional interrupted source read.' } })) : route.continue());
+    }
+    await office.getByRole('button', { name: 'Review bypass and registration', exact: true }).click();
+    if (recoverReview) {
+        await expect(office.locator('#drawer-body')).toContainText('queue or registration details changed');
+        await office.getByRole('button', { name: 'Refresh bypass review', exact: true }).click();
+    }
+    await expect(office.getByRole('button', { name: 'Confirm bypass and register', exact: true })).toBeEnabled();
+    return { ids, base, ownerBase, entry, office };
+}
+
+test('staff bypass recovery retains an original billed registration after the owner later withdraws', async ({ page }) => {
+    const { ids, base, ownerBase, entry, office } = await staffBypass(page, true);
+    let original, receipt, count = 0;
+    await office.route('**/bypass/confirm/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++count === 1) {
+            original = command; const response = await route.fetch(); expect(response.status()).toBe(200);
+            receipt = await response.json(); return route.abort('failed');
+        }
+        expect(command).toEqual(original); return route.continue();
+    });
+    await office.getByRole('button', { name: 'Confirm bypass and register', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true });
+    await expect(retry).toBeEnabled(); await expect(office.getByRole('button', { name: 'Revise reason', exact: true })).toBeDisabled();
+    const accepted = await facts(page);
+    expect(accepted).toMatchObject({ balance_minor: 10000, enrollment_id: receipt.enrollment_id });
+    expect((await json(page, `/portal/api/waitlists/${ids.student}/`)).items[0].status).toBe('registered');
+    await page.goto('/portal/student/registration/'); await drop(page);
+    const withdrawn = await facts(page); expect(withdrawn).not.toEqual(accepted);
+    await retry.focus(); await office.keyboard.press('Enter');
+    await expect(office.locator('#drawer-body')).toContainText('original accepted registration result');
+    await expect(office.locator('#drawer-body')).toContainText(receipt.enrollment_id);
+    expect(count).toBe(2); expect(await facts(page)).toEqual(withdrawn);
+    await office.unroute('**/bypass/confirm/');
+    expect(await json(office, base + 'bypass/confirm/', original, staff)).toEqual(receipt);
+    expect(await facts(page)).toEqual(withdrawn);
+    const history = await json(office, base + 'bypass/history/', undefined, staff);
+    expect(history.items[0]).toMatchObject({ entry_id: entry.entry_id, enrollment_id: receipt.enrollment_id,
+        reason: 'Fictional confidential reviewed priority exception.' });
+    await office.getByRole('button', { name: 'Back to queue', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Fictional Later Student');
+    await expect(office.getByRole('button', { name: 'Review priority bypass', exact: true })).toHaveCount(0);
+    const ownerRequests = await json(page, `/portal/api/waitlists/${ids.student}/`);
+    expect(JSON.stringify(ownerRequests)).not.toMatch(/confidential|priority_bypass|actor_id/);
+    expect((await post(office, base + 'bypass/confirm/', original, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(await facts(page)).toEqual(withdrawn);
+});
+
+test('staff bypass recovery clears a genuinely revoked confirmation and preserves an accepted result on later revoked retry', async ({ page }) => {
+    const { ids, base, office } = await staffBypass(page), before = await facts(page);
+    await page.request.post('/fixture/waitlist-bypass-authority/');
+    await office.getByRole('button', { name: 'Confirm bypass and register', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    await expect(office.locator('#drawer-body')).not.toContainText('confidential'); expect(await facts(page)).toEqual(before);
+    await page.request.post('/fixture/waitlist-bypass-authority/?restore=1');
+    // Reopen the current queue; an earlier refused review cannot be revived by restoring a duty.
+    await office.goto('/admin/workspace/sections/');
+    await office.getByRole('button', { name: ids.course_code + '-01', exact: true }).click();
+    await office.getByRole('button', { name: 'Section waitlist', exact: true }).click();
+    await office.getByRole('button', { name: 'Review priority bypass', exact: true }).click();
+    await office.getByLabel('Institutional reason for this bypass').fill('Fictional confidential fresh exception.');
+    await office.getByRole('button', { name: 'Review bypass and registration', exact: true }).click();
+    let original, receipt;
+    await office.route('**/bypass/confirm/', async route => {
+        original = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json();
+        return route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Confirm bypass and register', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    const accepted = await facts(page); await office.unroute('**/bypass/confirm/');
+    await page.request.post('/fixture/waitlist-bypass-authority/');
+    await office.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    await expect(office.locator('#drawer-body')).not.toContainText('confidential'); expect(await facts(page)).toEqual(accepted);
+    await page.request.post('/fixture/waitlist-bypass-authority/?restore=1');
+    expect(await json(office, base + 'bypass/confirm/', original, staff)).toEqual(receipt);
+    expect(await facts(page)).toEqual(accepted);
+});
+
 test('waitlist recovery preserves a later cancellation and rejoin when the original uncertain join is retried', async ({ page, context }) => {
     const ids = await ownerWaitlist(page), ownerBase = `/portal/api/waitlists/${ids.student}/sections/${ids.section}/`;
     const before = await facts(page);
