@@ -1744,133 +1744,15 @@
         } else heading.focus();
     }
 
-    async function grades(container) {
-        if (!me.students.length) {
-            container.append(
-                empty(
-                    'Your academic story starts here.',
-                    'Grades and academic status will appear after you have a student record.',
-                ),
-            );
-            return;
-        }
-        for (const student of me.students) {
-            const credits = await request(
-                `/portal/api/students/${student.id}/transcript/`,
-            );
-            const holds = me.restrictions.filter(
-                (item) =>
-                    item.starts_on <= new Date().toISOString().slice(0, 10) &&
-                    (!item.ends_on ||
-                        item.ends_on >= new Date().toISOString().slice(0, 10)),
-            );
-            container.append(
-                surface(
-                    programName(student.primary_program_id),
-                    el(
-                        'div',
-                        { class: 'd-flex flex-wrap gap-3 mb-4' },
-                        chip(Number(student.active) ? 'Active' : 'Inactive'),
-                        chip(`Entry term ${termName(student.entry_term_id)}`),
-                    ),
-                    el(
-                        'p',
-                        { class: 'campus-muted' },
-                        'GPA depends on your program’s retained grading, repeat and transfer policies. ',
-                        el('a', { href: '/portal/student/progress/' }, 'Review degree progress'),
-                    ),
-                    holds.length
-                        ? el(
-                              'div',
-                              { class: 'alert alert-warning' },
-                              'Your record has current restrictions. Contact the relevant campus office before registration.',
-                              el(
-                                  'ul',
-                                  {},
-                                  holds.map((item) => el('li', {}, item.code)),
-                              ),
-                          )
-                        : el(
-                              'p',
-                              { class: 'campus-muted' },
-                              'No current restrictions are listed on your record.',
-                          ),
-                    table(
-                        [
-                            'Course',
-                            'Title',
-                            'Attempted credits',
-                            'Earned credits',
-                            'Grade',
-                        ],
-                        credits.items.map((item) => [
-                            item.course_code,
-                            item.course_title,
-                            Number(item.attempted_milli) / 1000,
-                            Number(item.completed_milli) / 1000,
-                            item.grade_code || 'Not yet graded',
-                        ]),
-                        'Your unofficial academic record',
-                    ),
-                ),
-            );
-            const enrolled = student.enrollments.filter((item) =>
-                ['A', 'N'].includes(item.status),
-            );
-            if (enrolled.length)
-                container.append(
-                    surface(
-                        'A closer look at your coursework',
-                        enrolled.map((item) =>
-                            button(
-                                `${item.course_code} · ${item.section_code}: assignment scores`,
-                                async () => {
-                                    const generation = portalDialogGeneration;
-                                    const scores = await request(
-                                        `/portal/api/students/${student.id}/sections/${item.section_id}/scores/`,
-                                    );
-                                    if (
-                                        pageLeaving ||
-                                        !container.isConnected ||
-                                        generation !== portalDialogGeneration
-                                    ) return;
-                                    dialog(
-                                        `${item.course_code} — assignment scores`,
-                                        window.createGradebookCalculation({ node: el, labels: config.coursework_category_labels }).panel(scores.summary, 3),
-                                        scores.items.length
-                                            ? table(
-                                                  [
-                                                      'Assignment',
-                                                      'Earned',
-                                                      'Possible',
-                                                      'Calculation',
-                                                  ],
-                                                  scores.items.map((score) => [
-                                                      score.title,
-                                                      score.earned_hundredths ==
-                                                      null
-                                                          ? 'Not yet graded'
-                                                          : Number(
-                                                                score.earned_hundredths,
-                                                            ) / 100,
-                                                      score.possible_hundredths === 0 ? 'Bonus only' : Number(
-                                                          score.possible_hundredths,
-                                                      ) / 100,
-                                                      window.createGradebookCalculation({ node: el, labels: config.coursework_category_labels }).assignmentLabel(score),
-                                                  ]),
-                                                  'Your assignment scores',
-                                              )
-                                            : empty(
-                                                  'Nothing graded yet.',
-                                                  'Assignment scores will appear when your instructor records them.',
-                                              ),
-                                    );
-                                },
-                            ),
-                        ),
-                    ),
-                );
-        }
+    function grades(container) {
+        const labels = JSON.parse(document.getElementById('student-grades-labels').textContent);
+        return window.createStudentGradesWorkspace({ node: el, request, labels, table, active: () => !pageLeaving,
+            calculation: window.createGradebookCalculation({ node: el, labels: config.coursework_category_labels }),
+            describe: student => ({ title: programName(student.primary_program_id), term: termName(student.entry_term_id) }),
+            openDialog: (title, body) => dialog(title, body),
+            neutralDialog: title => { one('#campus-dialog-title').textContent = title; },
+            refreshContext: async () => { await refreshMe(); return { students: me.students, restrictions: me.restrictions }; },
+        }).mount(container, { students: me.students, restrictions: me.restrictions });
     }
 
     async function changeSection(student, from) {

@@ -183,7 +183,7 @@ final class CampusFixture
         );
     }
 
-    public function __construct(?SisFixture $sis = null)
+    public function __construct(?SisFixture $sis = null, ?\Closure $portalRepository = null)
     {
         $f = $this->sis = $sis ?? new SisFixture();
         $this->repository = new SqlCampusRepository(
@@ -267,7 +267,7 @@ final class CampusFixture
             $f->audit
         );
         $this->service = new CampusService(
-            $this->repository,
+            $portalRepository === null ? $this->repository : $portalRepository($this->repository),
             $f->access,
             $f->service,
             $transfers,

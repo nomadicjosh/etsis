@@ -80,7 +80,7 @@ async function mockServices(page, options = {}) {
         const data = req.method() === 'POST' ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : null;
         if (data) { expect(req.headers()['x-csrf-token']).toBe('fictional-test-token'); mutations.push({ path, data }); }
         let result = {};
-        if (path === '/portal/api/me/') result = me;
+        if (path === '/portal/api/me/') result = options.me ? options.me(me) : me;
         else if (path.endsWith('/degree-programs/')) {
             if (options.pursuitsDenied) return route.fulfill({ status: 403, json: { error: 'Fictional unavailable pursuits.' } });
             result = { items: options.pursuits || [{ id: id(17), program_code: 'BS.CS',
@@ -495,4 +495,178 @@ test('campus updates render rich text while removing unsafe elements and keeping
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await accessible(page);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+const gradeButton = page => page.getByRole('button', { name: 'MATH.101 · MATH.101.01: assignment scores', exact: true });
+const scoreReply = title => ({ summary: { mode: 'points', percent_hundredths: 0, coverage_hundredths: 10000, pending: 1 },
+    items: [{ title, earned_hundredths: 0, possible_hundredths: 1000 },
+        { title: 'Fictional pending work', earned_hundredths: null, possible_hundredths: 1000 },
+        { title: 'Fictional optional work', earned_hundredths: 100, possible_hundredths: 0, bonus_only: true }] });
+const gate = () => { let release; const pending = new Promise(resolve => { release = resolve; }); return { pending, release }; };
+
+test('grade reader recovers records and open assignment scores independently without exposing server errors', async ({ page }) => {
+    const mutations = await mockServices(page); let records = 0, scores = 0;
+    await page.route('**/transcript/', route => ++records === 1
+        ? route.fulfill({ status: 503, json: { error: 'Fictional private record trace.' } }) : route.fulfill({ json: { items: transcript } }));
+    await page.route('**/scores/', route => ++scores === 1
+        ? route.fulfill({ status: 409, json: { error: 'Fictional private score trace.' } }) : route.fulfill({ json: scoreReply('Recovered fictional assignment') }));
+    await page.goto('/portal/student/grades/');
+    await expect(page.getByRole('button', { name: 'Retry academic record', exact: true })).toBeVisible();
+    await gradeButton(page).click(); const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible(); await expect(dialog.getByRole('alert')).toBeFocused();
+    await dialog.getByRole('button', { name: 'Retry assignment scores', exact: true }).click(); await expect(dialog).toContainText('Recovered fictional assignment');
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).click(); await expect(gradeButton(page)).toBeFocused();
+    await page.getByRole('button', { name: 'Retry academic record', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Your unofficial academic record', exact: true })).toContainText('Algebra');
+    expect(await page.locator('#campus-main').innerText()).not.toContain('private record trace');
+    expect(await page.locator('#campus-dialog').innerText()).not.toContain('private score trace');
+    expect({ records, scores }).toEqual({ records: 2, scores: 2 }); expect(mutations).toEqual([]);
+});
+
+test('grade reader distinguishes unknown credits, true zero scores, pending work and bonus-only assignments', async ({ page }) => {
+    await mockServices(page);
+    await page.route('**/transcript/', route => route.fulfill({ json: { items: [{ ...transcript[0], attempted_milli: null, completed_milli: 0 }] } }));
+    await page.route('**/scores/', route => route.fulfill({ json: scoreReply('Fictional zero score') }));
+    await page.goto('/portal/student/grades/');
+    const record = page.getByRole('table', { name: 'Your unofficial academic record', exact: true });
+    await expect(record.getByRole('row').nth(1)).toContainText('Not recorded');
+    await expect(record.getByRole('row').nth(1).getByRole('cell').nth(3)).toHaveText('0');
+    await gradeButton(page).click(); const scores = page.getByRole('table', { name: 'Your assignment scores', exact: true });
+    await expect(scores.getByRole('row', { name: /Fictional zero score/ }).getByRole('cell').nth(1)).toHaveText('0');
+    await expect(scores.getByRole('row', { name: /Fictional pending work/ })).toContainText('Not yet graded');
+    await expect(scores.getByRole('row', { name: /Fictional optional work/ })).toContainText('Bonus only');
+    await expect(page.getByRole('dialog')).toContainText('0.00%');
+});
+
+for (const source of ['record', 'scores']) for (const response of [401, 403, 404, 'malformed']) {
+    test(`grade reader clears private records and the open score title after ${source} ${response}`, async ({ page }) => {
+        await mockServices(page); const pending = gate(); let failed = false;
+        const failure = route => response === 'malformed'
+            ? route.fulfill({ json: { items: [{ title: 'Fictional private malformed fact' }], summary: {} } })
+            : route.fulfill({ status: response, json: { error: 'Fictional private refusal details.' } });
+        await page.route('**/transcript/', async route => {
+            if (source === 'record' && !failed) { await pending.pending; failed = true; return failure(route); }
+            return route.fulfill({ json: { items: transcript } });
+        });
+        await page.route('**/scores/', async route => {
+            if (source === 'scores' && !failed) { await pending.pending; failed = true; return failure(route); }
+            return route.fulfill({ json: scoreReply('Fictional private current score') });
+        });
+        await page.goto('/portal/student/grades/'); await gradeButton(page).click();
+        const dialog = page.getByRole('dialog');
+        if (source === 'record') await expect(dialog).toContainText('Fictional private current score');
+        else await expect(dialog).toContainText('Loading the selected course');
+        pending.release();
+        if (response === 401) {
+            await expect(page).toHaveURL(/\/login\//);
+            expect(await page.locator('body').innerText()).not.toMatch(/Algebra|MATH\.101|Fictional private/);
+            expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0); return;
+        }
+        await expect(dialog).toContainText('Private grade and coursework details have been cleared');
+        await expect(page.locator('#campus-dialog-title')).toHaveText('Assignment scores');
+        expect(await page.locator('#campus-main').innerText()).not.toMatch(/Algebra|MATH\.101|Fictional private/);
+        expect(await dialog.innerText()).not.toMatch(/MATH\.101|Fictional private|refusal/);
+        await expect(gradeButton(page)).toHaveCount(0); await expect(dialog.getByRole('alert')).toBeFocused();
+        await dialog.getByRole('button', { name: 'Close details', exact: true }).click();
+        await page.getByRole('button', { name: 'Refresh grades and coursework', exact: true }).click();
+        await expect(gradeButton(page)).toBeVisible();
+    });
+}
+
+for (const stale of ['success', 'denied']) test(`grade reader discards a closed dialog's late ${stale} reply after reopening`, async ({ page }) => {
+    await mockServices(page); const old = gate(); let calls = 0;
+    await page.route('**/scores/', async route => {
+        if (++calls === 1) {
+            await old.pending; return stale === 'denied' ? route.fulfill({ status: 403, json: { error: 'Fictional old refusal.' } })
+                : route.fulfill({ json: scoreReply('Fictional obsolete assignment') });
+        }
+        return route.fulfill({ json: scoreReply('Fictional current assignment') });
+    });
+    await page.goto('/portal/student/grades/'); await gradeButton(page).click();
+    const dialog = page.getByRole('dialog'); await expect(dialog).toContainText('Loading the selected course');
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).click();
+    await gradeButton(page).click(); await expect(dialog).toContainText('Fictional current assignment');
+    old.release(); await expect.poll(() => calls).toBe(2); await page.waitForTimeout(100);
+    await expect(dialog).toContainText('Fictional current assignment'); await expect(gradeButton(page)).toBeVisible();
+    expect(await dialog.innerText()).not.toMatch(/obsolete|cleared|old refusal/);
+});
+
+test('grade reader refresh gets fresh owned enrollment choices and ignores older record completions', async ({ page }) => {
+    let contexts = 0, records = 0, scores = 0; const old = gate();
+    await mockServices(page, { me: me => ++contexts === 1 ? me : { ...me, students: me.students.map(item => ({ ...item, enrollments: [] })) } });
+    await page.route('**/transcript/', async route => {
+        if (++records === 1) { await old.pending; return route.fulfill({ status: 403, json: { error: 'Fictional old owner refusal.' } }); }
+        return route.fulfill({ json: { items: transcript } });
+    });
+    await page.route('**/scores/', route => { scores++; return route.fulfill({ json: scoreReply('Fictional retained handler') }); });
+    await page.goto('/portal/student/grades/'); await expect(gradeButton(page)).toBeVisible();
+    await gradeButton(page).evaluate(control => { window.oldGradeButton = control; });
+    await page.getByRole('button', { name: 'Refresh grades and coursework', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Your unofficial academic record', exact: true })).toContainText('Algebra');
+    await expect(gradeButton(page)).toHaveCount(0); old.release(); await page.waitForTimeout(100);
+    await page.evaluate(() => window.oldGradeButton.click()); expect(scores).toBe(0);
+    await expect(page.locator('#campus-main')).not.toContainText('have been cleared'); expect(contexts).toBe(2);
+});
+
+test('grade reader retries failed overview context before displaying fresh no-record guidance', async ({ page }) => {
+    let contexts = 0; await mockServices(page, { me: me => ++contexts > 1 ? { ...me, students: [] } : me });
+    await page.goto('/portal/student/grades/'); await expect(gradeButton(page)).toBeVisible(); let fail = true;
+    await page.route('**/portal/api/me/', route => { if (fail) { fail = false; return route.fulfill({ status: 503, json: { error: 'Fictional private context trace.' } }); } return route.fallback(); });
+    await page.getByRole('button', { name: 'Refresh grades and coursework', exact: true }).click();
+    const retry = page.getByRole('button', { name: 'Retry grade overview', exact: true }); await expect(retry).toBeVisible();
+    await expect(gradeButton(page)).toHaveCount(0); await retry.click();
+    await expect(page.getByRole('heading', { name: 'Your academic story starts here.', exact: true })).toBeVisible();
+    expect(await page.locator('#campus-main').innerText()).not.toMatch(/Algebra|private context trace/);
+});
+
+for (const leaving of ['pagehide', 'hidden', 'detached']) test(`grade reader ${leaving} clears pending scores and retained controls cannot issue another read`, async ({ page }) => {
+    await mockServices(page); const pending = gate(); let calls = 0;
+    await page.route('**/scores/', async route => { calls++; await pending.pending; return route.fulfill({ json: scoreReply('Fictional late private assignment') }); });
+    await page.goto('/portal/student/grades/'); await gradeButton(page).click();
+    await expect(page.getByRole('dialog')).toContainText('Loading the selected course');
+    await page.locator('.student-grades-workspace').evaluate((root, leaving) => {
+        window.oldGradeButton = root.querySelector('button');
+        if (leaving === 'pagehide') dispatchEvent(new Event('pagehide')); else if (leaving === 'hidden') root.hidden = true; else root.remove();
+    }, leaving);
+    pending.release(); await page.waitForTimeout(100); await page.evaluate(() => window.oldGradeButton.click());
+    expect(calls).toBe(1); expect(await page.locator('#campus-dialog').innerText()).not.toMatch(/MATH\.101|Fictional late private/);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+for (const theme of ['campus-harbor', 'campus-quad', 'campus-horizon']) test(`grade reader ${theme} supports keyboard recovery, doubled text and 320px reflow`, async ({ page }) => {
+    await mockServices(page); let calls = 0;
+    await page.route('**/scores/', route => ++calls === 1 ? route.fulfill({ status: 503, json: { error: 'Fictional private unavailable scores.' } }) : route.fulfill({ json: scoreReply('Fictional accessible assignment') }));
+    await page.setViewportSize({ width: 320, height: 950 }); await page.goto(`/portal/student/grades/?theme=${theme}`);
+    const original = await page.locator('html').evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+    await page.addStyleTag({ content: `html { font-size: ${original * 2}px !important; }` });
+    await expect(page.getByRole('table', { name: 'Your unofficial academic record', exact: true })).toBeVisible();
+    await gradeButton(page).focus(); await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog'); await expect(dialog.getByRole('button', { name: 'Retry assignment scores', exact: true })).toBeVisible();
+    await expect(dialog.getByRole('alert')).toBeFocused(); await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Retry assignment scores', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter'); await expect(dialog).toContainText('Fictional accessible assignment');
+    await expect(dialog.getByRole('region', { name: 'Your assignment scores', exact: true })).toBeFocused();
+    await accessible(page); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: `test-results/grades-${theme}-320-double.png`, fullPage: true });
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).click(); await expect(gradeButton(page)).toBeFocused(); await accessible(page);
+});
+
+test('grade reader repeated retained course clicks start only the current open score read', async ({ page }) => {
+    await mockServices(page); const pending = gate(); let calls = 0;
+    await page.route('**/scores/', async route => { calls++; await pending.pending; return route.fulfill({ json: scoreReply('Fictional single current assignment') }); });
+    await page.goto('/portal/student/grades/');
+    await gradeButton(page).evaluate(control => { control.click(); control.click(); });
+    await expect(page.getByRole('dialog')).toContainText('Loading the selected course');
+    await gradeButton(page).evaluate(control => control.click()); pending.release();
+    await expect(page.getByRole('dialog')).toContainText('Fictional single current assignment'); expect(calls).toBe(1);
+});
+
+test('grade reader rejects malformed nested calculation details before presenting private scores', async ({ page }) => {
+    await mockServices(page);
+    await page.route('**/scores/', route => route.fulfill({ json: { ...scoreReply('Fictional malformed private score'),
+        summary: { ...scoreReply('').summary, mode: 'category', categories: [null] } } }));
+    await page.goto('/portal/student/grades/'); await gradeButton(page).click();
+    await expect(page.getByRole('dialog')).toContainText('Private grade and coursework details have been cleared');
+    await expect(page.locator('#campus-dialog-title')).toHaveText('Assignment scores');
+    expect((await page.locator('#campus-main, #campus-dialog').allTextContents()).join(' ')).not.toContain('Fictional malformed private score');
 });

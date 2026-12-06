@@ -23612,3 +23612,135 @@ msgstr ""
 #: resources/views/shared/student-progress-labels.php
 msgid "Enrollment load is unavailable. Reopen this program review to try again."
 msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:8
+msgid "Grades and coursework"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:9
+msgid "Your academic story starts here."
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:10
+msgid "Grades and academic status will appear after you have a student record."
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:11
+msgid "Refresh grades and coursework"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:12
+msgid "Loading your current grade and coursework access…"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:13
+msgid "Your grade access could not be refreshed. Retry the current overview."
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:14
+msgid "Retry grade overview"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:16
+msgid "Inactive"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:18
+msgid "GPA depends on your program’s retained grading, repeat and transfer policies. "
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:19
+msgid "Review degree progress"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:20
+msgid "Your record has current restrictions. Contact the relevant campus office before registration."
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:23
+msgid "No current restrictions are listed on your record."
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:24
+msgid "Loading your unofficial academic record…"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:25
+msgid "Your academic record could not be read. Retry this record when ready."
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:26
+msgid "Retry academic record"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:27
+msgid "Your unofficial academic record"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:28
+msgid "No academic work is recorded yet."
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:31
+msgid "Attempted credits"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:32
+msgid "Earned credits"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:36
+msgid "A closer look at your coursework"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:37
+msgid "{course} · {section}: assignment scores"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:38
+msgid "{course} — assignment scores"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:39
+msgid "Assignment scores"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:40
+msgid "Loading the selected course’s assignment scores…"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:41
+msgid "Assignment scores could not be read. Retry this course when ready."
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:42
+msgid "Retry assignment scores"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:43
+msgid "Nothing graded yet."
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:44
+msgid "Assignment scores will appear when your instructor records them."
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:45
+msgid "Your assignment scores"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:46
+msgid "Assignment"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:48
+msgid "Possible"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:50
+msgid "Bonus only"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:51
+msgid "Private grade and coursework details have been cleared because access or the current record could not be verified. Refresh grades and coursework to check your current access."
+msgstr ""

@@ -172,3 +172,80 @@ test('revoked independent approval and competing cancellation refuse old confirm
     expect(await json(reviewer, `/sis/grade-changes/${next.operation_id}/commit/`, rejected.original, approver)).toEqual(rejected.receipt);
     expect(await facts(page)).toEqual(after);
 });
+
+async function coursework(state) {
+    const { office, ids, base, registered } = state;
+    const assignment = await json(office, `${base}/assignments/`, { title: 'Fictional retained coursework',
+        possible_hundredths: 1000, due_on: '2026-11-01' }, officer, 201);
+    const definition = await json(office, `/sis/assignments/${assignment.id}/`, undefined, officer);
+    await json(office, `/sis/assignments/${assignment.id}/scores/`, { student_id: ids.student, earned_hundredths: 800,
+        version: 0, assignment_revision: definition.revision, enrollment_id: registered.enrollment_id }, officer);
+    return assignment.id;
+}
+const ownerScoreButton = page => page.getByRole('button', { name: /JOURNEY\.101.*assignment scores/, exact: false });
+
+test('owner grades recover independent record and coursework reads through actual final posting and independent credit correction', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, reviewer, ids, base } = state; await coursework(state);
+    await gradeReview(state, 'B'); const posted = await recover(office, '**/final-grades/commit/', 'Confirm final grade');
+    const graded = await facts(page); let recordFails = true, scoreFails = true, recordCalls = 0, scoreCalls = 0;
+    const recordPath = `/portal/api/students/${ids.student}/transcript/`, scorePath = `/portal/api/students/${ids.student}/sections/${ids.section}/scores/`;
+    await page.route('**' + recordPath, route => { recordCalls++; if (recordFails) { recordFails = false;
+        return route.fulfill({ status: 503, json: { error: 'Fictional private record service trace.' } }); } return route.continue(); });
+    await page.route('**' + scorePath, route => { scoreCalls++; if (scoreFails) { scoreFails = false;
+        return route.fulfill({ status: 409, json: { error: 'Fictional private coursework service trace.' } }); } return route.continue(); });
+    await page.goto('/portal/student/grades/');
+    await expect(page.getByRole('button', { name: 'Retry academic record', exact: true })).toBeVisible();
+    await ownerScoreButton(page).click(); const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('alert')).toBeFocused();
+    await dialog.getByRole('button', { name: 'Retry assignment scores', exact: true }).click();
+    await expect(dialog.getByRole('table', { name: 'Your assignment scores', exact: true })).toContainText('Fictional retained coursework');
+    await expect(dialog).toContainText('80.00%');
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).click(); await expect(ownerScoreButton(page)).toBeFocused();
+    await page.getByRole('button', { name: 'Retry academic record', exact: true }).click();
+    const record = page.getByRole('table', { name: 'Your unofficial academic record', exact: true });
+    await expect(record.getByRole('cell', { name: 'B', exact: true })).toBeVisible();
+    expect({ recordCalls, scoreCalls }).toEqual({ recordCalls: 2, scoreCalls: 2 }); expect(await facts(page)).toEqual(graded);
+    await gradeReview(state, 'A', '1.5'); const requested = await recover(office, '**/final-grades/commit/', 'Submit request');
+    await requestRecord(reviewer, requested.receipt.operation_id); await decisionReview(reviewer);
+    await recover(reviewer, '**/grade-changes/*/commit/', 'Confirm decision');
+    const corrected = await facts(page); expect(preserved(corrected)).toEqual(preserved(graded));
+    await page.getByRole('button', { name: 'Refresh grades and coursework', exact: true }).click();
+    await expect(record.getByRole('cell', { name: 'A', exact: true })).toBeVisible(); await expect(record).toContainText('1.5');
+    await ownerScoreButton(page).click(); await expect(dialog).toContainText('80.00%'); await expect(dialog).not.toContainText('confidential');
+    await json(office, `${base}/final-grades/commit/`, posted.original, officer);
+    await json(office, `${base}/final-grades/commit/`, requested.original, officer);
+    expect(await facts(page)).toEqual(corrected);
+    expect((await page.request.get(scorePath, { headers: { 'X-Fictional-Outsider': '1' } })).status()).toBe(404);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('owner score denial clears an earlier accepted academic response and fresh access restores actual coursework without changing protected facts', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, ids } = state; await coursework(state);
+    await gradeReview(state, 'B'); await recover(office, '**/final-grades/commit/', 'Confirm final grade');
+    const before = await facts(page); let release, accepted;
+    const held = new Promise(resolve => { release = resolve; });
+    const recordPath = `/portal/api/students/${ids.student}/transcript/`, scorePath = `/portal/api/students/${ids.student}/sections/${ids.section}/scores/`;
+    await page.route('**' + recordPath, async route => {
+        const response = await route.fetch(); expect(response.status()).toBe(200); accepted = await response.json();
+        await held; await route.fulfill({ response });
+    });
+    await page.route('**' + scorePath, async route => {
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'X-Fictional-Outsider': '1' } });
+        expect(response.status()).toBe(404); await route.fulfill({ response });
+    });
+    await page.goto('/portal/student/grades/'); await expect.poll(() => accepted?.items?.length).toBe(1);
+    await ownerScoreButton(page).click(); const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Private grade and coursework details have been cleared');
+    await expect(page.locator('#campus-dialog-title')).toHaveText('Assignment scores');
+    release(); await page.waitForTimeout(150);
+    await expect(page.getByRole('table', { name: 'Your unofficial academic record', exact: true })).toHaveCount(0);
+    await expect(ownerScoreButton(page)).toHaveCount(0); expect(await page.locator('#campus-main').innerText()).not.toContain('JOURNEY.101');
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).click();
+    await page.unroute('**' + recordPath); await page.unroute('**' + scorePath);
+    await page.getByRole('button', { name: 'Refresh grades and coursework', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Your unofficial academic record', exact: true }).getByRole('cell', { name: 'B', exact: true })).toBeVisible();
+    await ownerScoreButton(page).click(); await expect(dialog).toContainText('Fictional retained coursework'); await expect(dialog).toContainText('80.00%');
+    expect(await facts(page)).toEqual(before); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});

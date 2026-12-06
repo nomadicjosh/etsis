@@ -107,3 +107,8 @@
 /* Owned pursuit choices and review recovery remain usable with enlarged text. */
 .student-progress-workspace, .student-progress-workspace :is(section, article, nav) { min-width: 0; overflow-wrap: anywhere; }
 .student-progress-workspace .btn { min-height: 2.75rem; white-space: normal; }
+
+/* Private grade records and recoverable score dialogs reflow with enlarged text. */
+.student-grades-workspace, .student-grades-workspace section, .student-score-reader { min-width: 0; overflow-wrap: anywhere; }
+.student-grades-workspace .btn, .student-score-reader .btn { min-height: 2.75rem; white-space: normal; }
+.student-grades-workspace .campus-table, .student-score-reader .campus-table { min-width: 32rem; overflow-wrap: normal; }

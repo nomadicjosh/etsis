@@ -256,15 +256,22 @@ final readonly class CampusService
     /** @return list<array<string, mixed>> */
     public function scores(EntityId $student, EntityId $section): array
     {
-        $this->repository->ownedStudent($this->access->authenticatedUserId(), $student);
-        return $this->grades->scores($student, $section);
+        return $this->gradebookOverview($student, $section)['items'];
     }
 
     /** @return array<string, mixed> */
     public function gradebookOverview(EntityId $student, EntityId $section): array
     {
-        $this->repository->ownedStudent($this->access->authenticatedUserId(), $student);
-        return $this->grades->scoreOverview($student, $section);
+        $actor = $this->access->authenticatedUserId();
+        return $this->transactions->run(function () use ($actor, $student, $section): array {
+            $this->repository->ownedStudent($actor, $student);
+            $result = $this->grades->scoreOverview($student, $section);
+            $this->repository->ownedStudent($actor, $student);
+            if ($this->access->authenticatedUserId()->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            return $result;
+        });
     }
 
     /** @return array<string, mixed> */
