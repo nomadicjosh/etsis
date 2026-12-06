@@ -11,10 +11,6 @@
     const ceuLabels = one('#campus-ceu-config') ? JSON.parse(one('#campus-ceu-config').textContent) : {};
     const withdrawalLabels = one('#campus-withdrawal-credit-config')
         ? JSON.parse(one('#campus-withdrawal-credit-config').textContent) : {};
-    const withdrawalNotice = summary => summary && el('p', { class: 'alert alert-info' }, summary.minor > 0
-        ? (withdrawalLabels.review || 'Scheduled account credit: {amount}. This reduces registration charges; it does not issue a cash refund.')
-            .replace('{amount}', amount(summary.minor, summary.currency))
-        : (withdrawalLabels.none || 'No additional registration-charge credit is due under this schedule.'));
     const ceuText = value => window.continuingEducationText(value, ceuLabels);
     const earnedCeuText = value => window.earnedCeuText(value, ceuLabels);
     const photoLabels = one('#campus-photo-config') ? JSON.parse(one('#campus-photo-config').textContent) : {};
@@ -1760,18 +1756,19 @@
 
     async function changeSection(student, from) {
         let generation = portalDialogGeneration;
+        const parentActive = registrationParentActive;
         const change = window.createSectionChange({
             node: el,
             request,
             money: amount,
-            button,
+            button, task, onDenied: () => registrationDenied?.(),
             open: (title) => {
                 const body = el('div');
                 dialog(title, body);
                 generation = portalDialogGeneration;
                 return body;
             },
-            isCurrent: () => !pageLeaving && generation === portalDialogGeneration,
+            isCurrent: () => parentActive() && generation === portalDialogGeneration,
         });
         await change({
             student,
@@ -1793,6 +1790,27 @@
         context: () => registrationParentActive, onDenied: () => registrationDenied?.(),
         close: () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
         open: title => { const body = el('div'); dialog(title, body); return body; } });
+    const individualDrops = window.createRegistrationDrop({ node: el, request, task, money: amount,
+        refundLabels: config.tuition_refund_labels, ceuLabels, creditLabels: withdrawalLabels,
+        context: () => registrationParentActive, onDenied: () => registrationDenied?.(),
+        open: title => { const body = el('div'); dialog(title, body); return body; },
+        close: () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
+        confirmLabel: JSON.parse(document.getElementById('registration-change-labels').textContent).owner_drop_confirm,
+        reviewPath: () => '/portal/api/drop-review/', commitPath: '/portal/api/drop/',
+        receiptPath: operation => `/portal/api/drop-receipts/${operation}/`,
+        authorized: async student => (await request('/portal/api/me/'))?.students?.some(row => row.id === student) === true,
+        linked: (...args) => dropPlans.start(...args),
+        done: async (receipt, back) => {
+            bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide();
+            notice((receipt.academic_records_removed
+                ? feedbackText('course_removed', 'Your course was removed. Its course charge was reversed if present. Any account credit is reviewed separately for a cash refund.')
+                : feedbackText('course_withdrawn', 'Your course stays on your record with grade {grade} and zero earned credits. Its course charge is retained.').replace('{grade}', receipt.grade_code)) +
+                (receipt.withdrawal_credit?.minor > 0 ? ' ' + (withdrawalLabels.saved ||
+                    'Registration-charge account credit recorded: {amount}. No cash refund was issued.')
+                    .replace('{amount}', amount(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency)) : ''));
+            await back();
+        },
+    });
     function registration(container) {
         let disposed = false;
         const current = () => !disposed && !pageLeaving && window.privateWorkflowActive(container) && !container.closest('[hidden], [inert]');
@@ -1834,42 +1852,7 @@
                                   ),
                                   ['A', 'N'].includes(item.status)
                                       ? el('div', { class: 'd-flex flex-wrap gap-2' },
-                                        item.basis === 'audit' ? null : registrationButton('Change section', () => changeSection(student.id, item.section_id)), registrationButton('Drop / withdraw', async () => {
-                                            const plan = await request('/portal/api/drop-review/', 'POST', { student_id: student.id, section_id: item.section_id });
-                                            if (!current()) return;
-                                            const command = Object.fromEntries(['student_id', 'section_id', 'enrollment_id', 'version', 'operation_id', 'revision', 'effective_on'].map(key => [key, plan[key]]));
-                                            let finished = false;
-                                            const finish = async receipt => {
-                                                if (finished || !current()) return;
-                                                finished = true;
-                                                bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
-                                                notice((receipt.academic_records_removed
-                                                    ? feedbackText('course_removed', 'Your course was removed. Its course charge was reversed if present. Any account credit is reviewed separately for a cash refund.')
-                                                    : feedbackText('course_withdrawn', 'Your course stays on your record with grade {grade} and zero earned credits. Its course charge is retained.').replace('{grade}', receipt.grade_code)) +
-                                                    (receipt.withdrawal_credit?.minor > 0 ? ' ' +
-                                                        (withdrawalLabels.saved || 'Registration-charge account credit recorded: {amount}. No cash refund was issued.')
-                                                            .replace('{amount}', amount(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency)) : ''));
-                                                await renderService();
-                                            };
-                                            dialog('Review your registration change',
-                                                el('p', {}, `${item.course_code} · ${item.section_code}. Effective ${plan.effective_on}. Drop/add ends ${plan.outcome.grace_ends_on}.`),
-                                                el('p', {}, plan.outcome.delete_records
-                                                    ? 'Your enrollment and academic credit will be removed. The original course charge will be reversed if present. This may leave an account credit; cash refunds require a separate review. Other institutional fees are unchanged.'
-                                                    : `Your course stays on your academic record with grade ${plan.outcome.grade_code} and zero earned credits. The original course charge stays payable. GPA treatment: ${plan.outcome.counts_gpa ? 'counts toward GPA under the catalog grade definition' : 'excluded from GPA'}.`),
-                                                withdrawalNotice(plan.withdrawal_credit),
-                                                window.tuitionRefundNotice(el, plan.tuition_refund, config.tuition_refund_labels, amount),
-                                                plan.has_earned_ceus === true ? el('p', { class: 'alert alert-info' },
-                                                    ceuLabels.withdrawal_preserves || 'This academic withdrawal preserves the independently recorded CEUs. Any CEU correction or revocation requires a separate reviewed decision.') : null,
-                                                plan.corequisites?.warning ? el('div', { role: 'status', class: plan.corequisites.blocked ? 'alert alert-danger' : 'alert alert-warning' },
-                                                    el('p', {}, plan.corequisites.blocked ? 'This drop leaves a required co-requisite unsupported. Review the linked courses together.' :
-                                                        'This drop leaves a co-requisite unsupported. Institutional policy permits proceeding with this warning.'),
-                                                    plan.corequisites.blocked ? registrationButton('Review linked drops', () => {
-                                                        return dropPlans.start(student.id, renderService, [item.section_id, ...plan.corequisites.required_sections]);
-                                                    }, true) : null) : null,
-                                                plan.corequisites?.blocked ? null : registrationButton('Confirm drop / withdrawal', async () => finish(await request('/portal/api/drop/', 'POST', command)), true),
-                                                registrationButton('Check saved drop', async () => finish(await request(`/portal/api/drop-receipts/${plan.operation_id}/`))),
-                                                el('p', { class: 'form-text' }, 'If the connection is interrupted, check the saved drop or retry this same confirmation.'));
-                                        }))
+                                        item.basis === 'audit' ? null : registrationButton('Change section', () => changeSection(student.id, item.section_id)), registrationButton('Drop / withdraw', () => individualDrops.start(student.id, item.section_id, changed)))
                                       : '—',
                               ]),
                               'Your course registrations',

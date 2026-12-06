@@ -136,6 +136,11 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
         ) ?></script>
         <script defer src="/assets/js/registration-drops.js"></script>
+        <script id="registration-change-labels" type="application/json"><?= json_encode(
+            require dirname(__DIR__, 5) . '/resources/views/shared/registration-change-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT,
+        ) ?></script>
+        <script defer src="/assets/js/registration-change-recovery.js"></script>
         <script defer src="/assets/js/gradebook-calculation.js"></script>
         <script id="admission-withdrawal-labels" type="application/json"><?= json_encode(
             require dirname(__DIR__, 5) . '/resources/views/shared/admission-withdrawal-labels.php',

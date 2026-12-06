@@ -6,7 +6,7 @@ const student = id(1),
     to = id(3);
 function review(blocked = false) {
     return {
-        from: { code: "MATH.101.A", effective_on: "2026-08-10", grace_ends_on: "2026-08-15" },
+        from: { section_id: from, enrollment_id: id(7), code: "MATH.101.A", effective_on: "2026-08-10", grace_ends_on: "2026-08-15" },
         target: {
             section: {
                 id: to,
@@ -125,7 +125,9 @@ async function mock(page, options = {}) {
                 });
             }
             attempted = true;
-            result = { change_id: id(9), financial: { currency: "USD", net_change_minor: 500 } };
+            result = { change_id: id(9), student_id: student, from_section_id: from, to_section_id: to,
+                removed_enrollment_id: id(7), enrollment_id: id(8), effective_on: '2026-08-10', cash_refund_issued: false,
+                financial: { currency: 'USD', credit_minor: 1000, new_charge_minor: 1500, net_change_minor: 500, problems: [] } };
         }
         await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
     });
@@ -165,8 +167,8 @@ for (const staff of [true, false])
         ).toEqual([]);
         const confirm = page.getByRole("button", { name: "Confirm section change", exact: true });
         await confirm.click();
-        await expect(confirm).toBeEnabled();
-        await confirm.click();
+        await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+        await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
         if (staff)
             await expect(root).toContainText(
                 "The original registration and replacement were saved together.",

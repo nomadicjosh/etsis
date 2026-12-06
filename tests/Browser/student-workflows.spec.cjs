@@ -139,7 +139,7 @@ test('owner registration, billing, early drop and re-registration share actual p
     await expect(page.locator('main')).toContainText('$100.00');
     await page.goto('/portal/student/registration/');
     await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
-    await expect(dialog).toContainText('cash refunds require a separate review');
+    await expect(dialog).toContainText('does not issue a cash refund');
     await dialog.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
     await expect(dialog).toBeHidden();
     const dropped = await facts(page);
@@ -218,6 +218,95 @@ test('a lost accepted drop reply recovers its original receipt and cannot undo r
     expect(await facts(page)).toEqual(readded);
     await page.reload();
     await expect(page.getByRole('table', { name: 'Your course registrations' })).toContainText('Registered');
+});
+
+test('individual-change recovery retries the original single drop after a genuine later re-registration', async ({ page, context }) => {
+    await start(page); await register(page);
+    const registered = await facts(page);
+    let original = null, accepted = null, lost = false;
+    await page.route('**/portal/api/drop/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (!lost) {
+            lost = true; original = command;
+            const reply = await route.fetch(); expect(reply.status()).toBe(200); accepted = await reply.json();
+            return route.abort('failed');
+        }
+        expect(command).toEqual(original); return route.continue();
+    });
+    await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'The result is uncertain.' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Refresh review', exact: true })).toBeDisabled();
+    expect(await facts(page)).toMatchObject({ credits: 0, balance_minor: 0 });
+    const other = await context.newPage(); await register(other);
+    const replacement = await facts(other);
+    expect(replacement).toMatchObject({ persons: registered.persons, students: registered.students, credits: 1, balance_minor: 10000 });
+    expect(replacement.enrollment_id).not.toBe(registered.enrollment_id);
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByRole('table', { name: 'Your course registrations', exact: true })).toContainText('Registered');
+    expect(await facts(page)).toEqual(replacement);
+    const saved = await page.request.get(`/portal/api/drop-receipts/${original.operation_id}/`);
+    expect(saved.status()).toBe(200); expect(await saved.json()).toEqual(accepted);
+    expect((await post(page, '/portal/api/drop/', original)).status()).toBe(200); expect(await facts(page)).toEqual(replacement);
+    await other.close();
+});
+
+test('individual-change recovery preserves a later real drop when retrying an uncertain section replacement', async ({ page, context }) => {
+    const ids = await start(page, '?registration_change=1');
+    await page.goto('/portal/student/registration/');
+    // The additional reference offering is deliberately selected only after registering the original.
+    const originalReview = await post(page, '/portal/api/registration/review/', { student_id: ids.student, section_id: ids.section });
+    expect(originalReview.status()).toBe(200);
+    const reviewed = await originalReview.json();
+    const registered = await post(page, '/portal/api/register/', { student_id: ids.student, section_id: ids.section,
+        operation_id: reviewed.operation_id, revision: reviewed.revision, review_token: reviewed.review_token });
+    expect(registered.status()).toBe(200);
+    await page.reload(); const before = await facts(page);
+    let original = null, accepted = null, lost = false;
+    await page.route('**/portal/api/section-changes/choices/', async route => {
+        if (!original && !lost) { lost = true; return route.fulfill({ status: 409, json: { error: 'Fictional temporary search failure.' } }); }
+        return route.continue();
+    });
+    await page.getByRole('button', { name: 'Change section', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Replacement sections could not be read.' })).toBeVisible();
+    const choicesReply = page.waitForResponse(response => new URL(response.url()).pathname === '/portal/api/section-changes/choices/');
+    await page.getByRole('button', { name: 'Retry replacement sections', exact: true }).click();
+    const choices = await choicesReply;
+    expect({ status: choices.status(), data: await choices.json() }).toMatchObject({ status: 200,
+        data: { items: expect.arrayContaining([expect.objectContaining({ id: ids.replacement_section })]) } });
+    await page.getByRole('button', { name: `Review ${ids.replacement_section_code}`, exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('$150.00');
+    lost = false;
+    await page.route('**/portal/api/section-changes/commit/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (!lost) {
+            lost = true; original = command; const reply = await route.fetch(); expect(reply.status()).toBe(200); accepted = await reply.json();
+            return route.abort('failed');
+        }
+        expect(command).toEqual(original); return route.continue();
+    });
+    await page.getByRole('button', { name: 'Confirm section change', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'The result is uncertain.' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Choose another section', exact: true })).toBeDisabled();
+    const changed = await facts(page);
+    expect(changed).toMatchObject({ persons: before.persons, students: before.students, credits: 1, balance_minor: 15000 });
+    const other = await context.newPage(); await other.goto('/portal/student/registration/');
+    const review = await post(other, '/portal/api/drop-review/', { student_id: ids.student, section_id: ids.replacement_section });
+    expect(review.status()).toBe(200);
+    const drop = await review.json();
+    const dropped = await post(other, '/portal/api/drop/', Object.fromEntries(
+        ['student_id', 'section_id', 'enrollment_id', 'version', 'operation_id', 'revision', 'effective_on'].map(key => [key, drop[key]])
+    ));
+    expect(dropped.status()).toBe(200);
+    const later = await facts(other); expect(later).toMatchObject({ credits: 0, balance_minor: 0 });
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Drop / withdraw', exact: true })).toHaveCount(0);
+    expect(await facts(page)).toEqual(later);
+    const retried = await post(page, '/portal/api/section-changes/commit/', original);
+    expect(retried.status()).toBe(200); expect(await retried.json()).toEqual(accepted); expect(await facts(page)).toEqual(later);
+    await other.close();
 });
 
 test('a paid early drop leaves account credit until a separately authorized recorded refund', async ({ page }) => {

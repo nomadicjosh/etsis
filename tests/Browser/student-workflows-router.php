@@ -403,6 +403,22 @@ try {
         }
         $section = isset($academic['section'])
         ? $sis->registration->section(new EntityId($academic['section'])) : $sis->section(fee: 10000);
+        if (($_GET['registration_change'] ?? '') === '1') {
+            $replacement = new \Domain\Registration\Section(
+                EntityId::generate(),
+                $section->courseId,
+                $section->termId,
+                null,
+                $section->code . '-ALT',
+                20,
+                true,
+                true,
+                new \Domain\Finance\ValueObject\Money(15000, 'USD'),
+            );
+            $sis->registration->addSection($replacement);
+            $academic['replacement_section'] = $replacement->id->value;
+            $academic['replacement_section_code'] = $replacement->code;
+        }
         $config = EventStoreFixture::config($connection->queryBuilder());
         $staff = $sis->access->actor;
         $key = $config->getConfigKey('event_history.keys.v1');
@@ -427,6 +443,7 @@ try {
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
                 'required_course', 'planning_section', 'target_program', 'target_term', 'deferred_term',
+                'replacement_section', 'replacement_section_code',
                 'equivalency', 'institution', 'course_version', 'next_program', 'prior_credits', 'advisor_person',
                 'next_section', 'next_course_code', 'follow_sections', 'substitute_section',
                 'substitute_course', 'substitute_version', 'substitute_code',

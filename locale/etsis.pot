@@ -24180,3 +24180,111 @@ msgstr ""
 #: resources/views/shared/registration-drop-labels.php:89
 msgid "Return to registrations"
 msgstr ""
+
+msgid "Resolve the original registration change before changing or leaving this workflow."
+msgstr ""
+
+msgid "Refresh review"
+msgstr ""
+
+msgid "Checking the current registration, academic and charge details…"
+msgstr ""
+
+msgid "The registration details changed. Refresh the review and compare the current effects."
+msgstr ""
+
+msgid "The registration review could not be read. Refresh this same review to try again."
+msgstr ""
+
+msgid "Check saved drop"
+msgstr ""
+
+msgid "The original registration change was saved. Its result is retained."
+msgstr ""
+
+msgid "The change was saved. Return to registrations to refresh the current view."
+msgstr ""
+
+msgid "Review course drop"
+msgstr ""
+
+msgid "Confirm course drop"
+msgstr ""
+
+msgid "Confirm drop / withdrawal"
+msgstr ""
+
+msgid "This does not issue a cash refund or reverse separate institutional fees. Restricted history of the original decision is retained."
+msgstr ""
+
+msgid "Review linked drops"
+msgstr ""
+
+msgid "Change section"
+msgstr ""
+
+msgid "Confirm section change"
+msgstr ""
+
+msgid "Choose another section"
+msgstr ""
+
+msgid "Find a section"
+msgstr ""
+
+msgid "Replacement sections"
+msgstr ""
+
+msgid "Retry replacement sections"
+msgstr ""
+
+msgid "Finding sections of the same course and term…"
+msgstr ""
+
+msgid "Replacement sections could not be read. Retry this search and page; your credit choices are retained."
+msgstr ""
+
+msgid "No matching sections. Try another search or contact the registrar."
+msgstr ""
+
+msgid "The section page limit was reached. Narrow the search or contact the registrar."
+msgstr ""
+
+msgid "Next sections"
+msgstr ""
+
+msgid "Previous sections"
+msgstr ""
+
+msgid "Current section: {section}. Add/drop ends {deadline}."
+msgstr ""
+
+msgid "Review a replacement before changing anything. Eligibility, seats, published meetings and charges are checked together."
+msgstr ""
+
+msgid "{section} · Capacity {capacity} · Section fee {fee}"
+msgstr ""
+
+msgid "Review {section}"
+msgstr ""
+
+msgid "From {from} to {to}. Effective {effective}."
+msgstr ""
+
+msgid "Original course-charge credit: {amount}"
+msgstr ""
+
+msgid "Replacement charges: {amount}"
+msgstr ""
+
+msgid "Account change: {amount}"
+msgstr ""
+
+msgid "Course removed. Its course charge was reversed if present; cash refunds require a separate review."
+msgstr ""
+
+msgid "Course withdrawn with grade {grade}. Course charge retained."
+msgstr ""
+
+msgid "One confirmation removes the original current registration and academic credit, reverses its course charges, and registers the replacement. Term-wide fees stay in place. Restricted history is retained. Any account credit is reviewed separately for a cash refund."
+msgstr ""

@@ -45,7 +45,7 @@ window.createWorkspaceRegistration = function (ui) {
         );
     const schedule = window.createRegistrationSchedule({ node });
     const change = window.createSectionChange({
-        node,
+        node, task,
         request,
         money,
         button: (label, action, primary) =>

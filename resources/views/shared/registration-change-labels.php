@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans_html;
+
+return [
+    'pending' => trans_html('Resolve the original registration change before changing or leaving this workflow.'),
+    'refresh' => trans_html('Refresh review'),
+    'loading' => trans_html('Checking the current registration, academic and charge details…'),
+    'fresh' => trans_html('The registration details changed. Refresh the review and compare the current effects.'),
+    'read_failed' => trans_html('The registration review could not be read. Refresh this same review to try again.'),
+    'check' => trans_html('Check saved drop'),
+    'checking' => trans_html('Checking the original saved drop result…'),
+    'check_failed' => trans_html('The saved result could not be verified. Retry the original request or check again.'),
+    'return' => trans_html('Return to registrations'),
+    'saved' => trans_html('The original registration change was saved. Its result is retained.'),
+    'return_failed' => trans_html('The change was saved. Return to registrations to refresh the current view.'),
+    'back' => trans_html('Back to student'),
+    'drop_title' => trans_html('Review course drop'),
+    'drop_confirm' => trans_html('Confirm course drop'),
+    'owner_drop_confirm' => trans_html('Confirm drop / withdrawal'),
+    'drop_effects' => trans_html(
+        'This does not issue a cash refund or reverse separate institutional fees. '
+        . 'Restricted history of the original decision is retained.'
+    ),
+    'linked' => trans_html('Review linked drops'),
+    'change_title' => trans_html('Change section'),
+    'change_confirm' => trans_html('Confirm section change'),
+    'choose' => trans_html('Choose another section'),
+    'search_label' => trans_html('Find a section'),
+    'search' => trans_html('Search'),
+    'choices' => trans_html('Replacement sections'),
+    'retry_choices' => trans_html('Retry replacement sections'),
+    'choices_loading' => trans_html('Finding sections of the same course and term…'),
+    'choices_failed' => trans_html(
+        'Replacement sections could not be read. Retry this search and page; your credit choices are retained.'
+    ),
+    'choices_empty' => trans_html('No matching sections. Try another search or contact the registrar.'),
+    'page_limit' => trans_html('The section page limit was reached. Narrow the search or contact the registrar.'),
+    'more' => trans_html('Next sections'),
+    'previous' => trans_html('Previous sections'),
+    'current' => trans_html('Current section: {section}. Add/drop ends {deadline}.'),
+    'intro' => trans_html(
+        'Review a replacement before changing anything. '
+        . 'Eligibility, seats, published meetings and charges are checked together.'
+    ),
+    'choice' => trans_html('{section} · Capacity {capacity} · Section fee {fee}'),
+    'review_section' => trans_html('Review {section}'),
+    'change_summary' => trans_html('From {from} to {to}. Effective {effective}.'),
+    'credit' => trans_html('Original course-charge credit: {amount}'),
+    'charge' => trans_html('Replacement charges: {amount}'),
+    'net' => trans_html('Account change: {amount}'),
+    'unknown' => trans_html('Needs review'),
+    'staff_removed' => trans_html(
+        'Course removed. Its course charge was reversed if present; cash refunds require a separate review.'
+    ),
+    'staff_withdrawn' => trans_html('Course withdrawn with grade {grade}. Course charge retained.'),
+    'change_effects' => trans_html(
+        'One confirmation removes the original current registration and academic credit, reverses its course charges, '
+        . 'and registers the replacement. Term-wide fees stay in place. Restricted history is retained. '
+        . 'Any account credit is reviewed separately for a cash refund.'
+    ),
+];

@@ -70,7 +70,7 @@ test('registrar reviews early removal and recovers a committed drop without anot
     await expect(page.locator('#drawer-body')).toContainText('Alex Example');
     await page.setViewportSize({ width: 375, height: 812 }); await accessible(page);
     await page.getByRole('button', { name: 'Confirm course drop' }).click();
-    await expect(page.locator('#drawer-error')).toContainText('interrupted');
+    await expect(page.getByRole('alert').filter({ hasText: 'The result is uncertain.' })).toBeFocused();
     await page.getByRole('button', { name: 'Check saved drop' }).click();
     await expect(page.locator('#workspace-status')).toContainText('Course removed');
     expect(f.sent.filter(r => r.path === '/sis/registrations/drop/')).toHaveLength(1);
@@ -109,16 +109,16 @@ for (const late of [false, true]) test(`student reviews ${late ? 'late D with re
     const f = await fixture(page, late);
     await page.goto('/portal/student/registration/');
     await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
-    await expect(page.locator('#campus-dialog')).toContainText(late ? 'grade D' : 'cash refunds require a separate review');
+    await expect(page.locator('#campus-dialog')).toContainText(late ? 'grade D' : 'does not issue a cash refund');
     if (late) {
-        await expect(page.locator('#campus-dialog')).toContainText('course charge stays payable');
+        await expect(page.locator('#campus-dialog')).toContainText('Keep its charge');
         await expect(page.locator('#campus-dialog')).toContainText('preserves the independently recorded CEUs');
         await expect(page.locator('#campus-dialog')).toContainText('Scheduled account credit: $50.01');
         await expect(page.locator('#campus-dialog')).toContainText('does not issue a cash refund');
     }
     await page.setViewportSize({ width: 375, height: 812 }); await accessible(page);
     await page.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
-    await expect(page.locator('#campus-dialog-error')).toContainText('interrupted');
+    await expect(page.getByRole('alert').filter({ hasText: 'The result is uncertain.' })).toBeFocused();
     await page.getByRole('button', { name: 'Check saved drop' }).click();
     await expect(page.locator('#campus-notice')).toContainText(late ? 'grade D' : 'course was removed');
     if (late) await expect(page.locator('#campus-notice')).toContainText('$50.01');

@@ -7,10 +7,6 @@ window.createWorkspaceCourseDrops = function (ui) {
     const rateText = row => Object.hasOwn(row, 'credit_basis_points') ? ' · ' +
         creditText('period', '{rate}% registration-charge account credit').replace('{rate}',
             new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(row.credit_basis_points / 100)) : '';
-    const creditNotice = summary => summary && node('p', { class: 'alert alert-info' }, summary.minor > 0
-        ? creditText('review', 'Scheduled account credit: {amount}. This reduces registration charges; it does not issue a cash refund.')
-            .replace('{amount}', ui.money(summary.minor, summary.currency))
-        : creditText('none', 'No additional registration-charge credit is due under this schedule.'));
     const button = (label, run, primary = false) =>
         node(
             "button",
@@ -21,106 +17,24 @@ window.createWorkspaceCourseDrops = function (ui) {
             },
             label,
         );
-    async function review(student, section, back) {
-        const pendingView = openDrawer("Review course drop", "RECORD REVIEW");
-        pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading record details…"));
-        const plan = await request(
-            `/sis/students/${student}/sections/${section}/drop-review/`,
-            "POST",
-            {},
-        );
-        if (!pendingView.isConnected) return;
-        const body = openDrawer("Review course drop", "REGISTRATION");
-        const early = plan.outcome.delete_records;
-        body.append(
-            node("h3", {}, `${plan.section_code} · ${plan.outcome.term_code}`),
-            node(
-                "p",
-                {},
-                `${plan.given_name} ${plan.family_name} · ${plan.institutional_id}`,
-            ),
-            node(
-                "p",
-                {},
-                `Effective date: ${plan.effective_on}. Drop/add ends ${plan.outcome.grace_ends_on}.`,
-            ),
-            node(
-                "p",
-                { class: "alert alert-info" },
-                early
-                    ? "The enrollment and academic credit will be removed. The original course charge, if present, will be reversed. Any resulting account credit is reviewed separately for a cash refund."
-                    : `The course stays on the academic record with grade ${plan.outcome.grade_code} and zero earned credits. Its original course charge stays payable.`,
-            ),
-            node(
-                "p",
-                { class: "form-text" },
-                early
-                    ? "This does not issue a cash refund or reverse separate institutional fees."
-                    : `GPA treatment: ${plan.outcome.counts_gpa ? "counts toward GPA under the catalog grade definition" : "excluded from GPA"}.`,
-            ),
-        );
-        if (plan.has_earned_ceus === true) body.append(node('p', { class: 'alert alert-info' },
-            ui.ceuLabels?.withdrawal_preserves || 'This academic withdrawal preserves the independently recorded CEUs. Any CEU correction or revocation requires a separate reviewed decision.'));
-        if (plan.tuition_refund) body.append(window.tuitionRefundNotice(node, plan.tuition_refund, ui.refundLabels, ui.money));
-        if (plan.withdrawal_credit) body.append(creditNotice(plan.withdrawal_credit));
-        const command = Object.fromEntries(
-            [
-                "student_id",
-                "section_id",
-                "enrollment_id",
-                "version",
-                "operation_id",
-                "revision",
-                "effective_on",
-            ].map((key) => [key, plan[key]]),
-        );
-        let finished = false;
-        const finish = async (receipt) => {
-            if (finished || !body.isConnected) return;
-            finished = true;
-            notify(
-                (receipt.academic_records_removed
-                    ? "Course removed. Its course charge was reversed if present; cash refunds require a separate review."
-                    : `Course withdrawn with grade ${receipt.grade_code}. Course charge retained.`) +
+    const dropLabels = JSON.parse(document.getElementById('registration-change-labels').textContent);
+    const drops = window.createRegistrationDrop({
+        ...ui, open: title => openDrawer(title, "REGISTRATION"),
+        reviewPath: (student, section) => `/sis/students/${student}/sections/${section}/drop-review/`,
+        commitPath: '/sis/registrations/drop/', receiptPath: operation => `/sis/course-drops/${operation}/`,
+        authorized: async student => (await request(`/sis/students/${student}/record/`))?.id === student,
+        linked: (...args) => plans.start(...args),
+        done: async (receipt, back) => {
+            notify((receipt.academic_records_removed
+                ? dropLabels.staff_removed
+                : dropLabels.staff_withdrawn.replace('{grade}', receipt.grade_code)) +
                 (receipt.withdrawal_credit?.minor > 0 ? ' ' + creditText('saved',
                     'Registration-charge account credit recorded: {amount}. No cash refund was issued.')
-                    .replace('{amount}', ui.money(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency)) : ''),
-            );
+                    .replace('{amount}', ui.money(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency)) : ''));
             await back();
-        };
-        const confirmation = button("Confirm course drop", async () => finish(
-            await request("/sis/registrations/drop/", "POST", command)), true);
-        confirmation.disabled = !!plan.corequisites?.blocked;
-        if (plan.corequisites?.warning) body.append(node("div", {
-            class: plan.corequisites.blocked ? "alert alert-danger" : "alert alert-warning", role: "status",
-        }, node("p", {}, plan.corequisites.blocked
-            ? "This drop would leave a required co-requisite unsupported. Review the linked courses together."
-            : "This drop leaves a co-requisite unsupported. Institutional policy permits proceeding with this warning."),
-        plan.corequisites.blocked ? button("Review linked drops", () => plans.start(student, back,
-            [section, ...plan.corequisites.required_sections]), true) : null));
-        body.append(
-            node(
-                "div",
-                { class: "d-flex flex-wrap gap-2" },
-                button("Back to student", back),
-                confirmation,
-                button("Check saved drop", async () =>
-                    finish(
-                        await request(
-                            `/sis/course-drops/${plan.operation_id}/`,
-                        ),
-                    ),
-                ),
-            ),
-        );
-        body.append(
-            node(
-                "p",
-                { class: "form-text" },
-                "If the connection is interrupted, check the saved drop or retry this same confirmation. A retry cannot drop a newly added enrollment.",
-            ),
-        );
-    }
+        },
+    });
+    const review = (student, section, back) => drops.start(student, section, back);
     async function policy(term, back, offering = null) {
         const path = offering ? `/sis/terms/${term.id}/sections/${offering.id}/drop-policy/`
             : `/sis/terms/${term.id}/drop-policy/`;

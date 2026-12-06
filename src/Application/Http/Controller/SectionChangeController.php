@@ -56,7 +56,7 @@ final readonly class SectionChangeController
                 $f->id("student_id"),
                 $f->id("from_section_id"),
                 $byStaff,
-                $f->optionalText("search", 80) ?? "",
+                $f->search("search", 80),
                 $f->optionalId("after"),
             ),
         );
