@@ -1,3 +1,4 @@
+const {prerequisiteCurrent}=require('./support/prerequisite-current-contract.cjs');
 "use strict";
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
@@ -31,7 +32,7 @@ test('staff arrange nested prerequisite routes, retain choices and review the sa
         else if (path.endsWith('/publication/review/')) result = { expected_version: 0, definition: definition(),
             reason: data.reason, review_token: 'fictional-nested-proof' };
         else if (path.endsWith('/publication/commit/')) result = { operation_id: id(9), last_version: 1 };
-        await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
+        await route.fulfill({ json: prerequisiteCurrent(path,result), headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/');
     await page.locator('.workspace-nav-link[data-workspace="courses"]').click();
@@ -64,7 +65,8 @@ test('staff arrange nested prerequisite routes, retain choices and review the sa
     await page.getByRole('button', { name: 'Save requirements', exact: true }).click();
     const expected = { minimum: 2, children: [0, { minimum: 1, children: [2, 1] }] };
     expect(rule).toEqual(expected);
-    await page.getByRole('button', { name: 'Reload saved choices', exact: true }).click();
+    await page.getByRole('button', { name: 'Compare current requirements', exact: true }).click();
+    await page.getByRole('button', { name: 'Replace prerequisite draft with current requirements', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Complete any one');
     await expect(page.getByRole('region', { name: 'Requirement 2', exact: true }).getByLabel('Minimum grade points', { exact: true })).toHaveValue('2.675');
     await page.getByRole('button', { name: 'Review course publication', exact: true }).click();

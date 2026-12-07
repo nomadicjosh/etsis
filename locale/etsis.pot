@@ -27527,3 +27527,443 @@ msgstr ""
 #: resources/views/backend/workspace/history-check-recovery-labels.php:65
 msgid "The earlier displayed observation is outside this first page and has been cleared."
 msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:8
+msgid "Complete all"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:9
+msgid "Complete any one"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:10
+msgid "Complete at least {count}"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:11
+msgid "Requirement {number}"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:12
+msgid "Arrange prerequisite rule"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:13
+msgid "EDIT DRAFT"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:14
+msgid "Complete a chosen number"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:15
+msgid "Branches needed"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:18
+msgid "Enter a count from one through the number of branches."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:21
+msgid "Rule branch {number}"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:22
+msgid "Branch {number}"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:23
+msgid "Overall rule"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:24
+msgid "Nested branch {number}.{position}"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:27
+msgid "Select items within the same branch to group them."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:30
+msgid "{name} moved."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:31
+msgid "Move {name} up"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:32
+msgid "Move {name} down"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:33
+msgid "Group selected"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:34
+msgid "Select at least two items within this branch."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:37
+msgid "Use no more than five rule levels and 199 rule items."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:42
+msgid "Items grouped. Choose whether all or some items are needed in the new branch."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:45
+msgid "Ungroup"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:48
+msgid "Branch ungrouped. Review the overall rule before saving."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:51
+msgid "Ungroup branch {number}"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:56
+msgid "Select neighboring requirements and group them to build routes such as A and either B or C. Each requirement appears once. Course counts and grade minima stay in the requirement cards."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:61
+msgid "Back to requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:64
+msgid "Nested rule updated in the draft. Save before reviewing publication."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:70
+msgid "The prerequisite save is still in progress. Keep this draft open until its reply arrives."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:74
+msgid "Course prerequisites"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:78
+msgid "The save result is unknown. Compare current requirements before saving again."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:83
+msgid "Compare current requirements before saving again. Your unfinished draft has been kept."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:86
+msgid "Return to prerequisite draft"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:87
+msgid "Loading current prerequisite requirements…"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:88
+msgid "Retry prerequisite read"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:91
+msgid "Requirements could not be read. Your unfinished draft is still here."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:94
+msgid "No prerequisite courses are required."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:95
+msgid "Requirement {number}: {courses}"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:96
+msgid "Course label unavailable"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:99
+msgid "Courses required: {count}; minimum grade points: {points}; maximum age: {age}."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:102
+msgid "Co-requisites: {courses}"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:104
+msgid "Requirements needed: {count}"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:105
+msgid "Compare prerequisite requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:108
+msgid "The unfinished prerequisite draft was replaced with current requirements."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:114
+msgid "Current source selected. Check your unfinished draft before saving or reviewing publication."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:121
+msgid "Current requirements show what is saved now. They do not confirm whether an interrupted save was accepted."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:125
+msgid "Current saved requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:126
+msgid "Your unfinished prerequisite draft"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:129
+msgid "Use current source and keep my prerequisite draft"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:134
+msgid "Replace prerequisite draft with current requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:137
+msgid "Requirement {number} · {count} of: "
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:138
+msgid "EDIT DRAFT → REVIEW PUBLICATION"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:139
+msgid "Save requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:142
+msgid "Requirements saved. Later unfinished edits have been kept."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:145
+msgid "Entry requirements saved."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:147
+msgid "Back to prerequisites"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:148
+msgid "Add requirement"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:149
+msgid "Requirements needed"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:153
+msgid "Follow the nested rule below. Each numbered requirement keeps its course count and grade minimum; co-requisites stay separate."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:159
+msgid "Meet every prerequisite requirement below. Co-requisites are always checked separately."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:165
+msgid "Meet at least {count} of {total} requirements. Each requirement keeps its own course count and grade minimum. Co-requisites remain required."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:169
+msgid "the chosen number"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:170
+msgid "Saving prerequisite requirements…"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:174
+msgid "Check the overall requirement count, each course count and optional grade-point minimum before saving."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:178
+msgid "Save your choices before reviewing publication."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:179
+msgid "Saved choices are ready for publication review."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:182
+msgid "Use Simple rule before removing a requirement from a nested rule."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:186
+msgid "Remove {course} from requirement {number}"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:190
+msgid "Complete at least {count} of these {total} distinct courses."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:193
+msgid "Complete any one of these courses."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:194
+msgid "Complete this course."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:195
+msgid "Courses required"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:196
+msgid "Minimum grade points"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:201
+msgid "Optional. Leave blank for any passing grade. Use grade points from the grading definitions, not a percentage or GPA total. Applies to each course counted in this requirement."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:206
+msgid "Add course"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:207
+msgid "Remove requirement"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:208
+msgid "Remove requirement {number}"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:209
+msgid "Co-requisites"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:214
+msgid "Require all courses listed here. Students may register for them together in the same term. Institutional registration policy controls whether qualifying prior completion also counts. Previously completed courses are not registered or charged again."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:219
+msgid "Remove co-requisite {course}"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:220
+msgid "Add co-requisite"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:221
+msgid "No co-requisites are required."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:226
+msgid "Choose the required courses within each requirement, then decide whether all requirements or alternative routes qualify. A completed course can satisfy more than one requirement."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:234
+msgid "For example: MATH.101 or MATH.110, plus ENG.101. Only verified passing coursework allowed for the student's program pursuit can satisfy these choices. "
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:240
+msgid "Draft edits leave earlier publications and student records unchanged."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:243
+msgid "Overall prerequisite rule"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:244
+msgid "Allow alternative requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:245
+msgid "Arrange rule"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:246
+msgid "Add a prerequisite requirement first."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:247
+msgid "Simple rule"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:250
+msgid "The draft now requires every listed requirement. Review before saving."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:253
+msgid "Compare current requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:254
+msgid "Choose a co-requisite"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:255
+msgid "Choose a prerequisite course"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:256
+msgid "COURSE CHOICES"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:262
+msgid "Each course appears once within this requirement. Courses used by other requirements remain available. Your unsaved choices are kept while searching."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:266
+msgid "Loading prerequisite course choices…"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:269
+msgid "No available courses on this page. Try another search or page."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:275
+msgid "Use up to 100 distinct courses and 500 total choices."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:282
+msgid "Narrow the course search before continuing beyond fifty pages."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:288
+msgid "Course choices could not be read. Your unfinished requirements have been kept."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:291
+msgid "Nested prerequisite rule"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:294
+msgid "Meet {count} of {total} prerequisite requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:297
+msgid "{count} co-requisite courses"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:298
+msgid "Meet the course counts in {count} requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:301
+msgid "Complete one course from each of {count} requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:307
+msgid "Current catalog labels; this publication retains the course identities and choice groups."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:311
+msgid "At least {count} of: "
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:312
+msgid " OR "
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:315
+msgid " · Minimum {points} grade points per counted course"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-editor-labels.php:318
+msgid "Co-requisites — all required"
+msgstr ""

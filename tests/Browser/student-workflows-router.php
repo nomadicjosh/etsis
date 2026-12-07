@@ -113,6 +113,10 @@ try {
             require_once $root . '/tests/Support/StudentHistoryCheckJourneySetup.php';
             $academic = Tests\Support\StudentHistoryCheckJourneySetup::references($sis);
         }
+        if (($_GET['prerequisite_drafts'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentPrerequisiteDraftJourneySetup.php';
+            $academic = Tests\Support\StudentPrerequisiteDraftJourneySetup::references($sis);
+        }
         if (($_GET['subjects'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentSubjectJourneySetup.php';
             $academic = Tests\Support\StudentSubjectJourneySetup::references($sis);
@@ -221,6 +225,9 @@ try {
             $owner = $person->ownerUserId;
         } elseif (($_GET['history_checks'] ?? '') === '1') {
             $person = Tests\Support\StudentHistoryCheckJourneySetup::owner($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['prerequisite_drafts'] ?? '') === '1') {
+            $person = Tests\Support\StudentPrerequisiteDraftJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['subjects'] ?? '') === '1') {
             $person = Tests\Support\StudentSubjectJourneySetup::owner($sis);
@@ -404,6 +411,10 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentSubjectJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['prerequisite_drafts'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentPrerequisiteDraftJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['history_checks'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentHistoryCheckJourneySetup::create($sis) + $academic;
@@ -547,7 +558,8 @@ try {
             array_intersect_key($state, array_flip([
                 'student', 'section', 'credit_course', 'ceu_course', 'course_code', 'program', 'term', 'degree',
                 'requirements_version', 'eligibility_other', 'eligibility_campus', 'contact_faculty',
-                'subject_id', 'subject_course', 'subject_version', 'exception_pursuit',
+                'subject_id', 'subject_course', 'subject_version',
+                'prereq_course', 'prereq_initial_version', 'prereq_a', 'prereq_b', 'prereq_c', 'exception_pursuit',
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'calculation_level',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
@@ -759,7 +771,8 @@ try {
             [
                 '/fixture/course-auditing-authority/', '/fixture/credit-draft-authority/',
                 '/fixture/ceu-draft-authority/', '/fixture/program-eligibility-authority/',
-                '/fixture/contact-time-authority/', '/fixture/subject-authority/',
+                '/fixture/contact-time-authority/', '/fixture/prerequisite-draft-authority/',
+                '/fixture/subject-authority/',
             ],
             true
         )

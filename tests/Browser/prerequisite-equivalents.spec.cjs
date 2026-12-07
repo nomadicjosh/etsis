@@ -1,3 +1,4 @@
+const {prerequisiteCurrent}=require('./support/prerequisite-current-contract.cjs');
 "use strict";
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
@@ -34,7 +35,7 @@ test('catalog staff retain equivalent-course drafts across search, conflict and 
         } else if (url.endsWith('/publication/page/')) result = {items: [], next_cursor: null};
         else if (url.endsWith('/publication/review/')) result = {expected_version: 0, definition: definition(), reason: body.reason, review_token: 'fictional-equivalent-proof'};
         else if (url === '/sis/prerequisite-labels/') result = {items: [a, c]};
-        await route.fulfill({json: result, headers: {'Cache-Control': 'private, no-store'}});
+        await route.fulfill({json: prerequisiteCurrent(url,result), headers: {'Cache-Control': 'private, no-store'}});
     });
     await page.goto('/admin/');
     await page.locator('.workspace-nav-link[data-workspace="courses"]').click();
@@ -60,8 +61,10 @@ test('catalog staff retain equivalent-course drafts across search, conflict and 
     await expect(page.getByRole('button', {name: 'Equivalent courses for SCI.101', exact: true})).toBeFocused();
     await expect(page.getByLabel('Minimum grade points', {exact: true})).toHaveValue('3.5');
     await page.getByRole('button', {name: 'Save requirements', exact: true}).click();
-    await expect(page.getByRole('alert').filter({hasText: 'Reload the prerequisite editor'})).toBeVisible();
+    await expect(page.getByRole('alert').filter({hasText: 'Compare current requirements before saving again'})).toBeVisible();
     await expect(page.getByLabel('Minimum grade points', {exact: true})).toHaveValue('3.5');
+    await page.getByRole('button', {name: 'Compare current requirements', exact: true}).click();
+    await page.getByRole('button', {name: 'Use current source and keep my prerequisite draft', exact: true}).click();
     await page.getByRole('button', {name: 'Save requirements', exact: true}).click();
     expect(saves.at(-1).body.equivalents).toEqual({[a.id]: [c.id]});
     expect(saves.at(-1).body.grade_points_milli).toEqual([3500]);

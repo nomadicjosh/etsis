@@ -1,0 +1,64 @@
+const {test,expect}=require('@playwright/test');
+const AxeBuilder=require('@axe-core/playwright').default;
+const {fixture,id,target,courses}=require('./support/prerequisite-editor-fixture.cjs');
+const button=(page,name)=>page.getByRole('button',{name,exact:true}),body=page=>page.locator('#drawer-body');
+const card=(page,n=1)=>page.getByRole('region',{name:`Requirement ${n}`,exact:true});
+const floor=page=>card(page).getByLabel('Minimum grade points',{exact:true});
+const age=page=>card(page).getByLabel('Maximum age before section starts (months)',{exact:true});
+const writes=f=>f.calls.filter(c=>c.path.endsWith('/prerequisite-groups/')&&c.data);
+
+test('unknown prerequisite save compares later requirements while keeping raw zero, windows, equivalents and co-requisites',async({page})=>{
+    const f=await fixture(page);await floor(page).fill('0.000');await age(page).fill('060');await card(page).getByLabel('Completed from',{exact:true}).fill('2025-01-01');f.fault('save',503);await button(page,'Save requirements').click();await expect(body(page)).toContainText('The save result is unknown');await expect(button(page,'Save requirements')).toBeDisabled();f.change({grade_points_milli:[4000,2675]});f.fault('read',503);await button(page,'Compare current requirements').click();await button(page,'Retry prerequisite read').click();await expect(page.getByRole('region',{name:'Current saved requirements'})).toContainText('minimum grade points: 4');await expect(page.getByRole('region',{name:'Your unfinished prerequisite draft'})).toContainText('minimum grade points: 0.000; maximum age: 060');await button(page,'Use current source and keep my prerequisite draft').click();await expect(floor(page)).toHaveValue('0.000');await expect(age(page)).toHaveValue('060');await expect(button(page,'Remove co-requisite PRE.D')).toBeVisible();expect(writes(f)).toHaveLength(1);await button(page,'Save requirements').click();await expect(button(page,'Review course publication')).toBeEnabled();expect(writes(f)[1].data).toMatchObject({grade_points_milli:[0,2675],corequisites:[id(5)],equivalents:{[id(2)]:[id(5)]},completion_windows:[{from:'2025-01-01',max_age_months:60,through:null},null]});expect(f.errors).toEqual([]);
+});
+
+test('known saved requirements retain edits made during the frozen request without claiming they were saved',async({page})=>{
+    const f=await fixture(page);await floor(page).fill('0.000');const gate=f.gate('save');await button(page,'Save requirements').click();await gate.requested;await button(page,'Add requirement').click();await card(page,2).getByLabel('Coursework source for this requirement',{exact:true}).selectOption('institutional');await button(page,'Close record').click();await expect(body(page)).toBeVisible();gate.release();await expect(body(page)).toContainText('Later unfinished edits have been kept');await expect(card(page,3)).toBeVisible();await expect(floor(page)).toHaveValue('0.000');await expect(button(page,'Review course publication')).toBeDisabled();expect(writes(f)).toHaveLength(1);expect(writes(f)[0].data.groups).toHaveLength(2);expect(f.errors).toEqual([]);
+});
+
+for(const status of [400,409,410,422])test(`prerequisite save ${status} keeps source/count drafts until explicit refresh adoption`,async({page})=>{
+    const f=await fixture(page);await floor(page).fill('0.000');await card(page).getByLabel('Courses required',{exact:true}).fill('02');f.fault('save',status);await button(page,'Save requirements').click();await expect(body(page)).toContainText('Compare current requirements before saving again');await button(page,'Compare current requirements').click();await button(page,'Use current source and keep my prerequisite draft').click();await expect(floor(page)).toHaveValue('0.000');await expect(card(page).getByLabel('Courses required',{exact:true})).toHaveValue('02');expect(writes(f)).toHaveLength(1);await expect(body(page)).not.toContainText('upstream payload');
+});
+
+test('source and course-choice failures retain blank counts, inactive fields and raw course queries',async({page})=>{
+    const f=await fixture(page);await floor(page).fill('');await age(page).fill('');await card(page).getByLabel('Courses required',{exact:true}).fill('');await card(page).getByLabel('Coursework source for this requirement',{exact:true}).selectOption('');await button(page,'Add course to requirement 1').click();const search=page.getByRole('searchbox',{name:'Find a course',exact:true});await search.fill('  PRE.E ');f.fault('choices',503);await button(page,'Search courses').click();await expect(search).toHaveValue('  PRE.E ');await button(page,'Retry course choices').click();await button(page,'Back to prerequisites').click();await expect(card(page).getByLabel('Courses required',{exact:true})).toHaveValue('');await expect(age(page)).toHaveValue('');await expect(floor(page)).toHaveValue('');await expect(button(page,'Save requirements')).toBeDisabled();f.fault('read',503);await button(page,'Compare current requirements').click();await button(page,'Return to prerequisite draft').click();await expect(card(page).getByLabel('Courses required',{exact:true})).toHaveValue('');expect(writes(f)).toHaveLength(0);
+});
+
+test('nested branch count intent and raw grade values survive arranging, search recovery and source comparison',async({page})=>{
+    const f=await fixture(page);await floor(page).fill('0.000');await button(page,'Arrange rule').click();await page.getByLabel('Overall rule',{exact:true}).selectOption('count');await page.getByLabel('Branches needed',{exact:true}).fill('02');await button(page,'Move Requirement 2 up').click();await expect(page.getByLabel('Overall rule',{exact:true})).toHaveValue('count');await expect(page.getByLabel('Branches needed',{exact:true})).toHaveValue('02');await button(page,'Back to requirements').click();await button(page,'Add co-requisite').click();f.fault('choices',503);await button(page,'Search courses').click();await button(page,'Back to prerequisites').click();await floor(page).fill('0.000');await button(page,'Compare current requirements').click();await button(page,'Use current source and keep my prerequisite draft').click();await expect(floor(page)).toHaveValue('0.000');await expect(body(page)).toContainText('Complete all');await button(page,'Save requirements').click();await expect(button(page,'Review course publication')).toBeEnabled();expect(writes(f)[0].data.rule).toEqual({minimum:2,children:[1,0]});
+});
+
+for(const status of [401,403,404])test(`denied prerequisite read ${status} clears drafts and retires an earlier source`,async({page})=>{
+    const f=await fixture(page);await floor(page).fill('0.000');const gate=f.gate('read');await button(page,'Compare current requirements').click();await gate.requested;await button(page,'Return to prerequisite draft').click();f.fault('read',status);await button(page,'Compare current requirements').click();if(status===401){await expect(page).toHaveURL(/\/login\//);gate.release();}else{await expect(body(page)).toContainText('Private workflow details have been cleared');gate.release();await expect(body(page).locator('input')).toHaveCount(0);}expect(f.errors).toEqual([]);
+});
+
+for(const field of ['course','counts','tree','equivalents','window','labels'])test(`malformed prerequisite ${field} source fails closed`,async({page})=>{
+    const f=await fixture(page);f.damage('read',data=>{if(field==='course')data.course.id=id(99);if(field==='counts')data.minimums[0]=3;if(field==='tree')data.rule={minimum:1,children:[0,0]};if(field==='equivalents')data.equivalents={[id(99)]:[id(3)]};if(field==='window')data.completion_windows=[{from:'2026-02-31',through:null},null];if(field==='labels')data.courses=[];return data;});await button(page,'Compare current requirements').click();await expect(body(page)).toContainText('Private workflow details have been cleared');expect(f.errors).toEqual([]);
+});
+
+test('a mismatched acknowledged policy cannot be presented as a successful draft save',async({page})=>{
+    const f=await fixture(page);await floor(page).fill('0.000');f.damage('save',data=>({...data,grade_points_milli:[1000,2675]}));await button(page,'Save requirements').click();await expect(body(page)).toContainText('Private workflow details have been cleared');expect(writes(f)).toHaveLength(1);
+});
+
+test('course searches supersede earlier replies and malformed paging cannot restore choices',async({page})=>{
+    const f=await fixture(page);await button(page,'Add course to requirement 1').click();const gate=f.gate('choices');await page.getByRole('searchbox',{name:'Find a course',exact:true}).fill('PRE.C');await button(page,'Search courses').click();await gate.requested;await page.getByRole('searchbox',{name:'Find a course',exact:true}).fill('PRE.E');await button(page,'Search courses').click();await expect(button(page,'Choose PRE.E')).toBeVisible();gate.release();await expect(button(page,'Choose PRE.C')).toHaveCount(0);f.damage('choices',data=>({...data,next_after:id(99)}));await button(page,'Search courses').click();await expect(body(page)).toContainText('Private workflow details have been cleared');
+});
+
+test('opening source failure retries locally and closing a private picker discards later data',async({page})=>{
+    const f=await fixture(page,{openingStatus:503});await button(page,'Retry prerequisite read').click();await expect(card(page)).toBeVisible();const gate=f.gate('choices');await button(page,'Add course to requirement 1').click();await gate.requested;await button(page,'Close record').click();gate.release();await expect(page.locator('#record-drawer')).toBeHidden();expect(writes(f)).toHaveLength(0);expect(f.errors).toEqual([]);
+});
+
+test('explicit source replacement discards an unfinished draft and publication return reloads current requirements',async({page})=>{
+    const f=await fixture(page);await floor(page).fill('0.000');await button(page,'Compare current requirements').click();await button(page,'Replace prerequisite draft with current requirements').click();await expect(floor(page)).toHaveValue('');await button(page,'Review course publication').click();await expect(page.locator('#drawer-title')).toHaveText('Published course definitions');await button(page,'Back to prerequisites').click();await expect(floor(page)).toHaveValue('');expect(writes(f)).toHaveLength(0);
+});
+
+test('phone recovery retains the actual unknown draft with accessible controls and no browser persistence',async({page})=>{
+    const f=await fixture(page);await floor(page).fill('0.000');f.fault('save',503);await button(page,'Save requirements').click();await expect(body(page)).toContainText('The save result is unknown');await page.setViewportSize({width:320,height:812});const scan=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();expect(scan.violations.map(v=>v.id)).toEqual([]);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(await page.evaluate(()=>localStorage.length+sessionStorage.length)).toBe(0);expect(writes(f).every(c=>c.csrf==='fictional-test-token')).toBe(true);await floor(page).scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/etsis-prerequisite-recovery-phone.png'});expect(f.errors).toEqual([]);
+});
+
+test('course-choice recovery follows the real descending fifty-row cursor and retries the failed page exactly',async({page})=>{
+    const f=await fixture(page);f.choices(Array.from({length:51},(_,i)=>({id:id(i+100),code:`BOUND.${i}`,title:`Fictional bounded choice ${i}`,active:true})));await button(page,'Add course to requirement 1').click();await page.getByRole('searchbox',{name:'Find a course',exact:true}).fill('BOUND.');await button(page,'Search courses').click();f.fault('choices',503);await button(page,'More courses').click();await button(page,'Retry course choices').click();await expect(button(page,'Choose BOUND.0')).toBeVisible();const reads=f.calls.filter(c=>c.path==='/sis/ui/data/courses/').slice(-2);expect(reads[0].data).toEqual({search:'BOUND.',after:id(101)});expect(reads[1].data).toEqual(reads[0].data);await button(page,'Previous courses').click();await expect(button(page,'Choose BOUND.50')).toBeVisible();expect(writes(f)).toHaveLength(0);
+});
+
+test('a retired raw-input handler cannot change a fresh prerequisite draft or expose an error',async({page})=>{
+    const f=await fixture(page);await floor(page).fill('0.000');await page.evaluate(()=>{window.retiredPrerequisiteFloor=document.getElementById('prerequisite-grade-0');});await button(page,'Close record').click();await page.evaluate(()=>{retiredPrerequisiteFloor.value='9';retiredPrerequisiteFloor.dispatchEvent(new Event('input',{bubbles:true}));});await button(page,target.title).click();await button(page,'Edit prerequisites').click();await expect(floor(page)).toHaveValue('');expect(writes(f)).toHaveLength(0);expect(f.errors).toEqual([]);
+});
