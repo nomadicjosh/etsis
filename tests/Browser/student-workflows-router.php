@@ -690,6 +690,19 @@ try {
         echo '{}';
         return;
     }
+    if ($path === '/fixture/grade-certification-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $name = ($_GET['archive'] ?? '') === '1' ? 'sis:audit:read' : 'sis:gradebook:certify';
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     if ($path === '/fixture/final-grade-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:gradebook:approve'], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(

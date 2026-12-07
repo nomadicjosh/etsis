@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
+const { recordAction } = require('./support/workspace-actions.cjs');
 const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
 const officer = { 'X-Fictional-Staff': '1' }, approver = { 'X-Fictional-Grade-Approver': '1' };
 const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
@@ -85,12 +86,12 @@ async function ownerNotice(page, expected) {
     await expect(dialog.getByText(expected, { exact: true })).toBeVisible();
     expect(await dialog.innerText()).not.toMatch(/confidential|review_token|actor_id/);
 }
-async function newRequest(state, code, version) {
+async function newRequest(state, code, version, units = null) {
     const { office, ids, base, registered } = state;
     const choices = await json(office, `${base}/students/${ids.student}/grade-choices/`, {}, officer);
     const review = await json(office, `${base}/final-grades/review/`, { student_id: ids.student,
         enrollment_id: registered.enrollment_id, grade_id: choices.items.find(item => item.code === code).id,
-        version, reason: 'Fictional later independent correction evidence.' }, officer);
+        version, ...(units === null ? {} : { attempted_milli: units }), reason: 'Fictional later independent correction evidence.' }, officer);
     return json(office, `${base}/final-grades/commit/`, { student_id: ids.student, review_token: review.review_token }, officer);
 }
 
@@ -248,4 +249,146 @@ test('owner score denial clears an earlier accepted academic response and fresh 
     await expect(page.getByRole('table', { name: 'Your unofficial academic record', exact: true }).getByRole('cell', { name: 'B', exact: true })).toBeVisible();
     await ownerScoreButton(page).click(); await expect(dialog).toContainText('Fictional retained coursework'); await expect(dialog).toContainText('80.00%');
     expect(await facts(page)).toEqual(before); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+async function initialCertificationGrade(state) {
+    await gradeReview(state, 'B');
+    await state.office.getByRole('button', { name: 'Confirm final grade', exact: true }).click();
+    await expect(state.office.getByRole('button', { name: 'Confirm final grade', exact: true })).toHaveCount(0);
+    const choices = await json(state.office, `${state.base}/students/${state.ids.student}/grade-choices/`, {}, officer);
+    expect(choices.current_grade_code).toBe('B');
+}
+async function certificationOffice(state) {
+    const { office } = state;
+    await office.goto('/admin/workspace/sections/');
+    await office.getByRole('button', { name: 'JOURNEY.101', exact: true }).click();
+    await recordAction(office, 'Class grade certification');
+    await expect(office.getByLabel('Certification reason', { exact: true })).toBeVisible();
+}
+async function certificationReview(office, reason = 'Fictional separately verified class-grade observation.') {
+    await office.getByLabel('Certification reason', { exact: true }).fill(reason);
+    const ack = office.getByRole('checkbox'); if (await ack.count()) await ack.check();
+    await office.getByRole('button', { name: 'Review certification', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Confirm certification', exact: true })).toBeEnabled();
+}
+async function recordCertification(state, reason) {
+    const base = state.base + '/grade-certification/';
+    const plan = await json(state.office, base + 'review/', { reason, acknowledged_history_gaps: true }, officer);
+    const original = Object.fromEntries(['operation_id', 'revision', 'expected_version', 'reason', 'acknowledged_history_gaps', 'review_token'].map(key => [key, plan[key]]));
+    return { original, receipt: await json(state.office, base + 'confirm/', original, officer) };
+}
+async function approveGrade(state, request) {
+    const base = `/sis/grade-changes/${request.operation_id}/`;
+    const decision = await json(state.reviewer, base + 'review/', { outcome: 'approved', reason: 'Fictional independent grade and credit-unit evidence.' }, approver);
+    await json(state.reviewer, base + 'commit/', { review_token: decision.review_token }, approver);
+}
+
+test('class certification original recovery preserves later approved grade quantities and later certification while retained rosters keep their own facts', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, ids, base } = state; await initialCertificationGrade(state);
+    await certificationOffice(state); await certificationReview(office);
+    let original, receipt, attempts = 0;
+    await office.route('**/grade-certification/confirm/', async route => {
+        const command = payload(route.request());
+        if (++attempts === 1) { original = command; const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); return route.abort('failed'); }
+        expect(command).toEqual(original); await route.continue();
+    });
+    await office.getByRole('button', { name: 'Confirm certification', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    await expect(office.getByRole('button', { name: 'Revise certification', exact: true })).toBeDisabled();
+    const choices = await json(office, `${base}/students/${ids.student}/grade-choices/`, {}, officer);
+    const change = await newRequest(state, 'A', choices.current_version, 1500); await approveGrade(state, change);
+    const later = await recordCertification(state, 'Fictional later class observation after independent correction.');
+    const afterLater = await facts(page); expect(later.receipt.version).toBe(receipt.version + 1);
+    await office.keyboard.press('Escape'); await office.getByRole('button', { name: 'Close record', exact: true }).click(); await expect(retry).toBeVisible();
+    await retry.press('Enter'); await expect(office.locator('#drawer-body')).toContainText(`Certification ${receipt.version} confirms the original instruction.`);
+    expect(attempts).toBe(2); expect(await facts(page)).toEqual(afterLater); await office.unroute('**/grade-certification/confirm/');
+    let reads = 0;
+    await office.route(`**${base}/grade-certification/`, async route => {
+        if (++reads === 1) return route.fulfill({ status: 503, json: { error: 'Fictional interrupted current readiness.' } });
+        await route.continue();
+    });
+    await office.getByRole('button', { name: 'Refresh readiness', exact: true }).click();
+    await office.getByRole('button', { name: 'Retry certification read', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('1.500');
+    await expect(office.locator('#drawer-body')).toContainText(`Certification ${later.receipt.version} matches the current recorded grades and roster.`);
+    await office.getByRole('button', { name: 'Certification history', exact: true }).click();
+    await office.locator(`#drawer-body section[aria-label="Certification ${receipt.version}"]`).getByRole('button', { name: 'Open retained roster', exact: true }).click();
+    await expect(office.locator('#drawer-body').getByRole('cell', { name: 'B', exact: true })).toBeVisible();
+    await expect(office.locator('#drawer-body')).toContainText('3.000'); await expect(office.locator('#drawer-body')).not.toContainText('1.500');
+    expect(await json(office, base + '/grade-certification/confirm/', original, officer)).toEqual(receipt);
+    expect(await json(office, base + '/grade-certification/confirm/', later.original, officer)).toEqual(later.receipt); expect(await facts(page)).toEqual(afterLater);
+    await ownerRecord(page, 'A', '1.5');
+    await json(page, base + `/grade-certification/history/${original.operation_id}/`, undefined, {}, 403);
+    expect((await post(office, base + '/grade-certification/confirm/', original, { ...officer, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(preserved(await facts(page))).toEqual(preserved(state.registered));
+});
+
+test('class certification stale source and actual certification-duty loss retain genuine earlier outcomes while requiring a fresh draft', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, base, ids } = state; await initialCertificationGrade(state);
+    await certificationOffice(state); await certificationReview(office, '  Fictional retained class rationale.  ');
+    const choices = await json(office, `${base}/students/${ids.student}/grade-choices/`, {}, officer);
+    const change = await newRequest(state, 'A', choices.current_version); const pending = await facts(page);
+    await office.getByRole('button', { name: 'Confirm certification', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Confirm certification', exact: true })).toBeDisabled(); expect(await facts(page)).toEqual(pending);
+    await office.getByRole('button', { name: 'Revise certification', exact: true }).click();
+    await expect(office.getByLabel('Certification reason', { exact: true })).toHaveValue('  Fictional retained class rationale.  ');
+    await expect(office.getByRole('button', { name: 'Review certification', exact: true })).toBeDisabled();
+    await approveGrade(state, change); await office.getByRole('button', { name: 'Refresh readiness', exact: true }).click();
+    await expect(office.getByLabel('Certification reason', { exact: true })).toHaveValue('  Fictional retained class rationale.  ');
+    await office.getByRole('button', { name: 'Review certification', exact: true }).click();
+    let original, receipt;
+    await office.route('**/grade-certification/confirm/', async route => {
+        original = payload(route.request()); const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); await route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Confirm certification', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled(); await office.unroute('**/grade-certification/confirm/');
+    const accepted = await facts(page); await page.request.post('/fixture/grade-certification-authority/'); await retry.click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    await expect(office.locator('#drawer-body')).not.toContainText('Fictional retained class rationale'); expect(await facts(page)).toEqual(accepted);
+    await page.request.post('/fixture/grade-certification-authority/?restore=1');
+    expect(await json(office, base + '/grade-certification/confirm/', original, officer)).toEqual(receipt); expect(await facts(page)).toEqual(accepted);
+    await certificationOffice(state); await expect(office.getByLabel('Certification reason', { exact: true })).toHaveValue('');
+    await ownerRecord(page, 'A', '3'); expect(preserved(await facts(page))).toEqual(preserved(state.registered));
+});
+
+test('class certification cursor and retired retained roster recover independently after actual archive-duty loss', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, base } = state; await initialCertificationGrade(state);
+    const original = await recordCertification(state, 'Fictional original retained class observation.');
+    for (let n = 0; n < 10; n++) await recordCertification(state, `Fictional separately reviewed class observation ${n + 2}.`);
+    const before = await facts(page); await certificationOffice(state);
+    await office.getByLabel('Certification reason', { exact: true }).fill('Fictional private unfinished certification rationale.');
+    await office.getByRole('button', { name: 'Certification history', exact: true }).click();
+    let pages = 0, query;
+    await office.route('**/grade-certification/history/**', async route => {
+        const url = new URL(route.request().url());
+        if (url.pathname.endsWith('/history/') && url.searchParams.get('before') === '2') {
+            if (++pages === 1) { query = url.search; return route.fulfill({ status: 503, json: { error: 'Fictional interrupted older certification page.' } }); }
+            expect(url.search).toBe(query);
+        }
+        await route.continue();
+    });
+    await office.getByRole('button', { name: 'Next page', exact: true }).click(); await office.getByRole('button', { name: 'Retry certification read', exact: true }).click();
+    expect(pages).toBe(2); await office.unroute('**/grade-certification/history/**');
+    let release, arrived; const gate = new Promise(resolve => { release = resolve; }), accepted = new Promise(resolve => { arrived = resolve; }); let reads = 0;
+    await office.route(`**/grade-certification/history/${original.receipt.operation_id}/`, async route => {
+        if (++reads === 1) { const response = await route.fetch(); expect(response.status()).toBe(200); arrived(); await gate; return route.fulfill({ response }); }
+        await route.continue();
+    });
+    await office.getByRole('button', { name: 'Open retained roster', exact: true }).click(); await accepted;
+    await office.getByRole('button', { name: 'Back to certification history', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Open retained roster', exact: true })).toBeFocused();
+    await office.getByRole('button', { name: 'Back to readiness', exact: true }).click();
+    await expect(office.getByLabel('Certification reason', { exact: true })).toHaveValue('Fictional private unfinished certification rationale.');
+    await page.request.post('/fixture/grade-certification-authority/?archive=1');
+    await office.getByRole('button', { name: 'Certification history', exact: true }).click();
+    await office.getByRole('button', { name: 'Open retained roster', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared'); release();
+    await expect(office.locator('#drawer-body table')).toHaveCount(0); await expect(office.locator('#drawer-body')).not.toContainText('Fictional private unfinished'); expect(await facts(page)).toEqual(before);
+    await page.request.post('/fixture/grade-certification-authority/?archive=1&restore=1'); await certificationOffice(state);
+    await expect(office.getByLabel('Certification reason', { exact: true })).toHaveValue('');
+    expect((await json(office, base + '/grade-certification/history/', undefined, officer)).items).toHaveLength(10);
+    expect(await json(office, base + '/grade-certification/confirm/', original.original, officer)).toEqual(original.receipt); expect(await facts(page)).toEqual(before);
 });

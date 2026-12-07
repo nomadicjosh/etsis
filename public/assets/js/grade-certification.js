@@ -1,294 +1,160 @@
-/* Reviewed class-wide grade observations. Drafts stay in this drawer's memory. */
+/* Class certifications retain original observations; current readiness is read separately. */
 window.createGradeCertification = function (ui) {
-    "use strict";
+    'use strict';
     const { node, request, task, can, table, openDrawer } = ui;
-    const configuration = document.getElementById('workspace-config');
-    const auditingLabels = configuration ? JSON.parse(configuration.textContent).course_auditing_labels || {} : {};
-    const action = (label, run, primary = false) =>
-        node(
-            "button",
-            {
-                type: "button",
-                class: `btn ${primary ? "btn-primary" : "btn-outline-primary"}`,
-                onclick: (event) => {
-                    const control = event.currentTarget;
-                    if (control.dataset.blocked) return;
-                    return task(run, control).finally(() => {
-                        if (control.dataset.blocked) control.disabled = true;
-                    });
-                },
-            },
-            label,
-        );
-    const rows = (data) =>
-        node(
-            "div",
-            {
-                class: "table-responsive",
-                tabindex: "0",
-                role: "region",
-                "aria-label": "Class final grades",
-            },
-            table(
-                [
-                    "Student (current identity)",
-                    "Institutional ID (current)",
-                    "Recorded course",
-                    "Registration",
-                    "Final grade",
-                    "Readiness",
-                ],
-                data.rows.map((row) => [
-                    row.current_name,
-                    row.current_institutional_id,
-                    `${row.course_code} · ${row.course_title}`,
-                    { A: "Staff registered", N: "Self registered", W: "Withdrawn" }[row.status] ||
-                        row.status,
-                    row.grade_code || "Missing",
-                    {
-                        unrecorded_history: "Retained history is missing",
-                        pending_grade_change: "Grade correction pending",
-                        missing_final_grade: "Final grade needed",
-                    }[data.issues?.find((issue) => issue.student_id === row.student_id)?.status] ||
-                        "Posted",
-                ]),
-                "Class final grades",
-            ),
-        );
-    const scope = () =>
-        node(
-            "p",
-            { class: "form-text" },
-            auditingLabels.certification_scope || "Includes every current enrolled or withdrawn student, up to fifty. Early drops and cancelled registrations are excluded. Certification retains this review; later grade corrections remain available. Names and institutional IDs shown here are current values.",
-        );
-    async function open(section, back) {
-        const body = openDrawer("Class grade certification");
-        body.append(node("p", { role: "status" }, "Checking class grades…"));
-        const base = `/sis/sections/${section.id}/grade-certification/`;
-        const data = await request(base);
-        if (!body.isConnected) return;
-        const reason = node("textarea", {
-            id: "certification-reason",
-            class: "form-control",
-            maxlength: 1000,
-            required: true,
-            rows: 3,
-        });
-        const ack = node("input", {
-            id: "certification-gaps",
-            type: "checkbox",
-            class: "form-check-input",
-        });
-        const error = node("div", { role: "alert", class: "text-danger" });
-        const history = action("Certification history", () =>
-            listing(section, () => open(section, back)),
-        );
-        const form = node(
-            "form",
-            { class: "record-form", "aria-label": "Certify class grades" },
-            node("label", { for: reason.id, class: "form-label" }, "Certification reason"),
-            reason,
-            data.history_gaps
-                ? node(
-                      "div",
-                      { class: "form-check" },
-                      ack,
-                      node(
-                          "label",
-                          { for: ack.id, class: "form-check-label" },
-                          "I acknowledge that earlier course, offering or grading history is incomplete. This certification covers the recorded facts shown here.",
-                      ),
-                  )
-                : null,
-            error,
-        );
-        const submit = node(
-            "button",
-            { type: "submit", class: "btn btn-primary", disabled: !data.ready },
-            "Review certification",
-        );
-        form.append(submit);
-        const edit = () => {
-            body.replaceChildren(
-                node("h3", {}, `${data.section.code} · ${data.section.term_code}`),
-                scope(),
-                node(
-                    "p",
-                    {
-                        role: "status",
-                        class: data.ready ? "alert alert-info" : "alert alert-warning",
-                    },
-                    data.ready
-                        ? "Every covered student has a retained final grade."
-                        : "Certification is blocked. Resolve missing grades, unrecorded history or pending corrections. An empty class cannot be certified.",
-                ),
-                data.latest
-                    ? node(
-                          "p",
-                          { role: "status" },
-                          data.latest.matches_current === true
-                              ? `Certification ${data.latest.version} matches the current recorded grades and roster.`
-                              : "The previous certification remains retained. Current grades or the roster have changed, or readiness is incomplete.",
-                      )
-                    : null,
-                rows(data),
-                form,
-                history,
-                action("Back to section", back),
-            );
-        };
-        edit();
-        form.addEventListener("submit", (event) => {
-            event.preventDefault();
-            task(async () => {
-                error.textContent = "";
-                try {
-                    const review = await request(`${base}review/`, "POST", {
-                        reason: reason.value,
-                        acknowledged_history_gaps: ack.checked,
-                    });
-                    if (!body.isConnected) return;
-                    const confirmation = node("div", { role: "alert", class: "text-danger" });
-                    const revise = action("Revise certification", edit);
-                    const confirm = action(
-                        "Confirm certification",
-                        async () => {
-                            confirmation.textContent = "";
-                            revise.disabled = true;
-                            try {
-                                await request(`${base}confirm/`, "POST", {
-                                    operation_id: review.operation_id,
-                                    revision: review.revision,
-                                    expected_version: review.expected_version,
-                                    reason: review.reason,
-                                    acknowledged_history_gaps: review.acknowledged_history_gaps,
-                                    review_token: review.review_token,
-                                });
-                                if (!body.isConnected) return;
-                                body.replaceChildren(
-                                    node(
-                                        "p",
-                                        { role: "status", class: "alert alert-success" },
-                                        "Class grade certification recorded.",
-                                    ),
-                                    action("Refresh readiness", () => open(section, back)),
-                                    action("Certification history", () =>
-                                        listing(section, () => open(section, back)),
-                                    ),
-                                    action("Back to section", back),
-                                );
-                            } catch (failure) {
-                                if (!body.isConnected) return;
-                                confirmation.textContent = failure.message;
-                                if ([409, 422].includes(failure.status)) {
-                                    confirm.dataset.blocked = "true";
-                                    confirm.disabled = true;
-                                    confirmation.append(
-                                        action("Refresh readiness and keep reason", async () => {
-                                            const draft = reason.value;
-                                            await open(section, back);
-                                            const current =
-                                                document.getElementById("certification-reason");
-                                            if (current) current.value = draft;
-                                        }),
-                                    );
-                                }
-                            } finally {
-                                revise.disabled = false;
-                            }
-                        },
-                        true,
-                    );
-                    body.replaceChildren(
-                        node("h3", {}, "Review class grade certification"),
-                        scope(),
-                        rows(review),
-                        node("p", {}, `Reason: ${review.reason}`),
-                        review.history_gaps
-                            ? node("p", {}, "Earlier-history gaps acknowledged.")
-                            : null,
-                        node(
-                            "p",
-                            {},
-                            "This review expires after twenty minutes. Changed grades or roster require a new review.",
-                        ),
-                        confirmation,
-                        confirm,
-                        revise,
-                    );
-                    confirm.focus();
-                } catch (failure) {
-                    if (form.isConnected) error.textContent = failure.message;
-                }
-            }, submit);
-        });
-    }
-    async function listing(section, back, before = 0, previous = []) {
-        const body = openDrawer("Class grade certification history");
-        body.append(node("p", { role: "status" }, "Loading certification history…"));
-        const page = await request(
-            `/sis/sections/${section.id}/grade-certification/history/${before ? `?before=${before}` : ""}`,
-        );
-        if (!body.isConnected) return;
-        body.replaceChildren(
-            node(
-                "p",
-                { class: "form-text" },
-                "Each certification is a retained review. Later roster or grade changes do not rewrite it. Archived roster details require student-record and audit access.",
-            ),
-            ...page.items.map((item) =>
-                node(
-                    "section",
-                    { class: "record-section", "aria-label": `Certification ${item.version}` },
-                    node("h3", { class: "h6" }, `Certification ${item.version}`),
-                    node(
-                        "p",
-                        {},
-                        `${item.recorded_at} · ${item.student_count} students${item.history_gaps ? " · Earlier-history gaps acknowledged" : ""}`,
-                    ),
-                    can("sis:audit:read") && can("sis:student:read")
-                        ? action("Open retained roster", () =>
-                              detail(section, item.operation_id, () =>
-                                  listing(section, back, before, previous),
-                              ),
-                          )
-                        : null,
-                ),
-            ),
-            !page.items.length
-                ? node("p", {}, "No class certifications have been recorded.")
-                : null,
-            previous.length
-                ? action("Previous page", () =>
-                      listing(section, back, previous.at(-1), previous.slice(0, -1)),
-                  )
-                : null,
-            page.next_before
-                ? action("Next page", () =>
-                      listing(section, back, page.next_before, [...previous, before]),
-                  )
-                : null,
-            action("Back to readiness", back),
-        );
-    }
-    async function detail(section, operation, back) {
-        const body = openDrawer("Retained class certification");
-        body.append(node("p", { role: "status" }, "Loading retained roster…"));
-        const result = await request(
-            `/sis/sections/${section.id}/grade-certification/history/${operation}/`,
-        );
-        if (!body.isConnected) return;
-        body.replaceChildren(
-            node("h3", {}, `${result.section.code} · Certification ${result.version}`),
-            node("p", {}, `Observed ${result.recorded_at}. Reason: ${result.reason}`),
-            node(
-                "p",
-                { class: "form-text" },
-                "Grades and course labels are retained from the reviewed record. Student names and institutional IDs are current values; this roster may include later early drops.",
-            ),
-            rows(result),
-            action("Back to certification history", back),
-        );
-    }
-    return { open };
+    const L = JSON.parse(document.getElementById('grade-certification-labels').textContent);
+    const common = JSON.parse(document.getElementById('registration-change-labels').textContent);
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
+    const text = (value, maximum = 2000) => typeof value === 'string' && [...value].length <= maximum;
+    const integer = value => Number.isSafeInteger(value) && value >= 0 && value <= 2147483646;
+    const quantity = value => value === null || integer(value);
+    const timestamp = value => text(value, 64) && Number.isFinite(Date.parse(value));
+    const tr = (key, values = {}) => L[key].replace(/\{([a-z_]+)\}/g, (_, name) => String(values[name] ?? ''));
+    const validRows = rows => Array.isArray(rows) && rows.length <= 50 && rows.every(row => row && id(row.student_id)
+        && text(row.current_name) && (row.current_institutional_id === null || text(row.current_institutional_id))
+        && text(row.course_code) && text(row.course_title) && ['A', 'N', 'W'].includes(row.status)
+        && (row.grade_code === null || text(row.grade_code)) && quantity(row.attempted_milli) && quantity(row.completed_milli))
+        && new Set(rows.map(row => row.student_id)).size === rows.length;
+    const metadata = item => item && id(item.operation_id) && integer(item.version) && item.version > 0 && timestamp(item.recorded_at)
+        && integer(item.student_count) && item.student_count > 0 && item.student_count <= 50 && typeof item.history_gaps === 'boolean'
+        && [true, false, null].includes(item.matches_current);
+    const header = (data, section) => data && data.section && data.section.id === section.id && text(data.section.code) && text(data.section.term_code);
+    const validView = (data, section) => header(data, section) && typeof data.ready === 'boolean' && [null, true, false].includes(data.history_gaps)
+        && validRows(data.rows) && Array.isArray(data.issues) && data.issues.length <= 50
+        && data.issues.every(issue => issue && data.rows.some(row => row.student_id === issue.student_id)
+            && ['unrecorded_history', 'pending_grade_change', 'missing_final_grade'].includes(issue.status))
+        && new Set(data.issues.map(issue => issue.student_id)).size === data.issues.length
+        && data.ready === (data.rows.length > 0 && data.issues.length === 0)
+        && (!data.ready || typeof data.history_gaps === 'boolean' && data.rows.every(row => typeof row.grade_code === 'string' && row.grade_code.length > 0));
+    const validReadiness = (data, section) => validView(data, section) && integer(data.expected_version)
+        && (data.latest === null ? data.expected_version === 0 : metadata(data.latest) && data.latest.version === data.expected_version);
+    const number = value => value === null ? L.not_recorded : (value / 1000).toFixed(3);
+    const rows = data => node('div', { class: 'table-responsive', tabindex: '0', role: 'region', 'aria-label': L.roster },
+        table([L.student, L.institutional_id, L.course, L.registration, L.grade, L.attempted, L.completed, L.readiness], data.rows.map(row => [
+            row.current_name, row.current_institutional_id ?? L.not_recorded, `${row.course_code} · ${row.course_title}`,
+            ({ A: L.staff, N: L.self, W: L.withdrawn })[row.status], row.grade_code || L.missing, number(row.attempted_milli), number(row.completed_milli),
+            ({ unrecorded_history: L.unrecorded, pending_grade_change: L.pending_grade, missing_final_grade: L.grade_needed })[
+                data.issues?.find(issue => issue.student_id === row.student_id)?.status] || L.posted,
+        ]), L.roster));
+    const heading = value => node('h3', { class: 'h5 text-break', tabindex: '-1' }, value);
+    const actions = (...controls) => node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, ...controls);
+    let session = null;
+    return { open(section, back) {
+        if (!id(section?.id) || session && !session.beforeLeave()) return;
+        session?.dispose();
+        let reason = '', acknowledged = false, data = null, accepted = null, page = { before: 0, trail: [] };
+        session = window.createRegistrationChangeSession({ node, request, task,
+            open: title => openDrawer(title), clear: () => { reason = ''; acknowledged = false; data = accepted = null; page = { before: 0, trail: [] }; },
+            labels: { ...common, refresh: L.retry_review, loading: L.review_loading, read_failed: L.review_failed,
+                fresh: L.changed, pending: L.pending, saved: L.recorded, return: L.show_receipt, return_failed: L.return_failed },
+        }, L.title);
+        const s = session, base = `/sis/sections/${section.id}/grade-certification/`;
+        const action = (turn, label, run, primary = false) => s.button(label, () => { if (s.current(turn)) return run(); }, primary);
+        const leave = () => { if (s.beforeLeave()) { s.dispose(); return back?.(); } };
+        function sourceActions(turn) {
+            return actions(...(accepted ? [action(turn, L.show_receipt, () => receipt(accepted))] : []), action(turn, L.back_section, leave));
+        }
+        async function read(path, valid, present, retry, returns) {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const again = action(turn, L.retry_read, retry);
+            s.root.replaceChildren(s.status, actions(again, ...returns.map(([label, run]) => action(turn, label, run))), sourceActions(turn));
+            s.announce(L.loading); again.disabled = true;
+            try {
+                const result = await request(path);
+                if (!s.current(turn)) return;
+                if (!valid(result)) { s.deny(); return; }
+                present(result, turn); s.announce('');
+            } catch (error) {
+                if (!s.current(turn)) return;
+                if ([401, 403, 404].includes(error.status)) s.deny();
+                else { s.announce([400, 409, 410, 422].includes(error.status) ? L.changed : L.read_failed, true); s.status.scrollIntoView({ block: 'nearest' }); }
+            } finally { if (s.current(turn)) again.disabled = false; }
+        }
+        function readiness() {
+            return read(base, result => validReadiness(result, section), (result, turn) => {
+                data = result;
+                const narrative = node('textarea', { id: 'certification-reason', class: 'form-control', maxlength: '1000', required: true, rows: '3' }); narrative.value = reason;
+                const ack = node('input', { id: 'certification-gaps', type: 'checkbox', class: 'form-check-input', checked: acknowledged, required: data.history_gaps === true });
+                narrative.addEventListener('input', () => { if (s.current(turn)) reason = narrative.value; });
+                ack.addEventListener('change', () => { if (s.current(turn)) acknowledged = ack.checked; });
+                const form = node('form', { class: 'record-form', 'aria-label': L.form }, node('label', { for: narrative.id, class: 'form-label' }, L.reason), narrative,
+                    data.history_gaps ? node('div', { class: 'form-check my-3' }, ack, node('label', { for: ack.id, class: 'form-check-label' }, L.acknowledgement)) : null);
+                const submit = node('button', { type: 'submit', class: 'btn btn-primary', disabled: !data.ready }, L.review);
+                form.append(submit); form.addEventListener('submit', event => { event.preventDefault(); if (s.current(turn) && data.ready && form.reportValidity()) task(() => {
+                    if (s.current(turn)) return review();
+                }, submit); });
+                const title = heading(`${data.section.code} · ${data.section.term_code}`);
+                s.root.replaceChildren(s.status, title, node('p', { class: 'form-text' }, L.scope),
+                    node('p', { role: 'status', class: data.ready ? 'alert alert-info' : 'alert alert-warning' }, data.ready ? L.ready : L.blocked),
+                    data.latest ? node('p', { role: 'status' }, data.latest.matches_current === true ? tr('matches', { version: data.latest.version }) : L.previous) : null,
+                    rows(data), form, actions(action(turn, L.refresh, readiness), action(turn, L.history, () => listing())), sourceActions(turn));
+                title.focus();
+            }, readiness, []);
+        }
+        function review() {
+            const command = { reason, acknowledged_history_gaps: acknowledged }, version = data.expected_version;
+            return s.review({
+                read: () => request(base + 'review/', 'POST', structuredClone(command)),
+                valid: plan => validView(plan, section) && plan.ready && id(plan.operation_id) && integer(plan.expected_version) && plan.expected_version >= version
+                    && typeof plan.revision === 'string' && /^[a-f0-9]{64}$/.test(plan.revision) && text(plan.reason, 1000) && plan.reason === command.reason.trim()
+                    && plan.acknowledged_history_gaps === command.acknowledged_history_gaps && (!plan.history_gaps || plan.acknowledged_history_gaps)
+                    && text(plan.review_token, 8192) && plan.review_token.length > 0,
+                present: plan => [heading(L.review_title), node('p', { class: 'form-text' }, L.scope), rows(plan),
+                    node('p', { class: 'text-break' }, tr('review_reason', { reason: plan.reason })), plan.history_gaps ? node('p', {}, L.gaps_confirmed) : null,
+                    node('p', { class: 'form-text' }, L.expiry)],
+                command: plan => Object.fromEntries(['operation_id', 'revision', 'expected_version', 'reason', 'acknowledged_history_gaps', 'review_token'].map(key => [key, plan[key]])),
+                submit: original => request(base + 'confirm/', 'POST', original),
+                validReceipt: (result, original) => result && result.status === 'recorded' && result.operation_id === original.operation_id
+                    && integer(result.version) && result.version === original.expected_version + 1,
+                returns: [[L.revise, readiness], [L.back_section, leave]], label: L.confirm,
+                done: result => { reason = ''; acknowledged = false; data = null; accepted = structuredClone(result); receipt(accepted); },
+            });
+        }
+        function receipt(result) {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const title = heading(L.recorded);
+            s.root.replaceChildren(s.status, title, node('p', { class: 'text-break' }, tr('original', { version: result.version })),
+                actions(action(turn, L.refresh, readiness), action(turn, L.history, () => listing()), action(turn, L.back_section, leave)));
+            s.announce(''); title.focus();
+        }
+        function listing(before = page.before, trail = page.trail, focus = null) {
+            if (trail.length >= 50) { s.announce(L.limit, true); s.status.scrollIntoView({ block: 'nearest' }); return; }
+            page = { before, trail: [...trail] };
+            return read(base + 'history/' + (before ? `?before=${before}` : ''), result => result && Array.isArray(result.items) && result.items.length <= 10
+                && result.items.every((item, index, items) => metadata(item) && (before === 0 || item.version < before) && (index === 0 || item.version < items[index - 1].version))
+                && new Set(result.items.map(item => item.operation_id)).size === result.items.length
+                && (result.next_before === null || integer(result.next_before) && result.next_before > 0 && result.items.length === 10
+                    && result.next_before === result.items.at(-1).version && !trail.includes(result.next_before) && (before === 0 || result.next_before < before)), (result, turn) => {
+                    const title = heading(L.history_title);
+                    s.root.replaceChildren(s.status, title, node('p', { class: 'form-text' }, L.history_help));
+                    for (const item of result.items) {
+                        const card = node('section', { class: 'record-section border rounded p-3 mb-3', 'aria-label': tr('certification', { version: item.version }) },
+                            node('h4', { class: 'h6' }, tr('certification', { version: item.version })), node('p', {}, tr('metadata', { date: item.recorded_at, count: item.student_count })),
+                            item.history_gaps ? node('p', {}, L.gaps_confirmed) : null);
+                        if (can('sis:audit:read') && can('sis:student:read')) {
+                            const open = action(turn, L.open_roster, () => detail(item)); open.dataset.certificationId = item.operation_id; card.append(open);
+                        }
+                        s.root.append(card);
+                    }
+                    if (!result.items.length) s.root.append(node('p', {}, L.empty));
+                    s.root.append(actions(...(trail.length ? [action(turn, L.previous_page, () => listing(trail.at(-1), trail.slice(0, -1)))] : []),
+                        ...(result.next_before ? [action(turn, L.next_page, () => listing(result.next_before, [...trail, before]))] : []),
+                        action(turn, L.refresh_history, () => listing(before, trail)), action(turn, L.back_readiness, readiness)), sourceActions(turn));
+                    (focus ? s.root.querySelector(`[data-certification-id="${CSS.escape(focus)}"]`) || title : title).focus();
+                }, () => listing(before, trail, focus), [[L.back_readiness, readiness]]);
+        }
+        function detail(item) {
+            return read(base + `history/${item.operation_id}/`, result => header(result, section) && metadata(result)
+                && result.operation_id === item.operation_id && result.version === item.version && result.recorded_at === item.recorded_at
+                && result.student_count === item.student_count && result.history_gaps === item.history_gaps && validRows(result.rows) && result.rows.length === item.student_count
+                && text(result.reason, 1000) && result.reason.trim().length > 0 && typeof result.acknowledged_history_gaps === 'boolean'
+                && (!result.history_gaps || result.acknowledged_history_gaps), (result, turn) => {
+                    const title = heading(tr('detail_title', { section: result.section.code, version: result.version }));
+                    s.root.replaceChildren(s.status, title, node('p', { class: 'text-break' }, tr('observed', { date: result.recorded_at, reason: result.reason })),
+                        node('p', { class: 'form-text' }, L.detail_help), rows(result), actions(action(turn, L.back_history, () => listing(page.before, page.trail, item.operation_id))), sourceActions(turn));
+                    title.focus();
+                }, () => detail(item), [[L.back_history, () => listing(page.before, page.trail, item.operation_id)]]);
+        }
+        s.begin(readiness);
+    } };
 };

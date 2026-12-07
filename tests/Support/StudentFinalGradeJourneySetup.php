@@ -28,7 +28,7 @@ final class StudentFinalGradeJourneySetup
             'sis:gradebook:manage', 'sis:gradebook:amend',
             'sis:gradebook:approve', 'sis:gradebook:policy', 'sis:academic:credits:amend',
         ];
-        StudentJourneyStaffSetup::grant($sis, $duties);
+        StudentJourneyStaffSetup::grant($sis, [...$duties, 'sis:gradebook:certify', 'sis:audit:read']);
         $approver = self::account($sis, 'Independent Registrar', 'approver');
         $access = new SqlAccessRepository($sis->sql);
         $role = $sis->sql->rows('sis_access_roles', ['name' => 'fictional_registrar'], 1)[0];

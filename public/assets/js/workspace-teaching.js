@@ -337,7 +337,7 @@ window.createWorkspaceTeaching = function (ui) {
                 ui.actionMenu("Class actions", [
                     {heading:"Review & certification"},
                     button("Review ungraded", () => gradeQueue(row, back, filters.search)),
-                    ...(ui.can("sis:gradebook:certify") ? [button("Class grade certification", () => {
+                    ...(ui.can("sis:gradebook:certify") ? [button(JSON.parse(document.getElementById("grade-certification-labels").textContent).title, () => {
                         certification ??= window.createGradeCertification(ui);
                         return certification.open(row, back);
                     })] : []),

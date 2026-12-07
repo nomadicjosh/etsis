@@ -277,6 +277,10 @@ $client = [
         <script defer src="/assets/js/section-contact-hours.js"></script>
         <script defer src="/assets/js/course-auditing.js"></script>
         <script defer src="/assets/js/section-program-eligibility.js"></script>
+        <script id="grade-certification-labels" type="application/json"><?= json_encode(
+            require __DIR__ . '/grade-certification-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
+        ) ?></script>
         <script defer src="/assets/js/grade-certification.js"></script>
         <script defer src="/assets/js/workspace-teaching.js"></script>
         <script defer src="/assets/js/workspace-online-meetings.js"></script>

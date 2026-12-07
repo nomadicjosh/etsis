@@ -28,6 +28,20 @@ class Element {
     reportValidity() { return true; }
     setAttribute(name, value) { this.attributes[name] = value; }
     removeAttribute(name) { delete this.attributes[name]; }
+    contains(element) { return walk(this).includes(element); }
+    closest(selector) {
+        for (let current = this; current; current = current.parent) {
+            if (selector.split(',').some(part => {
+                const choice = part.trim();
+                if (choice === '[hidden]') return current.hidden;
+                if (choice === '[inert]') return !!current.attributes.inert;
+                if (choice.startsWith('.')) return (current.attributes.class || '').split(/\s+/).includes(choice.slice(1));
+                if (choice.startsWith('#')) return current.id === choice.slice(1);
+                return current.tag === choice;
+            })) return current;
+        }
+        return null;
+    }
     addEventListener(name, callback) { this.events[name] = callback; }
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
     focus() { this.focused = true; }

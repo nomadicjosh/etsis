@@ -25955,3 +25955,219 @@ msgstr ""
 #: src/Application/Http/Controller/SisStudentStandingController.php
 msgid "Provide the standing definition identity and version explicitly."
 msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Class grade certification"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Class final grades"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Student (current identity)"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Recorded course"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Final grade"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Readiness"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Staff registered"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Self registered"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Missing"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Retained history is missing"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Grade correction pending"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Final grade needed"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Certify class grades"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Certification reason"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "I acknowledge that earlier course, offering or grading history is incomplete. This certification covers the recorded facts shown here."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Review certification"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Every covered student has a retained final grade."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Certification is blocked. Resolve missing grades, unrecorded history or pending corrections. An empty class cannot be certified."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Certification {version} matches the current recorded grades and roster."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "The previous certification remains retained. Current grades or the roster have changed, or readiness is incomplete."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Refresh readiness"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Certification history"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Loading protected class certification evidence…"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Retry certification read"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Class certification evidence could not be read. Retry this request or return."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Retry certification review"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Checking the current class grades and certification instruction…"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "The certification review could not be read. Retry the same instruction or revise it."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Class certification evidence changed or is incomplete. Refresh readiness and review again."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Resolve the original class certification before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Review class grade certification"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Reason: {reason}"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Earlier-history gaps acknowledged."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "This review expires after twenty minutes. Changed grades or roster require a new review."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Revise certification"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Confirm certification"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Class grade certification recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Show original certification receipt"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "The certification was recorded. Open its history or refresh readiness separately."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Certification {version} confirms the original instruction. Later grades or certifications may already exist. Read current readiness separately."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Class grade certification history"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Each certification is a retained review. Later roster or grade changes do not rewrite it. Archived roster details require student-record and audit access."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Certification {version}"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "{date} · {count} students"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Open retained roster"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "No class certifications have been recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Previous page"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Refresh certification history page"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Back to readiness"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "{section} · Certification {version}"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Observed {date}. Reason: {reason}"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Grades, credit quantities and course labels are retained from the reviewed record. Student names and institutional IDs are current values; this roster may include later early drops."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "Back to certification history"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-certification-labels.php
+msgid "The certification history page limit was reached. Reopen certification for further bounded work."
+msgstr ""
