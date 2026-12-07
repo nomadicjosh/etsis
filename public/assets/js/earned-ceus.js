@@ -1,221 +1,211 @@
-/* Explicit institutional awards. Drafts and review grants live only in this drawer. */
+/* Independent CEU decisions retain their original proof until the required current read succeeds. */
 window.createEarnedCeus = function (ui) {
     'use strict';
-    const { node, request, task, openDrawer, labels = {} } = ui;
-    const text = (key, fallback) => labels[key] || fallback;
-    const quantity = value => window.earnedCeuText(value, labels);
-    const dateTime = value => new Intl.DateTimeFormat(undefined, {
+    const { node, request, task, openDrawer, labels: L } = ui;
+    const common = JSON.parse(document.getElementById('registration-change-labels').textContent);
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
+    const text = (value, limit = 2000) => typeof value === 'string' && [...value].length <= limit;
+    const integer = value => Number.isSafeInteger(value) && value >= 0 && value <= 2147483646;
+    const milli = value => integer(value) && value <= 999999;
+    const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+    const nullableDate = value => value === null || date(value);
+    const timestamp = value => text(value, 64) && Number.isFinite(Date.parse(value));
+    const awardKeys = ['earned_milli', 'offered_milli', 'section_version_id', 'completed_on'];
+    const award = value => value && Object.keys(value).length === awardKeys.length && (value.earned_milli === null || milli(value.earned_milli)) && milli(value.offered_milli)
+        && (value.earned_milli === null || value.earned_milli <= value.offered_milli) && id(value.section_version_id) && date(value.completed_on);
+    const sameAward = (first, second) => first === null || second === null ? first === second
+        : !!first && !!second && awardKeys.every(key => first[key] === second[key]);
+    const summary = value => value && text(value.course_code) && text(value.course_title) && typeof value.withdrawn === 'boolean'
+        && (value.offered_milli === null || milli(value.offered_milli)) && (value.earned_ceus === null || award(value.earned_ceus))
+        && (value.earned_ceus === null || value.earned_ceus.offered_milli === value.offered_milli)
+        && nullableDate(value.completed_on) && integer(value.expected_version) && integer(value.expected_position) && value.expected_position > 0;
+    const validView = value => summary(value) && date(value.today) && typeof value.can_manage === 'boolean' && typeof value.can_record === 'boolean'
+        && (!value.can_record || value.can_manage && milli(value.offered_milli));
+    const validReceipt = (value, command) => value && value.operation_id === command.operation_id
+        && value.first_version === command.expected_position + 1 && value.last_version === value.first_version
+        && Array.isArray(value.event_ids) && value.event_ids.length === 1 && id(value.event_ids[0]);
+    const quantity = value => window.earnedCeuText(value, L);
+    const time = value => value === null ? L.earned_date_unknown : new Intl.DateTimeFormat(undefined, {
         year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
     }).format(new Date(value));
-    const button = (label, icon, run) => node('button', { type: 'button',
-        class: 'btn btn-outline-primary d-inline-flex align-items-center gap-2',
-        onclick: event => task(run, event.currentTarget) },
-    node('i', { class: `bi bi-${icon}`, 'aria-hidden': 'true' }), label);
-    async function open(student, section, enrollment, back, preset = null, returnLabel = null, observed = null) {
-        const body = openDrawer(text('earned_title', 'Earned CEUs'));
-        const panel = node('section', { 'aria-label': text('earned_title', 'Earned CEUs') });
-        const backButton = button(returnLabel || text('back', 'Back to record'), 'arrow-left', back);
-        body.append(panel, backButton);
-        let epoch = 0, draft = preset;
-        const controls = window.createPrivateDecisionControls({ node, task, root: body,
-            status: node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' }),
-            onDenied: () => { epoch++; draft = null; body.removeAttribute('data-private-confirmation-pending');
-                ui.invalidate?.(body); backButton.disabled = false; body.append(backButton); },
-        });
-        controls.protect();
-        panel.append(node('p', { role: 'status' }, text('earned_loading', 'Loading earned CEU evidence…')));
-        const base = `/sis/students/${student}/sections/${section}/enrollments/${enrollment}/earned-ceus/`;
-        const data = observed ?? await controls.guard(() => request(base + 'view/', 'POST', {}));
-        if (!window.privateWorkflowActive(body) || !panel.isConnected) return;
-        const current = ticket => window.privateWorkflowActive(body) && panel.isConnected && ticket === epoch;
-        draft = preset ? { ...preset } : { mode: 'value', value: data.earned_ceus?.earned_milli === null
-            || !data.earned_ceus ? '' : String(data.earned_ceus.earned_milli / 1000),
-        effective: data.today, completion: data.earned_ceus?.completed_on || data.completed_on || '', reason: '', acknowledged: false };
-        const details = (pairs) => node('dl', { class: 'detail-list' }, pairs.map(([label, value]) =>
-            node('div', {}, node('dt', {}, label), node('dd', {}, value))));
-        const context = () => node('div', {}, node('p', { class: 'fw-semibold' }, `${data.course_code} · ${data.course_title}`),
-            details([[text('section_title', 'Offered CEUs'), window.continuingEducationText(
-                data.offered_milli === null ? null : { ceu_milli: data.offered_milli }, labels)],
-            [text('earned_title', 'Earned CEUs'), quantity(data.earned_ceus)],
-            [text('earned_previous_completion', 'Previously recorded CEU completion date'),
-                data.earned_ceus?.completed_on || text('earned_date_unknown', 'Not recorded')]]),
-            ...(data.withdrawn ? [node('p', { class: 'alert alert-info' }, text('earned_withdrawn',
-                'Withdrawn academic attempt. Record CEUs only for independently verified completed continuing education. The CEU completion date belongs to this award; enrollment stays withdrawn and academic earned credit stays zero.'))] : []));
-        const fresh = async keepDraft => {
-            if (controls.pending || !window.privateWorkflowActive(body)) return;
-            const ticket = ++epoch;
-            const currentData = await controls.guard(() => request(base + 'view/', 'POST', {}));
-            if (current(ticket)) return open(student, section, enrollment, back,
-                keepDraft ? draft : null, returnLabel, currentData);
-        };
-        function edit() {
-            ++epoch;
-            panel.replaceChildren(context(), node('p', { class: 'form-text' }, text('earned_help',
-                'Verify the continuing education completion evidence and date. An academic grade is not required and does not determine earned CEUs. This decision changes neither academic credits, GPA, registration load nor charges.')));
-            if (!data.can_record) {
-                panel.append(node('p', { class: 'alert alert-info', role: 'status' }, data.can_manage ? text('earned_unavailable',
-                    'This attempt needs registrar review: a retained offered CEU declaration, consistent attempt records and no pending grade correction are required. Removed or unknown attempts need separate resolution.')
-                    : data.withdrawn ? text('earned_withdrawn_read_only', 'Decisions and protected history for withdrawn attempts require both earned-CEU and closed-record permissions.')
-                        : text('earned_read_only', 'You can review recorded CEUs. Award and correction actions require the earned-CEU permission.')));
-                if (data.can_manage) panel.append(button(text('earned_history', 'Earned CEU history'), 'clock-history', () => history()));
-                return;
-            }
-            const form = node('form');
-            const fields = node('fieldset', { class: 'record-form-section' },
-                node('legend', {}, text('earned_mode', 'Earned CEU decision')));
-            const field = (label, element) => { fields.append(node('div', { class: 'mb-3' },
-                node('label', { for: element.id, class: 'form-label' }, label), element)); return element; };
-            const mode = field(text('earned_mode', 'Earned CEU decision'), node('select', { id: 'earned-ceu-mode', class: 'form-select', required: true },
-                node('option', { value: 'value' }, text('earned_value_mode', 'Record earned CEUs')),
-                ...(data.earned_ceus ? [node('option', { value: 'revoke' }, text('earned_revoke', 'Revoke the recorded CEU award'))] : [])));
-            mode.value = draft.mode;
-            const amount = field(text('earned_value', 'Earned continuing education units (CEUs)'), node('input', {
-                type: 'number', id: 'earned-ceu-value', class: 'form-control', min: '0', max: String(data.offered_milli / 1000),
-                step: '0.001', required: true, value: draft.value, inputmode: 'decimal',
-            }));
-            const completion = field(text('earned_ceu_completion', 'Verified CEU completion date'), node('input', {
-                type: 'date', id: 'earned-ceu-completion', class: 'form-control', required: true,
-                max: data.today, value: draft.completion,
-            }));
-            const effective = field(text('earned_effective', 'Effective date of this CEU decision'), node('input', {
-                type: 'date', id: 'earned-ceu-effective', class: 'form-control', required: true,
-                min: completion.value, max: data.today, value: draft.effective,
-            }));
-            completion.addEventListener('input', () => { effective.min = completion.value; });
-            const reason = field(text('earned_reason', 'Reason and institutional completion evidence'), node('textarea', {
-                id: 'earned-ceu-reason', class: 'form-control', maxlength: '1000', rows: '4', required: true,
-            }, draft.reason));
-            const ack = node('input', { type: 'checkbox', id: 'earned-ceu-ack', class: 'form-check-input',
-                required: true, checked: draft.acknowledged });
-            fields.append(node('div', { class: 'form-check mb-3' }, ack, node('label', { for: ack.id, class: 'form-check-label' },
-                text('earned_ack', 'I verified the institutional evidence and the separate academic-credit and billing consequences.'))));
-            const update = () => { amount.disabled = mode.value === 'revoke'; };
-            mode.addEventListener('change', update); update();
-            const retain = () => { if (!window.privateWorkflowActive(body) || !form.isConnected) return;
-                epoch++; Object.assign(draft, { mode: mode.value, value: amount.value,
-                effective: effective.value, completion: completion.value, reason: reason.value, acknowledged: ack.checked }); };
-            form.addEventListener('input', retain);
-            form.addEventListener('change', retain);
-            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, text('earned_review', 'Review earned CEUs'));
-            form.append(fields, node('div', { class: 'inline-actions' }, submit,
-                button(text('earned_history', 'Earned CEU history'), 'clock-history', () => history()),
-                button(text('earned_reload', 'Reload current academic evidence'), 'arrow-clockwise',
-                    () => fresh(true))));
-            form.addEventListener('submit', event => {
-                event.preventDefault();
-                void task(async () => {
-                    if (!window.privateWorkflowActive(body) || !form.isConnected || !form.reportValidity()) return;
-                    const ticket = ++epoch;
-                    const raw = amount.value.trim();
-                    let milli = null;
-                    if (mode.value !== 'revoke') {
-                        if (!/^\d{1,3}(?:\.\d{1,3})?$/.test(raw)) throw new Error(text('earned_invalid',
-                            'Use a CEU value with up to three decimal places within the accepted offered amount.'));
-                        const [whole, fraction = ''] = raw.split('.');
-                        milli = Number(whole) * 1000 + Number(fraction.padEnd(3, '0'));
-                    }
-                    fields.disabled = true;
-                    try {
-                        const reviewed = await controls.guard(() => request(base + 'review/', 'POST', { expected_version: data.expected_version,
-                            expected_position: data.expected_position, earned_milli: milli, effective_on: effective.value,
-                            reason: reason.value, acknowledged: ack.checked,
-                            completed_on: completion.value }));
-                        if (current(ticket)) review(reviewed);
-                    } finally { if (window.privateWorkflowActive(body) && form.isConnected) fields.disabled = false; }
-                }, submit);
-            });
-            panel.append(form);
-        }
-        function review(reviewed) {
-            const ticket = ++epoch;
-            const heading = node('h3', { class: 'h5', tabindex: '-1' }, text('earned_review', 'Review earned CEUs'));
-            panel.replaceChildren(heading, context(), details([
-                [text('earned_before', 'Previously recorded CEUs'), quantity(reviewed.command.previous_award)],
-                [text('earned_previous_completion', 'Previously recorded CEU completion date'),
-                    reviewed.command.previous_award?.completed_on || text('earned_date_unknown', 'Not recorded')],
-                [text('earned_after', 'Reviewed earned CEUs'), quantity(reviewed.command.award)],
-                [text('earned_ceu_completion', 'Verified CEU completion date'), reviewed.command.award.completed_on],
-                [text('earned_effective', 'Effective date of this CEU decision'), reviewed.command.effective_on],
-                [text('earned_reason', 'Reason and institutional completion evidence'), reviewed.command.reason],
-            ]));
-            const revise = button(text('earned_edit', 'Change CEU decision'), 'pencil', () => fresh(true));
-            panel.append(revise);
-            controls.mount(panel, {
-                label: text('earned_confirm', 'Confirm CEU decision'), revise: [revise, backButton],
-                commit: () => controls.guard(async () => {
-                    body.setAttribute('data-private-confirmation-pending', '');
-                    try {
-                        await request(base + 'confirm/', 'POST', { command: reviewed.command, review_token: reviewed.review_token });
-                        if (!current(ticket)) return null;
-                        try { return await request(base + 'view/', 'POST', {}); }
-                        catch (error) {
-                            if (![401, 403, 404].includes(error.status)) error.status = 503;
-                            throw error;
-                        }
-                    } catch (error) {
-                        if ([400, 401, 403, 404, 409, 410, 422].includes(error.status)) body.removeAttribute('data-private-confirmation-pending');
-                        throw error;
-                    }
-                }),
-                saved: async observed => {
-                    body.removeAttribute('data-private-confirmation-pending');
-                    if (!current(ticket)) return;
-                    const restored = await open(student, section, enrollment, back, null, returnLabel, observed);
-                    if (restored && window.privateWorkflowActive(restored)) restored.prepend(node('p', {
-                        role: 'status', class: 'alert alert-success',
-                    }, text('earned_saved', 'Earned CEU decision recorded. Earlier decisions remain in protected history.')));
-                },
-            });
-            heading.focus();
-        }
-        async function history(cursor = null, stack = []) {
-            const ticket = ++epoch;
-            const result = await controls.guard(() => request(base + 'history/', 'POST', cursor ? { cursor } : {}));
-            if (!current(ticket)) return;
-            const cards = result.items.map(item => node('section', { class: 'record-form-section' }, details([
-                [text('earned_before', 'Previously recorded CEUs'), quantity(item.before)],
-                [text('earned_previous_completion', 'Previously recorded CEU completion date'),
-                    item.before?.completed_on || text('earned_date_unknown', 'Not recorded')],
-                [text('earned_after', 'Reviewed earned CEUs'), quantity(item.after)],
-                [text('earned_ceu_completion', 'Verified CEU completion date'), item.after.completed_on || text('earned_date_unknown', 'Not recorded')],
-                [text('earned_effective_at', 'Effective at'), dateTime(item.effective_at)],
-                [text('earned_recorded', 'Recorded at'), dateTime(item.recorded_at)],
-                [text('earned_actor', 'Recorded by (current name)'), item.actor_name
-                    || text('earned_actor_unknown', 'Staff account name unavailable')],
-                [text('earned_reason', 'Reason and institutional completion evidence'), item.reason],
-            ])));
-            panel.replaceChildren(node('h3', { class: 'h5' }, text('earned_history', 'Earned CEU history')),
-                ...cards, ...(cards.length ? [] : [node('p', { role: 'status' }, text('earned_history_empty',
-                    'No earned CEU decisions appear on this history page.'))]),
-                node('div', { class: 'inline-actions' },
-                    ...(stack.length ? [button(text('earned_previous', 'Previous history page'), 'arrow-left',
-                        () => history(stack.at(-1), stack.slice(0, -1)))] : []),
-                    ...(result.next_cursor ? [button(text('earned_more', 'Older history'), 'arrow-right',
-                        () => history(result.next_cursor, [...stack, cursor]))] : []),
-                    button(text('earned_return', 'Return to CEU decision'), 'arrow-left', edit)));
-        }
-        edit();
-        return body;
+    const heading = label => node('h3', { class: 'h5 text-break', tabindex: '-1' }, label);
+    const paragraph = label => node('p', { class: 'text-break' }, label);
+    const details = pairs => node('dl', { class: 'detail-list' }, pairs.map(([label, value]) =>
+        node('div', {}, node('dt', {}, label), node('dd', { class: 'text-break' }, value))));
+    const actions = (...buttons) => node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, ...buttons);
+    let session = null;
+    function start(title, back, clear, returnLabel) {
+        if (session && !session.beforeLeave()) return null;
+        session?.dispose();
+        session = window.createRegistrationChangeSession({ node, request, task, open: () => openDrawer(title), clear,
+            labels: { ...common, refresh: L.earned_retry_review, loading: L.earned_loading, read_failed: L.earned_review_failed,
+                saved: L.earned_saved },
+            onDenied: () => {
+                const root = session.root; ui.invalidate?.(root);
+                const safe = node('button', { type: 'button', class: 'btn btn-outline-primary mw-100 text-wrap' }, returnLabel);
+                safe.addEventListener('click', () => { if (safe.isConnected && window.privateWorkflowActive(root)) task(back, safe); });
+                root.append(safe);
+            },
+        }, title);
+        return session;
     }
-    async function records(student, back, after = null, stack = []) {
-        const body = openDrawer(text('earned_records', 'Earned CEU records'));
-        const panel = node('section');
-        body.append(panel, button(text('back', 'Back to record'), 'arrow-left', back));
-        panel.append(node('p', { role: 'status' }, text('earned_loading', 'Loading earned CEU evidence…')));
-        const controls = window.createPrivateDecisionControls({ node, task, root: body,
-            status: node('p', { role: 'status', tabindex: '-1' }), onDenied: () => ui.invalidate?.(body) });
-        const result = await controls.guard(() => request(`/sis/students/${student}/earned-ceus/records/`, 'POST', after ? { after } : {}));
-        if (!window.privateWorkflowActive(body) || !panel.isConnected) return;
-        panel.replaceChildren(...result.items.map(item => node('section', { class: 'record-form-section' },
-            button(`${item.course_code} · ${item.course_title}`, 'award', () => open(student,
-                item.section_id, item.enrollment_id, () => records(student, back, after, stack), null,
-                text('earned_back_records', 'Back to CEU records'))))),
-        ...(result.items.length ? [] : [node('p', { role: 'status' }, text('earned_records_empty',
-            'No CEU-bearing attempts appear on this page.'))]), node('div', { class: 'inline-actions' },
-            ...(stack.length ? [button(text('earned_records_previous', 'Previous CEU records'), 'arrow-left',
-                () => records(student, back, stack.at(-1), stack.slice(0, -1)))] : []),
-            ...(result.next_after ? [button(text('earned_records_more', 'More CEU records'), 'arrow-right',
-                () => records(student, back, result.next_after, [...stack, after]))] : [])));
+    const action = (s, turn, label, run) => s.button(label, () => { if (s.current(turn)) return run(); });
+    async function read(s, path, input, valid, present, retry, returns = []) {
+        const turn = s.next(); if (turn === null || !s.live()) return;
+        const again = action(s, turn, L.earned_retry_read, retry);
+        s.root.replaceChildren(s.status, actions(again, ...returns.map(([label, run]) => action(s, turn, label, run))));
+        s.announce(L.earned_loading); again.disabled = true;
+        try {
+            const result = await request(path, 'POST', structuredClone(input));
+            if (!s.current(turn)) return;
+            if (!valid(result)) { s.deny(); return; }
+            present(result, turn); if (s.live()) s.announce('');
+        } catch (error) {
+            if (!s.current(turn)) return;
+            if ([401, 403, 404].includes(error.status)) s.deny();
+            else { s.announce(L.earned_read_failed, true); s.status.scrollIntoView({ block: 'nearest' }); }
+        } finally { if (s.current(turn)) again.disabled = false; }
+    }
+    function open(student, section, enrollment, back, returnLabel = L.back) {
+        if (![student, section, enrollment].every(id)) return;
+        let draft = null, evidence = null, historyPage = { cursor: null, stack: [] };
+        const s = start(L.earned_title, back, () => { draft = evidence = null; historyPage = null; }, returnLabel);
+        if (!s) return;
+        const base = `/sis/students/${student}/sections/${section}/enrollments/${enrollment}/earned-ceus/`;
+        const leave = () => { if (s.beforeLeave()) { s.dispose(); return back(); } };
+        const backAction = turn => action(s, turn, returnLabel, leave);
+        const context = () => node('div', {}, paragraph(`${evidence.course_code} · ${evidence.course_title}`), details([
+            [L.section_title, window.continuingEducationText(evidence.offered_milli === null ? null : { ceu_milli: evidence.offered_milli }, L)],
+            [L.earned_title, quantity(evidence.earned_ceus)],
+            [L.earned_previous_completion, evidence.earned_ceus?.completed_on || L.earned_date_unknown],
+        ]), evidence.withdrawn ? node('p', { class: 'alert alert-info' }, L.earned_withdrawn) : null);
+        function load(saved = false) {
+            return read(s, base + 'view/', {}, validView, result => {
+                if (evidence?.can_manage && !result.can_manage) { s.deny(); return; }
+                evidence = result;
+                draft ??= { mode: 'value', value: result.earned_ceus?.earned_milli == null ? '' : String(result.earned_ceus.earned_milli / 1000),
+                    completion: result.earned_ceus?.completed_on || result.completed_on || '', effective: result.today, reason: '', acknowledged: false };
+                edit(saved);
+            }, () => load(saved), [[returnLabel, leave]]);
+        }
+        function edit(saved = false) {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const title = heading(L.earned_title);
+            s.root.replaceChildren(s.status, title, ...(saved ? [node('p', { role: 'status', class: 'alert alert-success' }, L.earned_saved), paragraph(L.earned_current_help)] : []),
+                context(), node('p', { class: 'form-text' }, L.earned_help));
+            const navigation = actions(...(evidence.can_manage ? [action(s, turn, L.earned_history, () => history())] : []),
+                action(s, turn, L.earned_reload, () => load()), backAction(turn));
+            if (!evidence.can_record) {
+                s.root.append(node('p', { role: 'status', class: 'alert alert-info' }, evidence.can_manage ? L.earned_unavailable
+                    : evidence.withdrawn ? L.earned_withdrawn_read_only : L.earned_read_only), navigation); title.focus(); return;
+            }
+            const field = (label, input) => node('div', { class: 'mb-3' }, node('label', { for: input.id, class: 'form-label' }, label), input);
+            const mode = node('select', { id: 'earned-ceu-mode', class: 'form-select', required: true }, node('option', { value: 'value' }, L.earned_value_mode),
+                ...(evidence.earned_ceus || draft.mode === 'revoke' ? [node('option', { value: 'revoke' }, L.earned_revoke)] : [])); mode.value = draft.mode;
+            const value = node('input', { id: 'earned-ceu-value', type: 'number', class: 'form-control', min: '0', max: String(evidence.offered_milli / 1000),
+                step: '0.001', required: true, inputmode: 'decimal', value: draft.value });
+            const completion = node('input', { id: 'earned-ceu-completion', type: 'date', class: 'form-control', max: evidence.today, required: true, value: draft.completion });
+            const effective = node('input', { id: 'earned-ceu-effective', type: 'date', class: 'form-control', min: draft.completion, max: evidence.today, required: true, value: draft.effective });
+            const reason = node('textarea', { id: 'earned-ceu-reason', class: 'form-control', maxlength: '1000', rows: '4', required: true }); reason.value = draft.reason;
+            const ack = node('input', { id: 'earned-ceu-ack', type: 'checkbox', class: 'form-check-input', required: true, checked: draft.acknowledged });
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.earned_review);
+            const form = node('form', {}, node('fieldset', { class: 'record-form-section' }, node('legend', {}, L.earned_mode),
+                field(L.earned_mode, mode), field(L.earned_value, value), field(L.earned_ceu_completion, completion), field(L.earned_effective, effective), field(L.earned_reason, reason),
+                node('div', { class: 'form-check mb-3' }, ack, node('label', { for: ack.id, class: 'form-check-label' }, L.earned_ack))), submit);
+            const retain = () => { if (s.current(turn) && form.isConnected) { draft = { mode: mode.value, value: value.value, completion: completion.value,
+                effective: effective.value, reason: reason.value, acknowledged: ack.checked }; value.disabled = mode.value === 'revoke'; effective.min = completion.value; value.setCustomValidity(''); } };
+            form.addEventListener('input', retain); form.addEventListener('change', retain); value.disabled = draft.mode === 'revoke';
+            form.addEventListener('submit', event => { event.preventDefault(); if (!s.current(turn) || !form.reportValidity()) return;
+                const raw = draft.value.trim();
+                if (draft.mode !== 'revoke' && !/^\d{1,3}(?:\.\d{1,3})?$/.test(raw)) { value.setCustomValidity(L.earned_invalid); value.reportValidity(); return; }
+                const [whole, fraction = ''] = raw.split('.');
+                const amount = draft.mode === 'revoke' ? null : Number(whole) * 1000 + Number(fraction.padEnd(3, '0'));
+                task(() => { if (s.current(turn)) return review(amount); }, submit);
+            });
+            s.root.append(form, navigation); title.focus();
+        }
+        function review(amount) {
+            const source = structuredClone(evidence);
+            const input = { expected_version: source.expected_version, expected_position: source.expected_position, earned_milli: amount,
+                effective_on: draft.effective, reason: draft.reason, acknowledged: draft.acknowledged, completed_on: draft.completion };
+            return s.review({
+                read: () => request(base + 'review/', 'POST', structuredClone(input)),
+                valid: plan => summary(plan) && ['course_code', 'course_title', 'withdrawn', 'offered_milli', 'completed_on', 'expected_version', 'expected_position'].every(key => plan[key] === source[key])
+                    && sameAward(plan.earned_ceus, source.earned_ceus) && plan.command && Object.keys(plan.command).length === 8 && id(plan.command.operation_id)
+                    && plan.command.expected_version === input.expected_version && plan.command.expected_position === input.expected_position
+                    && sameAward(plan.command.previous_award, source.earned_ceus) && award(plan.command.award) && plan.command.award.earned_milli === amount
+                    && plan.command.award.offered_milli === source.offered_milli && plan.command.award.completed_on === input.completed_on
+                    && (source.earned_ceus === null || plan.command.award.section_version_id === source.earned_ceus.section_version_id)
+                    && plan.command.effective_on === input.effective_on && plan.command.reason === input.reason.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, '') && plan.command.acknowledged === true
+                    && text(plan.review_token, 8192) && plan.review_token.length > 0,
+                command: plan => ({ command: structuredClone(plan.command), review_token: plan.review_token }),
+                present: plan => [heading(L.earned_review), context(), details([
+                    [L.earned_before, quantity(plan.command.previous_award)], [L.earned_previous_completion, plan.command.previous_award?.completed_on || L.earned_date_unknown],
+                    [L.earned_after, quantity(plan.command.award)], [L.earned_ceu_completion, plan.command.award.completed_on],
+                    [L.earned_effective, plan.command.effective_on], [L.earned_reason, plan.command.reason],
+                ])],
+                returns: [[L.earned_edit, () => load()], [L.earned_history, () => history()], [returnLabel, leave]], label: L.earned_confirm,
+                submit: async original => {
+                    const receipt = await request(base + 'confirm/', 'POST', original);
+                    if (!s.live() || !validReceipt(receipt, original.command)) return { receipt, current: null };
+                    try { return { receipt, current: await request(base + 'view/', 'POST', {}) }; }
+                    catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
+                },
+                validReceipt: (result, original) => result && validReceipt(result.receipt, original.command) && validView(result.current)
+                    && result.current.expected_version >= original.command.expected_version + 1 && result.current.expected_position >= original.command.expected_position + 1,
+                done: result => { draft = null; evidence = result.current; historyPage = { cursor: null, stack: [] };
+                    draft = { mode: 'value', value: evidence.earned_ceus?.earned_milli == null ? '' : String(evidence.earned_ceus.earned_milli / 1000),
+                        completion: evidence.earned_ceus?.completed_on || evidence.completed_on || '', effective: evidence.today, reason: '', acknowledged: false }; edit(true); },
+            });
+        }
+        function history(cursor = historyPage.cursor, stack = historyPage.stack) {
+            if (stack.length >= 50) { s.announce(L.earned_page_limit, true); s.status.scrollIntoView({ block: 'nearest' }); return; }
+            historyPage = { cursor, stack: [...stack] };
+            return read(s, base + 'history/', cursor ? { cursor } : {}, result => result && Array.isArray(result.items) && result.items.length <= 10
+                && result.items.every((item, index, items) => item && (item.before === null || award(item.before)) && award(item.after)
+                    && (item.effective_at === null || timestamp(item.effective_at)) && timestamp(item.recorded_at) && (item.reason === null || text(item.reason, 1000))
+                    && (item.actor_id === null || id(item.actor_id)) && (item.actor_name === null || text(item.actor_name))
+                    && integer(item.position) && item.position > 0 && (index === 0 || item.position > items[index - 1].position))
+                && (result.next_cursor === null || text(result.next_cursor, 8192) && result.next_cursor.length > 0 && result.next_cursor !== cursor && !stack.includes(result.next_cursor)), (result, turn) => {
+                    const title = heading(L.earned_history);
+                    s.root.replaceChildren(s.status, title, ...result.items.map(item => node('section', { class: 'record-form-section' }, details([
+                        [L.earned_before, quantity(item.before)], [L.earned_previous_completion, item.before?.completed_on || L.earned_date_unknown],
+                        [L.earned_after, quantity(item.after)], [L.earned_ceu_completion, item.after.completed_on], [L.earned_effective_at, time(item.effective_at)],
+                        [L.earned_recorded, time(item.recorded_at)], [L.earned_actor, item.actor_name || L.earned_actor_unknown], [L.earned_reason, item.reason ?? L.earned_date_unknown],
+                    ]))), ...(!result.items.length ? [paragraph(L.earned_history_empty)] : []), actions(
+                        ...(stack.length ? [action(s, turn, L.earned_previous, () => history(stack.at(-1), stack.slice(0, -1)))] : []),
+                        ...(result.next_cursor ? [action(s, turn, L.earned_more, () => history(result.next_cursor, [...stack, cursor]))] : []),
+                        action(s, turn, L.earned_return, () => load()))); title.focus();
+                }, () => history(cursor, stack), [[L.earned_return, () => load()]]);
+        }
+        s.begin(() => load()); return s.root;
+    }
+    function records(student, back, after = null, stack = [], focus = null) {
+        if (!id(student)) return;
+        const s = start(L.earned_records, back, () => {}, L.back); if (!s) return;
+        const leave = () => { if (s.beforeLeave()) { s.dispose(); return back(); } };
+        function listing(cursor = after, previous = stack, selected = focus) {
+            if (previous.length >= 50) { s.announce(L.earned_page_limit, true); s.status.scrollIntoView({ block: 'nearest' }); return; }
+            return read(s, `/sis/students/${student}/earned-ceus/records/`, cursor ? { after: cursor } : {}, result => result && Array.isArray(result.items) && result.items.length <= 20
+                && result.items.every((item, index, items) => item && id(item.id) && id(item.section_id) && id(item.enrollment_id) && text(item.course_code) && text(item.course_title)
+                    && (cursor === null || item.id < cursor) && (index === 0 || item.id < items[index - 1].id))
+                && new Set(result.items.map(item => item.enrollment_id)).size === result.items.length
+                && (result.next_after === null || id(result.next_after) && (cursor === null || result.next_after < cursor)
+                    && !previous.includes(result.next_after) && result.items.every(item => item.id >= result.next_after)), (result, turn) => {
+                    const title = heading(L.earned_records); s.root.replaceChildren(s.status, title);
+                    for (const item of result.items) {
+                        const control = action(s, turn, `${item.course_code} · ${item.course_title}`, () => open(student, item.section_id, item.enrollment_id,
+                            () => records(student, back, cursor, [...previous], item.id), L.earned_back_records)); control.dataset.ceuRecord = item.id; s.root.append(control);
+                    }
+                    s.root.append(...(!result.items.length ? [paragraph(L.earned_records_empty)] : []), actions(
+                        ...(previous.length ? [action(s, turn, L.earned_records_previous, () => listing(previous.at(-1), previous.slice(0, -1)))] : []),
+                        ...(result.next_after ? [action(s, turn, L.earned_records_more, () => listing(result.next_after, [...previous, cursor]))] : []),
+                        action(s, turn, L.back, leave)));
+                    (selected ? s.root.querySelector(`[data-ceu-record="${CSS.escape(selected)}"]`) || title : title).focus();
+                }, () => listing(cursor, previous, selected), [[L.back, leave]]);
+        }
+        s.begin(() => listing()); return s.root;
     }
     return { open, records };
 };

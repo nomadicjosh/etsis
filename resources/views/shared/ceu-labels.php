@@ -75,6 +75,14 @@ return [
     'earned_unknown' => trans_html('No earned CEU decision recorded'),
     'earned_none' => trans_html('No earned CEUs'),
     'earned_loading' => trans_html('Loading earned CEU evidence…'),
+    'earned_retry_read' => trans('Retry CEU evidence read'),
+    'earned_read_failed' => trans('CEU evidence could not be read. Retry this request or return.'),
+    'earned_retry_review' => trans('Retry earned CEU review'),
+    'earned_review_failed' => trans('The CEU review could not be read. Retry the same instruction or change it.'),
+    'earned_page_limit' => trans('The CEU page limit was reached. Reopen the workflow for further bounded work.'),
+    'earned_current_help' => trans(
+        'The original CEU decision is confirmed. The values below are current and may include later decisions.',
+    ),
     'earned_help' => trans_html(
         'Verify the continuing education completion evidence and date. An academic grade is not '
         . 'required and does not determine earned CEUs. This decision changes neither academic '

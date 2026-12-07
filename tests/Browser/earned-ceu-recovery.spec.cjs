@@ -76,11 +76,11 @@ test('a refused CEU confirmation retains the whole draft through failed refresh 
     await expect(button(page, 'Confirm CEU decision')).toBeDisabled();
     f.state.failure.view = 503;
     await button(page, 'Change CEU decision').click();
-    await expect(body(page)).toContainText(reason);
-    await expect(button(page, 'Confirm CEU decision')).toBeDisabled();
+    await expect(body(page)).toContainText('CEU evidence could not be read.');
+    await expect(button(page, 'Confirm CEU decision')).toHaveCount(0);
     f.state.failure = {}; f.state.revision++;
     const reads = f.calls.filter(c => c.path.endsWith('/view/')).length;
-    await button(page, 'Change CEU decision').click(); await retained(page);
+    await button(page, 'Retry CEU evidence read').click(); await retained(page);
     expect(f.calls.filter(c => c.path.endsWith('/view/'))).toHaveLength(reads + 1);
     await review(page);
     const reviews = f.calls.filter(c => c.path.endsWith('/review/'));
@@ -122,7 +122,7 @@ for (const stage of ['view', 'review', 'confirm', 'history']) test(`a delayed CE
     await button(page, stage === 'view' ? 'Reload current academic evidence' : stage === 'review'
         ? 'Review earned CEUs' : stage === 'confirm' ? 'Confirm CEU decision' : 'Earned CEU history').click();
     await expect.poll(() => f.calls.length).toBe(count + 1);
-    if (stage === 'review') await expect(page.getByLabel('Reason and institutional completion evidence', { exact: true })).toBeDisabled();
+    if (stage === 'review') await expect(page.getByLabel('Reason and institutional completion evidence', { exact: true })).toHaveCount(0);
     // Simulate external task teardown; ordinary navigation is deliberately locked while confirming.
     await page.locator('#drawer-body .record-task-content').evaluate(el => el.replaceWith(document.createTextNode('Replacement task')));
     const response = page.waitForResponse(r => new URL(r.url()).pathname === f.base + stage + '/');
@@ -147,13 +147,15 @@ test('failed CEU history during a pending review preserves an editable draft and
     let release;
     f.state.gates.review = new Promise(resolve => { release = resolve; });
     await button(page, 'Review earned CEUs').click();
-    await expect(page.getByLabel('Reason and institutional completion evidence', { exact: true })).toBeDisabled();
+    await expect(page.getByLabel('Reason and institutional completion evidence', { exact: true })).toHaveCount(0);
     f.state.failure.history = 503;
     const failed = page.waitForResponse(r => new URL(r.url()).pathname === f.base + 'history/');
     await button(page, 'Earned CEU history').click(); await failed;
     const response = page.waitForResponse(r => new URL(r.url()).pathname === f.base + 'review/');
     release(); await response;
-    await expect(page.getByLabel('Reason and institutional completion evidence', { exact: true })).toBeEnabled();
+    await expect(body(page)).toContainText('CEU evidence could not be read.');
+    f.state.failure = {};
+    await button(page, 'Return to CEU decision').click();
     await retained(page); await expect(button(page, 'Confirm CEU decision')).toHaveCount(0);
     f.state.failure = {}; f.state.gates = {};
     await review(page); expect(f.calls.filter(c => c.path.endsWith('/review/'))).toHaveLength(2);

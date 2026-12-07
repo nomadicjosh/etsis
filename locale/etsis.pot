@@ -26171,3 +26171,31 @@ msgstr ""
 #: resources/views/backend/workspace/grade-certification-labels.php
 msgid "The certification history page limit was reached. Reopen certification for further bounded work."
 msgstr ""
+
+#: resources/views/shared/ceu-labels.php:9
+msgid "Preserve {award}, with verified CEU completion on {date}. Independent CEU decisions during this withdrawal: {count}. Reinstatement does not re-award CEUs, change their completion date or create academic credit or charges."
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:78
+msgid "Retry CEU evidence read"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:79
+msgid "CEU evidence could not be read. Retry this request or return."
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:80
+msgid "Retry earned CEU review"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:81
+msgid "The CEU review could not be read. Retry the same instruction or change it."
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:82
+msgid "The CEU page limit was reached. Reopen the workflow for further bounded work."
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:83
+msgid "The original CEU decision is confirmed. The values below are current and may include later decisions."
+msgstr ""

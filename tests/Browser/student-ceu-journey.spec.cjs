@@ -146,7 +146,7 @@ test('withdrawn CEUs require closed-record authority and a fresh reinstatement r
     }, { times: 1 });
     await office.getByRole('button', { name: 'Confirm reinstatement', exact: true }).click();
     await expect.poll(async () => (await facts(page)).enrollment_status).toBe(state.registered.enrollment_status);
-    await office.getByRole('button', { name: 'Confirm reinstatement', exact: true }).click();
+    await office.getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(office.locator('#drawer-body')).toContainText('Enrollment reinstated.');
     expect(identity(await facts(page))).toEqual(identity(withdrawn));
     await ownerRecord(page, state, '0');
@@ -157,4 +157,102 @@ test('withdrawn CEUs require closed-record authority and a fresh reinstatement r
     expect(await facts(page)).toEqual(final); expect((await ownerRecord(page, state, null)).items).toEqual([]);
     const history = await json(office, base + 'earned-ceus/history/', {});
     expect(history.items.map(item => item.after.earned_milli)).toEqual([1000, 0, null]);
+});
+
+async function decideCeus(state, amount, reason) {
+    const base = state.base + 'earned-ceus/';
+    const source = await json(state.office, base + 'view/', {});
+    const plan = await json(state.office, base + 'review/', { expected_version: source.expected_version, expected_position: source.expected_position,
+        earned_milli: amount, effective_on: source.today, completed_on: '2026-08-09', reason, acknowledged: true });
+    const original = { command: plan.command, review_token: plan.review_token };
+    return { original, receipt: await json(state.office, base + 'confirm/', original) };
+}
+
+test('original CEU confirmation and required-current recovery preserve later genuine zero and revocation decisions', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, base } = state; await openCeus(state); await review(office, '1');
+    let original, receipt, attempts = 0, failRead = false;
+    await office.route('**/earned-ceus/confirm/', async route => {
+        const instruction = payload(route.request());
+        if (++attempts === 1) { original = instruction; const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); return route.abort('failed'); }
+        expect(instruction).toEqual(original); await route.continue();
+    });
+    await office.route('**/earned-ceus/view/', async route => {
+        if (failRead) { failRead = false; return route.fulfill({ status: 409, json: { error: 'Fictional interrupted current CEU source.' } }); }
+        await route.continue();
+    });
+    await office.getByRole('button', { name: 'Confirm CEU decision', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    const zero = await decideCeus(state, 0, 'Fictional independently reviewed zero CEU correction.');
+    const afterZero = await facts(page); failRead = true;
+    const failed = office.waitForResponse(response => new URL(response.url()).pathname === base + 'earned-ceus/view/' && response.status() === 409);
+    await retry.click(); await failed; await expect(retry).toBeEnabled();
+    await expect(office.getByRole('button', { name: 'Change CEU decision', exact: true })).toBeDisabled();
+    await office.keyboard.press('Escape'); await office.getByRole('button', { name: 'Close record', exact: true }).click(); await expect(retry).toBeVisible();
+    expect(await facts(page)).toEqual(afterZero);
+    const revoked = await decideCeus(state, null, 'Fictional later evidenced CEU revocation.'); const afterRevocation = await facts(page);
+    await retry.press('Enter'); await expect(retry).toHaveCount(0); await expect(office.locator('#drawer-body')).toContainText('The original CEU decision is confirmed.');
+    await expect(office.locator('#drawer-body')).toContainText('No earned CEUs'); expect(attempts).toBe(3);
+    await expect(office.getByLabel('Reason and institutional completion evidence', { exact: true })).toHaveValue('');
+    await expect(office.getByRole('checkbox')).not.toBeChecked();
+    for (const accepted of [{ original, receipt }, zero, revoked]) expect(await json(office, base + 'earned-ceus/confirm/', accepted.original)).toEqual(accepted.receipt);
+    expect(await facts(page)).toEqual(afterRevocation); expect(identity(afterRevocation)).toEqual(identity(state.registered));
+    expect((await ownerRecord(page, state, null)).items).toEqual([]);
+    const current = await json(office, base + 'earned-ceus/view/', {});
+    expect(current).toMatchObject({ completed_on: null, earned_ceus: { earned_milli: null, completed_on: '2026-08-09' } });
+    const history = await json(office, base + 'earned-ceus/history/', {}); expect(history.items.map(item => item.after.earned_milli)).toEqual([1000, 0, null]);
+    await office.getByLabel('Reason and institutional completion evidence', { exact: true }).fill('Fictional unfinished CEU evidence after recovery.');
+    await page.request.post('/fixture/ceu-authority/'); await office.getByRole('button', { name: 'Reload current academic evidence', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    await page.request.post('/fixture/ceu-authority/?restore=1'); await openCeus(state);
+    await expect(office.getByLabel('Reason and institutional completion evidence', { exact: true })).toHaveValue(''); expect(await facts(page)).toEqual(afterRevocation);
+    expect((await post(office, base + 'earned-ceus/confirm/', original, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(await office.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('genuine CEU attempt and history reads recover exact pages while actual duty loss retires an earlier accepted history reply', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, base } = state;
+    const accepted = [];
+    for (let n = 0; n < 11; n++) accepted.push(await decideCeus(state, n % 2 === 0 ? 1000 : 0, `Fictional separately evidenced CEU decision ${n + 1}.`));
+    const before = await facts(page); let recordReads = 0;
+    await office.route('**/earned-ceus/records/', async route => {
+        if (++recordReads === 1) return route.fulfill({ status: 503, json: { error: 'Fictional interrupted attempt discovery.' } });
+        await route.continue();
+    });
+    await office.goto('/admin/workspace/students/'); await office.locator('#directory-search').fill('Fictional'); await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click(); await recordAction(office, 'Earned CEU records');
+    await office.getByRole('button', { name: 'Retry CEU evidence read', exact: true }).click(); expect(recordReads).toBe(2); await office.unroute('**/earned-ceus/records/');
+    await office.locator('[data-ceu-record]').click();
+    await office.getByLabel('Reason and institutional completion evidence', { exact: true }).fill('  Fictional unfinished private CEU draft.  ');
+    await office.getByRole('button', { name: 'Earned CEU history', exact: true }).click();
+    let failedCursor, pageReads = 0;
+    await office.route('**/earned-ceus/history/', async route => {
+        const input = payload(route.request());
+        if (input.cursor) {
+            if (++pageReads === 1) { failedCursor = input; return route.fulfill({ status: 503, json: { error: 'Fictional interrupted retained CEU page.' } }); }
+            expect(input).toEqual(failedCursor);
+        }
+        await route.continue();
+    });
+    await office.getByRole('button', { name: 'Older history', exact: true }).click(); await office.getByRole('button', { name: 'Retry CEU evidence read', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Previous history page', exact: true })).toBeVisible(); expect(pageReads).toBe(2); await office.unroute('**/earned-ceus/history/');
+    let release, arrived; const gate = new Promise(resolve => { release = resolve; }), held = new Promise(resolve => { arrived = resolve; });
+    await office.route('**/earned-ceus/history/', async route => {
+        const response = await route.fetch(); expect(response.status()).toBe(200); arrived(); await gate; await route.fulfill({ response });
+    }, { times: 1 });
+    await office.getByRole('button', { name: 'Previous history page', exact: true }).click(); await held;
+    await office.getByRole('button', { name: 'Return to CEU decision', exact: true }).click();
+    await expect(office.getByLabel('Reason and institutional completion evidence', { exact: true })).toHaveValue('  Fictional unfinished private CEU draft.  ');
+    await page.request.post('/fixture/ceu-authority/'); await office.getByRole('button', { name: 'Earned CEU history', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    const retired = office.waitForResponse(response => new URL(response.url()).pathname === base + 'earned-ceus/history/' && response.status() === 200);
+    release(); await retired; await office.waitForLoadState('networkidle');
+    await expect(office.getByLabel('Reason and institutional completion evidence', { exact: true })).toHaveCount(0);
+    await expect(office.locator('#drawer-body')).not.toContainText('unfinished private CEU draft');
+    const minimized = await json(office, base + 'earned-ceus/view/', {}); expect(minimized).toMatchObject({ can_manage: false, can_record: false, earned_ceus: { earned_milli: 1000 } });
+    expect(await facts(page)).toEqual(before); await page.request.post('/fixture/ceu-authority/?restore=1');
+    await openCeus(state); await expect(office.getByLabel('Reason and institutional completion evidence', { exact: true })).toHaveValue('');
+    expect(await json(office, base + 'earned-ceus/confirm/', accepted[0].original)).toEqual(accepted[0].receipt); expect(await facts(page)).toEqual(before);
+    await expect(office.getByRole('region', { name: 'Student directory privacy', exact: true })).toContainText('Fictional Browser Student');
 });

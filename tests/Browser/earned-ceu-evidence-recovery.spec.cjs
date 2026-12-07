@@ -1,0 +1,157 @@
+const { test, expect } = require('@playwright/test');
+const { fixture } = require('./support/earned-ceu-fixture.cjs');
+const body = page => page.locator('#drawer-body');
+const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
+const id = n => String(n).padStart(26, '0');
+const reason = '  Fictional independently verified CEU evidence.  ';
+async function enter(page) {
+    for (const [label, value] of [['Earned continuing education units (CEUs)', '1.234'], ['Verified CEU completion date', '2026-08-02'],
+        ['Effective date of this CEU decision', '2026-08-03'], ['Reason and institutional completion evidence', reason]]) await page.getByLabel(label, { exact: true }).fill(value);
+    await page.getByRole('checkbox').check();
+}
+async function review(page) { await click(page, 'Review earned CEUs'); await expect(page.getByRole('button', { name: 'Confirm CEU decision', exact: true })).toBeEnabled(); }
+async function retained(page, raw = reason) {
+    await expect(page.getByLabel('Earned continuing education units (CEUs)', { exact: true })).toHaveValue('1.234');
+    await expect(page.getByLabel('Verified CEU completion date', { exact: true })).toHaveValue('2026-08-02');
+    await expect(page.getByLabel('Effective date of this CEU decision', { exact: true })).toHaveValue('2026-08-03');
+    await expect(page.getByLabel('Reason and institutional completion evidence', { exact: true })).toHaveValue(raw);
+}
+
+test('opening CEU evidence retries locally and never exposes provider detail', async ({ page }) => {
+    const f = await fixture(page, { failure: { view: 503 } });
+    await expect(body(page)).toContainText('CEU evidence could not be read.'); await expect(body(page)).not.toContainText('Fictional CEU source');
+    expect(f.calls).toHaveLength(1); f.state.failure = {}; await click(page, 'Retry CEU evidence read');
+    await expect(page.getByLabel('Verified CEU completion date', { exact: true })).toBeVisible();
+    expect(f.calls.map(call => call.data)).toEqual([{}, {}]); expect(f.errors).toEqual([]);
+});
+
+test('attempt discovery retries the exact selected page and restores its original action focus', async ({ page }) => {
+    const f = await fixture(page, { list: true, damage: { records: (result, input) => {
+        result.items = [{ id: id(input.after ? 10 : 30), enrollment_id: id(3), section_id: id(2), course_code: 'CE.101', course_title: 'Fictional continuing education' }];
+        result.next_after = input.after ? null : id(20);
+    } } });
+    await expect(page.getByRole('button', { name: 'More CEU records', exact: true })).toBeVisible();
+    f.state.failure.records = 503; await click(page, 'More CEU records');
+    await expect(body(page)).toContainText('CEU evidence could not be read.'); f.state.failure = {};
+    await click(page, 'Retry CEU evidence read');
+    const reads = f.requests.filter(call => call.path.endsWith('/earned-ceus/records/'));
+    expect(reads.map(call => call.data)).toEqual([{}, { after: id(20) }, { after: id(20) }]);
+    const course = page.getByRole('button', { name: 'CE.101 · Fictional continuing education', exact: true }); await course.click();
+    await expect(page.getByLabel('Verified CEU completion date', { exact: true })).toBeVisible(); await click(page, 'Back to CEU records');
+    await expect(course).toBeFocused(); expect(f.requests.filter(call => call.path.endsWith('/earned-ceus/records/')).at(-1).data).toEqual({ after: id(20) });
+    expect(f.errors).toEqual([]);
+});
+
+test('CEU history retries its exact empty or populated source page and retains the raw decision draft', async ({ page }) => {
+    const f = await fixture(page); await enter(page); await click(page, 'Earned CEU history');
+    await expect(body(page)).toContainText('No earned CEU decisions appear on this history page.'); f.state.failure.history = 503;
+    await click(page, 'Older history'); await expect(body(page)).toContainText('CEU evidence could not be read.'); f.state.failure = {};
+    await click(page, 'Retry CEU evidence read'); await expect(body(page)).toContainText('Fictional earlier evidence.');
+    expect(f.calls.filter(call => call.path.endsWith('/history/')).map(call => call.data)).toEqual([{}, { cursor: 'fictional-older' }, { cursor: 'fictional-older' }]);
+    await click(page, 'Return to CEU decision'); await retained(page); await click(page, 'Earned CEU history');
+    expect(f.calls.filter(call => call.path.endsWith('/history/')).at(-1).data).toEqual({ cursor: 'fictional-older' });
+    expect(f.errors).toEqual([]);
+});
+
+test('an interrupted CEU comparison repeats the same raw instruction before a new confirmation', async ({ page }) => {
+    const f = await fixture(page); await enter(page); f.state.failure.review = 503; await click(page, 'Review earned CEUs');
+    await expect(body(page)).toContainText('The CEU review could not be read.'); f.state.failure = {}; await click(page, 'Retry earned CEU review');
+    await expect(page.getByRole('button', { name: 'Confirm CEU decision', exact: true })).toBeEnabled();
+    const reads = f.calls.filter(call => call.path.endsWith('/review/')); expect(reads).toHaveLength(2); expect(reads[0].data).toEqual(reads[1].data);
+    await click(page, 'Change CEU decision'); await retained(page); expect(f.errors).toEqual([]);
+});
+
+test('cleared values and unchecked acknowledgement survive explicit current reads and history returns', async ({ page }) => {
+    const f = await fixture(page); await enter(page);
+    for (const label of ['Earned continuing education units (CEUs)', 'Verified CEU completion date', 'Effective date of this CEU decision', 'Reason and institutional completion evidence']) await page.getByLabel(label, { exact: true }).fill('');
+    await page.getByRole('checkbox').uncheck(); await click(page, 'Earned CEU history'); await click(page, 'Return to CEU decision'); await click(page, 'Reload current academic evidence');
+    for (const label of ['Earned continuing education units (CEUs)', 'Verified CEU completion date', 'Effective date of this CEU decision', 'Reason and institutional completion evidence']) await expect(page.getByLabel(label, { exact: true })).toHaveValue('');
+    await expect(page.getByRole('checkbox')).not.toBeChecked(); await click(page, 'Review earned CEUs');
+    expect(f.calls.filter(call => call.path.endsWith('/review/'))).toEqual([]); expect(f.errors).toEqual([]);
+});
+
+test('original CEU proof survives later revocation and a required current read failure without replacing later facts', async ({ page }) => {
+    const f = await fixture(page); await enter(page); await review(page); f.state.lost = true; await click(page, 'Confirm CEU decision');
+    await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    f.state.record({ earned_milli: 0 }); f.state.failure.view = 409;
+    const failed = page.waitForResponse(response => new URL(response.url()).pathname === f.base + 'view/' && response.status() === 409);
+    await click(page, 'Retry original request'); await failed;
+    await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Change CEU decision', exact: true })).toBeDisabled();
+    f.state.record({ earned_milli: null }); const revision = f.state.revision; f.state.failure = {}; await click(page, 'Retry original request');
+    await expect(body(page)).toContainText('The original CEU decision is confirmed.'); await expect(body(page)).toContainText('No earned CEUs');
+    await expect(page.getByLabel('Reason and institutional completion evidence', { exact: true })).toHaveValue(''); await expect(page.getByRole('checkbox')).not.toBeChecked();
+    const commands = f.calls.filter(call => call.path.endsWith('/confirm/')).map(call => call.data); expect(commands).toHaveLength(3);
+    expect(commands.every(command => JSON.stringify(command) === JSON.stringify(commands[0]))).toBe(true); expect(f.state.revision).toBe(revision); expect(f.errors).toEqual([]);
+});
+
+const damaged = [
+    ['view', 'calendar date', result => { result.today = '2026-02-30'; }],
+    ['view', 'offering ceiling', result => { result.offered_milli = -1; }],
+    ['view', 'missing prior decision', result => { delete result.earned_ceus; }],
+    ['view', 'authority flags', result => { result.can_manage = false; result.can_record = true; }],
+    ['review', 'prior award', result => { result.command.previous_award = { ...result.command.award }; }],
+    ['review', 'quantity', result => { result.command.award.earned_milli = 1233; }],
+    ['review', 'completion date', result => { result.command.award.completed_on = '2026-08-01'; }],
+    ['review', 'effective date', result => { result.command.effective_on = '2026-08-04'; }],
+    ['review', 'reason', result => { result.command.reason = 'Other instruction'; }],
+    ['review', 'acknowledgement', result => { result.command.acknowledged = false; }],
+    ['review', 'version', result => { result.command.expected_position++; }],
+    ['review', 'extra command data', result => { result.command.unreviewed = 'Other instruction'; }],
+    ['confirm', 'operation receipt', result => { result.operation_id = id(99); }],
+    ['confirm', 'receipt position', result => { result.first_version++; }],
+    ['confirm', 'duplicate receipt events', result => { result.event_ids.push(result.event_ids[0]); }],
+    ['history', 'repeated cursor', result => { result.next_cursor = 'fictional-older'; }],
+    ['history', 'missing award fields', result => { result.items[0].after = { earned_milli: 750 }; }],
+    ['history', 'oversized page', result => { result.items = Array.from({ length: 11 }, (_, n) => ({ ...result.items[0], position: n + 1 })); }],
+    ['history', 'duplicate position', result => { result.items.push(structuredClone(result.items[0])); }],
+    ['records', 'invalid attempt identity', result => { result.items[0].enrollment_id = 'invalid'; }],
+    ['records', 'oversized page', result => { result.items = Array.from({ length: 21 }, (_, n) => ({ ...result.items[0], id: id(100 - n), enrollment_id: id(200 - n) })); }],
+    ['records', 'overlapping cursor', result => { result.next_after = id(11); }],
+    ['records', 'duplicate attempt', result => { result.items.push(structuredClone(result.items[0])); }],
+];
+for (const [stage, label, damage] of damaged) test(`malformed CEU ${stage} ${label} clears private context before any follow-up write or read`, async ({ page }) => {
+    const f = await fixture(page, stage === 'records' ? { list: true, damage: { records: damage } } : stage === 'view' ? { damage: { view: damage } } : {});
+    if (!['view', 'records'].includes(stage)) {
+        await enter(page);
+        if (stage === 'confirm') await review(page);
+        if (stage === 'history') { await click(page, 'Earned CEU history'); f.state.damage.history = damage; await click(page, 'Older history'); }
+        else { f.state.damage[stage] = damage; await click(page, stage === 'review' ? 'Review earned CEUs' : 'Confirm CEU decision'); }
+    }
+    await expect(body(page)).toContainText('Private workflow details have been cleared'); await expect(body(page)).not.toContainText(reason.trim());
+    await expect(page.getByRole('region', { name: 'Student directory privacy', exact: true })).not.toContainText('Alex Example');
+    if (stage === 'confirm') expect(f.calls.filter(call => call.path.endsWith('/view/'))).toHaveLength(1);
+    await expect(page.getByRole('button', { name: 'Back to record', exact: true })).toBeEnabled(); expect(f.errors).toEqual([]);
+});
+
+for (const kind of ['records', 'history']) test(`fifty deliberate CEU ${kind} pages stop at a visible bounded-work alert`, async ({ page }) => {
+    let sequence = 0;
+    const f = await fixture(page, { list: kind === 'records', damage: { [kind]: result => {
+        if (kind === 'records') { result.items = []; result.next_after = id(9999 - sequence++); }
+        else { result.items = []; result.next_cursor = `fictional-page-${sequence++}`; }
+    } } });
+    if (kind === 'history') await click(page, 'Earned CEU history');
+    for (let n = 0; n < 49; n++) await click(page, kind === 'history' ? 'Older history' : 'More CEU records');
+    const count = f.requests.length; await click(page, kind === 'history' ? 'Older history' : 'More CEU records');
+    await expect(body(page).getByRole('alert')).toContainText('The CEU page limit was reached.'); expect(f.requests).toHaveLength(count); expect(sequence).toBe(50); expect(f.errors).toEqual([]);
+});
+
+
+test('a minimized current view after CEU authority loss clears the unfinished private draft', async ({ page }) => {
+    const f = await fixture(page); await enter(page);
+    f.state.damage.view = result => { result.can_manage = result.can_record = false; };
+    await click(page, 'Reload current academic evidence');
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(page.getByLabel('Reason and institutional completion evidence', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Student directory privacy', exact: true })).not.toContainText('Alex Example');
+    expect(f.errors).toEqual([]);
+});
+
+test('a malformed required current CEU result cannot report the accepted original decision as current evidence', async ({ page }) => {
+    const f = await fixture(page); await enter(page); await review(page);
+    f.state.damage.view = result => { result.expected_position = 1; };
+    await click(page, 'Confirm CEU decision');
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(body(page)).not.toContainText('Earned CEU decision recorded.'); expect(f.state.receipts.size).toBe(1);
+    expect(f.errors).toEqual([]);
+});
