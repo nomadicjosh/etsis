@@ -427,6 +427,11 @@ $client = [
         <script defer src="/assets/js/standing-definitions.js"></script>
         <script defer src="/assets/js/workspace-standing.js"></script>
         <script defer src="/assets/js/academic-decision-controls.js"></script>
+        <script id="student-activity-labels" type="application/json"><?= json_encode(
+            require __DIR__ . '/student-activity-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR
+        ) ?></script>
+        <script defer src="/assets/js/student-activity.js"></script>
         <script defer src="/assets/js/workspace-students.js"></script>
         <script defer src="/assets/js/student-directory-privacy.js"></script>
         <script defer src="/assets/js/received-directory-privacy.js"></script>

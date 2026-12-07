@@ -27,8 +27,8 @@ async function fixture(page) {
             const student = path.split('/')[3];
             result = { id: student, person_id: id(3), given_name: names[student], family_name: 'Example',
                 institutional_id: student === id(1) ? 'F-1' : 'F-2', active: true,
-                primary_program: { code: 'FICT', title: 'Fictional program' }, entry_term: { code: '26/FA' } };
-        } else if (path.endsWith('/activity/history/')) result = { items: [], today: '2026-08-10' };
+                primary_program: { code: 'FICT', title: 'Fictional program' }, entry_term: { code: '26/FA' }, revision: 'a'.repeat(64) };
+        } else if (path.endsWith('/activity/history/')) result = { student_id: path.split('/')[3], person_id: id(3), active: true, items: [], next_cursor: null, today: '2026-08-10', version: 0, history_recorded: false, earlier_history_unknown: true };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/workspace/students/');

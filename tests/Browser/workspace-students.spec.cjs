@@ -29,7 +29,7 @@ test('registrars manage programs and student activity in one accessible record',
         else if (path === `/sis/students/${student}/record/`) result = { id: student, person_id: person,
             given_name: 'Alex', family_name: 'Example', institutional_id: 'S-EXAMPLE', active,
             primary_program: { id: primary, code: primaryRow.program_code, title: primaryRow.program_title },
-            entry_term: { id: term, code: '26/FA' }, revision: `student-${version}` };
+            entry_term: { id: term, code: '26/FA' }, revision: version.toString(16).padStart(64, '0') };
         else if (path === `/sis/students/${student}/programs/`) result = {
             items: (data.after ? programs.slice(50) : programs.slice(0, 50)).map(row => ({ ...row,
                 is_primary: row.program_id === primary && row.status === 'active', revision: `${row.id}-${row.status}` })),
@@ -48,12 +48,12 @@ test('registrars manage programs and student activity in one accessible record',
         else if (path.endsWith('/primary-program/history/')) result = { current_selection: { program_code: primaryRow.program_code, entry_term_code: '26/FA' }, next_cursor: null,
             items: [{ kind: 'observation', selection: { program_code: 'BS.CS', program_title: 'Computer Science', entry_term_code: '26/FA' },
                 effective_at: '2026-08-10T17:00:00Z', recorded_at: '2026-08-10T17:00:00Z' }] };
-        else if (path.endsWith('/activity/history/')) result = { active, today: '2026-08-10', items: [
-            { active: true, effective_on: '2026-08-01', recorded_at: '2026-08-10T17:00:00Z', source: 'observed_existing' },
-            { active: false, effective_on: '2026-08-10', recorded_at: '2026-08-10T17:01:00Z', source: 'registrar' }], next_cursor: null };
-        else if (path.endsWith('/activity/review/')) result = { current_active: active, active_on_date: true,
+        else if (path.endsWith('/activity/history/')) result = { student_id: student, person_id: person, active, today: '2026-08-10', history_recorded: true, earlier_history_unknown: true, version: active ? 1 : 2, items: [
+            { kind: 'observation', active: true, effective_on: '2026-08-01', recorded_at: '2026-08-10T17:00:00Z', source: 'observed_existing' },
+            ...(!active ? [{ kind: 'decision', active: false, effective_on: '2026-08-10', recorded_at: '2026-08-10T17:01:00Z', source: 'registrar' }] : [])], next_cursor: null };
+        else if (path.endsWith('/activity/review/')) result = { student_id: student, person_id: person, operation_id: id(700), version: 1, earlier_history_unknown: true, current_active: active, active_on_date: true,
             requested_active: data.active, resulting_active: data.active, effective_on: data.effective_on, review_token: 'fictional-review-token' };
-        else if (path.endsWith('/activity/commit/')) { active = false; version++; }
+        else if (path.endsWith('/activity/commit/')) { active = false; version++; result = { student_id: student, person_id: person, operation_id: id(700), version: 2, effective_on: '2026-08-10', requested_active: false, resulting_active: false }; }
         else if (path.includes('/programs/') && path.endsWith('/status/review/')) {
             const row = programs.find(row => row.id === path.split('/')[5]);
             programDecision = { row, status: data.active ? 'active' : 'closed' };
@@ -99,7 +99,7 @@ test('registrars manage programs and student activity in one accessible record',
     await page.getByRole('button', { name: 'Confirm program assignment', exact: true }).click();
     await expect(programSection).toContainText('Fictional <b>Arts</b>');
     expect(calls.find(call => call.path.endsWith('/programs/assign/review/'))?.data).toEqual({ program_id: added, entry_term_id: term,
-        revision: 'student-0', reason: 'Fictional additional program.' });
+        revision: '0'.padStart(64, '0'), reason: 'Fictional additional program.' });
     expect(calls.find(call => call.path.endsWith('/programs/assign/commit/'))?.data).toEqual({ review_token: 'fictional-assignment-token' });
     await expect(page.locator('#drawer-body b')).toHaveCount(0);
     const arts = programSection.getByRole('article').filter({ hasText: 'BA.ART' });
@@ -137,7 +137,7 @@ test('registrars manage programs and student activity in one accessible record',
     await expect(arts).toContainText('Primary');
     await expect(arts.getByRole('button', { name: 'Close assignment', exact: true, includeHidden: true })).toHaveCount(0);
     expect(calls.find(call => call.path.endsWith('/primary-program/review/'))?.data).toEqual({ assignment_id: id(999),
-        revision: 'student-0', reason: 'Fictional primary selection.' });
+        revision: '0'.padStart(64, '0'), reason: 'Fictional primary selection.' });
     expect(calls.find(call => call.path.endsWith('/primary-program/commit/'))?.data).toEqual({ assignment_id: id(999), review_token: 'fictional-primary-token' });
     await recordAction(page, 'Primary-program history');
     await expect(page.locator('#drawer-body')).toContainText('Observed current selection');
@@ -156,8 +156,9 @@ test('registrars manage programs and student activity in one accessible record',
     await expect(page.locator('#drawer-body')).toContainText('Inactive');
     await expect(page.getByRole('button', { name: 'Register for a section', exact: true })).toHaveCount(0);
     expect(calls.find(call => call.path.endsWith('/activity/review/'))?.data).toEqual({ active: false,
-        effective_on: '2026-08-10', reason: 'Fictional registrar decision.', revision: 'student-1' });
+        effective_on: '2026-08-10', reason: 'Fictional registrar decision.', revision: '1'.padStart(64, '0') });
     expect(calls.find(call => call.path.endsWith('/activity/commit/'))?.data).toEqual({ review_token: 'fictional-review-token' });
+    await page.getByRole('button', { name: 'Back to student', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('26/FA');
     await recordAction(page, 'Activity history');
     await expect(page.locator('#drawer-body')).toContainText('Observed current status');

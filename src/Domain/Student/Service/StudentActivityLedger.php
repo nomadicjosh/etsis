@@ -210,6 +210,7 @@ final readonly class StudentActivityLedger
             "next_cursor" => $page->nextCursor,
             "active" => $student->active,
             "history_recorded" => $root->playhead() > 0,
+            "version" => $root->playhead(),
             "earlier_history_unknown" => $root->earlierHistoryUnknown(),
             "today" => $this->clock->now()->format("Y-m-d"),
         ];

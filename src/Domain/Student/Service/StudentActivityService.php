@@ -89,7 +89,8 @@ final readonly class StudentActivityService
                     JSON_THROW_ON_ERROR,
                 ),
             );
-            return $preview + ["review_token" => $token];
+            return $preview + ["student_id" => $id->value, "person_id" => $student->personId->value,
+                "operation_id" => $operation->value, "review_token" => $token];
         });
     }
     /** @return array<string,mixed> */
@@ -127,7 +128,7 @@ final readonly class StudentActivityService
             $student = $this->lock($id, $actor);
             $previous = $this->ledger->receipt($student, $operation, $actor);
             if ($previous !== null) {
-                return $previous;
+                return $previous + ["student_id" => $id->value, "person_id" => $student->personId->value];
             }
             if ($p["expires"] < $this->clock->now()->getTimestamp()) {
                 throw new ConcurrentModificationException("The review expired. Review this decision again.");
@@ -148,7 +149,7 @@ final readonly class StudentActivityService
                 $p["reason"],
             );
             $this->audit->record($actor, "student.activity_decided", $id);
-            return $result;
+            return $result + ["student_id" => $id->value, "person_id" => $student->personId->value];
         });
     }
     /** @return array<string,mixed> */
@@ -159,7 +160,7 @@ final readonly class StudentActivityService
             $student = $this->lock($id, $actor);
             $page = $this->ledger->timeline($student, $cursor);
             $this->audit->record($actor, "student.activity_history_read", $id);
-            return $page;
+            return $page + ["student_id" => $id->value, "person_id" => $student->personId->value];
         });
     }
     private function lock(EntityId $id, EntityId $actor): Student

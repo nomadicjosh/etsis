@@ -29903,3 +29903,231 @@ msgstr ""
 #: resources/views/backend/workspace/hold-read-labels.php:30
 msgid "Delegate pages"
 msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:11
+msgid "Initial activation at matriculation"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:12
+msgid "Observed current status"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:13
+msgid "Registrar decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:14
+msgid "Hiatus"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:15
+msgid "Return from hiatus"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:16
+msgid "Activity history"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:17
+msgid "Review student activity"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:18
+msgid "REGISTRAR DECISION"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:20
+msgid "Accepted activity decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:21
+msgid "Activity decision recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:22
+msgid "Accepted status"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:24
+msgid "Current status at acceptance"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:26
+msgid "This is the original accepted result. Current student activity is read separately; a later decision may control today."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:27
+msgid "Retry activity source"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:28
+msgid "Resume activity draft"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:29
+msgid "Reading current student activity…"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:31
+msgid "Student activity changed during this read. Retry the source; your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:33
+msgid "Activity source could not be read. Retry this read; your draft and any accepted result are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:34
+msgid "Current student activity"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:36
+msgid "As of"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:37
+msgid "Refresh current activity"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:38
+msgid "Record another activity decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:40
+msgid "The accepted decision and current status are shown separately."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:41
+msgid "Review activity decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:42
+msgid "Active student record"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:44
+msgid "Choose a valid effective date today or earlier."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:46
+msgid "Today"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:48
+msgid "Record when the status takes effect and why. Inactive students cannot add registrations. Existing courses, credits, charges, sign-in and employment stay connected."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:50
+msgid "Refresh student activity before another review. Your status, date and reason are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:51
+msgid "Refresh student activity source"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:52
+msgid "{status} from {date}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:53
+msgid "Previously known on that date"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:54
+msgid "Current status before"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:55
+msgid "Current status after"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:57
+msgid "A later effective decision continues to control today's status. This decision changes the earlier period only."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:59
+msgid "Earlier history before tracking began is unknown. This decision retains its effective date, recording time and protected reason; it does not drop courses or reverse charges."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:60
+msgid "Confirm activity decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:61
+msgid "Revise decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:62
+msgid "Previous activity page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:63
+msgid "Next activity page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:64
+msgid "Refresh activity page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:65
+msgid "Retry activity page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:66
+msgid "First activity page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:67
+msgid "Back to accepted activity decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:68
+msgid "Back to activity draft"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:70
+msgid "Current status is read now. Accepted continuation pages retain their original history cutoff. First activity page starts current discovery. Protected reasons are not included."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:71
+msgid "Reading activity history…"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:72
+msgid "Current status: {status}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:74
+msgid "Earlier history is unknown; an observation records the status seen when tracking began."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:76
+msgid "This timeline starts with initial activation at matriculation."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:77
+msgid "Student activity decisions"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:80
+msgid "Source"
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:81
+msgid "No activity decisions have been recorded yet."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:82
+msgid "Decisions on this page: {count}."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:86
+msgid "This history cursor is unavailable. Retry it or start from the first page for current discovery."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:88
+msgid "Activity history could not be read. The accepted page remains displayed; retry the same requested page."
+msgstr ""
+
+#: resources/views/backend/workspace/student-activity-labels.php:90
+msgid "Activity history could not be read. Retry the same page; no decision was submitted."
+msgstr ""
