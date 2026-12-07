@@ -540,6 +540,10 @@ try {
             require_once $root . '/tests/Support/StudentHiatusJourneySetup.php';
             $academic = Tests\Support\StudentHiatusJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['hold_follow_up'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentHoldFollowUpJourneySetup.php';
+            $academic = Tests\Support\StudentHoldFollowUpJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['advising'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentAdvisingJourneySetup.php';
@@ -601,6 +605,7 @@ try {
                 'next_section', 'next_course_code', 'follow_sections', 'substitute_section',
                 'substitute_course', 'substitute_version', 'substitute_code',
                 'replacement_course', 'replacement_version', 'replacement_code', 'posting_term',
+                'hold_colleague', 'hold_office', 'hold_staff',
                 'second_graduate_student', 'tuition_schedule', 'next_course_code',
                 'grant_liability', 'second_grant_liability',
                 'transcript_colleague', 'transcript_colleague_person',
@@ -778,6 +783,18 @@ try {
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
             new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
+    if ($path === '/fixture/hold-follow-up-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:restrictions:manage'], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state[($_GET['colleague'] ?? '') === '1' ? 'hold_colleague' : 'staff']),
             new EntityId($permission['id']),
             ($_GET['restore'] ?? '') === '1'
         );

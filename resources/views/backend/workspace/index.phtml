@@ -315,6 +315,11 @@ $client = [
         <script defer src="/assets/js/workspace-employment.js"></script>
         <script defer src="/assets/js/workspace-hr-setup.js"></script>
         <script defer src="/assets/js/workspace-positions.js"></script>
+        <script id="restriction-follow-up-labels" type="application/json"><?= json_encode(
+            require __DIR__ . '/restriction-follow-up-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
+        ) ?></script>
+        <script defer src="/assets/js/restriction-follow-up.js"></script>
         <script defer src="/assets/js/workspace-restrictions.js"></script>
         <script defer src="/assets/js/workspace-import-jobs.js"></script>
         <script defer src="/assets/js/workspace-imports.js"></script>

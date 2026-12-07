@@ -28343,3 +28343,187 @@ msgstr ""
 #: resources/views/backend/workspace/admission-policy-recovery-labels.php:74
 msgid "Current policy could not be read. Retry comparison; every policy draft is retained."
 msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:8
+msgid "Follow-up & assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:9
+msgid "OFFICE WORK"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:10
+msgid "Back to restriction"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:11
+msgid "Responsible colleague"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:13
+msgid "Selected colleague unavailable"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:15
+msgid "No date set"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:16
+msgid "Acknowledged follow-up choice"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:17
+msgid "Office follow-up saved."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:19
+msgid "This acknowledgement applies to the submitted choice. Current office work is read separately."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:20
+msgid "Retry follow-up read"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:21
+msgid "Return to follow-up draft"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:22
+msgid "Loading office follow-up…"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:24
+msgid "Current follow-up checked. Your colleague and date are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:26
+msgid "Office follow-up could not be read. Retry this read; the draft and any acknowledgement are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:27
+msgid "Current office follow-up"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:28
+msgid "Your unfinished follow-up"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:30
+msgid "A current read cannot identify which request changed this work. Adopting a source or choice does not save follow-up."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:31
+msgid "Use current source and keep my follow-up draft"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:33
+msgid "Current source adopted. Review the colleague and date before saving."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:34
+msgid "Use current follow-up choice"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:35
+msgid "Current follow-up loaded. No save was sent."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:36
+msgid "Compare current follow-up"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:38
+msgid "Current office work differs from your source or acknowledged choice. Your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:39
+msgid "Responsible colleague: {name}"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:41
+msgid "Dates follow the institution calendar. Today is {date}."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:42
+msgid "Save follow-up"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:43
+msgid "Clear follow-up"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:44
+msgid "Leave unassigned"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:47
+msgid "Find colleagues"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:48
+msgid "Find a responsible colleague"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:49
+msgid "Responsible colleague choices"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:50
+msgid "Previous colleague page"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:51
+msgid "Next colleague page"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:52
+msgid "Retry colleague page"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:53
+msgid "Choose {name}"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:55
+msgid "No eligible colleague appears on this page. Check another page or refine the search."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:56
+msgid "Loading current office colleagues…"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:58
+msgid "Only current office delegates with hold-management permission are listed. Assignment grants no access."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:60
+msgid "Colleagues could not be read. Retry the same search or page; your colleague and date are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:62
+msgid "Search changed. Find colleagues to read a new page."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:63
+msgid "Choose a valid date or leave it blank."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:64
+msgid "Saving office follow-up…"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:66
+msgid "The follow-up save was refused. Compare current follow-up before saving again; your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:68
+msgid "The follow-up save result is unknown. Compare current follow-up before saving again; your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:70
+msgid "Choose a current office colleague and an optional follow-up date. Assignments never grant access or change registration effects. Clear the date when follow-up is finished."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-follow-up-labels.php:72
+msgid "The assigned colleague no longer has current office access. Choose another colleague or leave this work unassigned."
+msgstr ""

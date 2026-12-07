@@ -6,7 +6,7 @@ test('office follow-up keeps drafts on interruption, filters the worklist and re
     const hold = id(1), person = id(2), office = id(3), colleague = id(4), actor = id(5), calls = [], errors = [];
     const name = 'Jamie <img src=x onerror=alert(1)> Example';
     let failed = false;
-    const work = { office_id: office, assigned_user_id: null, assignee_name: null, follow_up_on: null,
+    const work = { id: hold, office_id: office, assigned_user_id: null, assignee_name: null, follow_up_on: null,
         work_revision: 0, assignee_eligible: true, can_assign_self: true, self_user_id: actor, today: '2026-08-10' };
     const record = () => ({ id: hold, person_id: person, code: 'LIBRARY.HOLD', severity: 99, starts_on: '2026-08-01',
         ends_on: null, blocks_staff: true, state: 'active', revision: 'original-hold', today: work.today, timezone: 'UTC',
@@ -27,7 +27,7 @@ test('office follow-up keeps drafts on interruption, filters the worklist and re
             work.assigned_user_id = body.assigned_user_id;
             work.assignee_name = body.assigned_user_id === colleague ? name : null;
             work.follow_up_on = body.follow_up_on || null;
-            work.work_revision = 1;
+            work.work_revision = body.work_revision + 1;
             if (!failed) { failed = true; await route.fulfill({ status: 500, json: { error: 'Fictional temporary interruption.' } }); return; }
             result = { status: 'saved' };
         }
@@ -47,17 +47,24 @@ test('office follow-up keeps drafts on interruption, filters the worklist and re
     await expect(page.locator('#drawer-body img')).toHaveCount(0);
     await accessible();
     await page.getByRole('button', { name: 'Save follow-up', exact: true }).click();
-    await expect(page.locator('#drawer-error')).toContainText('Fictional temporary interruption.');
+    await expect(page.locator('#drawer-body')).toContainText('The follow-up save result is unknown');
     await expect(page.getByLabel('Follow-up date', { exact: true })).toHaveValue('2026-08-10');
     await expect(page.locator('#drawer-body')).toContainText(`Responsible colleague: ${name}`);
-    await page.getByRole('button', { name: 'Save follow-up', exact: true }).click();
-    await expect(page.getByText('Assigned to', { exact: true }).locator('..').locator('dd')).toHaveText(name);
-    await expect(page.getByText('Follow-up date', { exact: true }).locator('..').locator('dd')).toHaveText('2026-08-10');
-    const saves = calls.filter(call => call.path.endsWith('/follow-up/save/'));
-    expect(saves.map(call => call.body)).toEqual([0, 1].map(() => ({ office_id: office, work_revision: 0,
-        assigned_user_id: colleague, follow_up_on: '2026-08-10' })));
-    await page.getByRole('button', { name: 'Follow-up & assignment', exact: true }).click();
+    await page.getByRole('button', { name: 'Compare current follow-up', exact: true }).click();
+    await page.getByRole('button', { name: 'Use current source and keep my follow-up draft', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Save follow-up', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Clear follow-up', exact: true }).click();
+    await page.getByRole('button', { name: 'Save follow-up', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Office follow-up saved.', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to restriction', exact: true }).click();
+    await expect(page.getByText('Assigned to', { exact: true }).locator('..').locator('dd')).toHaveText('Unassigned');
+    await expect(page.getByText('Follow-up date', { exact: true }).locator('..').locator('dd')).toHaveText('No date set');
+    const saves = calls.filter(call => call.path.endsWith('/follow-up/save/'));
+    expect(saves.map(call => call.body)).toEqual([
+        { office_id: office, work_revision: 0, assigned_user_id: colleague, follow_up_on: '2026-08-10' },
+        { office_id: office, work_revision: 1, assigned_user_id: null, follow_up_on: null },
+    ]);
+    await page.getByRole('button', { name: 'Follow-up & assignment', exact: true }).click();
     await expect(page.getByLabel('Follow-up date', { exact: true })).toHaveValue('');
     await expect(page.locator('#drawer-body')).toContainText('Responsible colleague: Unassigned');
     expect(calls.filter(call => call.path.endsWith('/follow-up/save/'))).toHaveLength(2);
