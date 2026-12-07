@@ -26739,3 +26739,79 @@ msgstr ""
 #: resources/views/shared/ceu-labels.php:96
 msgid "The CEU draft now uses the verified current settings."
 msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:45
+msgid "Retry eligibility source read"
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:46
+msgid "Eligibility settings could not be read. Retry this read or return to your draft."
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:47
+msgid "Compare current eligibility settings"
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:48
+msgid "Return to eligibility draft"
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:49
+msgid "Use current source and keep my eligibility draft"
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:50
+msgid "Replace eligibility draft with current settings"
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:51
+msgid "Current saved eligibility settings"
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:52
+msgid "Your unfinished eligibility draft"
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:53
+msgid "{count} of 20 programs selected"
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:54
+msgid "Remove program: {code}"
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:55
+msgid "Retry program search"
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:56
+msgid "Loading the requested program search page…"
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:57
+msgid "The program search page could not be read. Retry the same search and page."
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:58
+msgid "The fifty-page program search limit was reached. Start a new search for further results."
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:59
+msgid "Wait for the eligibility save to finish before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:60
+msgid "The save result is unknown. Compare current eligibility settings before saving again or reviewing publication."
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:63
+msgid "The eligibility save was refused or its source changed. Compare current settings before saving again."
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:69
+msgid "Current source verified. Your unfinished program and campus choices have been retained."
+msgstr ""
+
+#: resources/views/backend/workspace/section-program-labels.php:70
+msgid "The eligibility draft now uses the verified current settings."
+msgstr ""

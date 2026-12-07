@@ -105,6 +105,10 @@ try {
             require_once $root . '/tests/Support/StudentWithdrawalFinanceJourneySetup.php';
             $academic = Tests\Support\StudentWithdrawalFinanceJourneySetup::references($sis);
         }
+        if (($_GET['program_eligibility'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentSectionProgramJourneySetup.php';
+            $academic = Tests\Support\StudentSectionProgramJourneySetup::references($sis);
+        }
         if (($_GET['credit_drafts'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentCreditDraftJourneySetup.php';
             $academic = Tests\Support\StudentCreditDraftJourneySetup::references($sis);
@@ -195,6 +199,9 @@ try {
         } elseif (($_GET['fees'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentServiceFeeJourneySetup.php';
             $person = Tests\Support\StudentServiceFeeJourneySetup::owner($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['program_eligibility'] ?? '') === '1') {
+            $person = Tests\Support\StudentSectionProgramJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['credit_drafts'] ?? '') === '1') {
             $person = Tests\Support\StudentCreditDraftJourneySetup::owner($sis);
@@ -361,6 +368,10 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentCourseAuditingJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['program_eligibility'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentSectionProgramJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['credit_drafts'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentCreditDraftJourneySetup::create($sis) + $academic;
@@ -491,7 +502,7 @@ try {
         echo json_encode(
             array_intersect_key($state, array_flip([
                 'student', 'section', 'credit_course', 'ceu_course', 'course_code', 'program', 'term', 'degree',
-                'requirements_version',
+                'requirements_version', 'eligibility_other', 'eligibility_campus',
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'calculation_level',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
@@ -698,7 +709,7 @@ try {
             $path,
             [
                 '/fixture/course-auditing-authority/', '/fixture/credit-draft-authority/',
-                '/fixture/ceu-draft-authority/',
+                '/fixture/ceu-draft-authority/', '/fixture/program-eligibility-authority/',
             ],
             true
         )
