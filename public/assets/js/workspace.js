@@ -699,8 +699,12 @@
                 () => advisingStudio.availability(), '', 'calendar2-week'));
         if (section === 'students' && can('sis:standing:configure')) tools.append(
             tool('Standing definitions', () => standingStudio.definitions(), 'Configure academic standing definitions', 'list-check'));
-        if (section === 'students' && can('sis:gradebook:manage') && can('sis:gradebook:calculation-policy:publish')) tools.append(
-            tool('Comparison policy', () => window.createGradeComparisonPolicy({node,request,task,openDrawer,closeDrawer: () => drawer.hide()}).open(), 'Publish institutional grade comparison policy', 'sliders'));
+        if (section === 'students' && can('sis:gradebook:manage') && can('sis:gradebook:calculation-policy:publish')) {
+            const labels = JSON.parse(document.getElementById('grade-comparison-labels').textContent);
+            tools.append(tool(labels.tool, () => window.createGradeComparisonPolicy({
+                node, request, task, openDrawer, closeDrawer: () => drawer.hide(),
+            }).open(), labels.open, 'sliders'));
+        }
         if (section === 'students' && can('sis:gradebook:policy')) tools.append(
             tool('Grade policy', () => teachingStudio.gradeChangePolicy(), 'Configure grade correction policy', 'sliders'));
         if (['applications', 'students', 'transcripts'].includes(section) && can('sis:fees:configure')) tools.append(tool(config.service_fee_labels.policies, () => serviceFees.policies(), config.service_fee_labels.policies, 'sliders'));

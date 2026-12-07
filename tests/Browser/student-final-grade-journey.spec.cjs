@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
-const { recordAction } = require('./support/workspace-actions.cjs');
+const { recordAction, workspaceTool } = require('./support/workspace-actions.cjs');
 const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
 const officer = { 'X-Fictional-Staff': '1' }, approver = { 'X-Fictional-Grade-Approver': '1' };
 const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
@@ -12,8 +12,8 @@ async function json(page, path, data, headers = {}, status = 200) {
 }
 const preserved = value => ({ person: value.persons, students: value.students, enrollment: value.enrollment_id,
     credit: value.credit_id, status: value.enrollment_status, balance: value.balance_minor, finance: value.financial_digest });
-async function setup(page) {
-    const ids = await start(page, '?final_grading=1'); await register(page);
+async function setup(page, comparisonPolicy = false) {
+    const ids = await start(page, '?final_grading=1' + (comparisonPolicy ? '&comparison_policy=1' : '')); await register(page);
     const office = await page.context().newPage(); await office.setExtraHTTPHeaders(officer); await office.goto('/admin/');
     await json(office, '/sis/grade-change-policy/', { mode: 'approval', revision: 0 }, officer);
     const reviewer = await page.context().newPage(); await reviewer.setExtraHTTPHeaders(approver); await reviewer.goto('/admin/');
@@ -391,4 +391,98 @@ test('class certification cursor and retired retained roster recover independent
     await expect(office.getByLabel('Certification reason', { exact: true })).toHaveValue('');
     expect((await json(office, base + '/grade-certification/history/', undefined, officer)).items).toHaveLength(10);
     expect(await json(office, base + '/grade-certification/confirm/', original.original, officer)).toEqual(original.receipt); expect(await facts(page)).toEqual(before);
+});
+
+
+async function policyOffice(office) {
+    await office.goto('/admin/workspace/students/'); await workspaceTool(office, 'Publish institutional grade comparison policy');
+}
+async function policyReview(office, rounding, reason) {
+    await office.getByLabel('Rounding rule', { exact: true }).selectOption(rounding);
+    if (rounding !== 'none') await office.getByLabel('Decimal places', { exact: true }).selectOption('2');
+    await office.getByLabel('Reason for policy publication', { exact: true }).fill(reason);
+    await office.getByRole('button', { name: 'Review institutional policy', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Publish comparison policy', exact: true })).toBeEnabled();
+}
+async function laterPolicy(office, rounding, version) {
+    const plan = await json(office, '/sis/grade-comparison-policy/review/', { version,
+        rules: { rounding, decimal_places: 2, cap_at_hundred: false }, reason: 'Fictional later separately reviewed comparison policy.' }, officer);
+    return json(office, '/sis/grade-comparison-policy/publish/', plan, officer);
+}
+
+test('institutional comparison publication recovers its original receipt after a later genuine policy and preserves the coursework grade decision', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page, true), { office, ids, base, registered } = state;
+    await policyOffice(office); await policyReview(office, 'half_up', '  Fictional original institutional comparison rationale.  ');
+    let original, receipt;
+    await office.route('**/grade-comparison-policy/publish/', async route => {
+        original = payload(route.request()); const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); await route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Publish comparison policy', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled(); await office.unroute('**/grade-comparison-policy/publish/');
+    await expect(office.getByRole('button', { name: 'Revise policy', exact: true })).toBeDisabled();
+    const grader = await page.context().newPage(); await grader.setExtraHTTPHeaders(officer); await grader.goto('/admin/');
+    const assignment = await json(grader, base + '/assignments/', { title: 'Fictional exact boundary assessment', possible_hundredths: 20000, due_on: '2026-11-01' }, officer, 201);
+    const definition = await json(grader, `/sis/assignments/${assignment.id}/`, undefined, officer);
+    await json(grader, `/sis/assignments/${assignment.id}/scores/`, { student_id: ids.student, earned_hundredths: 17999,
+        version: 0, assignment_revision: definition.revision, enrollment_id: registered.enrollment_id }, officer);
+    await grader.goto('/admin/workspace/sections/'); await grader.getByRole('button', { name: 'JOURNEY.101', exact: true }).click();
+    await grader.getByRole('button', { name: 'Grade & attendance', exact: true }).click(); await grader.getByRole('button', { name: 'Record final grade', exact: true }).click();
+    await grader.getByRole('button', { name: 'Use suggested grade', exact: true }).click();
+    await grader.getByRole('textbox', { name: 'Decision note', exact: false }).fill('Fictional retained coursework boundary decision.');
+    const reviewReply = grader.waitForResponse(response => new URL(response.url()).pathname === base + '/final-grades/review/');
+    await grader.getByRole('button', { name: 'Review final grade', exact: true }).click(); const plan = await (await reviewReply).json();
+    expect(plan.coursework_summary.grade_policy).toEqual(original.rules);
+    expect(plan.coursework_summary.grade_policy_context).toMatchObject({ scope: 'institution', version: 1 });
+    await grader.getByRole('button', { name: 'Confirm final grade', exact: true }).click(); await ownerRecord(page, 'A');
+    const later = await laterPolicy(grader, 'floor', 1); const accepted = await facts(page);
+    let confirmations = 0; await office.route('**/grade-comparison-policy/publish/', async route => { confirmations++; expect(payload(route.request())).toEqual(original); await route.continue(); });
+    await retry.click(); await expect(office.locator('#drawer-body')).toContainText('Original publication: version 1');
+    expect(confirmations).toBe(1); expect(await facts(page)).toEqual(accepted);
+    let fail = true; await office.route('**/sis/grade-comparison-policy/', async route => {
+        if (fail) { fail = false; return route.fulfill({ status: 503, json: { error: 'Fictional interrupted current policy read.' } }); } await route.continue();
+    });
+    await office.getByRole('button', { name: 'Open current policy', exact: true }).click();
+    await office.getByRole('button', { name: 'Retry policy read', exact: true }).click(); await expect(office.locator('#drawer-body')).toContainText('Current publication: Version 2');
+    await expect(office.getByLabel('Reason for policy publication', { exact: true })).toHaveValue('');
+    expect(await json(grader, '/sis/grade-comparison-policy/', undefined, officer)).toMatchObject({ version: 2, publication_id: later.publication_id });
+    const choices = await json(grader, base + `/students/${ids.student}/grade-choices/`, {}, officer); expect(choices).toMatchObject({ posted: true, current_grade_code: 'A' });
+    const inherited = await json(grader, base + '/gradebook/calculation/', undefined, officer);
+    expect(inherited.grade_policy).toEqual({ rounding: 'floor', decimal_places: 2, cap_at_hundred: false });
+    expect(inherited.grade_policy_reference).toMatchObject({ scope: 'institution', version: 2 });
+    const history = await json(grader, base + `/students/${ids.student}/grade-history/`, { cursor: null }, officer);
+    expect(history.items.find(item => item.coursework_summary)?.coursework_summary.grade_policy).toEqual(original.rules);
+    await ownerRecord(page, 'A'); expect(preserved(await facts(page))).toEqual(preserved(registered));
+    expect((await page.request.get('/sis/grade-comparison-policy/')).status()).toBe(403);
+    expect((await page.request.post('/sis/grade-comparison-policy/publish/', { headers: officer, form: { _workspace_json: JSON.stringify(original) } })).status()).toBe(403);
+});
+
+test('institutional comparison stale review and actual publication-duty loss clear private work while section overrides retain their rules', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page, true), { office, base } = state;
+    const current = await json(office, base + '/gradebook/calculation/', undefined, officer);
+    const override = { rounding: 'half_even', decimal_places: 0, cap_at_hundred: true };
+    await json(office, base + '/gradebook/calculation/', { mode: current.mode, weights: {}, categories: [], revision: current.revision,
+        grade_policy: override, grade_policy_scope: 'section' }, officer);
+    await policyOffice(office); await office.getByLabel('Rounding rule', { exact: true }).selectOption('floor');
+    await office.getByLabel('Decimal places', { exact: true }).selectOption('2');
+    await office.getByLabel('Reason for policy publication', { exact: true }).fill('  Fictional unfinished institutional policy reason.  ');
+    await laterPolicy(office, 'half_up', 0);
+    await office.getByRole('button', { name: 'Review institutional policy', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Refresh its source and review again');
+    await office.getByRole('button', { name: 'Refresh policy source', exact: true }).click();
+    await expect(office.getByLabel('Reason for policy publication', { exact: true })).toHaveValue('  Fictional unfinished institutional policy reason.  ');
+    await office.getByRole('button', { name: 'Review institutional policy', exact: true }).click();
+    let original, receipt; await office.route('**/grade-comparison-policy/publish/', async route => {
+        original = payload(route.request()); const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); await route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Publish comparison policy', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled(); await office.unroute('**/grade-comparison-policy/publish/');
+    const accepted = await facts(page); await page.request.post('/fixture/grade-comparison-authority/'); await retry.click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared'); await expect(office.locator('#drawer-body')).not.toContainText('unfinished institutional policy reason');
+    expect(await facts(page)).toEqual(accepted); await page.request.post('/fixture/grade-comparison-authority/?restore=1');
+    expect(await json(office, '/sis/grade-comparison-policy/publish/', original, officer)).toEqual(receipt); expect(await facts(page)).toEqual(accepted);
+    await policyOffice(office); await expect(office.getByLabel('Reason for policy publication', { exact: true })).toHaveValue('');
+    const section = await json(office, base + '/gradebook/calculation/', undefined, officer); expect(section.grade_policy).toEqual(override); expect(section.grade_policy_scope).toBe('section');
+    expect(preserved(await facts(page))).toEqual(preserved(state.registered));
 });

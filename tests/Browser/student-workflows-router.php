@@ -365,6 +365,17 @@ try {
         if (($_GET['final_grading'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentFinalGradeJourneySetup::create($sis) + $academic;
+            if (($_GET['comparison_policy'] ?? '') === '1') {
+                foreach (['sis:gradebook:calculation-policy', 'sis:gradebook:calculation-policy:publish'] as $name) {
+                    $permission = $sis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
+                    new Infrastructure\Persistence\Repository\SqlAccessRepository($sis->sql)->assign(
+                        Domain\Access\Enum\GrantKind::UserPermission,
+                        $sis->access->actor,
+                        new EntityId($permission['id']),
+                        true
+                    );
+                }
+            }
         }
         if (($_GET['standing'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -729,6 +740,22 @@ try {
     if ($path === '/fixture/grade-certification-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $name = ($_GET['archive'] ?? '') === '1' ? 'sis:audit:read' : 'sis:gradebook:certify';
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
+    if ($path === '/fixture/grade-comparison-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows(
+            'sis_access_permissions',
+            ['name' => 'sis:gradebook:calculation-policy:publish'],
+            1
+        )[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
             new EntityId($state['staff']),

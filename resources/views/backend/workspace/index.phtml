@@ -273,6 +273,11 @@ $client = [
         <script defer src="/assets/js/admission-matriculation.js"></script>
         <script defer src="/assets/js/workspace-people.js"></script>
         <script defer src="/assets/js/gradebook-calculation.js"></script>
+        <script id="grade-comparison-labels" type="application/json"><?= json_encode(
+            require __DIR__ . '/grade-comparison-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
+        ) ?></script>
+        <script defer src="/assets/js/grade-comparison-policy.js"></script>
         <script defer src="/assets/js/teaching-worksheet.js"></script>
         <script defer src="/assets/js/section-contact-hours.js"></script>
         <script defer src="/assets/js/course-auditing.js"></script>

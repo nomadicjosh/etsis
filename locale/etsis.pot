@@ -26467,3 +26467,143 @@ msgstr ""
 #: resources/views/shared/course-auditing-labels.php:64
 msgid "Unpublished changes can pause new registration and reinstatement. Select a reviewed offering publication or restore the selected rules before continuing. Existing students retain their accepted enrollment basis and charges."
 msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:8
+msgid "Comparison policy"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:9
+msgid "Publish institutional grade comparison policy"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:10
+msgid "Institutional grade comparison policy"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:11
+msgid "Reviewed policy publication"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:12
+msgid "This policy applies to sections using institutional inheritance. Explicit section overrides and posted grades keep their recorded rules. Publishing does not post grades or change running averages."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:17
+msgid "Rounding rule"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:18
+msgid "No rounding"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:19
+msgid "Half up"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:20
+msgid "Half even"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:21
+msgid "Round down"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:22
+msgid "Round up"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:23
+msgid "Decimal places"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:24
+msgid "Cap comparison at 100%"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:25
+msgid "No comparison cap"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:27
+msgid "Review institutional policy"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:28
+msgid "Publish comparison policy"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:30
+msgid "Refresh policy source"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:31
+msgid "Replace draft with current policy"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:32
+msgid "Back to students"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:33
+msgid "Current publication: {version}"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:34
+msgid "Version {version}"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:35
+msgid "Built-in default"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:37
+msgid "This review expires after twenty minutes. Changed source rules require a new review."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:38
+msgid "Loading protected comparison policy…"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:39
+msgid "Retry policy read"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:40
+msgid "The current comparison policy could not be read. Retry this read separately."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:41
+msgid "Retry policy review"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:42
+msgid "The policy review could not be read. Retry the same instruction or revise it."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:43
+msgid "The policy source or review changed. Refresh its source and review again."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:44
+msgid "Current policy source refreshed. Your unfinished rules and reason have been retained."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:45
+msgid "Enter a clear publication reason of at most 1,000 characters and valid comparison rules."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:47
+msgid "Institutional comparison policy published."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:48
+msgid "Original publication: version {version}. This receipt confirms the original instruction. Later publications may already exist. Read the current policy separately."
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:52
+msgid "Show original publication receipt"
+msgstr ""
+
+#: resources/views/backend/workspace/grade-comparison-labels.php:53
+msgid "Open current policy"
+msgstr ""
