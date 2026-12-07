@@ -7,8 +7,8 @@ test('a reviewed office handoff confirms private access, preserves a retry and s
     const source = id(1), target = id(2), hold = id(3), person = id(4), calls = [], errors = [];
     let accepted = false, failed = false;
     const facts = { id: hold, person_id: person, code: 'LIBRARY.HOLD', severity: 99, starts_on: '2026-08-01', ends_on: null, blocks_staff: true };
-    const record = () => ({ ...facts, state: 'active', revision: 'same-academic-facts', today: '2026-08-10', timezone: 'UTC',
-        office_id: accepted ? target : source, office_name: accepted ? 'Library' : 'Registrar' });
+    const record = () => ({ ...facts, state: 'active', revision: 'a'.repeat(64), today: '2026-08-10', timezone: 'UTC',
+        follow_up: null, office_id: accepted ? target : source, office_name: accepted ? 'Library' : 'Registrar' });
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
         const path = new URL(route.request().url()).pathname;
@@ -22,7 +22,8 @@ test('a reviewed office handoff confirms private access, preserves a retry and s
         else if (path === '/sis/offices/') result = { items: [{ id: source, name: 'Registrar', active: 1 }, { id: target, name: 'Library', active: 1 }], can_administer: false };
         else if (path.endsWith('/notes/')) result = { items: [{ id: id(20), actor_id: id(21), actor_name: 'Jamie Example', content: 'Fictional private note.', created_at: '2026-08-10T17:00:00Z' }], next_after: null };
         else if (path.endsWith('/handoff/review/')) result = { review_token: 'fictional-protected-review', operation_id: id(22),
-            from_office: 'Registrar', to_office: 'Library', hold: facts, person: { name: 'Alex Example', institutional_id: 'P-EXAMPLE' }, notes_count: 1, review_minutes: 20 };
+            from_office: 'Registrar', to_office: 'Library', hold: facts, person: { id: person, name: 'Alex Example', institutional_id: 'P-EXAMPLE' }, notes_count: 1, review_minutes: 20,
+            follow_up: { assigned_user_id: null, assignee_name: null, follow_up_on: null, work_revision: 0 } };
         else if (path.endsWith('/handoff/confirm/')) {
             accepted = true;
             if (!failed) { failed = true; await route.fulfill({ status: 500, json: { error: 'Fictional temporary interruption.' } }); return; }
@@ -45,11 +46,11 @@ test('a reviewed office handoff confirms private access, preserves a retry and s
     const reason = 'Fictional handoff <img src=x onerror=alert(1)>.';
     await page.getByLabel('Reason for the handoff').fill(reason);
     await page.getByRole('button', { name: 'Review office handoff', exact: true }).click();
-    await expect(page.getByRole('table', { name: 'Office handoff comparison' })).toContainText('Library');
+    await expect(page.getByRole('region', { name: 'Office handoff comparison' })).toContainText('Library');
     await expect(page.locator('#drawer-body')).toContainText(reason);
     await expect(page.locator('#drawer-body img')).toHaveCount(0);
     await accessible();
-    await page.getByRole('button', { name: 'Confirm office handoff' }).click();
+    await expect(page.getByRole('button', { name: 'Confirm office handoff' })).toBeDisabled();
     expect(calls.filter(call => call.path.endsWith('/handoff/confirm/'))).toHaveLength(0);
     await page.getByRole('button', { name: 'Change handoff' }).click();
     await expect(page.getByLabel('Reason for the handoff')).toHaveValue(reason);
@@ -57,9 +58,11 @@ test('a reviewed office handoff confirms private access, preserves a retry and s
     await page.getByRole('button', { name: 'Review office handoff', exact: true }).click();
     await page.getByRole('checkbox', { name: /^I approve the receiving/ }).check();
     await page.getByRole('button', { name: 'Confirm office handoff' }).click();
-    await expect(page.locator('#drawer-error')).toContainText('Fictional temporary interruption.');
+    await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toBeVisible();
     await expect(page.getByRole('checkbox', { name: /^I approve the receiving/ })).toBeChecked();
-    await page.getByRole('button', { name: 'Confirm office handoff' }).click();
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Current owning office: Library');
+    await page.getByRole('button', { name: 'Back to restriction', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Owning office: Library');
     expect(calls.filter(call => call.path.endsWith('/handoff/confirm/')).map(call => call.body)).toEqual([
         { review_token: 'fictional-protected-review', acknowledge_access: true },

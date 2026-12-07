@@ -117,9 +117,9 @@ window.createRegistrationChangeSession = function (ui, title) {
             try { await options.done(receipt); }
             catch { if (current(doneTurn)) announce(L.return_failed, true); }
         }
-        const consent = options.consent ? node('input', { type: 'checkbox', class: 'form-check-input' }) : null;
-        if (consent) preview.append(node('div', { class: 'form-check my-3' },
-            node('label', { class: 'form-check-label' }, consent, options.consent)));
+        const consent = options.consent ? node('input', { type: 'checkbox', class: 'form-check-input flex-shrink-0 mt-1' }) : null;
+        if (consent) preview.append(node('label', { class: 'form-check-label d-flex align-items-start gap-2 my-3' },
+            consent, node('span', { class: 'text-break' }, options.consent)));
         controls = window.createPrivateDecisionControls({ node, task, root, status, onDenied: deny });
         const confirm = controls.mount(preview, {
             label: options.label, revise: [...new Set([refresh, ...returns, ...root.querySelectorAll('button'), ...(consent ? [consent] : [])])].filter(control => control !== check),

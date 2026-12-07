@@ -544,6 +544,10 @@ try {
             require_once $root . '/tests/Support/StudentHoldFollowUpJourneySetup.php';
             $academic = Tests\Support\StudentHoldFollowUpJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['hold_handoff'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentHoldHandoffJourneySetup.php';
+            $academic = Tests\Support\StudentHoldHandoffJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['advising'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentAdvisingJourneySetup.php';
@@ -606,6 +610,7 @@ try {
                 'substitute_course', 'substitute_version', 'substitute_code',
                 'replacement_course', 'replacement_version', 'replacement_code', 'posting_term',
                 'hold_colleague', 'hold_office', 'hold_staff',
+                'handoff_library', 'handoff_bursar', 'handoff_receiver',
                 'second_graduate_student', 'tuition_schedule', 'next_course_code',
                 'grant_liability', 'second_grant_liability',
                 'transcript_colleague', 'transcript_colleague_person',
@@ -649,6 +654,14 @@ try {
     EventStoreFixture::shareConfig($connection->queryBuilder(), $config);
     $staffRequest = ($_SERVER['HTTP_X_FICTIONAL_STAFF'] ?? '') === '1';
     $actor = $staffRequest ? $state['staff'] : $state['owner'];
+    if (($_SERVER['HTTP_X_FICTIONAL_HOLD_COLLEAGUE'] ?? '') === '1' && isset($state['hold_colleague'])) {
+        $actor = $state['hold_colleague'];
+        $staffRequest = true;
+    }
+    if (($_SERVER['HTTP_X_FICTIONAL_HOLD_RECEIVER'] ?? '') === '1' && isset($state['handoff_receiver'])) {
+        $actor = $state['handoff_receiver'];
+        $staffRequest = true;
+    }
     if (($_SERVER['HTTP_X_FICTIONAL_CONTACT_FACULTY'] ?? '') === '1' && isset($state['contact_faculty'])) {
         $actor = $state['contact_faculty'];
         $staffRequest = true;
@@ -786,6 +799,24 @@ try {
             new EntityId($permission['id']),
             ($_GET['restore'] ?? '') === '1'
         );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
+    if ($path === '/fixture/hold-handoff-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (($_GET['receiving'] ?? '') === '1') {
+            $httpSis->sql->update('sis_office_delegations', [
+                'active' => ($_GET['restore'] ?? '') === '1' ? 1 : 0,
+            ], ['id' => $state['handoff_library_delegation']]);
+        } else {
+            $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:restrictions:handoff'], 1)[0];
+            new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+                Domain\Access\Enum\GrantKind::UserPermission,
+                new EntityId($state['staff']),
+                new EntityId($permission['id']),
+                ($_GET['restore'] ?? '') === '1'
+            );
+        }
         header('Cache-Control: private, no-store');
         echo '{}';
         return;

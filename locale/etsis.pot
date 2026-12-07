@@ -28527,3 +28527,195 @@ msgstr ""
 #: resources/views/backend/workspace/restriction-follow-up-labels.php:72
 msgid "The assigned colleague no longer has current office access. Choose another colleague or leave this work unassigned."
 msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:9
+msgid "Resolve the original office handoff before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:10
+msgid "Refresh handoff review"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:12
+msgid "Checking the hold, office access and protected handoff details…"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:14
+msgid "The handoff details changed. Refresh the source and review the current office access."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:16
+msgid "The office handoff review could not be read. Refresh the source to try again; your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:18
+msgid "The original office handoff was saved. Its acknowledgement is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:19
+msgid "Read current hold routing"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:21
+msgid "The handoff was accepted. Read current routing again."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:22
+msgid "Hand off this hold"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:23
+msgid "OFFICE RESPONSIBILITY"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:25
+msgid "Acknowledged office handoff"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:26
+msgid "Office handoff recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:27
+msgid "{from} → {to}"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:30
+msgid "This is the original accepted handoff result. Current office routing is read separately."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:31
+msgid "Restriction"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:32
+msgid "Severity"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:35
+msgid "Open-ended"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:36
+msgid "Staff registration"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:37
+msgid "Blocked when active"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:38
+msgid "Not blocked by this hold"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:39
+msgid "Retry handoff source read"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:40
+msgid "Resume handoff draft"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:41
+msgid "Reading current hold routing and eligible offices…"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:42
+msgid "Current owning office: {name}"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:44
+msgid "Current routing is to the acknowledged receiving office."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:46
+msgid "Routing has changed since this handoff was accepted. The acknowledgement remains the original result."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:47
+msgid "Start another handoff"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:49
+msgid "Current routing checked. Your receiving office and reason are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:51
+msgid "The handoff source could not be read. Retry this read; your draft and any acknowledgement are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:52
+msgid "Choose a receiving office"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:53
+msgid "Earlier receiving office is no longer available"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:54
+msgid "Review office handoff"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:55
+msgid "Receiving office"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:56
+msgid "Reason for the handoff"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:57
+msgid "Refresh handoff source"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:59
+msgid "Choose a different active office available under your current authority. Your reason is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:61
+msgid "Enter a reason of up to ten thousand characters without control characters."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:62
+msgid "Current office: {name}"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:64
+msgid "Choose a receiving office you are authorized to work with and explain the handoff. Hold dates and registration effects remain in force."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:66
+msgid "No other active office is available within your current access."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:67
+msgid "Confirm office handoff"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:68
+msgid "Change handoff"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:70
+msgid "I approve the receiving office’s access to this hold, its notes and its history."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:71
+msgid "Office handoff comparison"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:72
+msgid "Current office"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:75
+msgid "This review includes {count} internal staff notes and expires in {minutes} minutes."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:77
+msgid "The receiving office’s authorized delegates will be able to read this hold, its existing notes and its history. Earlier offices and decisions remain in history."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-handoff-recovery-labels.php:79
+msgid "Current follow-up: {name} · {date}. Confirming clears the individual assignment and date for the receiving office to plan its work."
+msgstr ""
