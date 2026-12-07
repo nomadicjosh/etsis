@@ -7,10 +7,13 @@ test('registrars manage programs and student activity in one accessible record',
     const student = id(1), person = id(2), term = id(3), original = id(4), added = id(5);
     let active = true, primary = original, version = 0;
     const calls = [], errors = [];
-    let programDecision = null, assignmentReviews = 0;
+    let programDecision = null, primaryDecision = null, assignmentReviews = 0;
+    const snap = row => ({ assignment_id: row.id, program_id: row.program_id, entry_term_id: term, program_code: row.program_code, program_title: row.program_title, entry_term_code: row.term_code });
+    const envelope = { student_id: student, person_id: person };
+    const stamp = '2026-08-10T17:00:00Z';
     const programs = Array.from({ length: 51 }, (_, index) => ({ id: id(100 + index),
         program_id: index === 0 ? original : id(200 + index), program_code: index === 0 ? 'BS.CS' : `FIX.${index}`,
-        program_title: index === 0 ? 'Computer Science' : 'Fictional program', term_code: '26/FA', status: 'active' }));
+        program_title: index === 0 ? 'Computer Science' : 'Fictional program', entry_term_id: term, term_code: '26/FA', status: 'active', statusVersion: 1 }));
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
         const path = new URL(route.request().url()).pathname;
@@ -32,22 +35,24 @@ test('registrars manage programs and student activity in one accessible record',
             entry_term: { id: term, code: '26/FA' }, revision: version.toString(16).padStart(64, '0') };
         else if (path === `/sis/students/${student}/programs/`) result = {
             items: (data.after ? programs.slice(50) : programs.slice(0, 50)).map(row => ({ ...row,
-                is_primary: row.program_id === primary && row.status === 'active', revision: `${row.id}-${row.status}` })),
+                is_primary: row.program_id === primary && row.status === 'active', revision: (row.status === 'active' ? 'a' : 'b').repeat(64) })),
             next_after: data.after ? null : programs[49].id,
         };
         else if (path.endsWith('/programs/assign/review/')) result = { source: { program_code: 'BA.ART', program_title: 'Fictional <b>Arts</b>',
             entry_term_code: '26/FA', cohort: assignmentReviews++ === 0 ? null : { year_code: '2026-2027', revision: 1, catalog_id: null } }, effective_on: '2026-08-10', review_token: 'fictional-assignment-token' };
         else if (path.endsWith('/programs/assign/commit/')) { programs.unshift({ id: id(999), program_id: added, program_code: 'BA.ART',
-            program_title: 'Fictional <b>Arts</b>', term_code: '26/FA', status: 'active' }); result = { id: id(999) }; }
+            program_title: 'Fictional <b>Arts</b>', entry_term_id: term, term_code: '26/FA', status: 'active', statusVersion: 1 }); result = { id: id(999) }; }
         else if (path.endsWith('/primary-program/review/')) {
             const row = programs.find(row => row.id === data.assignment_id);
-            result = { before: { program_code: primaryRow.program_code, program_title: primaryRow.program_title, entry_term_code: '26/FA' },
-                after: { program_code: row.program_code, program_title: row.program_title, entry_term_code: row.term_code },
-                effective_on: '2026-08-10', review_token: 'fictional-primary-token' };
-        } else if (path.endsWith('/primary-program/commit/')) { primary = programs.find(row => row.id === data.assignment_id).program_id; version++; }
-        else if (path.endsWith('/primary-program/history/')) result = { current_selection: { program_code: primaryRow.program_code, entry_term_code: '26/FA' }, next_cursor: null,
-            items: [{ kind: 'observation', selection: { program_code: 'BS.CS', program_title: 'Computer Science', entry_term_code: '26/FA' },
-                effective_at: '2026-08-10T17:00:00Z', recorded_at: '2026-08-10T17:00:00Z' }] };
+            primaryDecision = { ...envelope, assignment_id: row.id, operation_id: id(701), version: 1, target_version: row.statusVersion,
+                before: snap(primaryRow), after: snap(row), effective_on: '2026-08-10', review_token: 'fictional-primary-token' };
+            result = primaryDecision;
+        } else if (path.endsWith('/primary-program/commit/')) {
+            primary = programs.find(row => row.id === data.assignment_id).program_id; version++;
+            result = { ...envelope, operation_id: id(701), version: 2, selection: primaryDecision.after, effective_at: stamp };
+        } else if (path.endsWith('/primary-program/history/')) result = { ...envelope, current_selection: snap(primaryRow), next_cursor: null,
+            today: '2026-08-10', record_revision: version.toString(16).padStart(64, '0'), history_recorded: true, earlier_history_unknown: true, version: primary === original ? 1 : 2,
+            items: [{ kind: 'observation', selection: snap(programs.find(row => row.program_id === original)), effective_at: stamp, recorded_at: stamp }] };
         else if (path.endsWith('/activity/history/')) result = { student_id: student, person_id: person, active, today: '2026-08-10', history_recorded: true, earlier_history_unknown: true, version: active ? 1 : 2, items: [
             { kind: 'observation', active: true, effective_on: '2026-08-01', recorded_at: '2026-08-10T17:00:00Z', source: 'observed_existing' },
             ...(!active ? [{ kind: 'decision', active: false, effective_on: '2026-08-10', recorded_at: '2026-08-10T17:01:00Z', source: 'registrar' }] : [])], next_cursor: null };
@@ -57,14 +62,18 @@ test('registrars manage programs and student activity in one accessible record',
         else if (path.includes('/programs/') && path.endsWith('/status/review/')) {
             const row = programs.find(row => row.id === path.split('/')[5]);
             programDecision = { row, status: data.active ? 'active' : 'closed' };
-            result = { before: row.status, after: programDecision.status, program: { code: row.program_code },
-                entry_term: { code: row.term_code }, effective_on: '2026-08-10', review_token: 'fictional-program-token' };
+            result = { ...envelope, assignment_id: row.id, operation_id: id(702), version: row.statusVersion, before: row.status, after: programDecision.status,
+                program: { id: row.program_id, code: row.program_code, title: row.program_title }, entry_term: { id: term, code: row.term_code }, effective_on: '2026-08-10', review_token: 'fictional-program-token' };
         } else if (path.includes('/programs/') && path.endsWith('/status/commit/')) {
-            programDecision.row.status = programDecision.status;
-        } else if (path.endsWith('/status/history/')) result = { status: 'active', next_cursor: null,
-            earlier_history_unknown: false, assignment_source: { program_code: 'BA.ART', program_title: 'Fictional arts as assigned', entry_term_code: '26/FA', cohort: { year_code: '2026-2027', revision: 1 } },
-            items: [{ kind: 'assignment', status: 'active', effective_at: '2026-08-10T17:00:00Z', recorded_at: '2026-08-10T17:00:00Z' },
-                { kind: 'decision', status: 'closed', effective_at: '2026-08-10T17:01:00Z', recorded_at: '2026-08-10T17:01:00Z' }] };
+            programDecision.row.status = programDecision.status; programDecision.row.statusVersion++;
+            result = { ...envelope, assignment_id: programDecision.row.id, operation_id: id(702), version: programDecision.row.statusVersion, status: programDecision.status, effective_at: stamp };
+        } else if (path.endsWith('/status/history/')) {
+            const row = programs.find(row => row.id === path.split('/')[5]);
+            result = { ...envelope, assignment_id: row.id, status: row.status, next_cursor: null, today: '2026-08-10', history_recorded: true, version: row.statusVersion,
+                current_assignment: { ...snap(row), status: row.status, is_primary: row.program_id === primary, revision: (row.status === 'active' ? 'a' : 'b').repeat(64) },
+                earlier_history_unknown: false, assignment_source: { program_code: 'BA.ART', program_title: 'Fictional arts as assigned', entry_term_code: '26/FA', cohort: { catalog_id: id(901), year_id: id(902), year_code: '2026-2027', revision: 1 } },
+                items: [{ kind: 'assignment', status: 'active', replacement_assignment_id: null, effective_at: stamp, recorded_at: stamp }] };
+        }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     const accessible = async () => {
@@ -109,38 +118,46 @@ test('registrars manage programs and student activity in one accessible record',
     await page.getByRole('button', { name: 'Review program status' }).click();
     expect(calls.some(call => call.path.endsWith('/status/commit/'))).toBe(false);
     await accessible();
-    await page.getByRole('button', { name: 'Revise program decision' }).click();
+    await page.getByRole('button', { name: 'Revise decision' }).click();
     await expect(page.getByLabel('Reason for this program decision')).toHaveValue('Fictional program closure.');
+    await page.getByRole('button', { name: 'Refresh program source', exact: true }).click();
     await page.getByRole('button', { name: 'Review program status' }).click();
-    await page.getByRole('button', { name: 'Confirm program closure' }).click();
+    await page.getByRole('button', { name: 'Confirm program status' }).click();
+    await expect(page.getByRole('region', { name: 'Current program decisions' })).toContainText('Closed');
+    await page.getByRole('button', { name: 'Back to student', exact: true }).click();
     await expect(arts).toContainText('Closed');
     await chooseAction(arts, 'Reopen assignment');
     await page.getByLabel('Reason for this program decision').fill('Fictional program reopening.');
     await page.getByRole('button', { name: 'Review program status' }).click();
-    await page.getByRole('button', { name: 'Confirm program reopening' }).click();
+    await page.getByRole('button', { name: 'Confirm program status' }).click();
+    await expect(page.getByRole('region', { name: 'Current program decisions' })).toContainText('Active');
+    await page.getByRole('button', { name: 'Back to student', exact: true }).click();
     await expect(arts).toContainText('Active');
     await chooseAction(arts, 'Program status history');
-    await expect(page.locator('#drawer-body')).toContainText('Program assigned');
+    await expect(page.locator('#drawer-body')).toContainText('Program assignment');
     await expect(page.locator('#drawer-body')).toContainText('Fictional arts as assigned');
-    await expect(page.locator('#drawer-body')).toContainText('This history starts with the recorded assignment.');
+    await expect(page.locator('#drawer-body')).toContainText('This timeline includes the recorded initial decision.');
     await accessible();
     await page.getByRole('button', { name: 'Back to student', exact: true }).click();
     await chooseAction(arts, 'Make primary');
-    await page.getByLabel('Reason for this primary-program decision').fill('Fictional primary selection.');
+    await page.getByLabel('Reason for this program decision').fill('Fictional primary selection.');
     await page.getByRole('button', { name: 'Review primary selection' }).click();
     expect(calls.some(call => call.path.endsWith('/primary-program/commit/'))).toBe(false);
     await accessible();
-    await page.getByRole('button', { name: 'Revise primary decision' }).click();
-    await expect(page.getByLabel('Reason for this primary-program decision')).toHaveValue('Fictional primary selection.');
+    await page.getByRole('button', { name: 'Revise decision' }).click();
+    await expect(page.getByLabel('Reason for this program decision')).toHaveValue('Fictional primary selection.');
+    await page.getByRole('button', { name: 'Refresh program source', exact: true }).click();
     await page.getByRole('button', { name: 'Review primary selection' }).click();
-    await page.getByRole('button', { name: 'Confirm primary program', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm primary selection', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Current program decisions' })).toContainText('BA.ART');
+    await page.getByRole('button', { name: 'Back to student', exact: true }).click();
     await expect(arts).toContainText('Primary');
     await expect(arts.getByRole('button', { name: 'Close assignment', exact: true, includeHidden: true })).toHaveCount(0);
     expect(calls.find(call => call.path.endsWith('/primary-program/review/'))?.data).toEqual({ assignment_id: id(999),
         revision: '0'.padStart(64, '0'), reason: 'Fictional primary selection.' });
     expect(calls.find(call => call.path.endsWith('/primary-program/commit/'))?.data).toEqual({ assignment_id: id(999), review_token: 'fictional-primary-token' });
     await recordAction(page, 'Primary-program history');
-    await expect(page.locator('#drawer-body')).toContainText('Observed current selection');
+    await expect(page.locator('#drawer-body')).toContainText('Observed existing state');
     await expect(page.locator('#drawer-body')).not.toContainText('Fictional primary selection.');
     await accessible();
     await page.getByRole('button', { name: 'Back to student', exact: true }).click();

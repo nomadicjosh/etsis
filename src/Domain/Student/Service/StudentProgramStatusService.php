@@ -73,6 +73,7 @@ final readonly class StudentProgramStatusService
             $status = $active ? "active" : "closed";
             $this->allowed($s, $p, $status);
             $version = $this->ledger->verify($p);
+            $operation = EntityId::generate();
             $token = $this->cipher->seal(
                 json_encode(
                     [
@@ -80,7 +81,7 @@ final readonly class StudentProgramStatusService
                         "student" => $student->value,
                         "assignment" => $id->value,
                         "actor" => $actor->value,
-                        "operation" => EntityId::generate()->value,
+                        "operation" => $operation->value,
                         "status" => $status,
                         "reason" => trim($reason),
                         "context" => $this->context($s, $p, $version),
@@ -90,6 +91,11 @@ final readonly class StudentProgramStatusService
                 ),
             );
             return [
+                "student_id" => $student->value,
+                "person_id" => $s->personId->value,
+                "assignment_id" => $id->value,
+                "operation_id" => $operation->value,
+                "version" => $version,
                 "before" => $p->status,
                 "after" => $status,
                 "program" => $this->students->program($p->programId),
@@ -134,7 +140,7 @@ final readonly class StudentProgramStatusService
             [$s, $assignment] = $this->lock($student, $id, $actor);
             $receipt = $this->ledger->receipt($assignment, $operation, $actor);
             if ($receipt !== null) {
-                return $receipt;
+                return $receipt + ["student_id" => $student->value, "person_id" => $s->personId->value];
             }
             $this->primaryPrograms->verify($s);
             $version = $this->ledger->verify($assignment);
@@ -153,7 +159,7 @@ final readonly class StudentProgramStatusService
                 $p["status"] === "active" ? "student.program_reopened" : "student.program_closed",
                 $student,
             );
-            return $result;
+            return $result + ["student_id" => $student->value, "person_id" => $s->personId->value];
         });
     }
     /** @return array<string,mixed> */
@@ -162,13 +168,33 @@ final readonly class StudentProgramStatusService
         $actor = $this->access->requirePermission("sis:registration:manage");
         return $this->transactions->run(function () use ($student, $id, $cursor, $actor): array {
             [$s, $p] = $this->lock($student, $id, $actor);
-            $this->primaryPrograms->documentContext($s, new \Domain\Shared\EventSourcing\HistoryReadBudget());
+            $primary = $this->primaryPrograms->documentContext(
+                $s,
+                new \Domain\Shared\EventSourcing\HistoryReadBudget()
+            );
             $page = $this->ledger->timeline($p, $cursor);
+            $program = $this->students->program($p->programId);
+            $term = $this->students->term($p->entryTermId);
             $this->audit->record($actor, "student.program_status_history_read", $id);
             if ($this->access->requirePermission("sis:registration:manage")->value !== $actor->value) {
                 throw new AccessDeniedException("The program decision actor changed.");
             }
-            return $page;
+            return $page + [
+                "student_id" => $student->value,
+                "person_id" => $s->personId->value,
+                "today" => $this->clock->now()->format("Y-m-d"),
+                "current_assignment" => [
+                    "assignment_id" => $id->value,
+                    "program_id" => $p->programId->value,
+                    "entry_term_id" => $p->entryTermId->value,
+                    "program_code" => $program["code"],
+                    "program_title" => $program["title"],
+                    "entry_term_code" => $term["code"],
+                    "status" => $p->status,
+                    "revision" => $this->revision($p),
+                    "is_primary" => $primary["assignment_id"] === $id->value,
+                ],
+            ];
         });
     }
     /** @return array{Student,StudentProgram} */

@@ -69,6 +69,7 @@ final readonly class StudentPrimaryProgramService
             $version = $this->ledger->verify($s);
             $p = $this->target($s, $assignment);
             $selection = $this->ledger->selection($p);
+            $operation = EntityId::generate();
             $token = $this->cipher->seal(
                 json_encode(
                     [
@@ -76,7 +77,7 @@ final readonly class StudentPrimaryProgramService
                         "student" => $student->value,
                         "assignment" => $assignment->value,
                         "actor" => $actor->value,
-                        "operation" => EntityId::generate()->value,
+                        "operation" => $operation->value,
                         "reason" => trim($reason),
                         "context" => $this->context($s, $p, $selection, $version),
                         "expires" => $this->clock->now()->getTimestamp() + 1200,
@@ -85,6 +86,12 @@ final readonly class StudentPrimaryProgramService
                 ),
             );
             return [
+                "student_id" => $student->value,
+                "person_id" => $s->personId->value,
+                "assignment_id" => $assignment->value,
+                "operation_id" => $operation->value,
+                "version" => $version,
+                "target_version" => $this->statuses->verify($p),
                 "before" => $this->ledger->current($s),
                 "after" => $selection,
                 "review_token" => $token,
@@ -135,7 +142,7 @@ final readonly class StudentPrimaryProgramService
             $s = $this->lock($student, $actor);
             $receipt = $this->ledger->receipt($s, $operation, $actor);
             if ($receipt !== null) {
-                return $receipt;
+                return $receipt + ["student_id" => $student->value, "person_id" => $s->personId->value];
             }
             $version = $this->ledger->verify($s);
             $target = $this->target($s, $assignment);
@@ -150,7 +157,7 @@ final readonly class StudentPrimaryProgramService
             }
             $result = $this->ledger->select($s, $target, $selection, $operation, $actor, $p["reason"]);
             $this->audit->record($actor, "student.primary_program_changed", $student);
-            return $result;
+            return $result + ["student_id" => $student->value, "person_id" => $s->personId->value];
         });
     }
     /** @return array<string,mixed> */
@@ -164,7 +171,12 @@ final readonly class StudentPrimaryProgramService
             if ($this->access->requirePermission("sis:registration:manage")->value !== $actor->value) {
                 throw new AccessDeniedException("The primary selection actor changed.");
             }
-            return $page;
+            return $page + [
+                "student_id" => $student->value,
+                "person_id" => $s->personId->value,
+                "today" => $this->clock->now()->format("Y-m-d"),
+                "record_revision" => $this->revision($s),
+            ];
         });
     }
     private function lock(EntityId $student, EntityId $actor): Student

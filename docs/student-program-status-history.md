@@ -1,6 +1,6 @@
 # Closing and reopening student programs
 
-Implemented 2026-11-09. This stage preserves active/closed status decisions for an individual student-program assignment. Initial matriculation and its first assignment, graduation, standing and broader program changes still have separate work remaining. [Additional assignment creation](student-program-assignments.md) now records its own creation event. [Primary-program selection](student-primary-program-history.md) now has its own reviewed history. It does not introduce another event store.
+Implemented 2026-11-09. This stage preserves active/closed status decisions for an individual student-program assignment. Initial matriculation and its first assignment, graduation, standing and broader program changes have their own workflows and acceptance boundaries. [Additional assignment creation](student-program-assignments.md) now records its own creation event. [Primary-program selection](student-primary-program-history.md) now has its own reviewed history. It does not introduce another event store.
 
 ## Staff workflow
 
@@ -12,6 +12,20 @@ Closing an assignment preserves its identity and entry term, its curriculum and 
 
 Each program row has **Program status history**, including the primary program. The timeline shows observations and decisions, their statuses, and their effective and recording times. It excludes protected reasons, actor identifiers and raw event details. Managing these decisions and reading their timeline requires `sis:registration:manage`; student ownership and `sis:student:read` alone do not grant those permissions. Students retain their existing authorized access to their program list.
 
+## Recover a program decision and its history
+
+Completed December 7, 2026 for the selected [connected recovery bundle](student-browser-qualification.md#program-status-and-primary-selection-recovery-completion-bundle). Status and [primary selection](student-primary-program-history.md#recover-a-primary-selection-and-its-history) share a private editor and the existing protected confirmation controls.
+
+The editor reads the exact current pursuit, entry term, status, primary relationship, institutional date and recorded version. **Refresh program source** retries that read locally. The selected pursuit, original close/reopen intention and exact reason survive unavailable reads, revision and history visits. **Revise decision** retires the reviewed proof; refresh the source before another review. Refused reviews or confirmations also require fresh source context. A pursuit that has already reached the requested status, or has become primary before a proposed closure, stays read-only for that requested action. Refresh never silently switches a closure to a reopening.
+
+If confirmation's result is unknown, the original protected token stays in memory. **Retry original request** sends that exact command; editing, revision and leaving remain locked until the result is resolved. Permission loss or a mismatched response clears the private pane and parent details. Closed tasks and obsolete replies cannot restore them. No private draft, reason or token is written to browser storage.
+
+After acceptance, **Accepted program decision** shows the original result separately from **Current program decisions**. A lost current-source read preserves that acknowledgement and supplies **Retry program source**, without another confirmation. Returning from history to the accepted result reads current source again. Thus an earlier accepted closure can remain visible beside a genuinely reopened pursuit, including after a later billed enrollment, without closing it again.
+
+History pages contain at most ten curated events. **Retry program history page** repeats the failed cursor while keeping the last accepted page. Previous/next navigation and draft returns retain the accepted cursor. Continuation events keep their original cutoff; the current source metadata is independently fresh. **First program history page** explicitly starts current discovery. Browsing stops at fifty pages. Observations, recorded assignments, replacements, status decisions and catalog-cohort decisions remain distinct; retained assignment labels and cohort year/revision are shown without protected reasons. The primary-selection timeline retains its own original labels and selections.
+
+Private source/review/receipt envelopes now include student/person/assignment/operation bindings and current versions for presentation checks. The existing actor, CSRF, no-store and debug-suppression protections remain. This recovery increment adds no migration, token format, event schema, parallel store, production grant or automatic correction. Backdated program intervals, institutional policy/retention, larger native histories/contention, operational rebuilds and independent manual acceptance remain open; Pell and peripheral extensions stay separate.
+
 ## What is retained
 
 The first accepted status change on an assignment without a stream records **StudentProgramWasObserved**. This captures its current student, program, entry term and status at the observation time. Earlier status decisions remain explicitly unknown. Neither opening a record nor reviewing a change manufactures earlier history. Additional assignments created through the reviewed assignment workflow instead begin with StudentProgramWasAssigned. Initial matriculation now also records genuine assignment creation in that same stream. Earlier untracked assignments still use the observation rule.
@@ -20,7 +34,7 @@ The first accepted status change on an assignment without a stream records **Stu
 
 A repeat confirmation returns its original accepted outcome. For example, retrying an earlier closure after the program was reopened returns the earlier closure receipt and leaves the program active. A different review made before that close/reopen cycle is rejected even if the current status has returned to its original value.
 
-The same pursuit stream/checkpoint now also retains [reviewed cohort changes](student-program-assignments.md#review-a-cohort-change). A cohort decision advances the shared expected version without changing assignment status, so it invalidates an older pending status review. The status timeline identifies **Cohort changed** and its retained year/revision; the cohort screen provides before/after details. A recorded cohort projection is verified alongside the assignment, including closed-pursuit reads.
+The same pursuit stream/checkpoint now also retains [reviewed cohort changes](student-program-assignments.md#review-a-cohort-change). A cohort decision advances the shared expected version without changing assignment status, so it invalidates an older pending status review. The status timeline identifies **Catalog cohort decision** and its retained year/revision; the cohort screen provides before/after details. A recorded cohort projection is verified alongside the assignment, including closed-pursuit reads.
 
 ## Record checks and migration
 

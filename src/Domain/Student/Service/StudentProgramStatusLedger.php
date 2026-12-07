@@ -438,6 +438,7 @@ final readonly class StudentProgramStatusLedger
             "assignment_id" => $assignment->id->value,
             "status" => $assignment->status,
             "history_recorded" => $root->playhead() > 0,
+            "version" => $root->playhead(),
             "earlier_history_unknown" => $root->earlierHistoryUnknown(),
             "assignment_source" => $root->assignmentSource(),
             "items" => $items,

@@ -540,6 +540,10 @@ try {
             require_once $root . '/tests/Support/StudentHiatusJourneySetup.php';
             $academic = Tests\Support\StudentHiatusJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['program_decisions'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentProgramDecisionJourneySetup.php';
+            $academic = Tests\Support\StudentProgramDecisionJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['hold_follow_up'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentHoldFollowUpJourneySetup.php';
             $academic = Tests\Support\StudentHoldFollowUpJourneySetup::create($sis) + $academic;

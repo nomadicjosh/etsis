@@ -30131,3 +30131,239 @@ msgstr ""
 #: resources/views/backend/workspace/student-activity-labels.php:90
 msgid "Activity history could not be read. Retry the same page; no decision was submitted."
 msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:11
+msgid "Initial primary program"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:12
+msgid "Observed existing state"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:13
+msgid "Primary-program selection"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:14
+msgid "Program assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:15
+msgid "Program replacement"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:16
+msgid "Program status decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:17
+msgid "Catalog cohort decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:18
+msgid "Primary-program history"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:19
+msgid "Program status history"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:22
+msgid "Accepted program decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:23
+msgid "Program decision recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:24
+msgid "Accepted primary program"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:25
+msgid "Effective time"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:28
+msgid "This is the original accepted result. Current pursuit status and primary selection are read separately; later decisions may differ."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:29
+msgid "Retry program source"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:30
+msgid "Resume program draft"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:31
+msgid "Reading current program decisions…"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:33
+msgid "Program decisions changed during this read. Retry the source; your reason is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:35
+msgid "Program source could not be read. Retry this read; your reason and any accepted result are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:36
+msgid "Selected pursuit"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:37
+msgid "Current pursuit status"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:38
+msgid "Current primary program"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:39
+msgid "This pursuit is primary"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:40
+msgid "This pursuit is not primary"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:42
+msgid "Current program decisions"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:43
+msgid "Refresh current program decisions"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:45
+msgid "The accepted decision and current program decisions are shown separately."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:46
+msgid "Review primary selection"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:47
+msgid "Review program status"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:48
+msgid "Reason for this program decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:51
+msgid "Requested decision: make this active pursuit primary."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:52
+msgid "Requested decision: close this pursuit."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:53
+msgid "Requested decision: reopen this pursuit."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:55
+msgid "This decision preserves the person, original institutional entry term, other pursuits, coursework, degree requirements and charges. Closing a pursuit does not record graduation or withdraw courses."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:57
+msgid "Refresh the program source before another review. Your selected pursuit, intended action and reason are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:59
+msgid "The requested action is unavailable in the current state. A primary pursuit must remain active. Review current decisions or return to the student."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:60
+msgid "Refresh program source"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:65
+msgid "Earlier history before tracking began is unknown. This decision retains its recording time and protected reason."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:67
+msgid "The existing recorded history is retained with this decision."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:68
+msgid "Confirm primary selection"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:69
+msgid "Confirm program status"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:71
+msgid "Previous program history page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:72
+msgid "Next program history page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:73
+msgid "Refresh program history page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:74
+msgid "Retry program history page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:75
+msgid "First program history page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:76
+msgid "Back to accepted program decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:77
+msgid "Back to program draft"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:79
+msgid "Current decisions are read now. Continuation pages retain their original history cutoff. First program history page starts current discovery. Protected reasons are not included."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:80
+msgid "Reading program history…"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:82
+msgid "Earlier history is unknown; the observation records the state seen when tracking began."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:84
+msgid "This timeline includes the recorded initial decision."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:85
+msgid "Retained assignment: {program} · {term}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:86
+msgid "Retained cohort: {year}, revision {revision}."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:89
+msgid "Status or catalog"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:91
+msgid "Catalog {year}, revision {revision} · {program}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:92
+msgid "No program decisions have been recorded yet."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:99
+msgid "Program history could not be read. The accepted page remains displayed; retry the same requested page."
+msgstr ""
+
+#: resources/views/backend/workspace/student-program-decision-labels.php:101
+msgid "Program history could not be read. Retry the same page; no decision was submitted."
+msgstr ""

@@ -4,7 +4,7 @@ Implemented 2026-11-09. This stage retains changes to the student's primary prog
 
 ## Staff workflow
 
-Open **Students → a student → Student programs**. Choose **Make primary** on an active assignment, enter a reason, then choose **Review primary selection**. Review the previous and proposed pursuits and their entry terms before confirming. **Revise primary decision** preserves the entered reason while you revise it. Reviewing alone changes nothing.
+Open **Students → a student → Student programs**. Choose **Make primary** on an active assignment, enter a reason, then choose **Review primary selection**. Review the previous and proposed pursuits and their entry terms before confirming. **Revise decision** preserves the entered reason while you revise it. Reviewing alone changes nothing.
 
 The selection takes effect on confirmation. A review expires after 20 minutes and must be repeated if it crosses into another institutional date. Changes to the student context, primary-selection history, target assignment status/history or proposed labels also require another review. Selecting a closed assignment, another student's assignment, an already-primary assignment or an ambiguous duplicate active pursuit is rejected.
 
@@ -13,6 +13,14 @@ Changing primary preserves the student's identity and original institutional ent
 Use **Primary-program history** in the student's action buttons for a private, paginated timeline. It shows the exact assignment and program identities, program labels and pursuit entry-term label retained at each observation/selection, plus effective and recording times. Today's catalog renames do not change those historical labels. The ordinary student record may still display today's program label. The timeline excludes protected reasons, actor identifiers and raw event envelopes.
 
 Primary decisions and their timeline require `sis:registration:manage`. Ownership and `sis:student:read` alone retain their existing student-record access and do not grant primary-program management. Browser mutations retain authentication and CSRF checks; responses remain private/no-store and debug collection is suppressed.
+
+## Recover a primary selection and its history
+
+Completed December 7, 2026 in the [program-decision recovery bundle](student-browser-qualification.md#program-status-and-primary-selection-recovery-completion-bundle), using the same private editor as [program status](student-program-status-history.md#recover-a-program-decision-and-its-history). Read the fresh selected pursuit and primary-selection history before reviewing. **Reason for this program decision** retains the exact entered text through local read failures, history visits and **Revise decision**. A revision or definite refusal requires **Refresh program source** before another review. The original selected pursuit stays pinned. A closed or already-primary target is unavailable for a new selection; source reads that disagree about the current primary relationship require another read.
+
+**Retry original request** retains exactly the original assignment/token when confirmation is uncertain and locks edits and exits. **Accepted program decision** subsequently retains the original selected pursuit while **Current program decisions** independently reads current status and primary selection. Even if another genuine decision selected the former primary and closed the originally selected pursuit, the original retry returns its earlier receipt without selecting or reopening it. A failed current read keeps the acknowledgement and retries only that read. History return refreshes current source again.
+
+The ten-event timeline shares exact failed-cursor retries, retained accepted pages/cursors, explicit first-page discovery and a fifty-page browsing bound. Initial establishment, observation and selection remain distinct; retained historical program/entry-term labels are shown separately from current source labels. Protected reasons stay outside curated history. Student/person/target/original-operation checks, current-version comparisons, denied-private cleanup and obsolete-task guards use minimal response metadata. Existing protected writers, sealed proof formats, journal/checkpoint storage and academic/financial facts remain unchanged.
 
 ## Earlier history and retries
 

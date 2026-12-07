@@ -251,6 +251,7 @@ final readonly class StudentPrimaryProgramLedger
             "items" => $items,
             "next_cursor" => $page->nextCursor,
             "history_recorded" => $root->playhead() > 0,
+            "version" => $root->playhead(),
             "earlier_history_unknown" => $root->earlierHistoryUnknown(),
             "current_selection" =>
                 $root->selection() ?? $this->selection(
