@@ -79,6 +79,7 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/offices/{id}/save/', [SisOfficeController::class, 'save']);
     $router->post('/sis/offices/{id}/delegates/', [SisOfficeController::class, 'delegates']);
     $router->post('/sis/offices/{id}/delegates/save/', [SisOfficeController::class, 'delegate']);
+    $router->post('/sis/offices/{id}/delegates/{user}/', [SisOfficeController::class, 'delegation']);
     $router->post('/sis/offices/accounts/', [SisOfficeController::class, 'accounts']);
     $router->post('/sis/offices/people/', [SisOfficeController::class, 'people']);
     $router->post('/sis/restrictions/queue/', [SisRestrictionController::class, 'queue']);

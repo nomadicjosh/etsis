@@ -80,10 +80,12 @@ test('administrators configure offices and dated delegates without assigning rol
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/operation-id/') result = { id: office };
         else if (path === '/sis/offices/') result = { items: row ? [row] : [], can_administer: true, today: '2026-08-10' };
-        else if (path === `/sis/offices/${office}/save/`) { row = { ...body, id: office, active: body.active ? 1 : 0, revision: body.revision + 1 }; }
+        else if (path === `/sis/offices/${office}/save/`) { row = { ...body, id: office, active: body.active ? 1 : 0, revision: body.revision + 1 }; result = { status: 'saved' }; }
         else if (path === `/sis/offices/${office}/delegates/`) result = { office: row, items: member ? [member] : [], next_after: null, today: '2026-08-10' };
+        else if (/\/sis\/offices\/[^/]+\/delegates\/[^/]+\/$/.test(path) && !path.endsWith('/save/')) result = { office: row,
+            user_id: path.split('/')[5], user_enabled: true, delegation: member?.user_id === path.split('/')[5] ? member : null, today: '2026-08-10' };
         else if (path === '/sis/offices/accounts/') result = { items: [{ id: id(102), owner_user_id: user, given_name: 'Jamie', family_name: 'Example', institutional_id: 'P-JAMIE' }] };
-        else if (path === `/sis/offices/${office}/delegates/save/`) { member = { ...body, id: id(103), first_name: 'Jamie', last_name: 'Example', active: body.active ? 1 : 0, revision: body.revision + 1 }; }
+        else if (path === `/sis/offices/${office}/delegates/save/`) { member = { ...body, office_id: office, id: id(103), first_name: 'Jamie', last_name: 'Example', active: body.active ? 1 : 0, revision: body.revision + 1 }; result = { status: 'saved' }; }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/office-admin-fixture/');

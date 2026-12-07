@@ -29224,362 +29224,682 @@ msgstr ""
 msgid "History pages"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:37
+#: resources/views/backend/workspace/hold-read-labels.php:43
 msgid "Previous note page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:38
+#: resources/views/backend/workspace/hold-read-labels.php:44
 msgid "Next note page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:39
+#: resources/views/backend/workspace/hold-read-labels.php:45
 msgid "Refresh note page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:40
+#: resources/views/backend/workspace/hold-read-labels.php:46
 msgid "Retry note page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:41
+#: resources/views/backend/workspace/hold-read-labels.php:47
 msgid "First note page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:42
+#: resources/views/backend/workspace/hold-read-labels.php:48
 msgid "Note pages"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:43
+#: resources/views/backend/workspace/hold-read-labels.php:49
 msgid "Reading this private page…"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:44
+#: resources/views/backend/workspace/hold-read-labels.php:50
 msgid "Records on this page: {count}.{more}"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:45
+#: resources/views/backend/workspace/hold-read-labels.php:51
 msgid " More are available."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:47
+#: resources/views/backend/workspace/hold-read-labels.php:53
 msgid " This browse reached fifty pages. Start from the first page or contact the records office."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:49
+#: resources/views/backend/workspace/hold-read-labels.php:55
 msgid "This page or cursor is unavailable. Retry it or start from the first page for current discovery."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:51
+#: resources/views/backend/workspace/hold-read-labels.php:57
 msgid "This page could not be read. The accepted page remains displayed. Retry the same requested page."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:53
+#: resources/views/backend/workspace/hold-read-labels.php:59
 msgid "This private page could not be read. Retry the same page; no record was changed."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:81
+#: resources/views/backend/workspace/hold-read-labels.php:87
 msgid "blocked"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:82
+#: resources/views/backend/workspace/hold-read-labels.php:88
 msgid "not blocked"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:83
+#: resources/views/backend/workspace/hold-read-labels.php:89
 msgid "Owning office: {office}"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:85
+#: resources/views/backend/workspace/hold-read-labels.php:91
 msgid "Hold tasks"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:86
+#: resources/views/backend/workspace/hold-read-labels.php:92
 msgid "Review hold history"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:87
+#: resources/views/backend/workspace/hold-read-labels.php:93
 msgid "View restriction audit"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:88
+#: resources/views/backend/workspace/hold-read-labels.php:94
 msgid "Hand off"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:89
+#: resources/views/backend/workspace/hold-read-labels.php:95
 msgid "Hand off to another office"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:91
+#: resources/views/backend/workspace/hold-read-labels.php:97
 msgid "Colleague name unavailable"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:96
+#: resources/views/backend/workspace/hold-read-labels.php:102
 msgid "Set owning office"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:97
+#: resources/views/backend/workspace/hold-read-labels.php:103
 msgid "End date"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:98
+#: resources/views/backend/workspace/hold-read-labels.php:104
 msgid "Set or shorten end date"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:99
+#: resources/views/backend/workspace/hold-read-labels.php:105
 msgid "Add staff note"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:101
+#: resources/views/backend/workspace/hold-read-labels.php:107
 msgid "More hold actions"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:102
+#: resources/views/backend/workspace/hold-read-labels.php:108
 msgid "Internal staff notes"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:105
+#: resources/views/backend/workspace/hold-read-labels.php:111
 msgid "Refresh hold details"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:106
+#: resources/views/backend/workspace/hold-read-labels.php:112
 msgid "{actor} · {time}"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:108
+#: resources/views/backend/workspace/hold-read-labels.php:114
 msgid "No staff notes have been recorded."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:117
+#: resources/views/backend/workspace/hold-read-labels.php:123
 msgid "Existing record observed"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:118
+#: resources/views/backend/workspace/hold-read-labels.php:124
 msgid "Hold placed"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:119
+#: resources/views/backend/workspace/hold-read-labels.php:125
 msgid "End date changed"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:120
+#: resources/views/backend/workspace/hold-read-labels.php:126
 msgid "Office handoff"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:122
+#: resources/views/backend/workspace/hold-read-labels.php:128
 msgid "—"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:124
+#: resources/views/backend/workspace/hold-read-labels.php:130
 msgid "Retained hold decisions"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:78
+#: resources/views/backend/workspace/hold-read-labels.php:84
 msgid "Dates follow {timezone}. End dates include the entire day. A restriction ending today remains active today."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:80
+#: resources/views/backend/workspace/hold-read-labels.php:86
 msgid "When active: student registration {student}; staff registration {staff}."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:104
+#: resources/views/backend/workspace/hold-read-labels.php:110
 msgid "Staff-only content. Timestamps below use your browser’s local timezone."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:107
+#: resources/views/backend/workspace/hold-read-labels.php:113
 msgid "Staff account …{reference}"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:110
+#: resources/views/backend/workspace/hold-read-labels.php:116
 msgid "Earlier decisions remain unchanged. An observed record describes the setup found at that time; it does not identify when or by whom an older hold was placed."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:112
+#: resources/views/backend/workspace/hold-read-labels.php:118
 msgid "Accepted continuation pages retain their committed history cutoff. First history page starts current discovery."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:126
+#: resources/views/backend/workspace/hold-read-labels.php:132
 msgid "No changes for this hold on this page. Other holds share the person's history; use Next history page if available."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:25
+#: resources/views/backend/workspace/hold-read-labels.php:31
 msgid "Previous hold page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:26
+#: resources/views/backend/workspace/hold-read-labels.php:32
 msgid "Next hold page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:27
+#: resources/views/backend/workspace/hold-read-labels.php:33
 msgid "Refresh hold page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:28
+#: resources/views/backend/workspace/hold-read-labels.php:34
 msgid "Retry hold page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:29
+#: resources/views/backend/workspace/hold-read-labels.php:35
 msgid "First hold page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:30
+#: resources/views/backend/workspace/hold-read-labels.php:36
 msgid "Hold pages"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:31
+#: resources/views/backend/workspace/hold-read-labels.php:37
 msgid "Previous restriction page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:32
+#: resources/views/backend/workspace/hold-read-labels.php:38
 msgid "Next restriction page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:33
+#: resources/views/backend/workspace/hold-read-labels.php:39
 msgid "Refresh restriction page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:34
+#: resources/views/backend/workspace/hold-read-labels.php:40
 msgid "Retry restriction page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:35
+#: resources/views/backend/workspace/hold-read-labels.php:41
 msgid "First restriction page"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:36
+#: resources/views/backend/workspace/hold-read-labels.php:42
 msgid "Restriction pages"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:55
+#: resources/views/backend/workspace/hold-read-labels.php:61
 msgid "Private student details have been cleared. Reopen the student record to check current access."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:56
+#: resources/views/backend/workspace/hold-read-labels.php:62
 msgid "Student holds unavailable"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:57
+#: resources/views/backend/workspace/hold-read-labels.php:63
 msgid "PRIVATE RECORD"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:58
+#: resources/views/backend/workspace/hold-read-labels.php:64
 msgid "Restrictions and holds"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:59
+#: resources/views/backend/workspace/hold-read-labels.php:65
 msgid "Restrictions & holds"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:61
+#: resources/views/backend/workspace/hold-read-labels.php:67
 msgid "Restrictions follow institutional calendar dates, including the whole end date. Staff notes are internal and encrypted at rest."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:62
+#: resources/views/backend/workspace/hold-read-labels.php:68
 msgid "Place a restriction"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:65
+#: resources/views/backend/workspace/hold-read-labels.php:71
 msgid "State"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:69
+#: resources/views/backend/workspace/hold-read-labels.php:75
 msgid "Review restriction"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:71
+#: resources/views/backend/workspace/hold-read-labels.php:77
 msgid "Student restrictions"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:72
+#: resources/views/backend/workspace/hold-read-labels.php:78
 msgid "No restrictions have been recorded."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:74
+#: resources/views/backend/workspace/hold-read-labels.php:80
 msgid "The selected hold is not on this page under current access."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:127
+#: resources/views/backend/workspace/hold-read-labels.php:133
 msgid "Your office holds"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:128
+#: resources/views/backend/workspace/hold-read-labels.php:134
 msgid "Place a hold"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:129
+#: resources/views/backend/workspace/hold-read-labels.php:135
 msgid "Offices & delegation"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:131
+#: resources/views/backend/workspace/hold-read-labels.php:137
 msgid "Work within your delegated offices. Ending a hold retains its decisions and notes. Registration checks all offices independently."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:132
+#: resources/views/backend/workspace/hold-read-labels.php:138
 msgid "Find office holds"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:133
+#: resources/views/backend/workspace/hold-read-labels.php:139
 msgid "Assignment filter"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:134
+#: resources/views/backend/workspace/hold-read-labels.php:140
 msgid "All office work"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:135
+#: resources/views/backend/workspace/hold-read-labels.php:141
 msgid "Assigned to me"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:136
+#: resources/views/backend/workspace/hold-read-labels.php:142
 msgid "Due today or earlier"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:137
+#: resources/views/backend/workspace/hold-read-labels.php:143
 msgid "Find holds"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:139
+#: resources/views/backend/workspace/hold-read-labels.php:145
 msgid "Results use your last submitted filters. Select Find holds to apply changes."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:141
+#: resources/views/backend/workspace/hold-read-labels.php:147
 msgid "Private office hold results and filters have been cleared. Reopen Holds & restrictions to check current access."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:143
+#: resources/views/backend/workspace/hold-read-labels.php:149
 msgid "Use up to 80 search characters without control characters."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:144
+#: resources/views/backend/workspace/hold-read-labels.php:150
 msgid "Person"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:146
+#: resources/views/backend/workspace/hold-read-labels.php:152
 msgid "Hold"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:147
+#: resources/views/backend/workspace/hold-read-labels.php:153
 msgid "Follow-up"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:148
+#: resources/views/backend/workspace/hold-read-labels.php:154
 msgid "Review hold"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:149
+#: resources/views/backend/workspace/hold-read-labels.php:155
 msgid "Person name unavailable"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:150
+#: resources/views/backend/workspace/hold-read-labels.php:156
 msgid "{assignee} · {date}"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:151
+#: resources/views/backend/workspace/hold-read-labels.php:157
 msgid "Office hold worklist"
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:153
+#: resources/views/backend/workspace/hold-read-labels.php:159
 msgid "No holds match your current office access and search."
 msgstr ""
 
-#: resources/views/backend/workspace/hold-read-labels.php:155
+#: resources/views/backend/workspace/hold-read-labels.php:161
 msgid "The selected hold is not on this page under current filters and access."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:8
+msgid "Account …{reference}"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:11
+msgid "WORK SCOPE"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:12
+msgid "Retry office list"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:13
+msgid "Reading current offices…"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:14
+msgid "Refresh offices"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:15
+msgid "Institution offices"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:16
+msgid "Manage delegates"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:17
+msgid "Office actions"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:18
+msgid "Edit office"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:19
+msgid "Office actions for {name}"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:22
+msgid "Add office"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:24
+msgid "Office delegation narrows access. Staff also need the separate hold-management permission through Roles & access. It does not grant registration, grades, finance or general student-record access."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:26
+msgid "No offices have been added. Add an office before configuring delegation."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:27
+msgid "Offices: {count}."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:29
+msgid "Offices could not be read. Retry this read; no configuration was saved."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:30
+msgid "Office delegates"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:31
+msgid "DATED ACCESS"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:32
+msgid "Back to offices"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:33
+msgid "Add delegate"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:35
+msgid "Delegation limits which office holds a staff member may work with. It adds no roles or permissions. Enabled delegates still need hold-management permission and an eligible date range."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:36
+msgid "{code} · {state}"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:37
+msgid "Active office"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:38
+msgid "Retired office"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:42
+msgid "Ends (inclusive)"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:44
+msgid "Edit delegation"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:45
+msgid "No delegates have been added."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:46
+msgid "Choose a delegate"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:47
+msgid "OFFICE DELEGATION"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:48
+msgid "Back to office delegates"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:51
+msgid "Retry account search"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:52
+msgid "Find an enabled account"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:55
+msgid "Enter two to eighty search characters without control characters."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:56
+msgid "Reading enabled account matches…"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:57
+msgid "{name}{reference}"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:59
+msgid "Matches: {count}. Up to 25 are shown; refine the search to find another account."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:61
+msgid "Accounts could not be read. Retry the same search; no delegation was saved."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:63
+msgid "Search changed. Search people to read current matches."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:64
+msgid "Office code"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:66
+msgid "Office name"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:69
+msgid "Delegation starts"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:70
+msgid "Delegation ends"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:71
+msgid "Enabled setting"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:72
+msgid "Acknowledged configuration"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:73
+msgid "Office saved."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:74
+msgid "Office delegation saved."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:76
+msgid "This acknowledgement applies to the submitted save. Current access configuration is read separately."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:77
+msgid "Save office delegation"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:78
+msgid "ACCESS CONFIGURATION"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:79
+msgid "Retry configuration read"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:80
+msgid "Resume configuration draft"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:81
+msgid "Reading current access configuration…"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:83
+msgid "Configuration could not be read. Retry this read; the draft and any acknowledgement are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:84
+msgid "Current access configuration"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:85
+msgid "Your configuration proposal"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:87
+msgid "A current read does not identify which request changed this configuration. Matching values are not an original-save acknowledgement."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:88
+msgid "Use current source and keep my draft"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:89
+msgid "Use current configuration"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:91
+msgid "Review current configuration before another save. No save was submitted by this comparison."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:92
+msgid "Enable this delegation"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:93
+msgid "Save office"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:94
+msgid "Create office"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:95
+msgid "Compare current configuration"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:96
+msgid "Use a short office code of up to 22 characters."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:97
+msgid "Enter an office name of up to 120 characters."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:99
+msgid "Choose valid inclusive delegation dates; the end may be blank."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:100
+msgid "Saving access configuration…"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:102
+msgid "The configuration save was refused. Compare current configuration before saving again; your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:104
+msgid "The configuration result is unknown. Compare current configuration before saving again; your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:105
+msgid "{account} · {office}"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:106
+msgid "Current office is being checked"
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:108
+msgid "Retirement prevents delegated work and new holds. Existing holds keep their registration effects and remain available to authorized administrators. No records are deleted."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:110
+msgid "Both dates are inclusive and follow the institution calendar. Enabled is a saved setting; access still requires an active office, enabled account and separate hold permission. Delegation grants no roles or permissions."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:112
+msgid "This account is unavailable for delegation changes. Current configuration remains inspectable."
+msgstr ""
+
+#: resources/views/backend/workspace/office-setup-labels.php:114
+msgid "Compare current configuration before another save. Your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:25
+msgid "Previous delegate page"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:26
+msgid "Next delegate page"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:27
+msgid "Refresh delegate page"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:28
+msgid "Retry delegate page"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:29
+msgid "First delegate page"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:30
+msgid "Delegate pages"
 msgstr ""

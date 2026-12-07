@@ -89,6 +89,20 @@ final readonly class OfficeService
             'today' => $this->clock->now()->format('Y-m-d')];
     }
 
+    /** Minimal current access configuration, independent of the browsed delegate page.
+     * @return array<string,mixed> */
+    public function delegation(EntityId $office, EntityId $user): array
+    {
+        $actor = $this->access->requirePermission(OfficeScope::ADMIN);
+        $row = $this->records->office($office) ?? throw new RecordNotFoundException('Office not found.');
+        $delegation = $this->records->delegation($office, $user);
+        $enabled = $this->records->userEnabled($user);
+        $this->checkActor($actor);
+
+        return ['office' => $row, 'user_id' => $user->value, 'user_enabled' => $enabled,
+            'delegation' => $delegation, 'today' => $this->clock->now()->format('Y-m-d')];
+    }
+
     public function delegate(
         EntityId $office,
         EntityId $user,

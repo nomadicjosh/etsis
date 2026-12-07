@@ -43,6 +43,11 @@ final readonly class SisOfficeController
         ));
     }
 
+    public function delegation(string $id, string $user): ResponseInterface
+    {
+        return new JsonResponse($this->service->delegation(new EntityId($id), new EntityId($user)));
+    }
+
     public function delegate(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);

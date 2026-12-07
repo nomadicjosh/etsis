@@ -339,32 +339,41 @@ window.createHoldReadRecovery = function (ui) {
                       first: T('First history page'),
                       nav: T('History pages'),
                   }
-                : kind === 'hold'
+                : kind === 'delegate'
                   ? {
-                        previous: T('Previous hold page'),
-                        next: T('Next hold page'),
-                        refresh: T('Refresh hold page'),
-                        retry: T('Retry hold page'),
-                        first: T('First hold page'),
-                        nav: T('Hold pages'),
+                        previous: T('Previous delegate page'),
+                        next: T('Next delegate page'),
+                        refresh: T('Refresh delegate page'),
+                        retry: T('Retry delegate page'),
+                        first: T('First delegate page'),
+                        nav: T('Delegate pages'),
                     }
-                  : kind === 'restriction'
+                  : kind === 'hold'
                     ? {
-                          previous: T('Previous restriction page'),
-                          next: T('Next restriction page'),
-                          refresh: T('Refresh restriction page'),
-                          retry: T('Retry restriction page'),
-                          first: T('First restriction page'),
-                          nav: T('Restriction pages'),
+                          previous: T('Previous hold page'),
+                          next: T('Next hold page'),
+                          refresh: T('Refresh hold page'),
+                          retry: T('Retry hold page'),
+                          first: T('First hold page'),
+                          nav: T('Hold pages'),
                       }
-                    : {
-                          previous: T('Previous note page'),
-                          next: T('Next note page'),
-                          refresh: T('Refresh note page'),
-                          retry: T('Retry note page'),
-                          first: T('First note page'),
-                          nav: T('Note pages'),
-                      };
+                    : kind === 'restriction'
+                      ? {
+                            previous: T('Previous restriction page'),
+                            next: T('Next restriction page'),
+                            refresh: T('Refresh restriction page'),
+                            retry: T('Retry restriction page'),
+                            first: T('First restriction page'),
+                            nav: T('Restriction pages'),
+                        }
+                      : {
+                            previous: T('Previous note page'),
+                            next: T('Next note page'),
+                            refresh: T('Refresh note page'),
+                            retry: T('Retry note page'),
+                            first: T('First note page'),
+                            nav: T('Note pages'),
+                        };
         const button = (label, run) => {
             const control = node(
                 'button',
@@ -469,6 +478,7 @@ window.createHoldReadRecovery = function (ui) {
                     (continuation === after || trail.includes(continuation)))
             )
                 return false;
+            if (options.validPage && !options.validPage(data)) return false;
             if (kind === 'history')
                 return data.items.every((row) =>
                     history(row, state.hold, state.person),
@@ -481,7 +491,13 @@ window.createHoldReadRecovery = function (ui) {
                 return false;
             let prior = after;
             for (const row of data.items) {
-                if (prior && row.id >= prior) return false;
+                if (
+                    prior &&
+                    (options.order === 'asc'
+                        ? row.id <= prior
+                        : row.id >= prior)
+                )
+                    return false;
                 prior = row.id;
             }
             return (
@@ -510,18 +526,22 @@ window.createHoldReadRecovery = function (ui) {
                     return;
                 }
                 const version = ++renderVersion;
-                const display = render(data.items, {
-                    button(label, run) {
-                        const control = button(label, () => {
-                            if (
-                                version === renderVersion &&
-                                content.contains(control)
-                            )
-                                return run();
-                        });
-                        return control;
+                const display = render(
+                    data.items,
+                    {
+                        button(label, run) {
+                            const control = button(label, () => {
+                                if (
+                                    version === renderVersion &&
+                                    content.contains(control)
+                                )
+                                    return run();
+                            });
+                            return control;
+                        },
                     },
-                });
+                    data,
+                );
                 content.replaceChildren(display);
                 accepted = { after, trail: [...trail] };
                 state[kind] = { after, trail: [...trail] };

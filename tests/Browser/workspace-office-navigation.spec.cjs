@@ -21,7 +21,7 @@ async function fixture(page, { dense = false } = {}) {
         id: id(1 + n), code: `OFFICE-${n}`, name: n ? `Fictional ${'StudentServices'.repeat(5)} ${n}` : 'Library <script>fictional</script>', active: n % 2 ? 0 : 1, revision: 2,
     }));
     state.members = Array.from({ length: dense ? 50 : 2 }, (_, n) => ({
-        id: id(100 + n), user_id: id(200 + n), first_name: dense ? 'Fictional'.repeat(6) : n ? 'Second' : 'First', last_name: 'Example',
+        id: id(100 + n), office_id: id(1), user_id: id(200 + n), first_name: dense ? 'Fictional'.repeat(6) : n ? 'Second' : 'First', last_name: 'Example',
         starts_on: '2026-08-01', ends_on: n % 2 ? '2026-08-20' : null, active: n % 2 ? 0 : 1, revision: 3,
     }));
     page.on('pageerror', error => state.errors.push(error.message));
@@ -41,9 +41,13 @@ async function fixture(page, { dense = false } = {}) {
             if (state.deny) return route.fulfill({ status: 403, json: { error: 'Fictional access denied.' } });
             if (state.fail) { state.fail = false; return route.fulfill({ status: 503, json: { error: 'Fictional page unavailable.' } }); }
             result = { office: state.offices[0], today: '2026-08-10', items: dense ? state.members : [state.members[data.after ? 1 : 0]], next_after: dense || data.after ? null : id(100) };
+        } else if (/\/sis\/offices\/[^/]+\/delegates\/[^/]+\/$/.test(path) && !path.endsWith('/save/')) {
+            if (state.deny) return route.fulfill({ status: 403, json: { error: 'Fictional access denied.' } });
+            result = { office: state.offices[0], user_id: path.split('/')[5], user_enabled: true,
+                delegation: state.members.find(row => row.user_id === path.split('/')[5]) || null, today: '2026-08-10' };
         } else if (path === '/sis/offices/accounts/') {
             if (state.deny) return route.fulfill({ status: 403, json: { error: 'Fictional access denied.' } });
-            result.items = [{ owner_user_id: id(300), given_name: 'Jamie', family_name: 'Example', institutional_id: 'P-JAMIE' }];
+            result.items = [{ id: id(301), owner_user_id: id(300), given_name: 'Jamie', family_name: 'Example', institutional_id: 'P-JAMIE' }];
         }
         else if (path.endsWith('/delegates/save/')) {
             const member = state.members.find(row => row.user_id === data.user_id);
@@ -91,7 +95,7 @@ test('delegate paging preserves the accepted cursor after failure and owns unava
     const f = await fixture(page); await f.open(); await f.manage();
     await expect(control(page, 'Previous delegate page')).toBeDisabled();
     f.fail = true; await control(page, 'Next delegate page').click();
-    await expect(body(page)).toContainText('previous page remains displayed');
+    await expect(body(page)).toContainText('The accepted page remains displayed');
     await expect(delegates(page)).toContainText('First Example');
     await expect(control(page, 'Previous delegate page')).toBeDisabled();
     await control(page, 'Next delegate page').click();
@@ -126,7 +130,7 @@ test('a denied delegate refresh clears names and mutation controls', async ({ pa
     const f = await fixture(page); await f.open(); await f.manage();
     await expect(delegates(page)).toContainText('First Example');
     f.deny = true; await control(page, 'Refresh delegate page').click();
-    await expect(body(page)).toContainText('Office delegation access is no longer available.');
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
     await expect(body(page)).not.toContainText('First Example');
     await expect(body(page)).not.toContainText(f.offices[0].name);
     await expect(control(page, 'Add delegate')).toHaveCount(0);
@@ -137,7 +141,7 @@ test('a denied delegate refresh clears names and mutation controls', async ({ pa
 
 test('a denied office library retains its workspace return without showing office facts', async ({ page }) => {
     const f = await fixture(page); f.denyOffices = true; await f.open();
-    await expect(body(page)).toContainText('Office setup access is no longer available.');
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
     await expect(body(page)).not.toContainText(f.offices[0].name);
     await expect(control(page, 'Add office')).toHaveCount(0);
     await control(page, 'Back to holds').click();
@@ -189,7 +193,7 @@ test('a denied delegate search removes previous account matches and keeps its re
     await expect(control(page, 'Jamie Example · P-JAMIE')).toBeVisible();
     f.deny = true; await control(page, 'Search people').click();
     await expect(control(page, 'Jamie Example · P-JAMIE')).toHaveCount(0);
-    await expect(body(page)).toContainText('Access to this search is no longer available.');
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
     f.deny = false; await control(page, 'Back to office delegates').click();
     await expect(delegates(page)).toBeVisible();
     expect(f.errors).toEqual([]);
@@ -223,10 +227,11 @@ for (const stage of ['office list', 'office preparation', 'delegate choice', 'de
                     await control(page, 'Add delegate').click();
                     await page.getByRole('searchbox', { name: 'Find an enabled account' }).fill('Jamie');
                     await control(page, 'Search people').click();
-                    f.delay = `/sis/offices/${id(1)}/delegates/`;
+                    f.delay = `/sis/offices/${id(1)}/delegates/${id(300)}/`;
                     await control(page, 'Jamie Example · P-JAMIE').click();
                 } else {
                     await control(page, 'Edit delegation').click();
+                    await page.getByLabel('Delegation ends').fill('2026-08-22');
                     f.delay = `/sis/offices/${id(1)}/delegates/save/`;
                     await control(page, 'Save office delegation').click();
                 }
@@ -234,8 +239,15 @@ for (const stage of ['office list', 'office preparation', 'delegate choice', 'de
         }
         await expect.poll(() => f.calls.some(call => call.path === f.delay)).toBe(true);
         await page.getByRole('button', { name: 'Close record', exact: true }).click();
-        await expect(body(page)).toBeEmpty();
-        f.release();
+        if (stage === 'delegation save') {
+            await expect(page.locator('#record-drawer')).toHaveClass(/show/);
+            f.release();
+            await expect(delegates(page)).toBeVisible();
+            await page.getByRole('button', { name: 'Close record', exact: true }).click();
+        } else {
+            await expect(body(page)).toBeEmpty();
+            f.release();
+        }
         await page.waitForLoadState('networkidle');
         await expect(body(page)).toBeEmpty();
         await expect(page.locator('#record-drawer')).not.toHaveClass(/\bshow\b/);
