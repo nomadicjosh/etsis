@@ -11,7 +11,7 @@ test('registrars review paged holds, retry notes safely and end a restriction wi
     const notes = new Map([[id(10), Array.from({ length: 51 }, (_, index) => ({ id: id(200 + index), actor_id: id(9),
         actor_name: 'Taylor Example', created_at: '2026-08-10T12:00:00+00:00', content: `Fictional staff note ${index}` }))]]);
     const describe = hold => ({ ...hold, office_id: id(600), office_name: 'Registrar', state: hold.ends_on && hold.ends_on < '2026-08-10' ? 'ended' : 'active',
-        revision: `hold-${hold.version}`, today: '2026-08-10', timezone: 'UTC' });
+        revision: hold.version.toString(16).padStart(64, '0'), today: '2026-08-10', timezone: 'UTC' });
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
         const path = new URL(route.request().url()).pathname;
@@ -47,11 +47,12 @@ test('registrars review paged holds, retry notes safely and end a restriction wi
                 }
                 notes.get(holdId).unshift({ id: data.operation_id, actor_id: id(9), actor_name: 'Taylor Example',
                     created_at: '2026-08-10T12:05:00+00:00', content: data.note });
+                result = { status: 'saved' };
             } else if (path.endsWith('/notes/')) {
                 const rows = notes.get(holdId) || [];
                 result = { items: data.after ? rows.slice(50) : rows.slice(0, 50), next_after: !data.after && rows.length > 50 ? rows[49].id : null };
             } else if (path.endsWith('/history/')) result = { items: [{ action: 'placed', facts: hold, effective_on: hold.starts_on, recorded_at: '2026-08-10T12:00:00+00:00' }], next_cursor: null };
-            else if (path.endsWith('/end/')) { hold.ends_on = data.ends_on; hold.version++; }
+            else if (path.endsWith('/end/')) { hold.ends_on = data.ends_on; hold.version++; result = { status: 'saved' }; }
             else result = describe(hold);
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
@@ -82,9 +83,10 @@ test('registrars review paged holds, retry notes safely and end a restriction wi
     const message = 'Fictional follow-up <img src=x onerror=alert(1)>';
     await page.getByRole('textbox', { name: /^Staff note/ }).fill(message);
     await page.getByRole('button', { name: 'Save staff note', exact: true }).click();
-    await expect(page.locator('#drawer-error')).toContainText('Fictional temporary failure');
+    await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toBeVisible();
     await expect(page.getByRole('textbox', { name: /^Staff note/ })).toHaveValue(message);
-    await page.getByRole('button', { name: 'Save staff note', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to restriction', exact: true }).click();
     await expect(noteSection).toContainText(message);
     await expect(page.locator('#drawer-body img')).toHaveCount(0);
     const appends = calls.filter(call => call.path.endsWith('/notes/append/'));
@@ -106,8 +108,10 @@ test('registrars review paged holds, retry notes safely and end a restriction wi
     await page.getByRole('textbox', { name: /^Reason for ending the hold/ }).fill('Fictional reviewed resolution');
     await accessible();
     await page.getByRole('button', { name: 'Save restriction end date' }).click();
+    await expect(page.getByRole('region', { name: 'Acknowledged hold request' })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to restriction', exact: true }).click();
     await expect(page.locator('#drawer-body .status-badge')).toHaveText('ended');
-    expect(calls.find(call => call.path.endsWith('/end/'))?.data).toMatchObject({ ends_on: '2026-08-09', revision: 'hold-0', reason: 'Fictional reviewed resolution', operation_id: expect.stringMatching(/^[0-9]{26}$/) });
+    expect(calls.find(call => call.path.endsWith('/end/'))?.data).toMatchObject({ ends_on: '2026-08-09', revision: '0'.repeat(64), reason: 'Fictional reviewed resolution', operation_id: expect.stringMatching(/^[0-9]{26}$/) });
     await expect(page.getByRole('button', { name: 'Set or shorten end date' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Add staff note', exact: true })).toBeVisible();
     await accessible();

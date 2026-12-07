@@ -325,6 +325,11 @@ $client = [
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
         ) ?></script>
         <script defer src="/assets/js/hold-handoff.js"></script>
+        <script id="restriction-decision-labels" type="application/json"><?= json_encode(
+            require __DIR__ . '/restriction-decision-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR
+        ) ?></script>
+        <script defer src="/assets/js/restriction-decision-editor.js"></script>
         <script defer src="/assets/js/workspace-restrictions.js"></script>
         <script defer src="/assets/js/workspace-import-jobs.js"></script>
         <script defer src="/assets/js/workspace-imports.js"></script>

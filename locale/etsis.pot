@@ -28719,3 +28719,151 @@ msgstr ""
 #: resources/views/backend/workspace/hold-handoff-recovery-labels.php:79
 msgid "Current follow-up: {name} · {date}. Confirming clears the individual assignment and date for the receiving office to plan its work."
 msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:8
+msgid "scheduled"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:9
+msgid "active"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:10
+msgid "ended"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:11
+msgid "Save restriction end date"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:12
+msgid "Save staff note"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:14
+msgid "Resolve the original hold request before changing or leaving this task."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:15
+msgid "Refresh hold source"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:17
+msgid "Reading the current hold and preparing a private request…"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:19
+msgid "The hold source changed. Refresh it and check your retained draft before saving."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:21
+msgid "The hold source could not be read. Retry the read; your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:23
+msgid "The original hold request was accepted. Its acknowledgement is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:24
+msgid "Read current hold"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:26
+msgid "The request was accepted. Read the current hold again."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:27
+msgid "HOLD DECISION"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:29
+msgid "Current hold facts"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:30
+msgid "Current hold state: {state}"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:31
+msgid "Owning office"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:32
+msgid "Not assigned"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:41
+msgid "Dates follow {timezone}. An end date includes the whole day."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:42
+msgid "Acknowledged hold request"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:43
+msgid "Hold end date saved."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:44
+msgid "Staff note saved."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:45
+msgid "Accepted request: {reference}"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:46
+msgid "Accepted end date: {date}"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:48
+msgid "This acknowledgement applies to the original request. Current hold facts are read separately."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:49
+msgid "Retry current hold read"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:50
+msgid "Reading the current hold…"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:52
+msgid "The current end date differs from the original accepted end date. The acknowledgement does not replace later decisions."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:54
+msgid "Current routing and hold facts may include later authorized decisions. Retrying the accepted request does not overwrite them."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:56
+msgid "The request was accepted, but current hold facts could not be read. Retry only this read; the acknowledgement is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:58
+msgid "Reason for ending the hold"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:59
+msgid "Staff note"
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:61
+msgid "Explain why the hold is ending. The date is inclusive and may only shorten the current period. Earlier decisions and notes remain in history."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:63
+msgid "Notes are private, append-only and attributed to your account. They do not clear a hold or change registration eligibility."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:65
+msgid "This hold cannot be ended from this source. The unfinished date and reason are retained for inspection."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:67
+msgid "Enter up to ten thousand characters without control characters."
+msgstr ""
+
+#: resources/views/backend/workspace/restriction-decision-labels.php:69
+msgid "Choose an end date on or after the start and earlier than any current end date."
+msgstr ""

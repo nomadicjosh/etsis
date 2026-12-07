@@ -82,8 +82,9 @@ window.createRegistrationChangeSession = function (ui, title) {
         const preview = node('div'), blocked = options.blocked?.(plan) === true;
         try {
             actions.replaceChildren(refresh, ...returns);
-            root.replaceChildren(status, ...options.present(plan), actions, preview);
-            proof = structuredClone(options.command(plan));
+            root.replaceChildren(status, ...options.present(plan, { current: () => current(turn) }), actions, preview);
+            // Direct forms capture once on first confirmation, then retain that exact command for recovery.
+            proof = options.capture ? null : structuredClone(options.command(plan));
             binding = structuredClone(options.binding?.(plan) ?? null);
             plan = null;
         } catch { deny(); return; }
@@ -122,10 +123,12 @@ window.createRegistrationChangeSession = function (ui, title) {
             consent, node('span', { class: 'text-break' }, options.consent)));
         controls = window.createPrivateDecisionControls({ node, task, root, status, onDenied: deny });
         const confirm = controls.mount(preview, {
-            label: options.label, revise: [...new Set([refresh, ...returns, ...root.querySelectorAll('button'), ...(consent ? [consent] : [])])].filter(control => control !== check),
-            beforeConfirm: () => current(turn) && !blocked && !busy && !refused && (!consent || consent.checked),
+            label: options.label, revise: [...new Set([refresh, ...returns, ...root.querySelectorAll(options.capture ? 'button, input, select, textarea' : 'button'), ...(consent ? [consent] : [])])].filter(control => control !== check),
+            beforeConfirm: () => current(turn) && !blocked && !busy && !refused && (!consent || consent.checked)
+                && (proof !== null || !options.capture || options.validate?.() !== false),
             commit: async () => {
                 if (!current(turn)) return null;
+                if (options.capture && proof === null) proof = structuredClone(options.capture());
                 busy = pending = true; sync();
                 if (check) { check.hidden = false; check.disabled = true; }
                 try {

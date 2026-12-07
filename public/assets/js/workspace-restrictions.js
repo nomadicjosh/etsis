@@ -343,58 +343,9 @@ window.createWorkspaceRestrictions = function (ui) {
                 }),
             );
         if (record.state !== "ended" && record.office_id)
-            actions.append(
-                button(
-                    "End date",
-                    async () => {
-                        const operation = await request("/sis/ui/operation-id/");
-                        const form = await flow(
-                            "Save restriction end date",
-                            [
-                                ["ends_on", "Ends on", "date"],
-                                ["reason", "Reason for ending the hold", "textarea"],
-                            ],
-                            `/sis/restrictions/${id}/end/`,
-                            (data) => ({
-                                ...data,
-                                revision: record.revision,
-                                operation_id: operation.id,
-                            }),
-                            () => view(id, student),
-                            {
-                                ends_on:
-                                    record.ends_on ||
-                                    (record.today < record.starts_on
-                                        ? record.starts_on
-                                        : record.today),
-                            },
-                            "The end date is inclusive. Explain why the hold is ending. Your decision and reason are retained; earlier decisions and notes remain available. This form safely reuses its operation ID when retried.",
-                            { layout: "restriction_end" },
-                        );
-                        form.elements.reason.autocomplete = "off";
-                        form.elements.ends_on.min = record.starts_on;
-                        if (record.ends_on) form.elements.ends_on.max = record.ends_on;
-                    },
-                    "btn-outline-primary",
-                    "Set or shorten end date",
-                ),
-            );
-        actions.prepend(
-            button("Add staff note", async () => {
-                const operation = await request("/sis/ui/operation-id/");
-                const form = await flow(
-                    "Save staff note",
-                    [["note", "Staff note", "textarea"]],
-                    `/sis/restrictions/${id}/notes/append/`,
-                    (data) => ({ ...data, operation_id: operation.id }),
-                    () => view(id, student),
-                    {},
-                    "Notes are appended with your account and a timestamp. Existing notes cannot be edited or deleted. Record only information needed for this restriction.",
-                    { layout: "staff_note" },
-                );
-                form.elements.note.autocomplete = "off";
-            }),
-        );
+            actions.append(button("End date", () => decision("end", id, student, record.person_id),
+                "btn-outline-primary", "Set or shorten end date"));
+        actions.prepend(button("Add staff note", () => decision("note", id, student, record.person_id)));
         if (more.length > 1)
             actions.append(actionMenu("More", more, { context: "More hold actions" }));
         else actions.append(more[0]);
@@ -487,6 +438,11 @@ window.createWorkspaceRestrictions = function (ui) {
                           "No changes for this hold on this page. Other holds share the person's history; use Next history page if available.",
                       ),
         );
+    }
+    let decisionEditor = null;
+    function decision(kind, id, student, person) {
+        decisionEditor ??= window.createRestrictionDecisionEditor({ node, request, task, openDrawer });
+        return decisionEditor.open(kind, id, person, () => view(id, student));
     }
     let followUpEditor = null;
     function followUp(id, student) {
