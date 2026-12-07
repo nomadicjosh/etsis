@@ -105,9 +105,10 @@ final readonly class StudentSpecializationService
             $program = $this->publication($scope, $budget);
             $old = $root->selection();
             $previous = $old === null ? null : $this->selection($old, $program, $scope, $budget);
+            $subject = $this->subject($student, $assignment);
             $this->authorize($actor);
-            return [
-                'assignment_id' => $assignment->value,
+            return $subject + [
+                'version' => $root->playhead(),
                 'scope' => $scope,
                 'revision' => $this->revision($scope, $root, $program),
                 'program' => $program,
@@ -189,8 +190,12 @@ final readonly class StudentSpecializationService
                 'expires_at' => $this->clock->now()->getTimestamp() + 1200,
             ];
             $before = $old === null ? null : $this->selection($old, $program, $scope, $budget);
+            $subject = $this->subject($student, $assignment);
             $this->authorize($actor, true);
-            return [
+            return $subject + [
+                'version' => $root->playhead(),
+                'revision' => $revision,
+                'operation_id' => $payload['decision_id'],
                 'before' => $before,
                 'after' => $this->summary($payload, $program ?? throw new CorruptHistoryException()),
                 'reason' => $reason,
@@ -231,8 +236,9 @@ final readonly class StudentSpecializationService
             $scope = $this->scope($student, $assignment, $actor, $budget);
             $loaded = $this->load($assignment, $scope, $budget, $data);
             if ($loaded['receipt'] !== null) {
+                $subject = $this->subject($student, $assignment);
                 $this->authorize($actor, true);
-                return $loaded['receipt'];
+                return $loaded['receipt'] + $subject;
             }
             $root = $loaded['root'];
             $program = $this->publication($scope, $budget);
@@ -270,7 +276,9 @@ final readonly class StudentSpecializationService
             $this->selections->projectRequirements($assignment, $root->requirements());
             $this->audit->record($actor, 'student.specializations_selected', $assignment);
             $this->finishProjection($actor, $assignment, $root, $data['expires_at']);
-            return $receipt;
+            $subject = $this->subject($student, $assignment);
+            $this->authorize($actor, true);
+            return $receipt + $subject;
         });
     }
 
@@ -284,7 +292,7 @@ final readonly class StudentSpecializationService
             $this->records->lock($student);
             $budget = new HistoryReadBudget();
             $scope = $this->scope($student, $assignment, $actor, $budget);
-            $this->load($assignment, $scope, $budget);
+            $root = $this->load($assignment, $scope, $budget)['root'];
             $page = $this->history->page($this->stream($assignment), $cursor, 10);
             $items = $publications = [];
             foreach ($page->events as $stored) {
@@ -317,8 +325,10 @@ final readonly class StudentSpecializationService
             }
             $this->authorize($actor);
             $this->audit->record($actor, 'student.specializations_history_read', $assignment);
+            $subject = $this->subject($student, $assignment);
             $this->authorize($actor);
-            return ['items' => $items, 'next_cursor' => $page->nextCursor];
+            return $subject + ['version' => $root->playhead(), 'items' => $items,
+                'next_cursor' => $page->nextCursor];
         });
     }
 
@@ -678,6 +688,16 @@ final readonly class StudentSpecializationService
             throw new CorruptHistoryException();
         }
         return $requirements;
+    }
+
+    /** @return array{student_id:string,person_id:string,assignment_id:string} */
+    private function subject(EntityId $student, EntityId $assignment): array
+    {
+        return [
+            'student_id' => $student->value,
+            'person_id' => $this->admissions->student($student)->personId->value,
+            'assignment_id' => $assignment->value,
+        ];
     }
 
     private function authorize(?EntityId $actor = null, bool $write = false): EntityId

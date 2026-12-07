@@ -448,7 +448,7 @@
         },
         openCurriculum: (student, pursuit, back) => {
             relationalStudio.cleanup(false);
-            return studentStudio.specializations(student, pursuit, back, null, "", "Back to report").catch(async error => {
+            return studentStudio.specializations(student, pursuit, back, 'report').catch(async error => {
                 await back();
                 throw error;
             });

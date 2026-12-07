@@ -30619,3 +30619,303 @@ msgstr ""
 #: resources/views/backend/workspace/student-cohort-labels.php:50
 msgid "The selected curriculum is already current. Choose another publication or return to the cohort."
 msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:8
+msgid "Major"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:9
+msgid "Minor"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:10
+msgid "Concentration"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:11
+msgid "Track"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:12
+msgid "Specialization"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:14
+msgid "Required-major relationship: not recorded in this publication"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:15
+msgid "Requires major: {major}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:16
+msgid "Required major: none"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:17
+msgid "Student specializations"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:18
+msgid "Back to report"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:20
+msgid "ONE PROGRAM PURSUIT"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:21
+msgid "No specialization decision has been recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:22
+msgid "{code} · {title} · {year} · revision {revision}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:23
+msgid "No specializations selected."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:24
+msgid "About {code}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:25
+msgid "Requirements for {code}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:26
+msgid "Accepted specialization selection"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:28
+msgid "This is the original accepted selection. Current choices are read separately and can reflect a later decision."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:29
+msgid "Retry specialization source"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:30
+msgid "Resume selection draft"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:31
+msgid "Reading the retained curriculum…"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:33
+msgid "The specialization source could not be read. Retry this read; your choices, search, reason and any accepted result are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:35
+msgid "The matriculation cohort changed after the recorded selection. Earlier choices remain retained. Review a new selection against this pursuit’s current cohort."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:37
+msgid "This pursuit has no retained program publication. Review its matriculation cohort before selecting specializations. Today’s catalog is not used to invent earlier choices."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:39
+msgid "This pursuit is closed. Its recorded selections and history remain available."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:41
+msgid "Changing selections requires degree-assignment permission and student-record access."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:42
+msgid "Current specialization selection"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:43
+msgid "Refresh current selections"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:44
+msgid "Specialization history"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:45
+msgid "Start another selection"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:46
+msgid "Specialization selection recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:48
+msgid "Choose from this pursuit’s retained program publication. Later catalog edits preserve these choices. Degree requirements, credits and charges remain separate."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:49
+msgid "Recorded selection"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:50
+msgid "Refresh specialization source"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:52
+msgid "Your selection draft is retained. Current access or pursuit state does not permit a new review."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:53
+msgid "Offered specializations"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:54
+msgid "Review specialization selection"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:56
+msgid "{count} selected. Required {minimum}; maximum {maximum}. Selections on other pages are preserved."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:58
+msgid " {kind}: {count} selected ({minimum}–{maximum} required/allowed)."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:59
+msgid " Select required majors for: {choices}."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:61
+msgid " Some draft choices are no longer offered by this retained publication. Explicitly remove unavailable draft choices before reviewing."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:62
+msgid "Remove unavailable draft choices"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:63
+msgid "Choices {start}–{end} of {count}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:64
+msgid "No offered choices match this search."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:65
+msgid "Curriculum type: {kind}. {major}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:67
+msgid "Previous choices"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:68
+msgid "More choices"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:69
+msgid "Find an offered specialization"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:70
+msgid "Reason for this selection change"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:72
+msgid "Choose offered specializations within the retained limits and enter a reason of up to 1,000 characters. Keep searches within 200 characters."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:73
+msgid "Program publication · {year} · revision {revision}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:75
+msgid "Curriculum types were not required by this earlier publication."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:77
+msgid "Type limits, required majors and incompatible choices come from this retained publication."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:79
+msgid "Refresh specialization source before another review. Your choices, search and reason are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:80
+msgid "Confirm specialization selection"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:84
+msgid "This records curriculum choices and retains earlier decisions. Assigned requirements, credentials, coursework and charges keep their separate decisions."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:85
+msgid "Revise selection"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:86
+msgid "Previous specialization history page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:87
+msgid "Next specialization history page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:88
+msgid "Refresh specialization history page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:89
+msgid "Retry specialization history page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:90
+msgid "First specialization history page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:91
+msgid "Specialization selection history"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:92
+msgid "Back to accepted selection"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:93
+msgid "Back to specializations"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:95
+msgid "These choices and labels are retained as recorded. Protected reasons and actors are excluded. Continuations retain their original cutoff; first-page discovery reads current history. Requirements assignments share this timeline."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:96
+msgid "Reading specialization history…"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:97
+msgid "Decision {version}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:98
+msgid "Requirements assigned · {choice}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:99
+msgid "{name} · Publication {version}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:103
+msgid "No specialization decisions have been recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:108
+msgid "This history cursor is unavailable. Retry it or start from the first page."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:110
+msgid "History could not be read. The accepted page remains displayed; retry the same requested page."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:112
+msgid "History could not be read. Retry this page; no selection was submitted."
+msgstr ""
+
+#: resources/views/backend/workspace/student-specialization-labels.php:72
+msgid "Use search text of up to 200 characters without control characters."
+msgstr ""

@@ -39,6 +39,7 @@ async function fixture(
         offered[22].parent_major = { id: offered[0].id, code: offered[0].code, title: offered[0].title };
     }
     const program = {
+        program_id: programId, academic_year_id: id(9),
         definition: { code: "BA.ART", title: "Fictional arts" },
         academic_year_code: "2024-2025",
         catalog_revision: 1,
@@ -51,10 +52,14 @@ async function fixture(
         academic_year_code: "2024-2025",
         catalog_revision: 1,
         limits: { minimum: 0, maximum: 2 },
+        kind_limits: program.specializations.kind_limits ?? null,
+        ...(program.specializations.component_exclusions ? { component_exclusions: program.specializations.component_exclusions } : {}),
         specializations: offered.filter((item) => ids.includes(item.id)),
     });
     let selected = summary([offered[0].id]),
-        prepared = null;
+        prepared = null, version = 1;
+    const subject = { student_id: student, person_id: person, assignment_id: assignment };
+    const history = [selected];
     const requirementsPath = `${base}${offered[0].id}/requirements/`;
     const requirements = {
         version_id: id(70),
@@ -259,45 +264,26 @@ async function fixture(
             result = { operation_id: id(90) };
         } else if (path === base)
             result = {
-                assignment_id: assignment,
-                scope: { status: readOnly ? "closed" : "active" },
-                revision: "fictional-revision",
+                ...subject, version,
+                scope: { student_id: student, assignment_id: assignment, program_id: programId, entry_term_id: id(8),
+                    status: readOnly ? "closed" : "active", status_position: 1, academic_year_id: id(9), program_version_id: id(10), cohort_binding_revision: 0 },
+                revision: 'a'.repeat(64),
                 program: unknown ? null : program,
                 selection: selected,
                 cohort_changed: cohortChanged,
-                can_manage: !readOnly,
+                can_manage: !readOnly && !unknown,
             };
         else if (path === base + "review/") {
-            if (reject)
-                return route.fulfill({
-                    status: 422,
-                    json: {
-                        message:
-                            "The review changed. Reload before confirming.",
-                    },
-                });
+            if (reject) return route.fulfill({ status: 422, json: { message: "The review changed. Reload before confirming." } });
             prepared = summary(data.specialization_ids);
-            result = {
-                before: selected,
-                after: prepared,
-                reason: data.reason,
-                review_token: "fictional-review-token",
-            };
+            result = { ...subject, version, revision: 'a'.repeat(64), operation_id: id(99), before: selected, after: prepared,
+                reason: data.reason.trim(), review_token: "fictional-review-token" };
         } else if (path === base + "commit/") {
-            selected = prepared;
-            result = { operation_id: id(99) };
-        } else if (path === base + "history/")
-            result = {
-                items: [
-                    {
-                        selection: selected,
-                        version: 1,
-                        effective_at: "2026-08-10T17:00:00Z",
-                        recorded_at: "2026-08-10T17:00:00Z",
-                    },
-                ],
-                next_cursor: null,
-            };
+            selected = prepared; history.push(selected); version++;
+            result = { ...subject, operation_id: id(99), first_version: version, last_version: version, event_ids: [id(199)] };
+        } else if (path === base + "history/") result = { ...subject, version,
+            items: history.map((selection, index) => ({ kind: 'choices', selection, version: index + 1,
+                effective_at: "2026-08-10T17:00:00Z", recorded_at: "2026-08-10T17:00:00Z" })), next_cursor: null };
         await route.fulfill({
             json: result,
             headers: { "Cache-Control": "private, no-store" },
@@ -378,6 +364,7 @@ test("specialization selection preserves checked choices through search, pages a
     await expect(
         page.getByLabel("Reason for this selection change"),
     ).toHaveValue("Fictional registrar request.");
+    await page.getByRole('button', { name: 'Refresh specialization source', exact: true }).click();
     await page
         .getByRole("button", {
             name: "Review specialization selection",
@@ -396,7 +383,7 @@ test("specialization selection preserves checked choices through search, pages a
             .filter({ hasText: "Specialization selection recorded." }),
     ).toBeVisible();
     await expect(
-        page.getByRole("region", { name: "Recorded selection", exact: true }),
+        page.getByRole("region", { name: "Current specialization selection", exact: true }),
     ).toContainText("Fictional choice 23");
     await page
         .getByRole("button", { name: "Specialization history", exact: true })
@@ -436,6 +423,7 @@ test("rejected selection keeps the draft and closed or unknown pursuits explain 
             exact: true,
         })
         .click();
+    await page.getByRole('button', { name: 'Revise selection', exact: true }).click();
     await expect(
         page.getByLabel("Reason for this selection change"),
     ).toHaveValue("Keep this draft.");
@@ -970,7 +958,7 @@ test("major/minor selections show retained type limits and require the major bef
     await major.uncheck();
     await minor.check();
     await expect(review).toBeDisabled();
-    await expect(page.getByRole("status").filter({ hasText: "major: 0 selected" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Major: 0 selected" })).toBeVisible();
     await major.check();
     await expect(review).toBeEnabled();
     await page.getByLabel("Reason for this selection change").fill("Fictional major plus minor selection.");
@@ -1004,6 +992,7 @@ test('linked concentration keeps its choice across pages while missing required 
     await page.getByRole('button', { name: 'Review specialization selection', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Requires major: CHOICE.1');
     await page.getByRole('button', { name: 'Confirm specialization selection', exact: true }).click();
+    await page.getByRole('button', { name: 'Start another selection', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Review specialization selection', exact: true })).toBeVisible();
     expect(f.calls.find(c => c.path === f.base + 'review/').data.specialization_ids.sort()).toEqual([f.offered[0].id, f.offered[22].id].sort());
     await page.setViewportSize({ width: 375, height: 812 });

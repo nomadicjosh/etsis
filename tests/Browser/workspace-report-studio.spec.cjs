@@ -326,7 +326,7 @@ async function fixture(page, options = {}) {
         }
         else if (path === `/sis/students/${id(91)}/programs/${id(92)}/specializations/`) {
             if (options.denyCurriculum) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });
-            return route.fulfill({ json: { scope: { status: 'active' }, revision: 'fictional', selection: null, cohort_changed: false, can_manage: false, program: null }, headers: { 'Cache-Control': 'private, no-store' } });
+            return route.fulfill({ json: { student_id: id(91), person_id: id(96), assignment_id: id(92), version: 0, scope: { student_id: id(91), assignment_id: id(92), program_id: id(93), entry_term_id: id(94), status: 'active', status_position: 0, academic_year_id: null, program_version_id: null, cohort_binding_revision: null }, revision: 'a'.repeat(64), selection: null, cohort_changed: false, can_manage: false, program: null }, headers: { 'Cache-Control': 'private, no-store' } });
         }
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/operation-id/') result = { id: id(operation++) };
@@ -1719,11 +1719,9 @@ for (const denied of [false, true]) test(`saved curriculum report opens the exac
     await studio.getByRole('button', { name: 'Save', exact: true }).click();
     await studio.getByText("Open a student's selected curriculum", { exact: true }).click();
     await studio.getByRole('button', { name: 'Open curriculum · row 1', exact: true }).click();
-    if (denied) await expect(page.locator('dialog.report-studio .report-local-error')).toBeVisible();
-    else {
-        await expect(page.getByRole('button', { name: 'Back to report', exact: true })).toBeVisible();
-        await page.getByRole('button', { name: 'Back to report', exact: true }).click();
-    }
+    if (denied) await expect(page.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    else await expect(page.locator('#drawer-body')).toContainText('This pursuit has no retained program publication.');
+    await page.getByRole('button', { name: 'Back to report', exact: true }).click();
     await expect(page.locator('dialog.report-studio')).toContainText('Fictional selected curriculum');
     expect(f.visited.filter(path => path === `/sis/students/${id(91)}/programs/${id(92)}/specializations/`)).toHaveLength(1);
     expect(f.calls.filter(c => c.path.endsWith('/run/')).length).toBeGreaterThanOrEqual(2);
@@ -1747,7 +1745,7 @@ test('a dismissed report curriculum request cannot reopen the drawer when its re
     await studio.getByText("Open a student's selected curriculum", { exact: true }).click();
     await studio.getByRole('button', { name: 'Open curriculum · row 1', exact: true }).click();
     await pending;
-    await expect(page.getByRole('status').filter({ hasText: 'Loading the selected curriculum' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Reading the retained curriculum' })).toBeVisible();
     await page.locator('#record-drawer [data-bs-dismiss="offcanvas"]').click();
     await expect(page.locator('#drawer-body > *')).toHaveCount(0);
     const received = page.waitForResponse(response => new URL(response.url()).pathname === path);

@@ -540,6 +540,10 @@ try {
             require_once $root . '/tests/Support/StudentHiatusJourneySetup.php';
             $academic = Tests\Support\StudentHiatusJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['specialization_recovery'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentSpecializationJourneySetup.php';
+            $academic = Tests\Support\StudentSpecializationJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['cohort_recovery'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentCohortJourneySetup.php';
             $academic = Tests\Support\StudentCohortJourneySetup::create($sis) + $academic;
@@ -617,7 +621,7 @@ try {
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
                 'required_course', 'planning_section', 'target_program', 'target_term', 'deferred_term',
                 'replacement_section', 'replacement_section_code', 'timetable_date',
-                'equivalency', 'institution', 'course_version', 'next_program', 'cohort_a', 'cohort_b', 'prior_credits', 'advisor_person',
+                'equivalency', 'institution', 'course_version', 'next_program', 'cohort_a', 'cohort_b', 'specialization_a', 'specialization_b', 'specialization_catalog', 'prior_credits', 'advisor_person',
                 'next_section', 'next_course_code', 'follow_sections', 'substitute_section',
                 'substitute_course', 'substitute_version', 'substitute_code',
                 'replacement_course', 'replacement_version', 'replacement_code', 'posting_term',
@@ -1258,6 +1262,19 @@ try {
     }
     if ($path === '/fixture/amendment-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:admissions:amend'], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
+    if ($path === '/fixture/specialization-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $duty = ($_GET['read'] ?? '') === '1' ? 'sis:student:read' : 'sis:degree-audit:assign';
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $duty], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
             new EntityId($state['staff']),
