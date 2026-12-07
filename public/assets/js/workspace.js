@@ -392,7 +392,15 @@
     const hrSetup = window.createWorkspaceHrSetup({ node, request, task, openDrawer, badge, notify, actionMenu });
     const positionStudio = window.createWorkspacePositions({ active: studentPrivacyActive, scheduleLabels: config.primary_schedule_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, node, request, task, can, openDrawer, recordSummary, actionMenu, badge,
         flow: operations.flow, amounts: hrSetup.amounts, openEmployee: id => employmentStudio.employee(id), notify });
-    const restrictionStudio = window.createWorkspaceRestrictions({ node, request, task, can, recordSummary, actionMenu, buildForm, formData, notify, openDrawer, openRecord, table, badge, flow: operations.flow, showAudit: (studentId, holdId) => operations.audit('students', { id: studentId }, holdId), closeDrawer: () => drawer.hide() });
+    const restrictionStudio = window.createWorkspaceRestrictions({ studentActive: studentPrivacyActive,
+        denyStudent: (content, status, title, eyebrow) => {
+            if (!studentPrivacyActive(content)) return;
+            invalidateStudentPrivacy(content);
+            drawerTaskNavigation?.dispose(); drawerTaskNavigation = null; currentRecordReturn = null;
+            disposeActionMenus($one('#drawer-body'));
+            $one('#drawer-title').textContent = title; $one('#drawer-eyebrow').textContent = eyebrow;
+            $one('#drawer-body').replaceChildren(status);
+        }, node, request, task, can, recordSummary, actionMenu, buildForm, formData, notify, openDrawer, openRecord, table, badge, flow: operations.flow, showAudit: (studentId, holdId) => operations.audit('students', { id: studentId }, holdId), closeDrawer: () => drawer.hide() });
     const importJobs = window.createWorkspaceImportJobs({ node, request, task, openDrawer, can, notify, table, labels: config.import_labels });
     const photoImports = window.createPhotoImports({ node, request, labels: config.photo_labels, openDrawer, task, jobs: importJobs });
     const importStudio = window.createWorkspaceImports({ photoImports, jobs: importJobs, labels: config.import_labels, node, table, request, notify, number, task, can, recordSummary, subjects: () => catalogStudio.subjects(), classifications: kind => classificationStudio.library(kind) });

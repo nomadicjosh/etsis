@@ -17,7 +17,7 @@ test('a reviewed office handoff confirms private access, preserves a retry and s
         calls.push({ path, body, method: route.request().method(), csrf: route.request().headers()['x-csrf-token'] });
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if (path === '/sis/restrictions/queue/') result = { items: [{ ...record(), person_name: 'Alex Example', institutional_id: 'P-EXAMPLE' }], next_after: null };
+        else if (path === '/sis/restrictions/queue/') result = { items: [{ ...record(), assigned_user_id: null, assignee_name: '', follow_up_on: null, person_name: 'Alex Example', institutional_id: 'P-EXAMPLE' }], next_after: null };
         else if (path === `/sis/restrictions/${hold}/`) result = record();
         else if (path === '/sis/offices/') result = { items: [{ id: source, name: 'Registrar', active: 1 }, { id: target, name: 'Library', active: 1 }], can_administer: false };
         else if (path.endsWith('/notes/')) result = { items: [{ id: id(20), actor_id: id(21), actor_name: 'Jamie Example', content: 'Fictional private note.', created_at: '2026-08-10T17:00:00Z' }], next_after: null };

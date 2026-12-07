@@ -48,7 +48,7 @@ window.createHoldReadRecovery = function (ui) {
         (value.assignee_name === null || text(value.assignee_name)) &&
         (value.assigned_user_id !== null || value.assignee_name === null) &&
         (value.follow_up_on === null || date(value.follow_up_on));
-    const record = (value, hold, person) =>
+    const summary = (value, hold, person) =>
         facts(value) &&
         value.id === hold &&
         (!person || value.person_id === person) &&
@@ -62,8 +62,24 @@ window.createHoldReadRecovery = function (ui) {
                   ? 'ended'
                   : 'active') &&
         ((value.office_id === null && value.office_name === null) ||
-            (id(value.office_id) && text(value.office_name))) &&
+            (id(value.office_id) && text(value.office_name)));
+    const record = (value, hold, person) =>
+        summary(value, hold, person) &&
         (value.follow_up === null || work(value.follow_up));
+    const collectionRow = (value, person = null) =>
+        summary(value, value?.id, person);
+    const queueRow = (value) =>
+        collectionRow(value) &&
+        typeof value.person_name === 'string' &&
+        [...value.person_name].length <= 2000 &&
+        (value.institutional_id === null ||
+            (typeof value.institutional_id === 'string' &&
+                [...value.institutional_id].length <= 2000)) &&
+        (value.assigned_user_id === null || id(value.assigned_user_id)) &&
+        typeof value.assignee_name === 'string' &&
+        [...value.assignee_name].length <= 2000 &&
+        (value.assigned_user_id !== null || value.assignee_name === '') &&
+        (value.follow_up_on === null || date(value.follow_up_on));
     const note = (value) =>
         value &&
         id(value.id) &&
@@ -296,6 +312,7 @@ window.createHoldReadRecovery = function (ui) {
             next = null,
             failed = null,
             serial = 0,
+            renderVersion = 0,
             disposed = false,
             busy = false,
             hasPage = false;
@@ -322,14 +339,32 @@ window.createHoldReadRecovery = function (ui) {
                       first: T('First history page'),
                       nav: T('History pages'),
                   }
-                : {
-                      previous: T('Previous note page'),
-                      next: T('Next note page'),
-                      refresh: T('Refresh note page'),
-                      retry: T('Retry note page'),
-                      first: T('First note page'),
-                      nav: T('Note pages'),
-                  };
+                : kind === 'hold'
+                  ? {
+                        previous: T('Previous hold page'),
+                        next: T('Next hold page'),
+                        refresh: T('Refresh hold page'),
+                        retry: T('Retry hold page'),
+                        first: T('First hold page'),
+                        nav: T('Hold pages'),
+                    }
+                  : kind === 'restriction'
+                    ? {
+                          previous: T('Previous restriction page'),
+                          next: T('Next restriction page'),
+                          refresh: T('Refresh restriction page'),
+                          retry: T('Retry restriction page'),
+                          first: T('First restriction page'),
+                          nav: T('Restriction pages'),
+                      }
+                    : {
+                          previous: T('Previous note page'),
+                          next: T('Next note page'),
+                          refresh: T('Refresh note page'),
+                          retry: T('Retry note page'),
+                          first: T('First note page'),
+                          nav: T('Note pages'),
+                      };
         const button = (label, run) => {
             const control = node(
                 'button',
@@ -413,7 +448,9 @@ window.createHoldReadRecovery = function (ui) {
         }
         function deny() {
             if (!live()) return;
-            state.note = state.history = null;
+            state[kind] = null;
+            if (['note', 'history'].includes(kind))
+                state.note = state.history = null;
             dispose();
             options.deny();
         }
@@ -437,7 +474,7 @@ window.createHoldReadRecovery = function (ui) {
                     history(row, state.hold, state.person),
                 );
             if (
-                !data.items.every(note) ||
+                !data.items.every(options.valid || note) ||
                 new Set(data.items.map((row) => row.id)).size !==
                     data.items.length
             )
@@ -459,6 +496,7 @@ window.createHoldReadRecovery = function (ui) {
                 return;
             }
             const turn = ++serial;
+            let acceptedRead = false;
             busy = true;
             failed = null;
             retry.hidden = true;
@@ -471,12 +509,24 @@ window.createHoldReadRecovery = function (ui) {
                     deny();
                     return;
                 }
-                const display = render(data.items);
+                const version = ++renderVersion;
+                const display = render(data.items, {
+                    button(label, run) {
+                        const control = button(label, () => {
+                            if (
+                                version === renderVersion &&
+                                content.contains(control)
+                            )
+                                return run();
+                        });
+                        return control;
+                    },
+                });
                 content.replaceChildren(display);
                 accepted = { after, trail: [...trail] };
                 state[kind] = { after, trail: [...trail] };
                 next = kind === 'history' ? data.next_cursor : data.next_after;
-                hasPage = true;
+                hasPage = acceptedRead = true;
                 announce(
                     T('Records on this page: {count}.{more}', {
                         count: data.items.length,
@@ -517,6 +567,7 @@ window.createHoldReadRecovery = function (ui) {
                 if (live() && turn === serial) {
                     busy = false;
                     sync();
+                    if (acceptedRead) options.accepted?.(content);
                 }
             }
         }
@@ -529,9 +580,10 @@ window.createHoldReadRecovery = function (ui) {
             attributes: true,
             attributeFilter: ['class', 'hidden', 'inert', 'open'],
         });
+        options.attach?.({ dispose });
         sync();
         await load(accepted.after, accepted.trail);
         return { dispose };
     }
-    return { T, open, page };
+    return { T, open, page, collectionRow, queueRow };
 };

@@ -140,41 +140,191 @@ window.createWorkspaceRestrictions = function (ui) {
         }
         await load();
     }
+    const T = (message, values = {}) => holdReads().T(message, values);
+    let studentList = null,
+        studentTurn = 0,
+        queueTurn = 0,
+        queuePager = null;
+    let queueState = null,
+        queueDraft = { search: '', assignment: 'all', due: false };
+    const validId = (value) =>
+        typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
+    function forgetLists() {
+        studentList = queueState = null;
+        queueDraft = { search: '', assignment: 'all', due: false };
+        studentTurn++;
+        queueTurn++;
+        queuePager?.dispose();
+        queuePager = null;
+    }
+    window.addEventListener('etsis:workspace-navigation', forgetLists);
+    window.addEventListener('pagehide', forgetLists);
+    document
+        .getElementById('record-drawer')
+        .addEventListener('hidden.bs.offcanvas', () => {
+            if (document.getElementById('record-drawer').matches('.show, .showing'))
+                return;
+            studentList = null;
+            studentTurn++;
+        });
+    function collectionButton(
+        root,
+        current,
+        label,
+        run,
+        style = 'btn-outline-primary',
+    ) {
+        const control = node(
+            'button',
+            { type: 'button', class: `btn ${style} mw-100 text-wrap` },
+            label,
+        );
+        control.addEventListener('click', () => {
+            if (
+                !current() ||
+                !root.contains(control) ||
+                control.disabled ||
+                control.closest('[hidden], [inert]')
+            )
+                return;
+            task(async () => {
+                if (current() && root.contains(control)) return run();
+            }, control);
+        });
+        return control;
+    }
+    function returnFocus(state, content, label) {
+        if (!state.selected) return;
+        const selected = [...content.querySelectorAll('[data-hold-id]')].find(
+            (control) => control.dataset.holdId === state.selected,
+        );
+        state.selected = null;
+        if (selected) selected.focus({ preventScroll: true });
+        else {
+            const message = node(
+                'p',
+                { role: 'status', tabindex: '-1', class: 'form-text' },
+                label,
+            );
+            content.prepend(message);
+            message.focus({ preventScroll: true });
+        }
+    }
     async function list(container, student) {
+        const turn = ++studentTurn;
+        const current = () =>
+            turn === studentTurn &&
+            container.isConnected &&
+            ui.studentActive(container) &&
+            !container.closest('[hidden], [inert]');
+        if (!current()) return;
+        function denied() {
+            if (!current()) return;
+            studentList = null;
+            studentTurn++;
+            const status = node(
+                'p',
+                { role: 'alert', tabindex: '-1', class: 'alert alert-warning' },
+                T(
+                    'Private student details have been cleared. Reopen the student record to check current access.',
+                ),
+            );
+            ui.denyStudent(
+                container,
+                status,
+                T('Student holds unavailable'),
+                T('PRIVATE RECORD'),
+            );
+            if (status.isConnected) status.focus({ preventScroll: true });
+        }
+        if (!validId(student.id) || !validId(student.person_id)) {
+            denied();
+            return;
+        }
+        if (
+            !studentList ||
+            studentList.student !== student.id ||
+            studentList.person !== student.person_id
+        ) {
+            studentList = {
+                student: student.id,
+                person: student.person_id,
+                restriction: null,
+                selected: null,
+            };
+        }
+        const state = studentList;
         const panel = node(
-            "section",
-            { class: "record-section", "aria-label": "Restrictions and holds" },
-            node("h3", {}, "Restrictions & holds"),
+            'section',
+            { class: 'record-section', 'aria-label': T('Restrictions and holds') },
+            node('h3', {}, T('Restrictions & holds')),
             node(
-                "p",
-                { class: "form-text" },
-                "Restrictions follow institutional calendar dates, including the whole end date. Staff notes are internal and encrypted at rest.",
+                'p',
+                { class: 'form-text' },
+                T(
+                    'Restrictions follow institutional calendar dates, including the whole end date. Staff notes are internal and encrypted at rest.',
+                ),
             ),
         );
         container.append(panel);
-        panel.append(button("Place a restriction", () => create(student)));
-        await pages(
+        panel.append(
+            collectionButton(panel, current, T('Place a restriction'), () =>
+                create(student),
+            ),
+        );
+        await holdReads().page(
             panel,
-            "restriction",
+            'restriction',
             (after) =>
-                request(`/sis/persons/${student.person_id}/restrictions/`, "POST", {
+                request(`/sis/persons/${student.person_id}/restrictions/`, 'POST', {
                     after,
                 }),
-            (rows) =>
+            (rows, guard) =>
                 rows.length
                     ? grid(
-                          ["Code", "Severity", "State", "Starts", "Ends", "Action"],
-                          rows.map((row) => [
-                              row.code,
-                              row.severity,
-                              badge(row.state),
-                              row.starts_on,
-                              row.ends_on || "Open",
-                              button("Review restriction", () => view(row.id, student)),
-                          ]),
-                          "Student restrictions",
+                          [
+                              T('Code'),
+                              T('Severity'),
+                              T('State'),
+                              T('Starts'),
+                              T('Ends'),
+                              T('Action'),
+                          ],
+                          rows.map((row) => {
+                              const review = guard.button(
+                                  T('Review restriction'),
+                                  () => {
+                                      state.selected = row.id;
+                                      return view(row.id, student);
+                                  },
+                              );
+                              review.dataset.holdId = row.id;
+                              return [
+                                  row.code,
+                                  row.severity,
+                                  badge(row.state),
+                                  row.starts_on,
+                                  row.ends_on || T('Open'),
+                                  review,
+                              ];
+                          }),
+                          T('Student restrictions'),
                       )
-                    : node("p", {}, "No restrictions have been recorded."),
+                    : node('p', {}, T('No restrictions have been recorded.')),
+            {
+                state,
+                current,
+                deny: denied,
+                valid: (row) => holdReads().collectionRow(row, state.person),
+                accepted: (content) =>
+                    returnFocus(
+                        state,
+                        content,
+                        T(
+                            'The selected hold is not on this page under current access.',
+                        ),
+                    ),
+            },
         );
     }
     let placementEditor = null;
@@ -183,8 +333,20 @@ window.createWorkspaceRestrictions = function (ui) {
         return placementEditor;
     }
     async function backToHolds() {
-        ui.closeDrawer();
-        await load();
+        queueTurn++;
+        queuePager?.dispose();
+        queuePager = null;
+        document.getElementById('hold-queue').replaceChildren(
+            node('p', { role: 'status' }, T('Reading this private page…')),
+        );
+        const drawer = document.getElementById('record-drawer');
+        if (drawer.matches('.show, .showing, .hiding')) {
+            await new Promise(resolve => {
+                drawer.addEventListener('hidden.bs.offcanvas', resolve, { once: true });
+                ui.closeDrawer();
+            });
+        }
+        await load({ returning: true });
     }
     function create(student) {
         const fromStudent = student.id && can("sis:student:read");
@@ -225,10 +387,7 @@ window.createWorkspaceRestrictions = function (ui) {
                           )
                         : button(
                               T("Back to holds"),
-                              async () => {
-                                  ui.closeDrawer();
-                                  await load();
-                              },
+                              backToHolds,
                               "btn-link mb-3",
                           ),
                     recordSummary([
@@ -544,118 +703,290 @@ window.createWorkspaceRestrictions = function (ui) {
         handoffEditor ??= window.createHoldHandoff({ node, request, task, openDrawer });
         return handoffEditor.open(id, () => view(id, student));
     }
-    let query = "",
-        assignment = "all",
-        due = false;
-    async function load() {
-        const container = document.getElementById("hold-queue");
-        container.replaceChildren();
-        const heading = node(
-            "div",
-            { class: "inline-actions mb-3" },
-            button(
-                "Place a hold",
-                () => placement().find(backToHolds, (id, person) => view(id, { person_id: person.id, given_name: person.given_name, family_name: person.family_name, institutional_id: person.institutional_id })),
-                "btn-primary",
+    async function load({ returning = false } = {}) {
+        const container = document.getElementById('hold-queue');
+        queuePager?.dispose();
+        queuePager = null;
+        const turn = ++queueTurn;
+        const root = node('section', { 'aria-label': T('Your office holds') });
+        container.replaceChildren(root);
+        let available = false;
+        const current = () =>
+            turn === queueTurn &&
+            root.isConnected &&
+            !root.closest('[hidden], [inert]');
+        const heading = node('div', { class: 'd-flex flex-wrap gap-2 my-3' });
+        heading.append(
+            collectionButton(
+                root,
+                current,
+                T('Place a hold'),
+                () =>
+                    placement().find(backToHolds, (id, person) =>
+                        view(id, {
+                            person_id: person.id,
+                            given_name: person.given_name,
+                            family_name: person.family_name,
+                            institutional_id: person.institutional_id,
+                        }),
+                    ),
+                'btn-primary',
             ),
         );
-        if (can("admin:access:manage")) heading.append(button("Offices & delegation", officeSetup));
-        container.append(
-            node("h2", {}, "Your office holds"),
+        if (can('admin:access:manage'))
+            heading.append(
+                collectionButton(
+                    root,
+                    current,
+                    T('Offices & delegation'),
+                    officeSetup,
+                ),
+            );
+        root.append(
+            node('h2', {}, T('Your office holds')),
             node(
-                "p",
-                { class: "form-text" },
-                "Work within your delegated offices. Ending a hold retains its decisions and notes. Registration checks all offices independently.",
+                'p',
+                { class: 'form-text' },
+                T(
+                    'Work within your delegated offices. Ending a hold retains its decisions and notes. Registration checks all offices independently.',
+                ),
             ),
             heading,
         );
-        const search = node("input", {
-            type: "search",
-            class: "form-control",
-            maxlength: 80,
-            "aria-label": "Find office holds",
-            value: query,
+        const search = node('input', {
+            type: 'search',
+            class: 'form-control',
+            maxlength: 160,
+            'aria-label': T('Find office holds'),
+            value: queueDraft.search,
         });
         const assigned = node(
-            "select",
-            { class: "form-select", "aria-label": "Assignment filter" },
+            'select',
+            { class: 'form-select', 'aria-label': T('Assignment filter') },
             ...[
-                ["all", "All office work"],
-                ["mine", "Assigned to me"],
-                ["unassigned", "Unassigned"],
-            ].map(([value, label]) => node("option", { value }, label)),
+                ['all', T('All office work')],
+                ['mine', T('Assigned to me')],
+                ['unassigned', T('Unassigned')],
+            ].map(([value, label]) => node('option', { value }, label)),
         );
-        assigned.value = assignment;
-        const dueInput = node("input", {
-            type: "checkbox",
-            class: "form-check-input",
-            id: "holds-due",
-            checked: due,
+        assigned.value = queueDraft.assignment;
+        const dueInput = node('input', {
+            type: 'checkbox',
+            class: 'form-check-input',
+            id: 'holds-due',
+            checked: queueDraft.due,
         });
         const dueField = node(
-            "div",
-            { class: "form-check" },
+            'div',
+            { class: 'form-check' },
             dueInput,
-            node("label", { for: "holds-due", class: "form-check-label" }, "Due today or earlier"),
-        );
-        const form = node(
-            "form",
-            { class: "hold-queue-search mb-3" },
-            node("label", { class: "form-label" }, "Find office holds", search),
-            node("label", { class: "form-label" }, "Assignment filter", assigned),
             node(
-                "div",
-                { class: "hold-queue-options" },
-                dueField,
-                node("button", { type: "submit", class: "btn btn-outline-primary" }, "Find holds"),
+                'label',
+                { for: 'holds-due', class: 'form-check-label' },
+                T('Due today or earlier'),
             ),
         );
-        const results = node("div");
-        form.addEventListener("submit", (event) => {
-            event.preventDefault();
-            query = search.value.trim();
-            assignment = assigned.value;
-            due = dueInput.checked;
-            task(render, form.querySelector("button"));
+        const error = node('p', {
+            id: 'hold-search-error',
+            class: 'form-text',
+            role: 'status',
+            tabindex: '-1',
         });
-        container.append(form, results);
+        search.setAttribute('aria-describedby', error.id);
+        const form = node(
+            'form',
+            { class: 'hold-queue-search mb-3', novalidate: true },
+            node('label', { class: 'form-label' }, T('Find office holds'), search),
+            node(
+                'label',
+                { class: 'form-label' },
+                T('Assignment filter'),
+                assigned,
+            ),
+            node(
+                'div',
+                { class: 'hold-queue-options' },
+                dueField,
+                node(
+                    'button',
+                    { type: 'submit', class: 'btn btn-outline-primary' },
+                    T('Find holds'),
+                ),
+            ),
+        );
+        const help = node(
+            'p',
+            { class: 'form-text' },
+            T(
+                'Results use your last submitted filters. Select Find holds to apply changes.',
+            ),
+        );
+        const results = node('div');
+        root.append(form, error, help, results);
+        if (!queueState)
+            queueState = {
+                filters: { search: '', assignment: 'all', due: false },
+                hold: null,
+                selected: null,
+            };
+        function denied() {
+            if (!current()) return;
+            queueState = null;
+            queueDraft = { search: '', assignment: 'all', due: false };
+            queueTurn++;
+            const status = node(
+                'p',
+                { role: 'alert', tabindex: '-1', class: 'alert alert-warning' },
+                T(
+                    'Private office hold results and filters have been cleared. Reopen Holds & restrictions to check current access.',
+                ),
+            );
+            root.replaceChildren(status);
+            status.focus({ preventScroll: true });
+        }
+        function capture() {
+            queueDraft = {
+                search: search.value,
+                assignment: assigned.value,
+                due: dueInput.checked,
+            };
+        }
+        form.addEventListener('input', () => {
+            if (current()) capture();
+        });
+        form.addEventListener('change', () => {
+            if (current()) capture();
+        });
+        form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            if (!current()) return;
+            capture();
+            const raw = queueDraft.search;
+            if (
+                [...raw].length > 80 ||
+                /[\x00-\x1f\x7f]/.test(raw) ||
+                !['all', 'mine', 'unassigned'].includes(assigned.value)
+            ) {
+                search.setAttribute('aria-invalid', 'true');
+                error.setAttribute('role', 'alert');
+                error.textContent = T(
+                    'Use up to 80 search characters without control characters.',
+                );
+                error.focus({ preventScroll: true });
+                return;
+            }
+            search.removeAttribute('aria-invalid');
+            error.textContent = '';
+            error.setAttribute('role', 'status');
+            queueState = {
+                filters: { ...queueDraft, search: raw.trim() },
+                hold: null,
+                selected: null,
+            };
+            task(render);
+        });
         async function render() {
+            if (!current()) return;
+            queuePager?.dispose();
+            queuePager = null;
             results.replaceChildren();
-            await pages(
+            const state = queueState,
+                filters = { ...state.filters };
+            const active = () => current() && queueState === state;
+            available = false;
+            heading.inert = true;
+            await holdReads().page(
                 results,
-                "hold",
+                'hold',
                 (after) =>
-                    request("/sis/restrictions/queue/", "POST", {
-                        search: query,
+                    request('/sis/restrictions/queue/', 'POST', {
+                        ...filters,
                         after,
-                        assignment,
-                        due,
                     }),
-                (rows) =>
+                (rows, guard) =>
                     rows.length
                         ? grid(
                               [
-                                  "Person",
-                                  "Institutional ID",
-                                  "Hold",
-                                  "Office",
-                                  "Follow-up",
-                                  "State",
-                                  "Action",
+                                  T('Person'),
+                                  T('Institutional ID'),
+                                  T('Hold'),
+                                  T('Office'),
+                                  T('Follow-up'),
+                                  T('State'),
+                                  T('Action'),
                               ],
-                              rows.map((row) => [
-                                  row.person_name,
-                                  row.institutional_id || "—",
-                                  row.code,
-                                  row.office_name || "Not assigned",
-                                  `${row.assignee_name || "Unassigned"} · ${row.follow_up_on || "No date set"}`,
-                                  badge(row.state),
-                                  button("Review hold", () => view(row.id, { person_id: row.person_id, person_name: row.person_name, institutional_id: row.institutional_id })),
-                              ]),
-                              "Office hold worklist",
+                              rows.map((row) => {
+                                  const review = guard.button(
+                                      T('Review hold'),
+                                      () => {
+                                          state.selected = row.id;
+                                          return view(row.id, {
+                                              person_id: row.person_id,
+                                              person_name: row.person_name,
+                                              institutional_id:
+                                                  row.institutional_id,
+                                          });
+                                      },
+                                  );
+                                  review.dataset.holdId = row.id;
+                                  return [
+                                      row.person_name ||
+                                          T('Person name unavailable'),
+                                      row.institutional_id || T('—'),
+                                      row.code,
+                                      row.office_name || T('Not assigned'),
+                                      T('{assignee} · {date}', {
+                                          assignee: row.assigned_user_id
+                                              ? row.assignee_name ||
+                                                T('Colleague name unavailable')
+                                              : T('Unassigned'),
+                                          date:
+                                              row.follow_up_on || T('No date set'),
+                                      }),
+                                      badge(row.state),
+                                      review,
+                                  ];
+                              }),
+                              T('Office hold worklist'),
                           )
-                        : node("p", {}, "No holds match your current office access and search."),
+                        : node(
+                              'p',
+                              {},
+                              T(
+                                  'No holds match your current office access and search.',
+                              ),
+                          ),
+                {
+                    state,
+                    current: active,
+                    deny: denied,
+                    attach: (pager) => {
+                        queuePager = pager;
+                    },
+                    valid: (row) =>
+                        holdReads().queueRow(row) &&
+                        (filters.assignment !== 'unassigned' ||
+                            row.assigned_user_id === null) &&
+                        (!filters.due ||
+                            (row.follow_up_on !== null &&
+                                row.follow_up_on <= row.today)),
+                    accepted: (content) => {
+                        available = true;
+                        heading.inert = false;
+                        if (returning) {
+                            returnFocus(
+                                state,
+                                content,
+                                T(
+                                    'The selected hold is not on this page under current filters and access.',
+                                ),
+                            );
+                            returning = false;
+                        }
+                    },
+                },
             );
+            if (active()) heading.inert = !available;
         }
         await render();
     }

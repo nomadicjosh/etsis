@@ -24,7 +24,7 @@ test('office delegates place and end holds through a private worklist without st
         else if (path === '/sis/offices/') result = { items: [{ id: office, code: 'LIB', name: 'Library', active: 1 }], can_administer: false, today: '2026-08-10' };
         else if (path === '/sis/ui/operation-id/') result = { id: id(operation++) };
         else if (path === '/sis/offices/people/') result = { items: [{ id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'P-EXAMPLE' }] };
-        else if (path === '/sis/restrictions/queue/') result = { items: [record()], next_after: null };
+        else if (path === '/sis/restrictions/queue/') result = { items: [{ ...record(), assigned_user_id: null, assignee_name: '', follow_up_on: null }], next_after: null };
         else if (path === `/sis/restrictions/${hold}/`) result = record();
         else if (path.endsWith('/notes/')) result = { items: [{ id: id(20), actor_id: id(21), actor_name: 'Jamie Example', content: 'Fictional private note.', created_at: '2026-08-10T17:00:00Z' }], next_after: null };
         else if (path.endsWith('/end/')) { ended = true; result = { status: 'saved' }; }

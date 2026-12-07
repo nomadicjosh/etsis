@@ -121,6 +121,7 @@ async function fixture(page, options = {}) {
                 items: [
                     {
                         ...current(),
+                        assigned_user_id: null, assignee_name: '', follow_up_on: null,
                         person_name: 'Fictional Student',
                         institutional_id: 'P-FICTIONAL',
                     },

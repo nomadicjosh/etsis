@@ -9,7 +9,7 @@ async function fixture(page,options={}){
     page.on('pageerror',error=>errors.push(error.message));await page.route('**/sis/**',async route=>{
         const request=route.request(),path=new URL(request.url()).pathname,data=request.postData()?JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')):null;calls.push({path,data,csrf:request.headers()['x-csrf-token']});let result={items:[],next_after:null},phase=null;
         if(path==='/sis/ui/metrics/')result={cards:[],intake:[],pipeline:[],queue:[]};
-        else if(path==='/sis/restrictions/queue/')result={items:[{...current(),person_name:'Fictional Student',institutional_id:'S-FICTIONAL'}],next_after:null};
+        else if(path==='/sis/restrictions/queue/')result={items:[{...current(),assigned_user_id:null,assignee_name:'',follow_up_on:null,person_name:'Fictional Student',institutional_id:'S-FICTIONAL'}],next_after:null};
         else if(path===`/sis/restrictions/${id(3)}/`){phase='source';result=current();}
         else if(path==='/sis/ui/operation-id/'){phase='operation';result={id:id(++counter)};}
         else if(path.endsWith('/notes/'))result={items:[...notes].sort((a,b)=>b.id.localeCompare(a.id)),next_after:null};

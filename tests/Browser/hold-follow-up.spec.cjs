@@ -19,7 +19,7 @@ test('office follow-up keeps drafts on interruption, filters the worklist and re
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/restrictions/queue/') result = { items: [{ ...record(), person_name: 'Alex Example', institutional_id: 'P-EXAMPLE',
-            assignee_name: work.assignee_name, follow_up_on: work.follow_up_on }], next_after: null };
+            assigned_user_id: work.assigned_user_id, assignee_name: work.assignee_name || '', follow_up_on: work.follow_up_on }], next_after: null };
         else if (path === `/sis/restrictions/${hold}/`) result = record();
         else if (path.endsWith('/follow-up/people/')) result = { items: [{ id: colleague, name }], next_after: null };
         else if (path.endsWith('/follow-up/')) result = { ...work };

@@ -122,7 +122,7 @@ async function hold(page, { limited = false, delayed = false, denied = false } =
         state.calls.push(path);
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if (path === '/sis/restrictions/queue/') result.items = [record];
+        else if (path === '/sis/restrictions/queue/') result.items = [{ ...record, assigned_user_id: record.follow_up.assigned_user_id, assignee_name: record.follow_up.assignee_name || '', follow_up_on: record.follow_up.follow_up_on }];
         else if (path === `/sis/restrictions/${id(10)}/`) {
             if (delayed) await pending;
             if (denied) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });

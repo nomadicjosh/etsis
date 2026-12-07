@@ -11,7 +11,7 @@ async function fixture(page,options={}){
     page.on('pageerror',error=>errors.push(error.message));await page.route('**/sis/**',async route=>{
         const request=route.request(),path=new URL(request.url()).pathname,data=request.postData()?JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')):null;calls.push({path,data,csrf:request.headers()['x-csrf-token']});let result={items:[],next_after:null},phase=null;
         if(path==='/sis/ui/metrics/')result={cards:[],intake:[],pipeline:[],queue:[]};
-        else if(path==='/sis/restrictions/queue/')result={items:[{...current(),person_name:'Fictional Student',institutional_id:'S-FICTIONAL'}],next_after:null};
+        else if(path==='/sis/restrictions/queue/')result={items:[{...current(),assigned_user_id:work.assigned_user_id,assignee_name:work.assignee_name||'',follow_up_on:work.follow_up_on,person_name:'Fictional Student',institutional_id:'S-FICTIONAL'}],next_after:null};
         else if(path===`/sis/restrictions/${id(3)}/`){phase='source';result=current();}
         else if(path==='/sis/offices/'){phase='offices';result={items:choices,can_administer:false,today:'2026-08-10'};}
         else if(path.endsWith('/handoff/review/')){phase='review';const reference=id(++counter);result={operation_id:reference,review_token:`fictional-handoff-${reference}`,from_office:current().office_name,to_office:choices.find(row=>row.id===data.to_office_id).name,hold:facts,person:{id:id(4),name:'Fictional Student',institutional_id:'S-FICTIONAL'},notes_count:notes,review_minutes:20,follow_up:work};receipts.set(result.review_token,{version,operation_id:reference,from:owner,to:data.to_office_id});}

@@ -6,9 +6,9 @@ const id = n => String(n).padStart(26, '0');
 test('registrars review paged holds, retry notes safely and end a restriction without deleting history', async ({ page }) => {
     const student = id(1), person = id(2), program = id(3), term = id(4), calls = [], errors = [];
     let nextOperation = 1000, appendFailed = false;
-    const holds = Array.from({ length: 51 }, (_, index) => ({ id: id(10 + index), person_id: person,
+    const holds = Array.from({ length: 51 }, (_, index) => ({ id: id(60 - index), person_id: person,
         code: index ? `HOLD.${index}` : 'ADVISING', severity: 99, starts_on: '2026-08-01', ends_on: '2026-08-20', blocks_staff: true, version: 0 }));
-    const notes = new Map([[id(10), Array.from({ length: 51 }, (_, index) => ({ id: id(200 + index), actor_id: id(9),
+    const notes = new Map([[id(60), Array.from({ length: 51 }, (_, index) => ({ id: id(200 + index), actor_id: id(9),
         actor_name: 'Taylor Example', created_at: '2026-08-10T12:00:00+00:00', content: `Fictional staff note ${index}` })).reverse()]]);
     const describe = hold => ({ ...hold, office_id: id(600), office_name: 'Registrar', state: hold.ends_on && hold.ends_on < '2026-08-10' ? 'ended' : 'active',
         follow_up: null, revision: hold.version.toString(16).padStart(64, '0'), today: '2026-08-10', timezone: 'UTC' });
