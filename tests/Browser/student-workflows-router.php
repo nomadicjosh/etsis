@@ -368,6 +368,15 @@ try {
         if (($_GET['ceus'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentCeuJourneySetup::create($sis) + $academic;
+            if (($_GET['ceu_drafts'] ?? '') === '1') {
+                $permission = $sis->sql->rows('sis_access_permissions', ['name' => 'sis:catalog:manage'], 1)[0];
+                new Infrastructure\Persistence\Repository\SqlAccessRepository($sis->sql)->assign(
+                    Domain\Access\Enum\GrantKind::UserPermission,
+                    $sis->access->actor,
+                    new EntityId($permission['id']),
+                    true
+                );
+            }
         }
         if (($_GET['degree_exceptions'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -442,6 +451,9 @@ try {
         }
         $section = isset($academic['section'])
         ? $sis->registration->section(new EntityId($academic['section'])) : $sis->section(fee: 10000);
+        if (($_GET['ceus'] ?? '') === '1' && ($_GET['ceu_drafts'] ?? '') === '1') {
+            $academic['ceu_course'] = $section->courseId->value;
+        }
         if (($_GET['registration_change'] ?? '') === '1') {
             $replacement = new \Domain\Registration\Section(
                 EntityId::generate(),
@@ -478,7 +490,7 @@ try {
         header('Cache-Control: private, no-store');
         echo json_encode(
             array_intersect_key($state, array_flip([
-                'student', 'section', 'credit_course', 'course_code', 'program', 'term', 'degree',
+                'student', 'section', 'credit_course', 'ceu_course', 'course_code', 'program', 'term', 'degree',
                 'requirements_version',
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'calculation_level',
@@ -682,7 +694,14 @@ try {
         return;
     }
     if (
-        in_array($path, ['/fixture/course-auditing-authority/', '/fixture/credit-draft-authority/'], true)
+        in_array(
+            $path,
+            [
+                '/fixture/course-auditing-authority/', '/fixture/credit-draft-authority/',
+                '/fixture/ceu-draft-authority/',
+            ],
+            true
+        )
         && $_SERVER['REQUEST_METHOD'] === 'POST'
     ) {
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:catalog:manage'], 1)[0];

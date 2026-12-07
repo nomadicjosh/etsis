@@ -26679,3 +26679,63 @@ msgstr ""
 #: resources/views/backend/workspace/credit-policy-labels.php:71
 msgid "Use an aligned credit minimum, maximum and increment with a permitted default. Student choices require a retained variable-credit course."
 msgstr ""
+
+#: resources/views/shared/ceu-labels.php:71
+msgid "Retry CEU settings read"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:72
+msgid "CEU settings could not be read. Retry this read or return to your draft."
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:73
+msgid "Compare current CEU settings"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:74
+msgid "Return to CEU draft"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:75
+msgid "Use current source and keep my CEU draft"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:76
+msgid "Replace CEU draft with current settings"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:77
+msgid "Current saved CEU settings"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:78
+msgid "Your unfinished CEU draft"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:80
+msgid "Entered value, including when inactive: {value}"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:81
+msgid "These are working declarations. Earned CEUs, academic credits, charges and accepted publications retain their recorded facts."
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:85
+msgid "Wait for the CEU draft save to finish before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:86
+msgid "The save result is unknown. Compare current CEU settings before saving again or reviewing publication."
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:89
+msgid "The CEU save was refused or its source changed. Compare current settings before saving again."
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:95
+msgid "Current source verified. Your unfinished CEU declaration has been retained."
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:96
+msgid "The CEU draft now uses the verified current settings."
+msgstr ""

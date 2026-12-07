@@ -68,6 +68,32 @@ return [
     'review' => trans_html('Review publication'),
     'saved' => trans_html('CEU draft saved. Review its publication before using it.'),
     'invalid' => trans_html('Use a CEU value from 0 to 999.999 with up to three decimal places.'),
+    'draft_retry_read' => trans('Retry CEU settings read'),
+    'draft_read_failed' => trans('CEU settings could not be read. Retry this read or return to your draft.'),
+    'draft_compare' => trans('Compare current CEU settings'),
+    'draft_return' => trans('Return to CEU draft'),
+    'draft_adopt' => trans('Use current source and keep my CEU draft'),
+    'draft_replace' => trans('Replace CEU draft with current settings'),
+    'draft_current' => trans('Current saved CEU settings'),
+    'draft_yours' => trans('Your unfinished CEU draft'),
+    'draft_not_entered' => trans('Not entered'),
+    'draft_raw' => trans('Entered value, including when inactive: {value}'),
+    'draft_scope' => trans(
+        'These are working declarations. Earned CEUs, academic credits, charges and accepted '
+        . 'publications retain their recorded facts.'
+    ),
+    'draft_saving' => trans('Wait for the CEU draft save to finish before changing or leaving this workflow.'),
+    'draft_uncertain' => trans(
+        'The save result is unknown. Compare current CEU settings before saving again or reviewing publication.'
+    ),
+    'draft_changed' => trans(
+        'The CEU save was refused or its source changed. Compare current settings before saving again.'
+    ),
+    'draft_observed' => trans(
+        'This read shows current settings. It does not prove that the earlier interrupted save was accepted.'
+    ),
+    'draft_verified' => trans('Current source verified. Your unfinished CEU declaration has been retained.'),
+    'draft_replaced' => trans('The CEU draft now uses the verified current settings.'),
     'accepted_title' => trans_html('Accepted offered CEUs'),
     'offered_help' => trans_html('Offered CEUs are not earned units.'),
 

@@ -12,8 +12,8 @@ async function json(page, path, data, headers = staff, status = 200) {
     expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store');
     expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
 }
-async function setup(page) {
-    const ids = await start(page, '?ceus=1'); await register(page);
+async function setup(page, drafts = false) {
+    const ids = await start(page, '?ceus=1' + (drafts ? '&ceu_drafts=1' : '')); await register(page);
     const registered = await facts(page), office = await page.context().newPage();
     await office.setExtraHTTPHeaders(staff); await office.goto('/admin/');
     return { ids, office, registered, base: `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${registered.enrollment_id}/` };
@@ -255,4 +255,99 @@ test('genuine CEU attempt and history reads recover exact pages while actual dut
     await openCeus(state); await expect(office.getByLabel('Reason and institutional completion evidence', { exact: true })).toHaveValue('');
     expect(await json(office, base + 'earned-ceus/confirm/', accepted[0].original)).toEqual(accepted[0].receipt); expect(await facts(page)).toEqual(before);
     await expect(office.getByRole('region', { name: 'Student directory privacy', exact: true })).toContainText('Fictional Browser Student');
+});
+
+
+const draftButton = (page, name) => page.getByRole('button', { name, exact: true });
+const draftMode = page => page.getByLabel('CEU declaration', { exact: true });
+const draftValue = page => page.getByLabel('Continuing education units (CEUs)', { exact: true });
+const draftPath = (state, kind) => `/sis/ui/catalog/${kind}/${kind === 'courses' ? state.ids.ceu_course : state.ids.section}/ceus/`;
+async function openDeclaration(state, kind = 'sections') {
+    const { office, ids } = state; await office.goto(`/admin/workspace/${kind}/`);
+    await draftButton(office, kind === 'courses' ? 'Computing' : `${ids.course_code}-01`).click();
+    await recordAction(office, kind === 'courses' ? 'Course CEUs' : 'Offered CEUs');
+}
+async function saveDeclaration(state, kind, mode, milli) {
+    const path = draftPath(state, kind), current = await json(state.office, path);
+    return json(state.office, path, { mode, ceu_milli: milli, revision: current.revision });
+}
+async function publishCeuCourse(state) {
+    const base = `/sis/courses/${state.ids.ceu_course}/publication/`;
+    const review = await json(state.office, base + 'review/', { reason: 'Fictional separate CEU declaration publication.' });
+    return json(state.office, base + 'commit/', { review_token: review.review_token });
+}
+
+test('offered CEU draft recovery preserves actual independent awards through later settings and future offering publication', async ({ page }) => {
+    test.setTimeout(180000); const state = await setup(page, true), { office, ids, base } = state;
+    await openCeus(state); await review(office, '0.75');
+    const awardResponse = office.waitForResponse(response => new URL(response.url()).pathname.endsWith('/earned-ceus/confirm/'));
+    await draftButton(office, 'Confirm CEU decision').click(); expect((await awardResponse).status()).toBe(200);
+    await expect(office.locator('#drawer-body')).toContainText('Earned CEU decision recorded.');
+    const awarded = await facts(page); await openDeclaration(state); await draftMode(office).selectOption('fixed'); await draftValue(office).fill('0.000');
+    let writes = 0; await office.route('**/catalog/sections/*/ceus/', async route => {
+        if (route.request().method() !== 'POST') return route.continue(); writes++; const response = await route.fetch(); expect(response.status()).toBe(200); await route.abort('failed');
+    });
+    await draftButton(office, 'Save CEU draft').click(); await expect(office.locator('#drawer-body')).toContainText('The save result is unknown'); await office.unroute('**/catalog/sections/*/ceus/');
+    expect(await facts(page)).toEqual(awarded); await saveDeclaration(state, 'sections', 'fixed', 2500);
+    let reads = 0; await office.route('**/catalog/sections/*/ceus/', async route => {
+        if (route.request().method() === 'GET' && ++reads === 1) return route.fulfill({ status: 503, json: { error: 'Fictional private interrupted CEU declaration read.' } }); await route.continue();
+    });
+    await draftButton(office, 'Compare current CEU settings').click(); await draftButton(office, 'Retry CEU settings read').click();
+    await expect(office.getByRole('region', { name: 'Current saved CEU settings' })).toContainText('2.5 CEUs');
+    await expect(office.getByRole('region', { name: 'Your unfinished CEU draft' })).toContainText('0.000 CEUs');
+    await draftButton(office, 'Replace CEU draft with current settings').click(); await draftButton(office, 'Review publication').click();
+    await expect(office.locator('#drawer-title')).toHaveText('Published section details'); await draftButton(office, 'Back to section').click(); await recordAction(office, 'Offered CEUs');
+    await expect(draftValue(office)).toHaveValue('2.5'); expect(writes).toBe(1); expect(await facts(page)).toEqual(awarded);
+    const publication = `/sis/sections/${ids.section}/publication/`, source = await json(office, publication + 'setup/', {});
+    const planned = await json(office, publication + 'review/', { instruction_starts_on: source.term.starts_on,
+        instruction_ends_on: source.term.ends_on, reason: 'Fictional future offered CEU declaration.', create_in_moodle: false });
+    const published = await json(office, publication + 'commit/', { review_token: planned.review_token });
+    const amendment = await json(office, publication + 'amendment-review/', { version_id: published.operation_id, reason: 'Fictional future CEU offering references.' });
+    await json(office, publication + 'amend/', { review_token: amendment.review_token }); const amended = await facts(page);
+    expect(identity(amended)).toEqual(identity(awarded));
+    const retained = await json(office, base + 'earned-ceus/view/', {});
+    expect(retained).toMatchObject({ offered_milli: 1250, earned_ceus: { earned_milli: 750, completed_on: '2026-08-09' }, completed_on: null });
+    await ownerRecord(page, state, '0.75');
+    const academic = await json(page, `/portal/api/students/${ids.student}/transcript/`, undefined, {});
+    expect(academic.items[0]).toMatchObject({ attempted_milli: 3000, completed_milli: 0, grade_code: null });
+    const discovery = await json(page, '/portal/api/courses/', undefined, {});
+    expect(discovery.items.find(item => item.id === ids.section).continuing_education).toEqual({ ceu_milli: 2500 });
+    expect((await page.request.get(draftPath(state, 'sections'))).status()).toBe(403);
+    expect((await page.request.post(draftPath(state, 'sections'), { headers: staff, form: { _workspace_json: '{}' } })).status()).toBe(403);
+    expect(await facts(page)).toEqual(amended);
+});
+
+test('course CEU draft recovery preserves explicit zero and no-CEU publications while stale sources and actual duty loss retain accepted student facts', async ({ page }) => {
+    test.setTimeout(180000); const state = await setup(page, true), { office, ids } = state;
+    const award = await decideCeus(state, 750, 'Fictional independent prior CEU completion evidence.'), before = await facts(page);
+    await openDeclaration(state, 'courses'); await draftMode(office).selectOption('fixed'); await draftValue(office).fill('0.000');
+    await office.route('**/catalog/courses/*/ceus/', async route => {
+        if (route.request().method() !== 'POST') return route.continue(); const response = await route.fetch(); expect(response.status()).toBe(200); await route.abort('failed');
+    });
+    await draftButton(office, 'Save CEU draft').click(); await expect(office.locator('#drawer-body')).toContainText('The save result is unknown'); await office.unroute('**/catalog/courses/*/ceus/');
+    await saveDeclaration(state, 'courses', 'none', null); await draftButton(office, 'Compare current CEU settings').click();
+    await expect(office.getByRole('region', { name: 'Current saved CEU settings' })).toContainText('No CEUs'); await expect(office.getByRole('region', { name: 'Your unfinished CEU draft' })).toContainText('0.000 CEUs');
+    await draftButton(office, 'Use current source and keep my CEU draft').click(); await expect(draftValue(office)).toHaveValue('0.000');
+    await draftButton(office, 'Save CEU draft').click(); await expect(draftButton(office, 'Review publication')).toBeVisible(); const zero = await publishCeuCourse(state);
+    await saveDeclaration(state, 'courses', 'fixed', 2000);
+    await draftMode(office).selectOption('none'); await draftButton(office, 'Save CEU draft').click();
+    await expect(office.locator('#drawer-body')).toContainText('Compare current settings before saving again');
+    await draftButton(office, 'Compare current CEU settings').click(); await draftButton(office, 'Use current source and keep my CEU draft').click();
+    await draftButton(office, 'Save CEU draft').click(); await expect(draftButton(office, 'Review publication')).toBeVisible(); const none = await publishCeuCourse(state);
+    const publications = await json(office, `/sis/courses/${ids.ceu_course}/publication/page/`, { cursor: null });
+    expect(publications.items.find(item => item.version_id === zero.operation_id).definition.continuing_education).toEqual({ ceu_milli: 0 });
+    expect(publications.items.find(item => item.version_id === none.operation_id).definition.continuing_education).toEqual({ ceu_milli: null });
+    const accepted = await facts(page); expect(identity(accepted)).toEqual(identity(before));
+    await draftMode(office).selectOption('fixed'); await expect(draftValue(office)).toHaveValue('0.000'); await draftValue(office).fill('3.500');
+    let release, arrive; const gate = new Promise(resolve => { release = resolve; }), requested = new Promise(resolve => { arrive = resolve; }); let count = 0;
+    await office.route('**/catalog/courses/*/ceus/', async route => {
+        if (route.request().method() === 'GET' && ++count === 1) { const response = await route.fetch(); expect(response.status()).toBe(200); arrive(); await gate; return route.fulfill({ response }); } await route.continue();
+    });
+    await draftButton(office, 'Compare current CEU settings').click(); await requested; await draftButton(office, 'Return to CEU draft').click();
+    await page.request.post('/fixture/ceu-draft-authority/'); await draftButton(office, 'Compare current CEU settings').click(); await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared'); release();
+    await expect(office.locator('#drawer-body input')).toHaveCount(0); expect(await facts(page)).toEqual(accepted); await page.request.post('/fixture/ceu-draft-authority/?restore=1');
+    await openDeclaration(state, 'courses'); await expect(draftMode(office)).toHaveValue('none'); await expect(draftValue(office)).toHaveValue('');
+    expect((await json(office, draftPath(state, 'sections'))).course_continuing_education).toEqual({ ceu_milli: 1250 });
+    expect(await json(office, state.base + 'earned-ceus/confirm/', award.original)).toEqual(award.receipt);
+    await ownerRecord(page, state, '0.75'); expect(await facts(page)).toEqual(accepted);
 });
