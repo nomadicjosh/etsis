@@ -8,6 +8,7 @@ test('registrar searches, reviews, preserves edits, approves and revokes a scope
     const student = id(1), pursuit = id(3), section = id(6), base = `/sis/students/${student}/programs/${pursuit}/prerequisite-exceptions/`;
     const calls = [], errors = [];
     let approval = null, position = 0;
+    const scope = {student_id: student, pursuit_id: pursuit, section_id: section};
     const sectionLabel = { id: section, code: 'MATH.201.01', course_title: 'Fictional <b>Calculus</b>', term_code: '26/FA' };
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
@@ -20,11 +21,11 @@ test('registrar searches, reviews, preserves edits, approves and revokes a scope
         else if (path === `/sis/students/${student}/`) result = { id: student, person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: id(4), code: 'BS.CS', title: 'Fictional computing' }, entry_term: { id: id(5), code: '26/FA' }, revision: 'student' };
         else if (path.endsWith('/programs/')) result = { items: [{ id: pursuit, program_id: id(4), program_code: 'BS.CS', program_title: 'Fictional computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
         else if (path === `${base}sections/`) result = { items: [sectionLabel], next_after: null };
-        else if (path === `${base}${section}/view/`) result = { section: sectionLabel, state: position ? { approval, position } : null, revision: 'a'.repeat(64), editable: true, active: !!approval };
-        else if (path.endsWith('/review/') && path.startsWith(base)) result = { stream_id: id(10), operation_id: id(11), revision: data.revision, reason: data.reason, before: approval,
-            after: data.expires_at ? { term_id: id(5), course_version_id: id(9), expires_at: data.expires_at } : null,
-            approval: data.expires_at ? { term_id: id(5), course_version_id: id(9), expires_at: data.expires_at } : null, review_token: 'fictional-exception-proof' };
-        else if (path.endsWith('/commit/') && path.startsWith(base)) { approval = data.approval; position++; result = { status: approval ? 'approved' : 'revoked' }; }
+        else if (path === `${base}${section}/view/`) result = { section: sectionLabel, stream_id: position ? id(10) : null, source: {section_id: section,term_id: id(5),course_version_id: id(9)}, state: position ? { id: id(10),operation_id: id(11),scope,approval,position } : null, revision: 'a'.repeat(64), editable: true, active: !!approval };
+        else if (path.endsWith('/review/') && path.startsWith(base)) result = { stream_id: id(10), operation_id: id(11), revision: data.revision, reason: data.reason, section: sectionLabel, before: approval,
+            after: data.expires_at ? { term_id: id(5), course_version_id: id(9), expires_at: new Date(data.expires_at).toISOString().replace('.000Z','Z') } : null,
+            approval: data.expires_at ? { term_id: id(5), course_version_id: id(9), expires_at: new Date(data.expires_at).toISOString().replace('.000Z','Z') } : null, review_token: 'fictional-exception-proof' };
+        else if (path.endsWith('/commit/') && path.startsWith(base)) { approval = data.approval; position++; result = { operation_id: data.operation_id, version: position, status: approval ? 'approved' : 'revoked' }; }
         else if (path.endsWith('/history/') && path.startsWith(base)) result = { items: [{ version: position, approval, effective_at: '2026-08-10T17:00:00Z', reason: 'Fictional reviewed reason.' }], next_cursor: null };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });

@@ -27155,3 +27155,155 @@ msgstr ""
 #: resources/views/backend/workspace/subject-labels.php:63
 msgid "Use a narrower subject search to continue."
 msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:8
+msgid "Prerequisite exceptions"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:9
+msgid "Prerequisite exception"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:10
+msgid "REGISTRAR"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:11
+msgid "Approve registration despite a prerequisite gap for this program pursuit and one section. Holds, seats, timetable rules and co-requisites still apply. No grades or credits are awarded."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:15
+msgid "This exception applies only to this pursuit, section and published course definition. A later revocation does not remove an already accepted registration."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:19
+msgid "Find a section, course or term"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:20
+msgid "Search sections"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:21
+msgid "No sections match."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:24
+msgid "No prerequisite exception"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:25
+msgid "Approved until {expiry}"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:26
+msgid "No longer applicable"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:27
+msgid "Expires at"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:29
+msgid "Time is shown in your browser's time zone: {zone}. Choose a future time no later than the end of the section's term."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:33
+msgid "Choose a valid expiry date and time in your browser's time zone."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:34
+msgid "Review approval"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:35
+msgid "Review renewal"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:36
+msgid "Review revocation"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:37
+msgid "Confirm exception"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:40
+msgid "Review exception"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:41
+msgid "Only the prerequisite requirement is excepted. Every other registration check still applies."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:44
+msgid "Back to edit"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:45
+msgid "Exceptions can be changed only for the current primary active program pursuit."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:46
+msgid "History"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:48
+msgid "Exception history"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:49
+msgid "No exception decisions recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:50
+msgid "Back to exception"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:51
+msgid "Previous decisions"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:53
+msgid "Loading prerequisite exception details…"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:54
+msgid "Retry exception read"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:55
+msgid "Exception details could not be read. Your unfinished reason and expiry have been kept."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:56
+msgid "Refresh exception source"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:57
+msgid "Refresh the current exception source before reviewing again. Your unfinished draft has been kept."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:60
+msgid "Current exception source refreshed. Check your unfinished reason and expiry before a new review."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:63
+msgid "Narrow the section search or return to the first history page to continue."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:64
+msgid "Original decision acknowledged: approval saved at version {version}."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:65
+msgid "Original decision acknowledged: revocation saved at version {version}."
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:66
+msgid "Current exception"
+msgstr ""
+
+#: resources/views/backend/workspace/prerequisite-permission-labels.php:67
+msgid "Decision version {version}"
+msgstr ""

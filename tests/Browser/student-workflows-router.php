@@ -105,6 +105,10 @@ try {
             require_once $root . '/tests/Support/StudentWithdrawalFinanceJourneySetup.php';
             $academic = Tests\Support\StudentWithdrawalFinanceJourneySetup::references($sis);
         }
+        if (($_GET['prerequisite_exceptions'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentPrerequisiteExceptionJourneySetup.php';
+            $academic = Tests\Support\StudentPrerequisiteExceptionJourneySetup::references($sis);
+        }
         if (($_GET['subjects'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentSubjectJourneySetup.php';
             $academic = Tests\Support\StudentSubjectJourneySetup::references($sis);
@@ -207,6 +211,9 @@ try {
         } elseif (($_GET['fees'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentServiceFeeJourneySetup.php';
             $person = Tests\Support\StudentServiceFeeJourneySetup::owner($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['prerequisite_exceptions'] ?? '') === '1') {
+            $person = Tests\Support\StudentPrerequisiteExceptionJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['subjects'] ?? '') === '1') {
             $person = Tests\Support\StudentSubjectJourneySetup::owner($sis);
@@ -390,6 +397,10 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentSubjectJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['prerequisite_exceptions'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentPrerequisiteExceptionJourneySetup::create($sis, $student->id) + $academic;
+        }
         if (($_GET['program_eligibility'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentSectionProgramJourneySetup::create($sis) + $academic;
@@ -525,7 +536,7 @@ try {
             array_intersect_key($state, array_flip([
                 'student', 'section', 'credit_course', 'ceu_course', 'course_code', 'program', 'term', 'degree',
                 'requirements_version', 'eligibility_other', 'eligibility_campus', 'contact_faculty',
-                'subject_id', 'subject_course', 'subject_version',
+                'subject_id', 'subject_course', 'subject_version', 'exception_pursuit',
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'calculation_level',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
@@ -1073,6 +1084,22 @@ try {
     }
     if ($path === '/fixture/registered-credit-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:registration:credits:amend'], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
+    if ($path === '/fixture/prerequisite-exception-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows(
+            'sis_access_permissions',
+            ['name' => 'sis:registration:prerequisite-exception'],
+            1
+        )[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
             new EntityId($state['staff']),
