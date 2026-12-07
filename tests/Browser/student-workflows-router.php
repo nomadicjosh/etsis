@@ -105,6 +105,10 @@ try {
             require_once $root . '/tests/Support/StudentWithdrawalFinanceJourneySetup.php';
             $academic = Tests\Support\StudentWithdrawalFinanceJourneySetup::references($sis);
         }
+        if (($_GET['auditing'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentCourseAuditingJourneySetup.php';
+            $academic = Tests\Support\StudentCourseAuditingJourneySetup::references($sis);
+        }
         if (($_GET['ceus'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentCeuJourneySetup.php';
             $academic = Tests\Support\StudentCeuJourneySetup::references($sis);
@@ -187,6 +191,9 @@ try {
         } elseif (($_GET['fees'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentServiceFeeJourneySetup.php';
             $person = Tests\Support\StudentServiceFeeJourneySetup::owner($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['auditing'] ?? '') === '1') {
+            $person = Tests\Support\StudentCourseAuditingJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['ceus'] ?? '') === '1') {
             $person = Tests\Support\StudentCeuJourneySetup::owner($sis);
@@ -342,6 +349,10 @@ try {
         if (($_GET['fees'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentServiceFeeJourneySetup::create($sis) + $academic;
+        }
+        if (($_GET['auditing'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentCourseAuditingJourneySetup::create($sis) + $academic;
         }
         if (($_GET['ceus'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -637,6 +648,18 @@ try {
     }
     if ($path === '/fixture/transcript-calculation-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:transcript:policy'], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
+    if ($path === '/fixture/course-auditing-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:catalog:manage'], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
             new EntityId($state['staff']),

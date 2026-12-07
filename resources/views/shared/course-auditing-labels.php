@@ -38,6 +38,34 @@ return [
     'publish' => trans('Review offering publication'),
     'back' => trans('Back to record'),
     'loading' => trans('Loading audit rules…'),
+    'retry_read' => trans('Retry audit-rule read'),
+    'read_failed' => trans('Audit rules could not be read. Retry this request or return.'),
+    'saving' => trans('Saving audit rules. Wait before changing or leaving this workflow.'),
+    'compare' => trans('Read and compare current audit rules'),
+    'return_draft' => trans('Return to my audit draft'),
+    'current_rules' => trans('Current saved audit rules'),
+    'your_draft' => trans('Your proposed audit rules'),
+    'adopt' => trans('Use current version and keep my draft'),
+    'replace' => trans('Replace my draft with current rules'),
+    'verified' => trans('Current audit rules verified. Offering publication remains a separate reviewed decision.'),
+    'uncertain' => trans(
+        'The save result is unknown. Read and compare current audit rules before saving or publishing.'
+    ),
+    'observed' => trans('This read shows current audit rules. The earlier save result remains unknown.'),
+    'changed' => trans('The audit rules could not be saved. Read current rules, retain your draft and compare again.'),
+    'currency_changed' => trans(
+        'The section currency changed. Replace the draft with current rules and enter the intended fee. '
+        . 'No currency conversion is inferred.'
+    ),
+    'invalid_fee' => trans('Enter a valid nonnegative audit fee for this currency.'),
+    'not_allowed' => trans('Auditing is not allowed'),
+    'staff_only' => trans('Audit registration requires staff'),
+    'not_entered' => trans('Not entered'),
+    'draft_scope' => trans(
+        'Unpublished changes can pause new registration and reinstatement. '
+        . 'Select a reviewed offering publication or restore the selected rules before continuing. '
+        . 'Existing students retain their accepted enrollment basis and charges.'
+    ),
     'auditor' => trans('Auditor'),
     'no_grade' => trans('Audited courses do not receive an academic grade.'),
     'certification_scope' => trans(

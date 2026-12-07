@@ -50,6 +50,12 @@ window.createRegistrationChangeSession = function (ui, title) {
         return ++generation;
     }
     function sync() { root.toggleAttribute('data-private-confirmation-pending', busy || pending); }
+    async function work(run) {
+        if (!live() || busy || pending) return null;
+        busy = true; sync();
+        try { return await run(); }
+        finally { busy = false; sync(); }
+    }
     async function review(options) {
         const turn = next();
         if (turn === null || !live()) return;
@@ -163,7 +169,7 @@ window.createRegistrationChangeSession = function (ui, title) {
     document.addEventListener('click', navigating, true);
     window.addEventListener('beforeunload', unloading); window.addEventListener('pagehide', exited);
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert', 'open'] });
-    return { root, status, L, request, live, current, next, button, announce, review, deny, dispose, beforeLeave,
+    return { root, status, L, request, live, current, next, button, announce, review, work, deny, dispose, beforeLeave,
         begin(run) { initial = run; if (!surface || surface.tagName === 'DIALOG' || surface.matches('.show:not(.showing)')) requestAnimationFrame(begin); },
     };
 };

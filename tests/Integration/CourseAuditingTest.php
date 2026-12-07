@@ -243,9 +243,19 @@ final class CourseAuditingTest extends TestCase
     {
         require_once dirname(__DIR__) . '/Support/TranscriptFixture.php';
         $t = new \TranscriptFixture();
+        $t->sis->gradeScale([
+            ['code' => 'A', 'min_score_milli' => 0, 'max_score_milli' => 100000,
+                'points_milli' => 4000, 'passes' => true, 'counts_gpa' => true],
+        ]);
         $request = $t->request();
-        $t->postGrade($request);
         $student = $t->sis->admissions->student(new EntityId($t->repository->request($request)['student_id']));
+        $row = $t->sis->sql->rows('sis_enrollments', ['student_id' => $student->id->value])[0];
+        $section = new EntityId($row['section_id']);
+        $enrollment = new EntityId($row['id']);
+        $ledger = $t->sis->academicCredits();
+        $grade = new EntityId($ledger->choices($student->id, $section, $enrollment)['items'][0]['id']);
+        $review = $ledger->review($student->id, $section, $enrollment, $grade, 0);
+        $ledger->commit($student->id, $section, $review['review_token']);
         [$f] = $this->fixture(sis: $t->sis, student: $student);
         $s = $f->sis;
         $s->service->register($student->id, $f->section->id, true, basis: EnrollmentBasis::Audit);
@@ -259,6 +269,7 @@ final class CourseAuditingTest extends TestCase
         self::assertSame(3000, $r['snapshot']['totals']['attempted_milli']);
         self::assertSame(3000, $r['snapshot']['totals']['completed_milli']);
         self::assertSame(4000, $r['snapshot']['totals']['gpa_milli']);
+        self::assertSame('determined', $r['snapshot']['gpa_review']['status']);
         $html = $service->preview($request, new EntityId($r['operation_id']), $r['revision'], $r['review_token']);
         self::assertStringContainsString('AU', $html);
     }

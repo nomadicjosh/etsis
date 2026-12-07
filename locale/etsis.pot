@@ -26391,3 +26391,79 @@ msgstr ""
 #: resources/views/shared/transcript-calculation-labels.php:141
 msgid "Removed"
 msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:41
+msgid "Retry audit-rule read"
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:42
+msgid "Audit rules could not be read. Retry this request or return."
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:43
+msgid "Saving audit rules. Wait before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:44
+msgid "Read and compare current audit rules"
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:45
+msgid "Return to my audit draft"
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:46
+msgid "Current saved audit rules"
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:47
+msgid "Your proposed audit rules"
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:48
+msgid "Use current version and keep my draft"
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:49
+msgid "Replace my draft with current rules"
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:50
+msgid "Current audit rules verified. Offering publication remains a separate reviewed decision."
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:51
+msgid "The save result is unknown. Read and compare current audit rules before saving or publishing."
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:54
+msgid "This read shows current audit rules. The earlier save result remains unknown."
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:55
+msgid "The audit rules could not be saved. Read current rules, retain your draft and compare again."
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:56
+msgid "The section currency changed. Replace the draft with current rules and enter the intended fee. No currency conversion is inferred."
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:60
+msgid "Enter a valid nonnegative audit fee for this currency."
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:61
+msgid "Auditing is not allowed"
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:62
+msgid "Audit registration requires staff"
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:63
+msgid "Not entered"
+msgstr ""
+
+#: resources/views/shared/course-auditing-labels.php:64
+msgid "Unpublished changes can pause new registration and reinstatement. Select a reviewed offering publication or restore the selected rules before continuing. Existing students retain their accepted enrollment basis and charges."
+msgstr ""

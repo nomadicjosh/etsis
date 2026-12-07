@@ -27,6 +27,18 @@ Changing saved offering rules requires a new reviewed publication/selection befo
 can use them. Existing enrollments retain their accepted basis, publication, academic facts and charges.
 An earlier accepted confirmation remains an idempotent retry after later policy changes.
 
+## Recover audit-rule drafts and interrupted saves
+
+**Retry audit-rule read** repeats the failed current-rule read locally. **Read and compare current audit rules** shows the current saved working rules beside the retained proposal. Raw fees, deliberately empty fees, allowed/disallowed auditing and checked/unchecked student access survive failed reads and comparison returns. Disallowed auditing remains distinct from an allowed audit with a zero fee.
+
+An in-flight save locks its fields, publication, record return, native close, Escape and workspace navigation. A stale or uncertain result keeps the proposal and disables further saves/publication until an explicit current comparison. The working save has no original-operation receipt. A fresh read reports present values; the earlier uncertain save result stays unknown. The browser does not automatically repeat that write or infer historical acceptance from equal current values.
+
+Choose **Use current version and keep my draft** to adopt the verified current revision before another deliberate save, or **Replace my draft with current rules** to use those observed values. When the verified rules equal the proposal, no additional save is needed before the separate offering-publication review. This reports **Current audit rules verified**, without claiming an earlier unknown save succeeded. A changed section currency disables retaining the old proposal against that new revision; explicitly replace it and enter the intended fee. No currency conversion is inferred.
+
+Different unpublished section settings can pause new registration and withdrawal reinstatement under the existing offering-consistency checks. Complete the reviewed publication/selection, or deliberately restore working settings to the selected offering's rules. Current-rule replacement uses the latest working draft; it does not itself restore a selected historical publication. Existing auditors retain their accepted basis, AU/AU/W designation and actual charges throughout this work. **Review offering publication** opens the existing catalog workflow; returning reads current rules again.
+
+Denied or malformed current/save results clear private draft values and publication controls. Replies to returned, closed or replaced tasks and reattached obsolete forms cannot refill or save them. Temporary errors use curated messages, and drafts remain only in page memory. See the [connected audit recovery qualification](student-browser-qualification.md#course-auditing-drafts-and-enrollment-recovery-completion-bundle). The protected academic/financial writers, server API/event/receipt contracts, schema, configured institutional data and production grants are unchanged. Broader institutional audit/conversion rules, native scale/contention, retention and independent institutional/manual acceptance remain open.
+
 ## Register and review charges
 
 Staff use **Student → Register for a section → Enrollment basis → Audit — no credit or GPA**.
