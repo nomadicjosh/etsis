@@ -1,120 +1,169 @@
-/* Academic credits stay exact; no student records or unsaved policies enter browser storage. */
+/* Working credit drafts require current-source comparison after an uncertain save. */
 window.createWorkspaceCreditPolicy = function (ui) {
     'use strict';
-    const { node, request, task, openDrawer, labels = {} } = ui;
-    const text = (key, fallback) => labels[key] || fallback;
-    const format = value => String(Number(value) / 1000);
-    const milli = input => {
-        if (!/^\d{1,6}(?:\.\d{1,3})?$/.test(input.value.trim())) throw new Error(text('invalid',
-            'Use a nonnegative credit value with up to three decimal places, at most 999.999.'));
-        const [whole, fraction = ''] = input.value.trim().split('.');
-        const value = Number(whole) * 1000 + Number(fraction.padEnd(3, '0'));
-        if (value > 999999) throw new Error(text('invalid',
-            'Use a nonnegative credit value with up to three decimal places, at most 999.999.'));
-        return value;
+    const { node, request, task, openDrawer, labels: L } = ui;
+    const common = JSON.parse(document.getElementById('registration-change-labels').textContent);
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
+    const integer = value => Number.isSafeInteger(value) && value >= 0 && value <= 999999;
+    const policy = value => value && Object.keys(value).length === 3 && Object.values(value).every(integer)
+        && value.minimum_milli <= value.maximum_milli && (value.minimum_milli === value.maximum_milli
+            ? value.increment_milli === 0 : value.increment_milli > 0 && (value.maximum_milli - value.minimum_milli) % value.increment_milli === 0);
+    const permits = (value, rules) => integer(value) && value >= rules.minimum_milli && value <= rules.maximum_milli
+        && (rules.increment_milli === 0 || (value - rules.minimum_milli) % rules.increment_milli === 0);
+    const samePolicy = (a, b) => ['minimum_milli', 'maximum_milli', 'increment_milli'].every(key => a[key] === b[key]);
+    const amount = value => String(value / 1000);
+    const milli = value => {
+        if (!/^\d{1,6}(?:\.\d{1,3})?$/.test(value.trim())) return null;
+        const [whole, fraction = ''] = value.trim().split('.');
+        const result = Number(whole) * 1000 + Number(fraction.padEnd(3, '0'));
+        return integer(result) ? result : null;
     };
-    const button = (key, fallback, icon, run) => node('button', { type: 'button',
-        class: 'btn btn-outline-primary d-inline-flex align-items-center gap-2', onclick: event => task(run, event.currentTarget) },
-    node('i', { class: `bi bi-${icon}`, 'aria-hidden': 'true' }), text(key, fallback));
-    async function open(kind, id, back, review) {
-        const isCourse = kind === 'courses';
-        const body = openDrawer(isCourse ? text('course_title', 'Course credit policy')
-            : text('section_title', 'Offering credits'));
-        const view = node('div'); body.append(view);
-        const backButton = button('back', 'Back to record', 'arrow-left', back);
-        body.append(backButton);
-        view.append(node('p', { role: 'status' }, text('loading', 'Loading credit settings…')));
-        let saved = await request(`/sis/ui/catalog/${kind}/${id}/credits/`);
-        if (!body.isConnected || !view.isConnected) return;
-        const form = node('form');
-        const unbound = !isCourse && saved.course_version_id === null;
-        if (unbound) form.append(node('p', { class: 'alert alert-warning' }, text('unbound',
-            'No course publication is selected. These limits come from the course draft. Choose a published course definition before publishing this offering.')));
-        const fields = node('fieldset', { class: 'record-form-section' }, node('legend', {}, isCourse
-            ? text('course_title', 'Course credit policy') : text('section_title', 'Offering credits')));
-        const number = (key, fallback, value) => {
-            const input = node('input', { type: 'number', id: `credit-policy-${key}`, class: 'form-control',
-                name: { default: 'credits_milli', minimum: 'minimum_milli', maximum: 'maximum_milli',
-                    increment: 'increment_milli', section_value: 'offering_credits_milli' }[key],
-                min: '0', max: '999.999', step: '0.001', required: true, value: format(value) });
-            fields.append(node('div', { class: 'mb-3' }, node('label', { for: input.id, class: 'form-label' },
-                text(key, fallback)), input));
-            return input;
-        };
-        let mode, defaultValue, minimum, maximum, increment, inherit, choice, studentSelectable;
-        if (isCourse) {
-            defaultValue = number('default', 'Default academic credits', saved.credits_milli);
-            mode = node('select', { id: 'credit-policy-mode', name: 'credit_policy', class: 'form-select' },
-                node('option', { value: 'fixed' }, text('fixed', 'Fixed credits')),
-                node('option', { value: 'range' }, text('range', 'Credit range')));
-            mode.value = saved.credit_policy.minimum_milli === saved.credit_policy.maximum_milli ? 'fixed' : 'range';
-            fields.append(node('div', { class: 'mb-3' }, node('label', { for: mode.id, class: 'form-label' },
-                text('mode', 'Course credit rule')), mode));
-            minimum = number('minimum', 'Minimum academic credits', saved.credit_policy.minimum_milli);
-            maximum = number('maximum', 'Maximum academic credits', saved.credit_policy.maximum_milli);
-            increment = number('increment', 'Credit increment', saved.credit_policy.increment_milli);
-            const update = () => { for (const input of [minimum, maximum, increment]) input.disabled = mode.value === 'fixed'; };
-            mode.addEventListener('change', update); update();
-        } else {
-            const policy = saved.credit_policy;
-            fields.append(node('p', { class: 'form-text' }, policy.minimum_milli === policy.maximum_milli
-                ? (unbound ? text('draft_fixed_help', 'The course draft allows {value} academic credits.')
-                    : text('fixed_help', 'The retained course allows {value} academic credits.')).replace('{value}', format(saved.credits_milli))
-                : text('range_help', 'Allowed: {min}–{max} academic credits, in increments of {step}.')
-                    .replace('{min}', format(policy.minimum_milli)).replace('{max}', format(policy.maximum_milli))
-                    .replace('{step}', format(policy.increment_milli))));
-            inherit = node('input', { id: 'credit-policy-inherit', type: 'checkbox', class: 'form-check-input',
-                checked: saved.offering_credits_milli === null });
-            fields.append(node('div', { class: 'form-check mb-3' }, inherit,
-                node('label', { for: inherit.id, class: 'form-check-label' }, unbound
-                    ? text('draft_inherit', 'Use the course draft default') : text('inherit', 'Use the retained course default'))));
-            studentSelectable = node('input', { id: 'credit-policy-student-selectable', type: 'checkbox',
-                class: 'form-check-input', checked: !!saved.student_selectable,
-                disabled: !saved.student_selectable && (unbound || policy.minimum_milli === policy.maximum_milli) });
-            fields.append(node('div', { class: 'form-check mb-3' }, studentSelectable,
-                node('label', { for: studentSelectable.id, class: 'form-check-label' },
-                    text('allow_choice', 'Allow each student to choose credits within the published range'))));
-            choice = number('section_value', 'Default credits for this offering', saved.offering_credits_milli ?? saved.credits_milli);
-            const update = () => { choice.disabled = inherit.checked; };
-            inherit.addEventListener('change', update); update();
+    const heading = label => node('h3', { class: 'h5 text-break', tabindex: '-1' }, label);
+    const actions = (...controls) => node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, ...controls);
+    let session = null;
+    function open(kind, record, back, review) {
+        if (!['courses', 'sections'].includes(kind) || !id(record) || session && !session.beforeLeave()) return;
+        session?.dispose();
+        const isCourse = kind === 'courses', title = isCourse ? L.course_title : L.section_title;
+        let source = null, draft = null, needsRead = false, uncertain = false, saving = false, ready = false;
+        session = window.createRegistrationChangeSession({ node, request, task, open: () => openDrawer(title),
+            labels: { ...common, pending: L.saving },
+            clear: () => { source = draft = null; needsRead = uncertain = saving = ready = false; },
+            onDenied: () => {
+                const exit = node('button', { type: 'button', class: 'btn btn-outline-primary' }, L.back);
+                exit.addEventListener('click', () => { if (exit.isConnected && window.privateWorkflowActive(exit)) back(); });
+                session.root.append(exit);
+            },
+        }, title);
+        const s = session, base = `/sis/ui/catalog/${kind}/${record}/credits/`;
+        const action = (turn, label, run) => s.button(label, () => { if (s.current(turn)) return run(); });
+        const leave = () => { if (s.beforeLeave()) { s.dispose(); return back(); } };
+        const valid = data => data && /^[a-f0-9]{64}$/.test(data.revision) && policy(data.credit_policy) && permits(data.credits_milli, data.credit_policy)
+            && (isCourse || (data.course_version_id === null || id(data.course_version_id))
+                && (data.offering_credits_milli === null || integer(data.offering_credits_milli)) && typeof data.student_selectable === 'boolean');
+        const from = data => isCourse ? { default: amount(data.credits_milli), mode: data.credit_policy.minimum_milli === data.credit_policy.maximum_milli ? 'fixed' : 'range',
+            minimum: amount(data.credit_policy.minimum_milli), maximum: amount(data.credit_policy.maximum_milli), increment: amount(data.credit_policy.increment_milli) }
+            : { inherit: data.offering_credits_milli === null, choice: amount(data.offering_credits_milli ?? data.credits_milli), selectable: data.student_selectable };
+        function proposed() {
+            if (!isCourse) return { use_default: draft.inherit, offering_credits_milli: draft.inherit ? null : milli(draft.choice), student_selectable: draft.selectable };
+            const value = milli(draft.default);
+            return { credits_milli: value, minimum_milli: draft.mode === 'fixed' ? value : milli(draft.minimum),
+                maximum_milli: draft.mode === 'fixed' ? value : milli(draft.maximum), increment_milli: draft.mode === 'fixed' ? 0 : milli(draft.increment) };
         }
-        fields.append(node('p', { class: 'form-text' }, text('precision',
-            'Use up to three decimal places. These are academic credits; CEUs are separate.')));
-        const status = node('p', { role: 'status', tabindex: '-1' });
-        const save = node('button', { type: 'submit', class: 'btn btn-primary' }, text('save', 'Save credit draft'));
-        const publish = button('review', 'Review publication', 'clipboard-check', review);
-        publish.hidden = true;
-        form.append(fields, node('p', { class: 'form-text' }, isCourse ? text('course_help',
-            'Save a draft default and permitted credit range together, then publish the course definition. Existing publications, student attempts and charges retain their accepted facts.')
-            : text('section_help', 'Set the offering’s default credits and whether students may choose within its published course range. Publish and select the offering before new registrations use these rules.')),
-        save, status, publish);
-        form.addEventListener('input', () => { publish.hidden = true; status.textContent = ''; });
-        form.addEventListener('submit', event => {
-            event.preventDefault();
-            void task(async () => {
-                if (!form.reportValidity()) return;
-                const amount = isCourse ? milli(defaultValue) : null;
-                const data = isCourse ? { credits_milli: amount,
-                    minimum_milli: mode.value === 'fixed' ? amount : milli(minimum),
-                    maximum_milli: mode.value === 'fixed' ? amount : milli(maximum),
-                    increment_milli: mode.value === 'fixed' ? 0 : milli(increment) }
-                    : { use_default: inherit.checked, offering_credits_milli: inherit.checked ? null : milli(choice),
-                        student_selectable: studentSelectable.checked };
-                fields.disabled = true;
-                try {
-                    const result = await request(`/sis/ui/catalog/${kind}/${id}/credits/`, 'POST', { ...data, revision: saved.revision });
-                    if (!body.isConnected || !form.isConnected) return;
-                    saved = result;
-                    ui.saved?.(result);
-                    status.textContent = text('saved', 'Credit draft saved. Review its publication before using it for new registrations.');
-                    publish.hidden = false;
-                } catch (error) {
-                    if ([401, 403].includes(error.status)) form.replaceChildren();
-                    throw error;
-                } finally { fields.disabled = false; }
-            }, save);
-        });
-        view.replaceChildren(form);
+        const matches = () => {
+            const value = proposed();
+            return isCourse ? value.credits_milli === source.credits_milli && ['minimum_milli', 'maximum_milli', 'increment_milli'].every(key => value[key] === source.credit_policy[key])
+                : value.offering_credits_milli === source.offering_credits_milli && value.student_selectable === source.student_selectable;
+        };
+        const eligible = data => data.course_version_id !== null && data.credit_policy.minimum_milli !== data.credit_policy.maximum_milli;
+        const validInput = value => isCourse ? policy({ minimum_milli: value.minimum_milli, maximum_milli: value.maximum_milli, increment_milli: value.increment_milli })
+            && permits(value.credits_milli, { minimum_milli: value.minimum_milli, maximum_milli: value.maximum_milli, increment_milli: value.increment_milli })
+            : permits(value.use_default ? source.credits_milli : value.offering_credits_milli, source.credit_policy) && (!value.student_selectable || eligible(source));
+        async function read(compare = false) {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const retry = action(turn, L.retry_read, () => read(compare)); retry.disabled = true;
+            s.root.replaceChildren(s.status, actions(retry, action(turn, draft ? L.return_draft : L.back, draft ? () => edit() : leave))); s.announce(L.loading);
+            try {
+                const result = await request(base);
+                if (!s.current(turn)) return;
+                if (!valid(result)) { s.deny(); return; }
+                if (compare && draft) comparison(result);
+                else { source = result; draft = from(result); needsRead = uncertain = ready = false; edit(); }
+            } catch (error) {
+                if (!s.current(turn)) return;
+                if ([401, 403, 404].includes(error.status)) s.deny(); else s.announce(L.read_failed, true);
+            } finally { if (s.current(turn)) retry.disabled = false; }
+        }
+        function edit(message = '', alert = false) {
+            const turn = s.next(); if (turn === null || !s.live() || !draft || !source) return;
+            const fields = node('fieldset', { class: 'record-form-section' }, node('legend', { class: 'h5' }, title));
+            const inputs = {};
+            const field = (key, label) => {
+                const input = node('input', { type: 'number', id: `credit-policy-${key}`, class: 'form-control', min: '0', max: '999.999',
+                    step: '0.001', required: true, inputmode: 'decimal' }); input.value = draft[key]; inputs[key] = input;
+                fields.append(node('div', { class: 'mb-3' }, node('label', { for: input.id, class: 'form-label' }, label), input)); return input;
+            };
+            const check = (key, label) => {
+                const input = node('input', { type: 'checkbox', id: `credit-policy-${key}`, class: 'form-check-input', checked: draft[key] }); inputs[key] = input;
+                fields.append(node('div', { class: 'form-check mb-3' }, input, node('label', { for: input.id, class: 'form-check-label' }, label))); return input;
+            };
+            if (isCourse) {
+                field('default', L.default);
+                inputs.mode = node('select', { id: 'credit-policy-mode', class: 'form-select' }, node('option', { value: 'fixed' }, L.fixed), node('option', { value: 'range' }, L.range));
+                inputs.mode.value = draft.mode;
+                fields.append(node('div', { class: 'mb-3' }, node('label', { for: inputs.mode.id, class: 'form-label' }, L.mode), inputs.mode));
+                field('minimum', L.minimum); field('maximum', L.maximum); field('increment', L.increment);
+            } else {
+                fields.append(context(source));
+                check('inherit', source.course_version_id === null ? L.draft_inherit : L.inherit);
+                check('selectable', L.allow_choice); field('choice', L.section_value);
+            }
+            fields.append(node('p', { class: 'form-text' }, L.precision));
+            const save = node('button', { type: 'submit', class: 'btn btn-primary' }, L.save);
+            const publish = action(turn, L.review, () => { if (!needsRead && ready && matches()) { s.dispose(); return review(); } });
+            const form = node('form', { class: 'record-form', 'aria-label': title }, fields,
+                node('p', { class: 'form-text' }, isCourse ? L.course_help : L.section_help), actions(save, publish, action(turn, L.compare, () => read(true))));
+            const sync = () => {
+                if (isCourse) for (const key of ['minimum', 'maximum', 'increment']) inputs[key].disabled = draft.mode === 'fixed';
+                else { inputs.choice.disabled = draft.inherit; inputs.selectable.disabled = !draft.selectable && !eligible(source); }
+                save.disabled = saving || needsRead || matches(); publish.hidden = saving || needsRead || !ready || !matches();
+            };
+            const capture = () => {
+                if (!s.current(turn) || saving) return;
+                for (const [key, input] of Object.entries(inputs)) draft[key] = input.type === 'checkbox' ? input.checked : input.value;
+                sync(); s.announce('');
+            };
+            form.addEventListener('input', capture); form.addEventListener('change', capture);
+            form.addEventListener('submit', event => {
+                event.preventDefault(); if (!s.current(turn) || saving || needsRead || matches() || !form.reportValidity()) return;
+                const value = proposed(); if (!validInput(value)) { s.announce(L.invalid_policy, true); return; }
+                const input = { ...value, revision: source.revision }, originalSource = structuredClone(source);
+                task(async () => {
+                    if (!s.current(turn)) return;
+                    saving = true; fields.disabled = true; save.disabled = true; publish.hidden = true; s.announce(L.saving);
+                    try {
+                        const result = await s.work(() => request(base, 'POST', structuredClone(input)));
+                        if (!s.current(turn)) return;
+                        const bound = valid(result) && result.revision !== input.revision && (isCourse
+                            ? result.credits_milli === value.credits_milli && ['minimum_milli', 'maximum_milli', 'increment_milli'].every(key => result.credit_policy[key] === value[key])
+                            : result.offering_credits_milli === value.offering_credits_milli && result.student_selectable === value.student_selectable
+                                && result.course_version_id === originalSource.course_version_id && result.credits_milli === originalSource.credits_milli
+                                && samePolicy(result.credit_policy, originalSource.credit_policy));
+                        if (!bound) { s.deny(); return; }
+                        source = result; needsRead = uncertain = saving = false; ready = true; ui.saved?.(result); edit(L.saved);
+                    } catch (error) {
+                        if (!s.current(turn)) return;
+                        if ([401, 403, 404].includes(error.status)) s.deny();
+                        else { needsRead = true; uncertain = ![400, 409, 410, 422].includes(error.status); saving = false; edit(uncertain ? L.uncertain : L.changed, true); }
+                    } finally { if (s.current(turn)) { saving = false; fields.disabled = false; sync(); } }
+                }, save);
+            });
+            s.root.replaceChildren(s.status, node('p', { class: 'alert alert-info text-break' }, L.draft_scope), form, actions(action(turn, L.back, leave)));
+            sync(); s.announce(message, alert);
+        }
+        function context(data) {
+            const rules = data.credit_policy;
+            return node('div', {}, ...(data.course_version_id === null ? [node('p', { class: 'alert alert-warning' }, L.unbound)] : []),
+                node('p', { class: 'form-text' }, rules.minimum_milli === rules.maximum_milli
+                    ? (data.course_version_id === null ? L.draft_fixed_help : L.fixed_help).replace('{value}', amount(data.credits_milli))
+                    : L.range_help.replace('{min}', amount(rules.minimum_milli)).replace('{max}', amount(rules.maximum_milli)).replace('{step}', amount(rules.increment_milli))));
+        }
+        function comparison(current) {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            needsRead ||= current.revision !== source.revision;
+            const summary = (label, value, raw = false) => node('section', { class: 'record-section border rounded p-3 mb-3 text-break', 'aria-label': label },
+                heading(label), ...(isCourse ? Object.entries({ default: L.default, mode: L.mode, minimum: L.minimum, maximum: L.maximum, increment: L.increment })
+                    .map(([key, label]) => node('p', {}, `${label}: ${key === 'mode' ? L[value[key]] : value[key] === '' ? L.not_entered : value[key]}`))
+                    : [node('p', {}, value.inherit ? L.inherit : `${L.section_value}: ${value.choice === '' ? L.not_entered : value.choice}`),
+                        node('p', {}, value.selectable ? L.allow_choice : L.no_choice)]), ...(raw ? [node('p', { class: 'form-text' }, L.raw_values)] : []));
+            s.root.replaceChildren(s.status, heading(L.compare), ...(uncertain ? [node('p', { class: 'alert alert-info' }, L.observed)] : []),
+                ...(!isCourse ? [context(current)] : []), summary(L.current_rules, from(current)), summary(L.your_draft, draft, true),
+                actions(action(turn, L.adopt, () => { source = current; needsRead = uncertain = false; ready = true; ui.saved?.(current); edit(L.verified); }),
+                    action(turn, L.replace, () => { source = current; draft = from(current); needsRead = uncertain = false; ready = true; ui.saved?.(current); edit(L.replaced); }),
+                    action(turn, L.return_draft, () => edit())));
+            s.announce('');
+        }
+        s.begin(() => read());
     }
     return { open };
 };

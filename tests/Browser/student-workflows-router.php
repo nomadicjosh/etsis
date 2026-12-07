@@ -105,6 +105,10 @@ try {
             require_once $root . '/tests/Support/StudentWithdrawalFinanceJourneySetup.php';
             $academic = Tests\Support\StudentWithdrawalFinanceJourneySetup::references($sis);
         }
+        if (($_GET['credit_drafts'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentCreditDraftJourneySetup.php';
+            $academic = Tests\Support\StudentCreditDraftJourneySetup::references($sis);
+        }
         if (($_GET['auditing'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentCourseAuditingJourneySetup.php';
             $academic = Tests\Support\StudentCourseAuditingJourneySetup::references($sis);
@@ -191,6 +195,9 @@ try {
         } elseif (($_GET['fees'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentServiceFeeJourneySetup.php';
             $person = Tests\Support\StudentServiceFeeJourneySetup::owner($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['credit_drafts'] ?? '') === '1') {
+            $person = Tests\Support\StudentCreditDraftJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['auditing'] ?? '') === '1') {
             $person = Tests\Support\StudentCourseAuditingJourneySetup::owner($sis);
@@ -354,6 +361,10 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentCourseAuditingJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['credit_drafts'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentCreditDraftJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['ceus'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentCeuJourneySetup::create($sis) + $academic;
@@ -467,7 +478,8 @@ try {
         header('Cache-Control: private, no-store');
         echo json_encode(
             array_intersect_key($state, array_flip([
-                'student', 'section', 'course_code', 'program', 'term', 'degree', 'requirements_version',
+                'student', 'section', 'credit_course', 'course_code', 'program', 'term', 'degree',
+                'requirements_version',
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'calculation_level',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
@@ -669,7 +681,10 @@ try {
         echo '{}';
         return;
     }
-    if ($path === '/fixture/course-auditing-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (
+        in_array($path, ['/fixture/course-auditing-authority/', '/fixture/credit-draft-authority/'], true)
+        && $_SERVER['REQUEST_METHOD'] === 'POST'
+    ) {
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:catalog:manage'], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,

@@ -4,9 +4,12 @@ const test = require("node:test"),
 const fs = require("node:fs"),
     vm = require("node:vm");
 const { node, walk } = require("./support/elements.cjs");
+const studentId = "00000000000000000000000002";
 const document = { getElementById: () => null, querySelector: () => null };
 const presentation = fs.readFileSync("public/assets/js/review-guidance.js", "utf8") + "\n"
-    + fs.readFileSync("public/assets/js/registration-schedule.js", "utf8");
+    + fs.readFileSync("public/assets/js/registration-schedule.js", "utf8") + "\n"
+    + fs.readFileSync("public/assets/js/private-workflow-actions.js", "utf8") + "\n"
+    + fs.readFileSync("public/assets/js/registration-pursuit-choices.js", "utf8");
 const conflict = (blocked) => ({
     status: "conflict",
     mode: blocked ? "block" : "warn",
@@ -38,7 +41,7 @@ const registrationReview = (schedule) => ({
     },
     students: [
         {
-            id: "student",
+            id: studentId,
             given_name: "Fictional",
             family_name: "Student",
             institutional_id: "TEST-42",
@@ -79,13 +82,16 @@ test("shared text distinguishes blocking, warnings, unpublished schedules and ea
     );
 });
 async function staff(blocked, group = false) {
-    const window = {},
+    // These peripheral workflows are constructed by the registration studio, but never invoked here.
+    const unused = () => { throw new Error('Unexpected peripheral workflow invocation.'); };
+    const window = { createSectionChange: () => unused, createEnrollmentReinstatement: () => ({ history: unused }) },
         sent = [];
     let body, pending;
     vm.runInNewContext(presentation, { window, document });
     vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-registration.js", "utf8"), { window, document });
     const component = window.createWorkspaceRegistration({
         node,
+        can: () => false,
         table: (headers, rows) => node("table", {}, rows.flat()),
         recordSummary: (rows) => node("dl", {}, rows.flat()),
         openDrawer: () => {
@@ -119,10 +125,10 @@ async function staff(blocked, group = false) {
     let returned = false;
     if (group)
         await component.start("section", [
-            { id: "student", name: "Fictional Student", institutional_id: "TEST-42" },
+            { id: studentId, name: "Fictional Student", institutional_id: "TEST-42" },
         ]);
     else
-        await component.single("student", async () => {
+        await component.single(studentId, async () => {
             returned = true;
         });
     const form = walk(body).find((e) => e.tag === "form");
@@ -156,18 +162,22 @@ async function portal({ result = conflict(true), gate = null } = {}) {
         source.indexOf("    function confirmRegistration("),
         source.indexOf("    const transcriptCopies ="),
     );
-    const window = { degreeEligibilityLabels: { pursuit: 'Program pursuit', pursuit_more: 'More programs',
+    const window = { addEventListener() {}, removeEventListener() {}, degreeEligibilityLabels: { pursuit: 'Program pursuit', pursuit_more: 'More programs',
         pursuit_choose: 'Choose a pursuit', pursuit_loading: 'Loading pursuits', pursuit_failed: 'Pursuits unavailable' } },
         sent = [];
     let form, pending;
-    vm.runInNewContext(presentation, { window, document });
     const context = {
         window,
         document,
         config: { course_auditing_labels: {} },
         graduateRegistration: null,
+        registrationParentActive: () => true,
+        registrationDenied: null,
+        registrationLabels: {},
+        MutationObserver: class { observe() {} disconnect() {} },
+        requestAnimationFrame: callback => queueMicrotask(callback),
         el: node,
-        me: { students: [{ id: "student", primary_program_id: "program" }] },
+        me: { students: [{ id: studentId, primary_program_id: "program" }] },
         feedbackText: (key, fallback) => fallback,
         pageLeaving: false,
         portalDialogGeneration: 0,
@@ -196,7 +206,7 @@ async function portal({ result = conflict(true), gate = null } = {}) {
         renderService: async () => {},
         request: async (path, method, data) => {
             sent.push({ path, method, data });
-            if (path.endsWith('/degree-programs/')) return { items: [{ id: 'pursuit', status: 'active',
+            if (path.endsWith('/degree-programs/')) return { items: [{ id: '00000000000000000000000001', status: 'active',
                 program_code: 'TEST', program_title: 'Fictional program', term_code: '26/FA' }], next_after: null };
             if (gate) await gate;
             if (path.endsWith('/review/')) {
@@ -208,6 +218,7 @@ async function portal({ result = conflict(true), gate = null } = {}) {
         },
     };
     vm.createContext(context);
+    vm.runInContext(presentation, context);
     vm.runInContext(code, context);
     context.confirmRegistration({
         id: "section",
@@ -223,7 +234,11 @@ async function portal({ result = conflict(true), gate = null } = {}) {
         },
         sent,
         context,
-        ready: () => pending,
+        ready: async () => {
+            // The real pursuit reader starts after attachment and then requests the selected review.
+            for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+            await pending;
+        },
         submit: async () => {
             form.events.submit({ preventDefault() {} });
             await pending;
@@ -236,7 +251,7 @@ test("student registration waits for the owner-specific review before enabling c
     await f.ready();
     assert.equal(walk(f.form).find((e) => e.attributes.type === "submit").disabled, true);
     assert.equal(f.sent.filter(row => row.path.endsWith('/review/')).length, 1);
-    assert.equal(f.sent.find(row => row.path.endsWith('/review/')).data.student_id, "student");
+    assert.equal(f.sent.find(row => row.path.endsWith('/review/')).data.student_id, studentId);
     assert.match(f.form.textContent, /registration blocked/);
     const warn = await portal({ result: conflict(false) });
     await warn.ready();

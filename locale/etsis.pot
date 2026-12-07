@@ -26607,3 +26607,75 @@ msgstr ""
 #: resources/views/backend/workspace/grade-comparison-labels.php:53
 msgid "Open current policy"
 msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:43
+msgid "Retry credit settings read"
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:44
+msgid "Credit settings could not be read. Retry this read or return to your draft."
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:45
+msgid "Compare current credit settings"
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:46
+msgid "Return to credit draft"
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:47
+msgid "Use current source and keep my credit draft"
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:48
+msgid "Replace credit draft with current settings"
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:49
+msgid "Current saved credit settings"
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:50
+msgid "Your unfinished credit draft"
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:52
+msgid "Students use the offering default credits"
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:53
+msgid "Unfinished values are shown as entered, including inactive range or default fields."
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:54
+msgid "These are working drafts. Student attempts, charges and published definitions retain their accepted facts."
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:57
+msgid "Wait for the credit draft save to finish before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:58
+msgid "The save result is unknown. Compare current settings before saving again or reviewing publication."
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:61
+msgid "The credit save was refused or its source changed. Compare current settings before saving again."
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:64
+msgid "This read shows current settings. It does not prove that the earlier interrupted save was accepted."
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:67
+msgid "Current source verified. Your unfinished credit values have been retained. Review them before saving."
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:70
+msgid "The credit draft now uses the verified current settings."
+msgstr ""
+
+#: resources/views/backend/workspace/credit-policy-labels.php:71
+msgid "Use an aligned credit minimum, maximum and increment with a permitted default. Student choices require a retained variable-credit course."
+msgstr ""
