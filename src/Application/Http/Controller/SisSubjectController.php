@@ -23,6 +23,11 @@ final readonly class SisSubjectController
             $this->service->page($f->search(), $f->optionalId("after")),
         );
     }
+    public function current(ServerRequest $request): ResponseInterface
+    {
+        $f = FormInput::from($request);
+        return new JsonResponse($this->service->current($f->optionalId("id"), $f->optionalText("code", 40)));
+    }
     public function save(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);

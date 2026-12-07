@@ -26975,3 +26975,183 @@ msgstr ""
 #: resources/views/backend/workspace/contact-hour-labels.php:66
 msgid "The save was acknowledged. Read the current calculation separately; it may include later edits. Do not repeat the acknowledged save."
 msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:8
+msgid "Course subjects"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:9
+msgid "Course subject"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:10
+msgid "ACADEMIC CATALOG"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:11
+msgid "Subjects classify courses independently of their course codes. Retiring a subject preserves its earlier published uses."
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:15
+msgid "Save a draft subject, then review and publish the course to retain it. Earlier publications and student records stay unchanged."
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:19
+msgid "Find subjects"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:20
+msgid "Search subjects"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:21
+msgid "Add subject"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:22
+msgid "Edit {code}"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:23
+msgid "Choose {code}"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:26
+msgid "No matching subjects. Add a subject to begin."
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:27
+msgid "Previous subjects"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:28
+msgid "More subjects"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:29
+msgid "Back to subjects"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:30
+msgid "Back to course subject"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:31
+msgid "Edit subject"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:32
+msgid "Subject code"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:33
+msgid "Subject name"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:34
+msgid "Active subject"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:35
+msgid "Save subject"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:36
+msgid "Choose subject"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:37
+msgid "Save draft subject"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:38
+msgid "Clear draft subject"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:39
+msgid "No subject assigned"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:40
+msgid "Review course publication"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:41
+msgid "Saving subject settings…"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:42
+msgid "Loading subject details…"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:43
+msgid "Retry subject read"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:44
+msgid "Subject details could not be read. Your unfinished draft is still here."
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:45
+msgid "Compare current subject settings"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:46
+msgid "Current saved subject settings"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:47
+msgid "Your unfinished subject draft"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:48
+msgid "Use current source and keep my subject draft"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:49
+msgid "Replace subject draft with current settings"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:50
+msgid "Return to subject draft"
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:51
+msgid "The save result is unknown. Compare current settings before saving again."
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:52
+msgid "Compare current settings before saving again. Your unfinished draft has been kept."
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:53
+msgid "Current settings show what is saved now; they do not confirm whether an interrupted save was accepted."
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:57
+msgid "Current source selected. Check your draft before saving or reviewing publication."
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:58
+msgid "The unfinished draft was replaced with current subject settings."
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:59
+msgid "Subject settings saved."
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:60
+msgid "The save was acknowledged. Retry only the current subject read."
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:61
+msgid "Enter a valid subject code and name."
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:62
+msgid "No subject currently uses that exact code."
+msgstr ""
+
+#: resources/views/backend/workspace/subject-labels.php:63
+msgid "Use a narrower subject search to continue."
+msgstr ""

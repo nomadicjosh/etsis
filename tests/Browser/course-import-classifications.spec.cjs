@@ -16,8 +16,8 @@ test('optional course classifications can be mapped, fixed in the catalog drawer
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         if (path === '/sis/catalog/subjects/') result = { items: subjectAvailable
-            ? [{ id: id(1), code: 'MATH', title: subjectName, active: true, revision: 'fictional-revision' }] : [], next_after: null };
-        if (path === '/sis/catalog/subjects/save/') { subjectAvailable = true; result = { id: id(1), code: 'MATH', title: subjectName, active: true }; }
+            ? [{ id: id(1), code: 'MATH', title: subjectName, active: true, revision: 'a'.repeat(64) }] : [], next_after: null };
+        if (path === '/sis/catalog/subjects/save/') { subjectAvailable = true; result = { id: id(1), code: 'MATH', title: subjectName, active: true, revision: 'a'.repeat(64) }; }
         if (path === '/sis/imports/preview/') {
             const mapped = Object.keys(body.mapping).length > 0;
             const references = {

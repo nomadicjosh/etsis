@@ -11,6 +11,8 @@ interface SubjectRepository
 {
     /** @return array<string, mixed> */
     public function get(EntityId $id): array;
+    /** @return array<string, mixed>|null */
+    public function findByCode(string $code): ?array;
     public function lock(EntityId $id): void;
     /** @return list<array<string, mixed>> */
     public function page(string $search, ?EntityId $after): array;

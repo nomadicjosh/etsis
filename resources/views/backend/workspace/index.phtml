@@ -283,6 +283,11 @@ $client = [
             require __DIR__ . '/contact-hour-labels.php',
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
         ) ?></script>
+        <script id="course-subject-labels" type="application/json"><?= json_encode(
+            require __DIR__ . '/subject-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
+        ) ?></script>
+        <script defer src="/assets/js/workspace-subjects.js"></script>
         <script defer src="/assets/js/section-contact-hours.js"></script>
         <script defer src="/assets/js/course-auditing.js"></script>
         <script defer src="/assets/js/section-program-eligibility.js"></script>

@@ -1192,6 +1192,7 @@ return static function (Psr7Router $router): void {
     $router->get("/sis/courses/{id}/classifications/", [$classificationController, "course"]);
     $router->post("/sis/courses/{id}/classifications/", [$classificationController, "assign"]);
     $router->post("/sis/catalog/subjects/", [$subjectController, "page"]);
+    $router->post("/sis/catalog/subjects/current/", [$subjectController, "current"]);
     $router->post("/sis/catalog/subjects/save/", [$subjectController, "save"]);
     $router->get("/sis/courses/{id}/subject/", [$subjectController, "showCourse"]);
     $router->post("/sis/courses/{id}/subject/", [$subjectController, "assign"]);

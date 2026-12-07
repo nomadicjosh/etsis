@@ -42,6 +42,24 @@ final readonly class SubjectService
             "next_after" => count($rows) > 50 ? $rows[49]["id"] : null,
         ];
     }
+    /** @return array{subject: array<string, mixed>|null} */
+    public function current(?EntityId $id = null, ?string $code = null): array
+    {
+        $this->access->requirePermission("sis:catalog:manage");
+        if (($id === null) === ($code === null)) {
+            throw new \InvalidArgumentException("Choose a subject identity or an exact subject code.");
+        }
+        if ($id !== null) {
+            $row = $this->subjects->get($id);
+        } else {
+            $code = strtoupper(trim($code));
+            if (preg_match('~^[A-Z0-9][A-Z0-9._/-]{0,39}$~D', $code) !== 1) {
+                throw new \InvalidArgumentException("Use a valid subject code.");
+            }
+            $row = $this->subjects->findByCode($code);
+        }
+        return ["subject" => $row === null ? null : $row + ["revision" => $this->revision($row)]];
+    }
     /** @return array<string, mixed> */
     public function save(?EntityId $id, string $code, string $title, bool $active, ?string $revision): array
     {

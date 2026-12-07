@@ -105,6 +105,10 @@ try {
             require_once $root . '/tests/Support/StudentWithdrawalFinanceJourneySetup.php';
             $academic = Tests\Support\StudentWithdrawalFinanceJourneySetup::references($sis);
         }
+        if (($_GET['subjects'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentSubjectJourneySetup.php';
+            $academic = Tests\Support\StudentSubjectJourneySetup::references($sis);
+        }
         if (($_GET['contact_time'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentContactTimeJourneySetup.php';
             $academic = Tests\Support\StudentContactTimeJourneySetup::references($sis);
@@ -203,6 +207,9 @@ try {
         } elseif (($_GET['fees'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentServiceFeeJourneySetup.php';
             $person = Tests\Support\StudentServiceFeeJourneySetup::owner($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['subjects'] ?? '') === '1') {
+            $person = Tests\Support\StudentSubjectJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['contact_time'] ?? '') === '1') {
             $person = Tests\Support\StudentContactTimeJourneySetup::owner($sis);
@@ -379,6 +386,10 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentContactTimeJourneySetup::create($sis, $academic) + $academic;
         }
+        if (($_GET['subjects'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentSubjectJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['program_eligibility'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentSectionProgramJourneySetup::create($sis) + $academic;
@@ -514,6 +525,7 @@ try {
             array_intersect_key($state, array_flip([
                 'student', 'section', 'credit_course', 'ceu_course', 'course_code', 'program', 'term', 'degree',
                 'requirements_version', 'eligibility_other', 'eligibility_campus', 'contact_faculty',
+                'subject_id', 'subject_course', 'subject_version',
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'calculation_level',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
@@ -725,7 +737,7 @@ try {
             [
                 '/fixture/course-auditing-authority/', '/fixture/credit-draft-authority/',
                 '/fixture/ceu-draft-authority/', '/fixture/program-eligibility-authority/',
-                '/fixture/contact-time-authority/',
+                '/fixture/contact-time-authority/', '/fixture/subject-authority/',
             ],
             true
         )

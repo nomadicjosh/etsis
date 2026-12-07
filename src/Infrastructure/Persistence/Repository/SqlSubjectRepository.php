@@ -20,6 +20,14 @@ final readonly class SqlSubjectRepository implements SubjectRepository
         $r["active"] = (bool) $r["active"];
         return $r;
     }
+    public function findByCode(string $code): ?array
+    {
+        $row = $this->sql->rows("sis_subjects", ["code" => $code], 1)[0] ?? null;
+        if ($row !== null) {
+            $row["active"] = (bool) $row["active"];
+        }
+        return $row;
+    }
     public function lock(EntityId $id): void
     {
         $this->sql->lock("sis_subjects", $id->value, "id");
