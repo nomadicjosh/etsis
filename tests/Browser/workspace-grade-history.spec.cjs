@@ -1,3 +1,4 @@
+const {historyCheckResult}=require('./support/history-check-contract.cjs');
 const { test, expect } = require("@playwright/test");
 const AxeBuilder = require("@axe-core/playwright").default;
 
@@ -14,6 +15,7 @@ test("registrar reviews a correction, preserves entries after expiry and reads b
     let reviews = 0,
         expireCommit = true;
     page.on("pageerror", (e) => errors.push(e.message));
+    let supportReceipts = [];
     await page.route("**/sis/**", async (route) => {
         const req = route.request(),
             path = new URL(req.url()).pathname;
@@ -78,10 +80,13 @@ test("registrar reviews a correction, preserves entries after expiry and reads b
                 earlier_history_unknown: true,
                 credit_id: id(6),
             };
-        else if (path.endsWith("/run/"))
+        else if (path.endsWith("/run/")) {
             result = {result: {status: "verified", events_checked: 4, records_checked: 1, current_records: 1, issues: []},
                 receipt: {reference: id(7), status: "verified", events_checked: 4, checked_at: "2026-08-11T10:00:00Z"}, event_limit: 200};
-        else if (path.endsWith("/grade-choices/"))
+            supportReceipts = [result.receipt];
+        } else if (path.startsWith("/sis/history-checks/") && path.endsWith("/history/")) {
+            result = {items: supportReceipts, next_after: null};
+        } else if (path.endsWith("/grade-choices/"))
             result = {
                 enrollment_id: id(5),
                 items: [{ id: grade, code: "B", points_milli: 3000 }],
@@ -113,7 +118,7 @@ test("registrar reviews a correction, preserves entries after expiry and reads b
             return;
         }
         await route.fulfill({
-            json: result,
+            json: historyCheckResult(path,result),
             headers: { "Cache-Control": "private, no-store" },
         });
     });

@@ -3,14 +3,24 @@ const { expect } = require('@playwright/test');
 const path = require('node:path');
 async function fixture(page, { existing = false, stage = 'review', initialFailure = null } = {}) {
     const response = await page.request.get('/admin/');
-    const script = (await response.text()).match(/<script[^>]*id="workspace-config"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+    const html = await response.text();
+    const script = html.match(/<script[^>]*id="workspace-config"[^>]*>([\s\S]*?)<\/script>/)?.[1];
     if (!script) throw new Error('The workspace labels were not rendered.');
     const config = JSON.parse(script), labels = config.advising_assignment_labels, historyLabels = config.history_check_labels;
     await page.route('**/advisor-assignment-fixture/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><head><title>Fictional assignments</title></head><body><main><h1>Fictional advising office</h1><button id="other">Another student</button><aside id="record-drawer" class="record-drawer offcanvas offcanvas-end" tabindex="-1" aria-labelledby="record-title"><h2 id="record-title">Fictional advisor assignments</h2><button class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close record"></button><div id="assignments" class="offcanvas-body"></div></aside></main></body></html>' }));
     await page.goto('/advisor-assignment-fixture/');
+    const privateLabels = await page.evaluate(html => {
+        const document = new DOMParser().parseFromString(html, 'text/html');
+        return ['history-check-recovery-labels', 'registration-change-labels', 'workflow-recovery-labels']
+            .map(id => [id, document.getElementById(id)?.textContent]);
+    }, html);
+    await page.evaluate(entries => { for (const [id, value] of entries) {
+        if (!value) throw new Error(`A production history-check label block is missing: ${id}.`);
+        const script = document.createElement('script'); script.id = id; script.type = 'application/json'; script.textContent = value; document.body.append(script);
+    } }, privateLabels);
     for (const file of ['vendor/bootstrap.min.css', 'css/workspace.css', 'css/application-form.css']) await page.addStyleTag({ path: path.resolve('public/assets', file) });
     await page.addScriptTag({ path: path.resolve('public/assets/vendor/bootstrap.bundle.min.js') });
-    for (const file of ['private-workflow-actions.js', 'workspace-history-checks.js', 'workspace-advising.js']) await page.addScriptTag({ path: path.resolve('public/assets/js', file) });
+    for (const file of ['private-workflow-actions.js', 'registration-change-recovery.js', 'workspace-history-checks.js', 'workspace-advising.js']) await page.addScriptTag({ path: path.resolve('public/assets/js', file) });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.evaluate(({ labels, historyLabels, existing, initialFailure }) => {
         const node = (tag, attrs = {}, ...children) => {

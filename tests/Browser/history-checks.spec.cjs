@@ -1,3 +1,4 @@
+const {historyCheckResult}=require('./support/history-check-contract.cjs');
 'use strict';
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
@@ -45,9 +46,9 @@ async function fixture(page, kind, { denied = false, delay = null, outcome = nul
                 const receipt = { reference: id(20 + receipts.length), status, events_checked: checked, checked_at: '2026-08-10T17:00:00Z' };
                 receipts.unshift(receipt);
                 result = { result: { status, events_checked: checked, records_checked: ['standing', 'load', 'advisors', 'requirements'].includes(kind) ? (status === 'observed_empty' ? 0 : 1) : null, position: kind === 'student' ? null : checked, current_records: kind === 'student' ? 0 : null, issues: [] }, receipt, event_limit: 200 };
-            } else result = { items: data.after ? [{ reference: id(10), status: 'limited', events_checked: 200, checked_at: '2026-08-09T17:00:00Z' }] : receipts, next_after: receipts.length && !data.after ? receipts.at(-1).reference : null };
+            } else result = { items: data.after ? [{ reference: id(10), status: 'limited', events_checked: 200, checked_at: '2026-08-09T17:00:00Z' }] : receipts.length ? [...receipts, ...Array.from({length:10-receipts.length},(_,i)=>({...receipts[0],reference:id(19-i)}))] : [], next_after: receipts.length && !data.after ? id(11) : null };
         }
-        await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
+        await route.fulfill({ json: historyCheckResult(path,result), headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/');
     const dataset = { ssn: 'people', person: 'people', student: 'students', account: 'accounts', application: 'applications', standing: 'students', load: 'students', advisors: 'students', requirements: 'students' }[kind];
@@ -113,8 +114,8 @@ test('ssn duty loss clears earlier results and returning reopens the current per
     await expect(page.getByRole('region', { name: 'Current check result' })).toContainText('Support reference:');
     await page.route('**/history-checks/ssn/**', route => route.fulfill({ status: 403, json: { error: 'Current SSN duty is required.' } }));
     await page.getByRole('button', { name: 'Refresh previous checks', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Current check result' })).toBeEmpty();
-    await expect(page.getByRole('region', { name: 'Previous history checks' })).toBeEmpty();
+    await expect(page.getByRole('region', { name: 'Current check result' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Previous history checks' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Back to record', exact: true }).click();
     await expect(page.getByRole('button', { name: 'More person actions', exact: true })).toBeVisible();
     expect(errors).toEqual([]);
@@ -159,8 +160,8 @@ test('lost support authority clears a displayed earlier check result', async ({ 
     await expect(page.getByRole('region', { name: 'Current check result', exact: true })).toContainText('Support reference:');
     await page.route('**/history-checks/**', route => route.fulfill({ status: 403, json: { error: 'Current support duty is required.' } }));
     await page.getByRole('button', { name: 'Refresh previous checks', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Current check result', exact: true })).toBeEmpty();
-    await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toBeEmpty();
+    await expect(page.getByRole('region', { name: 'Current check result', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toHaveCount(0);
     expect(errors).toEqual([]);
 });
 
@@ -195,8 +196,8 @@ test('application check clears prior results after authority loss and preserves 
     await page.screenshot({ path: '/tmp/etsis-application-check-phone.png' });
     await page.route('**/history-checks/**', route => route.fulfill({ status: 403, json: { error: 'Current support duty is required.' } }));
     await page.getByRole('button', { name: 'Refresh previous checks', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Current check result', exact: true })).toBeEmpty();
-    await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toBeEmpty();
+    await expect(page.getByRole('region', { name: 'Current check result', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toHaveCount(0);
     expect(errors).toEqual([]);
 });
 
@@ -256,8 +257,8 @@ test('load support clears earlier results when its independent authority is lost
     await expect(page.getByRole('region', { name: 'Current check result', exact: true })).toContainText('Verified within this check');
     await page.route('**/history-checks/load/**', route => route.fulfill({ status: 403, json: { error: 'Current load support duty is required.' } }));
     await page.getByRole('button', { name: 'Refresh previous checks', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Current check result', exact: true })).toBeEmpty();
-    await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toBeEmpty();
+    await expect(page.getByRole('region', { name: 'Current check result', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toHaveCount(0);
     expect(errors).toEqual([]);
 });
 
@@ -346,8 +347,8 @@ for (const kind of ['advisors', 'requirements']) {
         await expect(result).toContainText(kind === 'advisors' ? 'Earlier advising remains unknown' : 'does not assign requirements');
         await page.route('**/sis/history-checks/**', route => route.fulfill({status: 403, json: {error: 'Current support duty required.'}}));
         await page.getByRole('button', {name: 'Refresh previous checks', exact: true}).click();
-        await expect(result).toBeEmpty();
-        await expect(page.getByRole('region', {name: 'Previous history checks', exact: true})).toBeEmpty();
+        await expect(result).toHaveCount(0);
+        await expect(page.getByRole('region', {name: 'Previous history checks', exact: true})).toHaveCount(0);
         await expect(page.getByRole('button', {name: 'Back to record', exact: true})).toBeVisible();
         expect(errors).toEqual([]);
     });

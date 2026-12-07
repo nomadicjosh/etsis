@@ -1,6 +1,8 @@
 /* Explicit, bounded support observations. No polling, payload display or browser persistence. */
 'use strict';
 window.createWorkspaceHistoryChecks = ({ node, request, task, openDrawer, labels = {} }) => {
+    const R = JSON.parse(document.getElementById('history-check-recovery-labels').textContent);
+    const message = (key, values = {}) => R[key].replace(/\{([a-z_]+)\}/g, (_, name) => String(values[name] ?? ''));
     const fallbackLabels = {
         waitlist: 'Waitlist request',
         waitlist_components: 'Retained request, queue projection and protected history',
@@ -42,7 +44,7 @@ window.createWorkspaceHistoryChecks = ({ node, request, task, openDrawer, labels
         history_help: "Previous results describe their recorded observation, not a continuing guarantee about the current record. No event payloads, application answers, private profile values, financial amounts or credentials are displayed.",
     };
     const text = key => labels[key] || fallbackLabels[key];
-    const kinds = { waitlist: text('waitlist'), credit: text('academic_credit'), progress: text('recorded_progress'), advisors: text('advisor_assignments'), requirements: text('degree_selection'), person: 'Person profile', student: 'Student academic records', account: 'Student account', application: text('application'), standing: text('program_standing'), load: text('retained_load'), primary: text('primary_position'), position: text('position'), time: text('time_entry') };
+    const kinds = { waitlist: text('waitlist'), credit: text('academic_credit'), progress: text('recorded_progress'), advisors: text('advisor_assignments'), requirements: text('degree_selection'), person: R.person, student: R.student, account: R.account, application: text('application'), standing: text('program_standing'), load: text('retained_load'), primary: text('primary_position'), position: text('position'), time: text('time_entry') };
     kinds.gradpolicy = text('graduate_policy'); kinds.graduate = text('graduate_approvals');
     kinds.ssn = text('ssn');
     kinds.meetingplan = text('meeting_plan');
@@ -52,18 +54,12 @@ window.createWorkspaceHistoryChecks = ({ node, request, task, openDrawer, labels
     for (const kind of ['program', 'group', 'curriculum']) kinds[kind] = text(`catalog_${kind}`);
     const catalogKinds = ['course', 'section', 'program', 'group', 'curriculum'];
     const curriculumKinds = ['program', 'group', 'curriculum'];
-    const statuses = {
-        verified: ['Verified within this check', 'The selected recorded sources matched their projections at the observed point.'],
-        history_gaps: ['Earlier history is incomplete', 'Available evidence matched, but earlier observations or unrecorded components prevent a complete-history conclusion.'],
-        observed_empty: ['No current academic records observed', 'An empty current observation does not establish a complete archive.'],
-        unverified: ['Unable to verify', 'A selected component needs an authorized operator review. No repair was attempted.'],
-        changed: ['Records changed during the check', 'This is an incomplete observation. Review the record and deliberately run a new check.'],
-        limited: ['Check limit reached', 'This is an incomplete observation. Ask a trusted operator for a larger bounded command-line review.'],
-    };
-    const issues = { waitlist_entry: text('waitlist_components'), journal: 'Protected history', identity: 'Person identity', account_link: 'Account link', contact: 'Contact projection',
-        addresses: 'Address projection', emergency_contacts: 'Emergency-contact projection', education: 'Education projection',
-        unavailable: 'Verification source unavailable', student_identity: 'Student identity', academic_sources: 'Academic sources',
-        account_identity: 'Account identity', balance: 'Balance projection', postings: 'Posting projection',
+    const statuses = Object.fromEntries(['verified', 'history_gaps', 'observed_empty', 'unverified', 'changed', 'limited']
+        .map(key => [key, [R[`${key}_title`], R[`${key}_help`]]]));
+    const issues = { waitlist_entry: text('waitlist_components'), journal: R.journal, identity: R.identity, account_link: R.account_link, contact: R.contact,
+        addresses: R.addresses, emergency_contacts: R.emergency_contacts, education: R.education,
+        unavailable: R.unavailable, student_identity: R.student_identity, academic_sources: R.academic_sources,
+        account_identity: R.account_identity, balance: R.balance, postings: R.postings,
         progress_record: text('progress_components'), advisors: text('advisor_components'), requirements: text('requirement_components'), application: text('application_components'), intake: text('intake_component'), pursuit_identity: text('pursuit_identity'), standing: text('standing_components'), load_decision: text('load_components'), primary_position: text('primary_components'), position: text('position_components'), time_decision: text('time_components'), earlier_decision: text('earlier_time') };
     Object.assign(issues, { catalog_identity: text('catalog_identity'), publication: text('catalog_publication'),
         course_reference: text('course_reference'), course_binding: text('course_binding'), offering_selection: text('offering_selection') });
@@ -88,86 +84,134 @@ window.createWorkspaceHistoryChecks = ({ node, request, task, openDrawer, labels
         }
         return statuses[state] || statuses.unverified;
     }
+    const routes = {
+        person: ['person_profile', 'person_reference'], ssn: ['person_ssn', 'person_reference'],
+        student: ['student_academic_inputs', 'student_reference'], credit: ['academic_credit', 'credit_reference'],
+        account: ['financial_account', 'account_reference'], application: ['admissions_application', 'application_reference'],
+        standing: ['student_standing', 'pursuit_reference'], load: ['enrollment_load_determination', 'determination_reference'],
+        advisors: ['student_advisors', 'pursuit_reference'], requirements: ['student_degree_requirements', 'pursuit_reference'],
+        progress: ['recorded_degree_progress', 'progress_record_reference'], waitlist: ['waitlist_entry', 'waitlist_reference'],
+        course: ['course_publication', 'course_reference'], section: ['section_publication', 'section_reference'],
+        program: ['program_publication', 'program_reference'], group: ['group_publication', 'group_reference'],
+        curriculum: ['curriculum_publication', 'curriculum_reference'], meetingplan: ['section_meeting_plan', 'section_reference'],
+        gradpolicy: ['graduate_registration_policy', 'policy_reference'], graduate: ['graduate_course_approvals', 'pursuit_reference'],
+        primary: ['employment_primary_position', 'primary_position_reference'], position: ['employment_position', 'position_reference'],
+        time: ['timesheet_decision', 'time_entry_reference'],
+    };
+    const validId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
+    const integer = (value, maximum = 2147483646) => Number.isSafeInteger(value) && value >= 0 && value <= maximum;
+    const stamp = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)
+        && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().replace('.000Z', 'Z') === value;
+    const validReceipt = value => value && validId(value.reference) && Object.hasOwn(statuses, value.status)
+        && integer(value.events_checked, 200) && stamp(value.checked_at);
+    let session = null;
     function open(kind, id, back, { onDenied = null } = {}) {
-        if (!Object.hasOwn(kinds, kind)) throw new Error('Choose a supported history check.');
-        const body = openDrawer('Record history check', kinds[kind].toUpperCase());
-        const base = `/sis/history-checks/${kind}/${encodeURIComponent(id)}/`;
-        const status = node('p', { role: 'status', 'aria-live': 'polite', class: 'form-text text-break', tabindex: '-1' });
-        const result = node('section', { 'aria-label': 'Current check result', class: 'mb-4' });
-        const history = node('section', { 'aria-label': 'Previous history checks' });
+        if (!Object.hasOwn(kinds, kind) || !validId(id) || session && !session.beforeLeave()) return;
+        session?.dispose();
+        let running = false, reading = false, canRun = false, uncertain = false, acknowledged = false, acceptedStatus = null, acceptedReference = null;
+        let view = { after: null, stack: [] };
+        const result = node('section', { 'aria-label': R.result, class: 'mb-4 text-break' });
+        const history = node('section', { 'aria-label': R.history, class: 'text-break' });
+        session = window.createRegistrationChangeSession({ node, request, task: run => task(run), open: () => openDrawer(R.title, kinds[kind].toUpperCase()),
+            clear: () => { result.replaceChildren(); history.replaceChildren(); view = null; },
+            onDenied: () => {
+                onDenied?.();
+                if (!back) return;
+                const control = node('button', { type: 'button', class: 'btn btn-outline-primary' }, R.back);
+                control.addEventListener('click', event => { if (control.isConnected && window.privateWorkflowActive(control)) task(back, event.currentTarget); });
+                s.root.append(control);
+            },
+        }, R.title);
+        const s = session, base = `/sis/history-checks/${kind}/${id}/`;
         const controls = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' });
-        let busy = false, after = null, next = null, stack = [];
-        const managed = [];
-        const button = (label, action) => {
-            const control = node('button', { type: 'button', class: 'btn btn-outline-primary', onclick: () => work(action) }, label);
-            managed.push(control);
-            return control;
-        };
-        async function work(action) {
-            if (busy || !body.isConnected) return;
-            busy = true; managed.forEach(button => { button.disabled = true; }); status.textContent = '';
-            try { await action(); }
-            catch (error) {
-                if (!body.isConnected) return;
-                if ([401, 403].includes(error.status)) { result.replaceChildren(); history.replaceChildren(); onDenied?.(); }
-                status.textContent = error.message || 'This check is unavailable. Reopen the record or contact an authorized support operator.';
-                status.focus();
-            } finally {
-                busy = false; managed.forEach(button => { button.disabled = false; });
-            }
-        }
-        const run = button('Run history check', async () => {
-            result.replaceChildren();
-            status.textContent = 'Checking selected sources…';
-            const data = await request(base + 'run/', 'POST', {});
-            if (!body.isConnected) return;
-            const check = data.result, receipt = data.receipt;
-            const [label, description] = observation(kind, check.status);
-            result.replaceChildren(node('h3', { class: 'h5' }, label), node('p', {}, description),
-                node('p', { class: 'text-break' }, `Support reference: ${receipt.reference}`),
-                node('p', {}, `Observed ${receipt.checked_at} · ${check.events_checked} events checked (maximum ${data.event_limit}).`));
-            if (check.records_checked != null) result.append(node('p', {},
-                `${text(graduateKinds.includes(kind) ? 'graduate_count' : catalogKinds.includes(kind) ? 'catalog_count' : employmentKinds.includes(kind) ? 'hr_count' : kind === 'waitlist' ? 'waitlist_count' : kind === 'credit' ? 'credit_count' : kind === 'standing' ? 'standing_count' : kind === 'advisors' ? 'advisor_count' : kind === 'requirements' ? 'requirement_count' : kind === 'progress' ? 'progress_count' : 'load_count')}: ${check.records_checked}.`));
-            if (check.position != null) result.append(node('p', {}, `Observed stream position: ${check.position}.`));
-            if (check.current_records != null) result.append(node('p', {}, `Current academic records checked: ${check.current_records}.`));
-            if (check.expected_postings != null) result.append(node('p', {}, `Expected postings checked: ${check.expected_postings}.`));
-            if (kind === 'meetingplan') {
-                for (const [key, label] of [['publications_checked', 'meeting_plan_publications'], ['current_meetings_checked', 'meeting_plan_meetings']])
-                    if (check[key] != null) result.append(node('p', {}, `${text(label)}: ${check[key]}.`));
-            }
-            const components = (check.issues || []).filter(key => Object.hasOwn(issues, key)
-                || (kind === 'meetingplan' && key === 'projection')).map(key =>
-                kind === 'meetingplan' && ['identity', 'projection'].includes(key) ? text(`meeting_plan_${key}`)
-                    : key === 'identity' && employmentKinds.includes(kind) ? text('hr_identity') : issues[key]);
-            if (components.length) result.append(node('p', {}, `Components for review: ${components.join(', ')}.`));
-            after = null; stack = [];
-            await load();
-            if (!body.isConnected) return;
-            status.textContent = `${label}. ${text('receipt_saved')}`;
-        });
-        const previous = button('Previous checks page', async () => { after = stack.pop(); await load(); });
-        const older = button('Older checks', async () => { stack.push(after); after = next; await load(); });
-        previous.hidden = older.hidden = true;
-        controls.append(run, button('Refresh previous checks', () => load()));
-        if (back) controls.append(node('button', { type: 'button', class: 'btn btn-link', onclick: event => task(back, event.currentTarget) }, 'Back to record'));
-        body.append(node('h3', { class: 'h5' }, kinds[kind]),
+        const paging = node('div', { class: 'd-flex gap-2 flex-wrap' });
+        const run = s.button(R.run, execute);
+        const refresh = s.button(R.refresh, () => { if (!running) return load({ after: null, stack: [] }); });
+        const retry = s.button(R.retry, () => { if (!running) return load(view); }); retry.hidden = true;
+        controls.append(run, refresh);
+        if (back) controls.append(s.button(R.back, () => { s.dispose(); return back(); }));
+        s.root.append(node('h3', { class: 'h5 text-break', tabindex: '-1' }, kinds[kind]),
             node('p', {}, text(kind === 'meetingplan' ? 'meeting_plan_help' : graduateKinds.includes(kind) ? 'graduate_help' : curriculumKinds.includes(kind) ? 'catalog_curriculum_help' : catalogKinds.includes(kind) ? 'catalog_help' : employmentKinds.includes(kind) ? 'hr_help' :
                 kind === 'ssn' ? 'ssn_help' : kind === 'waitlist' ? 'waitlist_help' : kind === 'credit' ? 'credit_help' : kind === 'progress' ? 'progress_help' : ['advisors', 'requirements'].includes(kind) ? 'curriculum_help' : 'check_help')),
             node('p', { class: 'form-text' }, text(employmentKinds.includes(kind) ? 'hr_history_help' : 'history_help')),
-            controls, status, result, history, node('div', { class: 'd-flex gap-2 flex-wrap' }, previous, older));
-        async function load() {
-            const page = await request(base + 'history/', 'POST', { after });
-            if (!body.isConnected) return;
-            next = page.next_after; older.hidden = !next; previous.hidden = !stack.length;
-            history.replaceChildren(node('h3', { class: 'h5' }, 'Previous checks'));
-            for (const item of page.items) history.append(node('article', { class: 'border rounded bg-white p-3 mb-3 text-break' },
-                node('h4', { class: 'h6' }, observation(kind, item.status)[0]),
-                node('p', {}, `Observed ${item.checked_at} · ${item.events_checked} events checked.`),
-                node('p', {}, `Support reference: ${item.reference}`)));
-            if (!page.items.length) history.append(node('p', {}, 'No previous checks for the current record routing on this page.'));
+            controls, s.status, retry, result, history, paging);
+        function sync() {
+            run.disabled = running || reading || !canRun; refresh.disabled = running;
+            run.textContent = uncertain ? R.new_run : R.run;
+            for (const control of paging.querySelectorAll('button')) control.disabled = running || reading;
         }
-        work(load);
-        return body;
+        const validResult = data => data && data.event_limit === 200 && validReceipt(data.receipt) && data.result
+            && data.result.status === data.receipt.status && data.result.events_checked === data.receipt.events_checked
+            && data.result.scope === routes[kind][0] && data.result[routes[kind][1]] === id && data.result.records_changed === false
+            && Array.isArray(data.result.issues) && data.result.issues.length <= 50 && data.result.issues.every(issue => typeof issue === 'string' && issue.length <= 100)
+            && ['records_checked', 'position', 'current_records', 'expected_postings', 'publications_checked', 'current_meetings_checked']
+                .every(key => data.result[key] == null || integer(data.result[key]));
+        function present(data) {
+            const check = data.result, receipt = data.receipt, [title, description] = observation(kind, check.status);
+            result.replaceChildren(node('h3', { class: 'h5', tabindex: '-1' }, title), node('p', {}, description),
+                node('p', {}, message('reference', { reference: receipt.reference })),
+                node('p', {}, message('observed_events', { time: receipt.checked_at, events: check.events_checked, limit: data.event_limit })));
+            if (check.records_checked != null) result.append(node('p', {}, message('count', {
+                label: text(graduateKinds.includes(kind) ? 'graduate_count' : catalogKinds.includes(kind) ? 'catalog_count' : employmentKinds.includes(kind) ? 'hr_count' : kind === 'waitlist' ? 'waitlist_count' : kind === 'credit' ? 'credit_count' : kind === 'standing' ? 'standing_count' : kind === 'advisors' ? 'advisor_count' : kind === 'requirements' ? 'requirement_count' : kind === 'progress' ? 'progress_count' : 'load_count'), count: check.records_checked })));
+            for (const key of ['position', 'current_records', 'expected_postings']) if (check[key] != null) result.append(node('p', {}, message(key, { count: check[key] })));
+            if (kind === 'meetingplan') for (const [key, label] of [['publications_checked', 'meeting_plan_publications'], ['current_meetings_checked', 'meeting_plan_meetings']])
+                if (check[key] != null) result.append(node('p', {}, message('count', { label: text(label), count: check[key] })));
+            const components = check.issues.filter(key => Object.hasOwn(issues, key) || kind === 'meetingplan' && key === 'projection').map(key =>
+                kind === 'meetingplan' && ['identity', 'projection'].includes(key) ? text(`meeting_plan_${key}`)
+                    : key === 'identity' && employmentKinds.includes(kind) ? text('hr_identity') : issues[key]);
+            if (components.length) result.append(node('p', {}, message('components', { components: components.join(', ') })));
+        }
+        async function execute() {
+            if (!s.live() || running || reading || !canRun) return;
+            const turn = s.next(); if (turn === null) return;
+            running = true; canRun = false; acknowledged = false; uncertain = false; retry.hidden = true; sync(); result.replaceChildren(); s.announce(R.running);
+            try {
+                const data = await request(base + 'run/', 'POST', {});
+                if (!s.current(turn)) return;
+                if (!validResult(data)) { s.deny(); return; }
+                present(data); acceptedStatus = data.result.status; acceptedReference = data.receipt.reference; acknowledged = true; running = false;
+                await load({ after: null, stack: [] }, true);
+            } catch (error) {
+                if (!s.current(turn)) return;
+                if ([401, 403, 404].includes(error.status)) { s.deny(); return; }
+                uncertain = ![400, 409, 410, 422].includes(error.status); running = false; sync();
+                s.announce(uncertain ? R.unknown : R.refused, true);
+            }
+        }
+        async function load(next, afterRun = false) {
+            if (!s.live() || running) return;
+            const turn = s.next(); if (turn === null) return;
+            view = structuredClone(next); reading = true; retry.hidden = true; history.replaceChildren(); history.setAttribute('aria-busy', 'true'); paging.replaceChildren(); sync(); s.announce(R.loading);
+            try {
+                const page = await request(base + 'history/', 'POST', { after: next.after });
+                if (!s.current(turn)) return;
+                if (!page || !Array.isArray(page.items) || page.items.length > 10 || !page.items.every((row, i) => validReceipt(row)
+                    && (i ? row.reference < page.items[i - 1].reference : !next.after || row.reference < next.after))
+                    || !(page.next_after === null || page.items.length === 10 && page.next_after === page.items.at(-1).reference)) { s.deny(); return; }
+                const cleared = next.after === null && acceptedReference && !page.items.some(row => row.reference === acceptedReference);
+                if (cleared) {
+                    result.replaceChildren(); acknowledged = false; acceptedStatus = acceptedReference = null;
+                }
+                history.replaceChildren(node('h3', { class: 'h5', tabindex: '-1' }, R.previous_title));
+                for (const item of page.items) history.append(node('article', { class: 'border rounded bg-white p-3 mb-3 text-break' },
+                    node('h4', { class: 'h6' }, observation(kind, item.status)[0]), node('p', {}, message('previous_events', { time: item.checked_at, events: item.events_checked })),
+                    node('p', {}, message('reference', { reference: item.reference }))));
+                if (!page.items.length) history.append(node('p', {}, R.empty));
+                if (next.stack.length) paging.append(s.button(R.previous, () => load({ after: next.stack.at(-1), stack: next.stack.slice(0, -1) })));
+                if (page.next_after && next.stack.length < 49) paging.append(s.button(R.older, () => load({ after: page.next_after, stack: [...next.stack, next.after] })));
+                if (next.after === null) canRun = true;
+                reading = false; history.setAttribute('aria-busy', 'false'); sync(); s.announce(uncertain ? R.observed : cleared ? R.outside : page.next_after && next.stack.length >= 49 ? R.limit
+                    : afterRun && acknowledged ? `${observation(kind, acceptedStatus)[0]}. ${text('receipt_saved')}` : '');
+                if (afterRun) result.querySelector('h3')?.focus({ preventScroll: true });
+                else if (next.after || next.stack.length) history.querySelector('h3').focus({ preventScroll: true });
+            } catch (error) {
+                if (!s.current(turn)) return;
+                if ([401, 403, 404].includes(error.status)) { s.deny(); return; }
+                reading = false; history.setAttribute('aria-busy', 'false'); canRun = false; retry.hidden = false; sync(); s.announce(acknowledged ? R.known_read_failed : R.read_failed, true);
+            }
+        }
+        sync(); s.begin(() => load(view));
+        return s.root;
     }
     function publicationAction(kind, id, reopen, beforeOpen = null) {
         const trigger = node('button', { type: 'button', class: 'btn btn-outline-primary',

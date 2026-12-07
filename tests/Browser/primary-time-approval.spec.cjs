@@ -33,9 +33,12 @@ async function fixture(page, { url = '/admin/' } = {}) {
             const [, kind, reference, action] = check;
             const key = `${kind}/${reference}`;
             const receipt = { reference: id(900), status: f.checkStatus, events_checked: 1, checked_at: '2026-11-23T18:00:00Z' };
-            if (action === 'history') result = { items: data.after ? [] : (f.checks.get(key) || []), next_after: !data.after && f.checks.has(key) ? id(901) : null };
+            if (action === 'history') {
+                const matching = (f.checks.get(key) || []).filter(row => !data.after || row.reference < data.after);
+                result = { items: matching.slice(0,10), next_after: matching.length > 10 ? matching[9].reference : null };
+            }
             else {
-                f.checks.set(key, [receipt]);
+                f.checks.set(key, [receipt, ...Array.from({length:10},(_,i)=>({...receipt,reference:id(899-i)}))]);
                 const empty = ['observed_empty', 'history_gaps'].includes(f.checkStatus);
                 result = { receipt, event_limit: 200, result: { status: f.checkStatus,
                     scope: { primary: 'employment_primary_position', position: 'employment_position', time: 'timesheet_decision' }[kind],
@@ -210,9 +213,9 @@ test('lost support duty clears current results and receipts without changing the
     await expect(body(page)).toContainText('Verified within this check');
     f.denyCheck = true;
     await button(page, 'Refresh previous checks').click();
-    await expect(body(page)).toContainText('Fictional support access denied.');
-    await expect(page.getByRole('region', { name: 'Current check result', exact: true })).toBeEmpty();
-    await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toBeEmpty();
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(page.getByRole('region', { name: 'Current check result', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toHaveCount(0);
     await button(page, 'Back to record').click();
     await expect(body(page)).toContainText('pending');
     expect(f.calls.some(c => c.path.endsWith('/decision/'))).toBe(false);

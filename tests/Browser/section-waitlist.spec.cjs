@@ -444,8 +444,8 @@ test('waitlist support access loss clears results and queue-only staff have no s
     await expect(result).not.toContainText('Retained requests checked:');
     await page.route('**/sis/history-checks/**', route => route.fulfill({ status: 403, json: { error: 'Current support authority is required.' } }));
     await page.getByRole('button', { name: 'Refresh previous checks', exact: true }).click();
-    await expect(result).toBeEmpty();
-    await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toBeEmpty();
+    await expect(result).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toHaveCount(0);
     await page.unroute('**/sis/history-checks/**');
     await page.goto('/admin/waitlist-office-fixture/');
     await page.locator('.workspace-nav-link[data-workspace="courses"]').click();

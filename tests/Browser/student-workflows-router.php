@@ -109,6 +109,10 @@ try {
             require_once $root . '/tests/Support/StudentPrerequisiteExceptionJourneySetup.php';
             $academic = Tests\Support\StudentPrerequisiteExceptionJourneySetup::references($sis);
         }
+        if (($_GET['history_checks'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentHistoryCheckJourneySetup.php';
+            $academic = Tests\Support\StudentHistoryCheckJourneySetup::references($sis);
+        }
         if (($_GET['subjects'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentSubjectJourneySetup.php';
             $academic = Tests\Support\StudentSubjectJourneySetup::references($sis);
@@ -214,6 +218,9 @@ try {
             $owner = $person->ownerUserId;
         } elseif (($_GET['prerequisite_exceptions'] ?? '') === '1') {
             $person = Tests\Support\StudentPrerequisiteExceptionJourneySetup::owner($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['history_checks'] ?? '') === '1') {
+            $person = Tests\Support\StudentHistoryCheckJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['subjects'] ?? '') === '1') {
             $person = Tests\Support\StudentSubjectJourneySetup::owner($sis);
@@ -396,6 +403,10 @@ try {
         if (($_GET['subjects'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentSubjectJourneySetup::create($sis) + $academic;
+        }
+        if (($_GET['history_checks'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentHistoryCheckJourneySetup::create($sis) + $academic;
         }
         if (($_GET['prerequisite_exceptions'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -1098,6 +1109,22 @@ try {
         $permission = $httpSis->sql->rows(
             'sis_access_permissions',
             ['name' => 'sis:registration:prerequisite-exception'],
+            1
+        )[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
+    if ($path === '/fixture/history-check-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows(
+            'sis_access_permissions',
+            ['name' => ($_GET['duty'] ?? '') === 'audit' ? 'sis:audit:read' : 'sis:history:verify'],
             1
         )[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(

@@ -196,9 +196,10 @@ for (const denied of [false, true]) {
         const f = await fixture(page, { stage: 'draft' }); await page.evaluate(() => { assignmentState.verify = true; }); await refresh(page).click();
         await page.getByRole('button', { name: 'Check advisor assignment history', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Back to record', exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Run history check', exact: true })).toBeEnabled();
         if (denied) {
             await page.evaluate(() => { assignmentState.faults.checkHistory = 403; }); await page.getByRole('button', { name: 'Refresh previous checks', exact: true }).click();
-            await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toBeEmpty();
+            await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toHaveCount(0);
         }
         await page.getByRole('button', { name: 'Back to record', exact: true }).click();
         if (denied) await expect(reason(page)).toHaveValue(''); else await retained(page);
@@ -210,6 +211,6 @@ test('support history cannot restore a retained proposal after page exit', async
     await page.getByRole('button', { name: 'Check advisor assignment history', exact: true }).click();
     const before = await page.evaluate(() => assignmentState.calls.length);
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
-    await page.getByRole('button', { name: 'Back to record', exact: true }).click(); await expect(reason(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back to record', exact: true })).toHaveCount(0); await expect(reason(page)).toHaveCount(0);
     expect(await page.evaluate(() => assignmentState.calls.length)).toBe(before);
 });

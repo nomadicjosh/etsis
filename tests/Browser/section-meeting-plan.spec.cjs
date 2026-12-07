@@ -284,8 +284,8 @@ test('meeting-plan support clears denied results and never restores a denied pri
     await expect(page.getByRole('region', { name: 'Current check result' })).toContainText('Verified within this check');
     state.checkDenied = true;
     await page.getByRole('button', { name: 'Refresh previous checks', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Current check result' })).toBeEmpty();
-    await expect(page.getByRole('region', { name: 'Previous history checks' })).toBeEmpty();
+    await expect(page.getByRole('region', { name: 'Current check result' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Previous history checks' })).toHaveCount(0);
     state.setupDenied = true;
     await page.getByRole('button', { name: 'Back to record', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('This meeting plan is unavailable.');

@@ -87,7 +87,7 @@ test('lost support authority clears a previous saved-progress verification resul
     await expect(body).toContainText('Recorded progress observations checked: 1');
     f.deny();
     await page.getByRole('button', { name: 'Refresh previous checks', exact: true }).click();
-    await expect(body).toContainText('Current progress support duty is required.');
+    await expect(body).toContainText('Private workflow details have been cleared');
     await expect(body).not.toContainText('Recorded progress observations checked: 1');
     await expect(body).not.toContainText(`Support reference: ${id(80)}`);
     expect(f.errors).toEqual([]);

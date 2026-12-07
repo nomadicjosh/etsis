@@ -1,3 +1,4 @@
+const {historyCheckResult}=require('./history-check-contract.cjs');
 'use strict';
 const id = (n) => `01K${String(n).padStart(23, "0")}`;
 const section = id(1),
@@ -104,7 +105,7 @@ async function staffFixture(page, options = {}) {
                     effective_at: '2026-12-06T12:00:00+00:00', earlier_requests: 1, accepted_position: query.has('before') ? 80 : 90 }] };
         }
         if (options.result) result = options.result(result, path, data);
-        await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
+        await route.fulfill({ json: historyCheckResult(path,result), headers: { "Cache-Control": "private, no-store" } });
     });
     await page.goto(options.path || "/admin/");
     await page.locator('.workspace-nav-link[data-workspace="courses"]').click();

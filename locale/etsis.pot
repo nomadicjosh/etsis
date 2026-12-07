@@ -27307,3 +27307,223 @@ msgstr ""
 #: resources/views/backend/workspace/prerequisite-permission-labels.php:67
 msgid "Decision version {version}"
 msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:8
+msgid "Record history check"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:9
+msgid "Person profile"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:10
+msgid "Student academic records"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:12
+msgid "Verified within this check"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:13
+msgid "The selected recorded sources matched their projections at the observed point."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:14
+msgid "Earlier history is incomplete"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:15
+msgid "Available evidence matched, but earlier observations or unrecorded components prevent a complete-history conclusion."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:19
+msgid "No current academic records observed"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:20
+msgid "An empty current observation does not establish a complete archive."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:21
+msgid "Unable to verify"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:22
+msgid "A selected component needs an authorized operator review. No repair was attempted."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:23
+msgid "Records changed during the check"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:24
+msgid "This is an incomplete observation. Review the record and deliberately run a new check."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:25
+msgid "Check limit reached"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:26
+msgid "This is an incomplete observation. Ask a trusted operator for a larger bounded command-line review."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:29
+msgid "Protected history"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:30
+msgid "Person identity"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:31
+msgid "Account link"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:32
+msgid "Contact projection"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:33
+msgid "Address projection"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:34
+msgid "Emergency-contact projection"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:35
+msgid "Education projection"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:36
+msgid "Verification source unavailable"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:37
+msgid "Student identity"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:38
+msgid "Academic sources"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:39
+msgid "Account identity"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:40
+msgid "Balance projection"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:41
+msgid "Posting projection"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:42
+msgid "Current check result"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:43
+msgid "Previous history checks"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:44
+msgid "Previous checks"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:45
+msgid "Run history check"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:46
+msgid "Run a new history check"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:47
+msgid "Checking selected sources…"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:48
+msgid "Loading previous history checks…"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:49
+msgid "Refresh previous checks"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:50
+msgid "Retry previous checks read"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:51
+msgid "Previous checks page"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:52
+msgid "Older checks"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:54
+msgid "No previous checks for the current record routing on this page."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:55
+msgid "Previous checks could not be read. Retry this exact page."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:56
+msgid "The check was acknowledged. Its result is kept here; retry only the previous-checks read."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:59
+msgid "The check result is unknown. Read previous checks before starting a new observation."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:60
+msgid "These are recorded observations for the current routing. They do not identify which interrupted request was accepted. A new check is a separate observation."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:64
+msgid "The check could not be completed. Refresh previous checks before another observation."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:65
+msgid "Return to the first checks page before continuing beyond fifty pages."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:66
+msgid "Support reference: {reference}"
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:67
+msgid "Observed {time} · {events} events checked (maximum {limit})."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:68
+msgid "Observed {time} · {events} events checked."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:69
+msgid "{label}: {count}."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:70
+msgid "Observed stream position: {count}."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:71
+msgid "Current academic records checked: {count}."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:72
+msgid "Expected postings checked: {count}."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:73
+msgid "Components for review: {components}."
+msgstr ""
+
+#: resources/views/backend/workspace/history-check-recovery-labels.php:65
+msgid "The earlier displayed observation is outside this first page and has been cleared."
+msgstr ""

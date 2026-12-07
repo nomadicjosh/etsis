@@ -1,3 +1,4 @@
+const {historyCheckResult}=require('./support/history-check-contract.cjs');
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const id = number => `01K000000000000000000000${String(number).padStart(2, '0')}`;
@@ -5,13 +6,16 @@ const id = number => `01K000000000000000000000${String(number).padStart(2, '0')}
 test('program publication support returns to the retained program page with focus', async ({ page }) => {
     const f = await fixture(page);
     const checks = [];
+    const supportReceipts = [];
     await page.route('**/sis/history-checks/**', async route => {
         const path = new URL(route.request().url()).pathname;
         checks.push({ path, csrf: route.request().headers()['x-csrf-token'] });
-        await route.fulfill({ json: path.endsWith('/history/') ? { items: [], next_after: null } : {
+        const payload = historyCheckResult(path, path.endsWith('/history/') ? { items: supportReceipts, next_after: null } : {
             result: { status: 'verified', events_checked: 1, records_checked: 1, issues: [], records_changed: false },
             receipt: { reference: id(50), status: 'verified', events_checked: 1, checked_at: '2026-11-25T12:00:00Z' },
-        } });
+        });
+        if (payload.receipt) supportReceipts.unshift(payload.receipt);
+        await route.fulfill({ json: payload });
     });
     await page.getByRole('button', { name: 'Published program details', exact: true }).click();
     const trigger = page.getByRole('button', { name: 'Check program publication history', exact: true });

@@ -519,8 +519,8 @@ test('selected transfer credit check clears results after permission loss', asyn
     await expect(result).toContainText('Support reference:');
     await page.route('**/history-checks/**', r => r.fulfill({status: 403, json: {error: 'Current support duty is required.'}}));
     await page.getByRole('button', {name: 'Refresh previous checks', exact: true}).click();
-    await expect(result).toBeEmpty();
-    await expect(page.getByRole('region', {name: 'Previous history checks', exact: true})).toBeEmpty();
+    await expect(result).toHaveCount(0);
+    await expect(page.getByRole('region', {name: 'Previous history checks', exact: true})).toHaveCount(0);
     expect(errors).toEqual([]);
 });
 

@@ -1,3 +1,4 @@
+const {historyCheckResult}=require('./history-check-contract.cjs');
 const { expect } = require("@playwright/test");
 const { recordAction } = require("./workspace-actions.cjs");
 const id = (suffix) => `01K000000000000000000000${String(suffix).padStart(2, "0")}`;
@@ -409,7 +410,7 @@ async function fixture(page, options = {}) {
         }
         else if (path === endpoint + "history/")
             result = { items: [...operations.values()].reverse(), next_after: null };
-        await route.fulfill({ status, json: result, headers: { "Cache-Control": "private, no-store" } });
+        await route.fulfill({ status, json: historyCheckResult(path,result), headers: { "Cache-Control": "private, no-store" } });
     });
     await page.goto(options.support ? "/admin/" : options.limited ? "/admin/transfer-only-fixture/" : "/admin/transfer-fixture/");
     await page.locator('.workspace-nav-link[data-workspace="institutions"]').click();

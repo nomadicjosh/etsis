@@ -1,3 +1,4 @@
+const {historyCheckResult}=require('./support/history-check-contract.cjs');
 const { workspaceTool } = require('./support/workspace-actions.cjs');
 const { test, expect } = require("@playwright/test");
 const AxeBuilder = require("@axe-core/playwright").default;
@@ -550,13 +551,16 @@ async function attachGroup(page) {
 for (const kind of ['group', 'curriculum']) test(`curriculum support ${kind} closes the builder and restores its publication page`, async ({ page }) => {
     const f = await fixture(page, { existing: true, published: true });
     const calls = [];
+    const supportReceipts = [];
     await page.route('**/sis/history-checks/**', async route => {
         const path = new URL(route.request().url()).pathname;
         calls.push(path);
-        await route.fulfill({ json: path.endsWith('/history/') ? { items: [], next_after: null } : {
+        const payload = historyCheckResult(path, path.endsWith('/history/') ? { items: supportReceipts, next_after: null } : {
             result: { status: 'verified', events_checked: 1, records_checked: 1, issues: [], records_changed: false },
             receipt: { reference: id(50), status: 'verified', events_checked: 1, checked_at: '2026-11-25T12:00:00Z' },
-        } });
+        });
+        if (payload.receipt) supportReceipts.unshift(payload.receipt);
+        await route.fulfill({ json: payload });
     });
     if (kind === 'group') {
         await workspaceTool(page, 'Course group library');

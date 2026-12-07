@@ -1,3 +1,4 @@
+const {historyCheckResult}=require('./support/history-check-contract.cjs');
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { recordAction } = require('./support/workspace-actions.cjs');
@@ -39,7 +40,7 @@ async function fixture(page, kind = 'course', { denied = false, outcome = 'verif
                     receipt, event_limit: 200 };
             } else json = { items: receipts, next_after: null };
         }
-        await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
+        await route.fulfill({ json: historyCheckResult(path,json), headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto(office ? '/admin/catalog-only-fixture/' : '/admin/');
     await page.locator('.workspace-nav-link[data-workspace="courses"]').click();
@@ -99,8 +100,8 @@ test('access loss clears earlier results and receipts while the publication retu
     await page.route('**/history-checks/**', route => route.fulfill({ status: 403,
         json: { error: 'Fictional access changed.' } }));
     await page.getByRole('button', { name: 'Refresh previous checks', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Current check result' })).toBeEmpty();
-    await expect(page.getByRole('region', { name: 'Previous history checks' })).toBeEmpty();
+    await expect(page.getByRole('region', { name: 'Current check result' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Previous history checks' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Back to record', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Check course publication history', exact: true })).toBeFocused();
     expect(f.errors).toEqual([]);
