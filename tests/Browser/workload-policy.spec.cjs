@@ -144,6 +144,7 @@ async function setup(page) {
                         unit_minutes: rules.contact_unit_minutes,
                         rounding: rules.contact_rounding,
                         version: policyVersion,
+                        publication_id: policyVersion ? id(9) : null,
                     },
                     selected_recorded: true,
                     selected: {

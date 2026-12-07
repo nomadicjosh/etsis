@@ -26815,3 +26815,163 @@ msgstr ""
 #: resources/views/backend/workspace/section-program-labels.php:70
 msgid "The eligibility draft now uses the verified current settings."
 msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:8
+msgid "Section contact hours"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:9
+msgid "Teaching contact time"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:10
+msgid "Section contact time"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:11
+msgid "Loading section contact time…"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:12
+msgid "Contact hours were not recorded in this publication."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:13
+msgid "Weekly instructional contact time is unknown."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:14
+msgid "Contact-time information is unavailable."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:15
+msgid "{hours} weekly contact hours · {minutes} instructional minutes per typical teaching week"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:18
+msgid "{unit} instructional minutes per contact hour; rounding {rounding} to a thousandth."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:19
+msgid "nearest"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:20
+msgid "down"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:21
+msgid "up"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:22
+msgid "Institutional policy {version}."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:23
+msgid "Default policy: 50 minutes per contact hour."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:24
+msgid "Contact hours describe direct instruction during a typical teaching week. They are separate from academic credits, elapsed timesheet hours, preparation and office hours. They do not calculate pay."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:28
+msgid "Working calculation"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:29
+msgid "Selected offering publication"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:30
+msgid "Weekly instructional minutes (optional)"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:31
+msgid "Blank means unknown; zero is an explicit value. Enter the typical instructional week, including eligible lecture/lab contact under institutional policy. The system does not infer it from course credits or cancelled/special meeting weeks."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:36
+msgid "Current conversion: {unit} instructional minutes per contact hour, rounding {rounding}. Save the draft, then review and publish section details to retain the calculation. Earlier offerings stay unchanged."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:40
+msgid "Save working contact time"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:41
+msgid "Working contact time saved. The current calculation was read separately."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:44
+msgid "Refresh contact-time information"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:45
+msgid "This view is read-only. Saving working instructional minutes requires catalog authority."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:46
+msgid "Retry contact-time read"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:47
+msgid "Contact-time information could not be read. Retry this read separately or return."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:48
+msgid "Compare current contact time"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:49
+msgid "Return to contact-time draft"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:50
+msgid "Current saved contact time"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:51
+msgid "Your unfinished contact-time draft"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:52
+msgid "Entered weekly instructional minutes: {minutes}"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:53
+msgid "Use current source and keep my contact-time draft"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:54
+msgid "Replace contact-time draft with current settings"
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:55
+msgid "Current source verified. Your unfinished instructional minutes have been retained."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:56
+msgid "The contact-time draft now uses verified current settings."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:57
+msgid "Enter a whole number of weekly instructional minutes from 0 to 10080, or leave unknown."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:58
+msgid "Wait for the contact-time save to finish before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:59
+msgid "The save result is unknown. Compare current contact time before saving again."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:60
+msgid "The contact-time save was refused or its source changed. Compare current settings before saving again."
+msgstr ""
+
+#: resources/views/backend/workspace/contact-hour-labels.php:66
+msgid "The save was acknowledged. Read the current calculation separately; it may include later edits. Do not repeat the acknowledged save."
+msgstr ""

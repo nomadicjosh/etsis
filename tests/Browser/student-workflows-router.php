@@ -105,6 +105,10 @@ try {
             require_once $root . '/tests/Support/StudentWithdrawalFinanceJourneySetup.php';
             $academic = Tests\Support\StudentWithdrawalFinanceJourneySetup::references($sis);
         }
+        if (($_GET['contact_time'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentContactTimeJourneySetup.php';
+            $academic = Tests\Support\StudentContactTimeJourneySetup::references($sis);
+        }
         if (($_GET['program_eligibility'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentSectionProgramJourneySetup.php';
             $academic = Tests\Support\StudentSectionProgramJourneySetup::references($sis);
@@ -199,6 +203,9 @@ try {
         } elseif (($_GET['fees'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentServiceFeeJourneySetup.php';
             $person = Tests\Support\StudentServiceFeeJourneySetup::owner($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['contact_time'] ?? '') === '1') {
+            $person = Tests\Support\StudentContactTimeJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['program_eligibility'] ?? '') === '1') {
             $person = Tests\Support\StudentSectionProgramJourneySetup::owner($sis);
@@ -368,6 +375,10 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentCourseAuditingJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['contact_time'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentContactTimeJourneySetup::create($sis, $academic) + $academic;
+        }
         if (($_GET['program_eligibility'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentSectionProgramJourneySetup::create($sis) + $academic;
@@ -502,7 +513,7 @@ try {
         echo json_encode(
             array_intersect_key($state, array_flip([
                 'student', 'section', 'credit_course', 'ceu_course', 'course_code', 'program', 'term', 'degree',
-                'requirements_version', 'eligibility_other', 'eligibility_campus',
+                'requirements_version', 'eligibility_other', 'eligibility_campus', 'contact_faculty',
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'calculation_level',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
@@ -555,6 +566,10 @@ try {
     EventStoreFixture::shareConfig($connection->queryBuilder(), $config);
     $staffRequest = ($_SERVER['HTTP_X_FICTIONAL_STAFF'] ?? '') === '1';
     $actor = $staffRequest ? $state['staff'] : $state['owner'];
+    if (($_SERVER['HTTP_X_FICTIONAL_CONTACT_FACULTY'] ?? '') === '1' && isset($state['contact_faculty'])) {
+        $actor = $state['contact_faculty'];
+        $staffRequest = true;
+    }
     if (($_SERVER['HTTP_X_FICTIONAL_SECOND_GRADUATE'] ?? '') === '1' && isset($state['second_graduate_owner'])) {
         $actor = $state['second_graduate_owner'];
         $staffRequest = false;
@@ -710,6 +725,7 @@ try {
             [
                 '/fixture/course-auditing-authority/', '/fixture/credit-draft-authority/',
                 '/fixture/ceu-draft-authority/', '/fixture/program-eligibility-authority/',
+                '/fixture/contact-time-authority/',
             ],
             true
         )
@@ -1094,9 +1110,15 @@ try {
         $accountState = $account === null ? null : $httpSis->accounts->get(
             new Domain\Finance\ValueObject\AccountId($account['id'])
         );
+        $contactOffering = null;
+        if (isset($state['contact_faculty']) && $enrollment !== null) {
+            $contactOffering = new Infrastructure\Persistence\Repository\SqlSectionVersionRepository($httpSis->sql)
+                ->enrollmentVersion($enrollment->id)?->value;
+        }
         header('Cache-Control: private, no-store');
         header('Content-Type: application/json');
         echo json_encode([
+            ...(isset($state['contact_faculty']) ? ['contact_offering_id' => $contactOffering] : []),
             'enrollment_id' => $enrollment?->id->value,
             'enrollment_status' => $enrollment?->status->value,
             'credit_id' => $credit['id'] ?? null,

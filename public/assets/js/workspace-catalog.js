@@ -2086,7 +2086,9 @@ window.createWorkspaceCatalog = function (ui) {
                 }),
             );
     }
-    const contactHours = (section, back) => window.createSectionContactHours(ui).open(section, back);
+    const contactHours = (section, back) => window.createSectionContactHours({ ...ui,
+        publish: (row, returnTo) => sectionPublications(row.id, null, [], null, returnTo),
+    }).open(section, back);
     function creditPolicyText(policy) {
         if (!policy) return ui.creditLabels?.unrecorded || 'Not recorded in this publication';
         if (policy.minimum_milli === policy.maximum_milli) return (ui.creditLabels?.fixed_help
