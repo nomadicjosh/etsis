@@ -116,7 +116,7 @@ test('policy history returns to the original unsaved draft and restores focus', 
     await page.getByLabel('Reason for this decision', { exact: true }).fill('Fictional unfinished policy reason.');
     await page.getByRole('button', { name: 'Check policy history', exact: true }).click();
     await page.getByRole('button', { name: 'Run history check', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'No graduate decision observed', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No graduate decision observed', exact: true, level: 3 })).toBeVisible();
     await page.getByRole('button', { name: 'Back to record', exact: true }).click();
     await expect(page.getByLabel('Minimum current undergraduate pursuit GPA', { exact: true })).toHaveValue('3.125');
     await expect(page.getByLabel('Reason for this decision', { exact: true })).toHaveValue('Fictional unfinished policy reason.');
@@ -137,7 +137,7 @@ test('approval history returns to the same pursuit draft at phone size', async (
     await page.setViewportSize({ width: 320, height: 900 });
     await page.getByRole('button', { name: 'Check pursuit approval history', exact: true }).click();
     await page.getByRole('button', { name: 'Run history check', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Verified within this check', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Verified within this check', exact: true, level: 3 })).toBeVisible();
     await noOverflow(page);
     const scan = await new AxeBuilder({ page }).include('#record-drawer')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
@@ -180,7 +180,7 @@ test('support can inspect pursuit history when this section offers no approval a
     await expect(page.getByRole('button', { name: 'Review decision', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Check pursuit approval history', exact: true }).click();
     await page.getByRole('button', { name: 'Run history check', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Verified within this check', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Verified within this check', exact: true, level: 3 })).toBeVisible();
     await page.getByRole('button', { name: 'Back to record', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Check pursuit approval history', exact: true })).toBeFocused();
     expect(state.errors).toEqual([]);

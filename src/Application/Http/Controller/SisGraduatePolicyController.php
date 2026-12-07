@@ -44,7 +44,7 @@ final readonly class SisGraduatePolicyController
     {
         $f = FormInput::from($request);
         return new JsonResponse(
-            $this->service->levelChoices($f->optionalText("search", 80) ?? "", $f->optionalId("after")),
+            $this->service->levelChoices($f->search(maximum: 80), $f->optionalId("after")),
         );
     }
     private function rules(ServerRequest $request): array

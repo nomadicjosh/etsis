@@ -7,8 +7,8 @@ async function fixture(page) {
         active: 1, web_registration: 1, fee_minor: 0, currency: 'USD', delivery_mode: 'online' };
     const programs = [{ id: id(11), code: 'ARTS.UG', title: 'Fictional <Arts>' },
         { id: id(12), code: 'SCI.UG', title: 'Fictional sciences' }];
-    const levels = [{ id: id(21), code: 'UG', title: 'Undergraduate' }, { id: id(22), code: 'GR', title: 'Graduate' }];
-    const faults=new Map(),gates=new Map(),damage=new Map();let counter=0;
+    const levels = [{ id: id(21), code: 'UG', title: 'Undergraduate', active: true }, { id: id(22), code: 'GR', title: 'Graduate', active: true }];
+    const faults=new Map(),gates=new Map(),damage=new Map(),observations=new Map();let counter=0;
     const state = { programs, pages:new Map(), saved: [], campus: false, revision: 'a'.repeat(64), failure: 0, deny: false, requests: [], errors: [] };
     state.fault=(phase,status)=>faults.set(phase,status);
     state.damage=(phase,change)=>damage.set(phase,change);
@@ -28,7 +28,8 @@ async function fixture(page) {
             const reference = path.split('/')[4];
             const receipt = { reference: id(90), status: kind === 'gradpolicy' ? 'observed_empty' : 'verified',
                 events_checked: kind === 'gradpolicy' ? 0 : 12, checked_at: '2026-11-25T12:00:00Z' };
-            result = path.endsWith('/history/') ? { items: [], next_after: null } : {
+            if (!path.endsWith('/history/')) observations.set(`${kind}/${reference}`, [receipt]);
+            result = path.endsWith('/history/') ? { items: observations.get(`${kind}/${reference}`) || [], next_after: null } : {
                 result: { status: receipt.status, scope: kind === 'gradpolicy' ? 'graduate_registration_policy' : 'graduate_course_approvals',
                     [kind === 'gradpolicy' ? 'policy_reference' : 'pursuit_reference']: reference,
                     events_checked: receipt.events_checked, records_checked: kind === 'gradpolicy' ? 0 : 2, issues: [], records_changed: false },

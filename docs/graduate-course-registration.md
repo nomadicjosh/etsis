@@ -17,6 +17,20 @@ Initial installations leave this policy disabled until the institution supplies 
 
 The GPA calculation uses verified institutional cumulative work applicable to the selected current undergraduate pursuit, with its retained grading and repeat policies. Transfer grades do not enter this institutional GPA. Another pursuit's work is excluded unless an authorized academic-work decision makes it applicable. Previously graduated-program coursework still requires the separate formal transfer evaluation into the receiving pursuit; this policy does not create that approval.
 
+## Recover unfinished policy authoring
+
+The institutional policy editor keeps the enablement choice, both academic levels, exact GPA/optional grade text and reason in private page memory. Blank optional grade points omit that rule; `0.000` requires a zero-point minimum. A blank required GPA remains incomplete. Values with more than three decimal places are rejected without rounding. Nothing is stored in browser storage.
+
+Academic-level searches accept an empty query and use twenty-row ascending pages. Failed searches or continuations can be retried without losing the draft or selected labels. Changing the search retires its earlier replies; retired current selections remain identifiable, while new retired choices are unavailable. Refine the search after two hundred loaded choices.
+
+Select **Compare current policy** to read today's institutional policy without replacing your draft. When it changed, compare the complete current rules with the unfinished fields, then select **Use current source and keep my policy draft** to adopt its version. This publishes nothing. Return from **Check policy history** rechecks source authority and uses this same comparison when necessary. A normal unchanged return restores the draft and focus.
+
+**Review policy** freezes the complete rules, current source version and attributed reason. A definite refusal requires a fresh review. If publication may have succeeded but its reply was lost, **Retry original request** submits the exact original reviewed command and proof. Draft changes and ordinary drawer exits stay locked until that outcome is resolved. An acknowledgement identifies that publication even if the subsequent current-policy read fails or shows a later publication. **Retry current policy read** reads only the source; it does not republish an accepted decision.
+
+Lost authority clears private fields and proofs. Closed or superseded drawers retire late replies and detached input events. Generic local errors omit upstream payloads. Existing policy and approval permissions, protected history and registration-time rules continue to apply.
+
+The [policy authoring completion bundle](student-browser-qualification.md#graduate-policy-authoring-recovery-completion-bundle) covers fictional browser and actual-provider recovery. It includes a genuine unknown publication, a separate later policy, the real undefined-GPA registration refusal, accepted billed registration under a deliberately disabled policy, and original registration retry after re-enablement. Institutional graduate-policy approval, broader consent-screen recovery and native histories/contention/retention acceptance remain separate gates.
+
 ## Set a minimum grade for continued enrollment
 
 The optional course-grade rule applies to **every completed institutional graduate-course attempt in the current pursuit**, including a failing attempt with zero earned credits. It does not look only at the most recent course or only at courses earning credit. An earlier failure still matters after a later passing course. The GPA repeat policy remains a separate calculation policy; selecting a higher repeat for GPA does not erase an earlier attempt for this rule.

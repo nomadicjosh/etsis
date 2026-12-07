@@ -402,6 +402,11 @@ $client = [
         <script defer src="/assets/js/registration-schedule.js"></script>
         <script defer src="/assets/js/enrollment-history.js"></script>
         <script defer src="/assets/js/enrollment-reinstatement.js"></script>
+        <script id="graduate-policy-editor-labels" type="application/json"><?= json_encode(
+            require __DIR__ . '/graduate-policy-editor-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
+        ) ?></script>
+        <script defer src="/assets/js/graduate-policy-editor.js"></script>
         <script defer src="/assets/js/graduate-registration.js"></script>
         <script defer src="/assets/js/workspace-registration.js"></script>
         <script id="registration-drop-labels" type="application/json"><?= json_encode(

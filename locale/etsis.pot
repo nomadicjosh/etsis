@@ -27967,3 +27967,107 @@ msgstr ""
 #: resources/views/backend/workspace/prerequisite-editor-labels.php:318
 msgid "Co-requisites — all required"
 msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:8
+msgid "Your unfinished policy"
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:9
+msgid "Retry current policy read"
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:10
+msgid "Acknowledged publication: {reference}"
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:11
+msgid "Return to policy draft"
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:12
+msgid "Reading current graduate-course policy…"
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:13
+msgid "Current institutional policy"
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:15
+msgid "The current policy is this acknowledged publication."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:17
+msgid "The current policy has changed since this publication was accepted. The acknowledgement remains the original result."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:18
+msgid "Start another policy draft"
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:19
+msgid "Current policy checked; your draft is unchanged."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:21
+msgid "Current policy could not be read. Retry this read; your draft and any publication acknowledgement are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:23
+msgid "Compare the current policy with your draft before adopting its version. This does not publish your draft."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:24
+msgid "Use current source and keep my policy draft"
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:26
+msgid "Current source adopted. Review the complete draft before publishing."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:27
+msgid "Compare current policy"
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:29
+msgid "The institutional policy changed. Your original draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:30
+msgid " (retired)"
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:32
+msgid "Search changed. Find levels to start a new result page."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:34
+msgid "Reading academic levels…"
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:36
+msgid "Two hundred levels are loaded. Refine the search to continue."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:38
+msgid "Academic levels loaded. Your policy selections are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:40
+msgid "No academic levels match. Your policy selections are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:42
+msgid "Academic levels could not be read. Retry the same search or page; your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:44
+msgid "Compare and adopt the current policy source before reviewing this retained draft."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:46
+msgid "Choose distinct required levels and enter GPA and grade points from 0 through 10 with at most three decimal places, plus a reason."
+msgstr ""
+
+#: resources/views/backend/workspace/graduate-policy-editor-labels.php:47
+msgid "Proposed graduate-course policy"
+msgstr ""
