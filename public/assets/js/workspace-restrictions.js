@@ -194,183 +194,334 @@ window.createWorkspaceRestrictions = function (ui) {
             backLabel: fromStudent ? "student" : "holds",
         }, fromStudent ? () => openRecord("students", student) : backToHolds, id => view(id, student));
     }
-    async function view(id, student) {
-        const body = openDrawer("Hold details", "RESTRICTION & STAFF NOTES");
-        body.append(node("p", { role: "status" }, "Loading hold details…"));
-        const record = await request(`/sis/restrictions/${id}/`);
-        if (!body.isConnected) return;
-        document.getElementById("drawer-title").textContent = record.code;
-        body.replaceChildren(
-            student?.id && can("sis:student:read")
-                ? button("Back to student", () => openRecord("students", student), "btn-link mb-3")
-                : button(
-                      "Back to holds",
-                      async () => {
-                          ui.closeDrawer();
-                          await load();
-                      },
-                      "btn-link mb-3",
-                  ),
-            recordSummary([
-                ["Status", badge(record.state)],
-                ["Severity", record.severity],
-                ["Starts", record.starts_on],
-                ["Ends", record.ends_on || "Open-ended"],
-            ]),
-        );
-        const personName =
-            record.person_name ||
-            [student?.given_name, student?.family_name].filter(Boolean).join(" ");
-        if (personName)
-            body.insertBefore(
-                node(
-                    "p",
-                    { class: "hold-person-context" },
-                    node("strong", {}, personName),
-                    node("span", {}, record.institutional_id || student?.institutional_id || ""),
-                ),
-                body.querySelector("dl"),
-            );
-        body.append(
-            node(
-                "p",
-                { class: "form-text" },
-                `Dates follow ${record.timezone}. End dates include the entire day. A restriction ending today remains active today.`,
-            ),
-            node(
-                "p",
-                {},
-                `When active: student registration ${record.severity >= 99 ? "blocked" : "not blocked"}; staff registration ${record.blocks_staff ? "blocked" : "not blocked"}.`,
-            ),
-            node("p", {}, `Owning office: ${record.office_name || "Not assigned"}`),
-        );
-        const actions = node("div", {
-            class: "inline-actions",
-            role: "group",
-            "aria-label": "Hold tasks",
+    let readRecovery = null;
+    function holdReads() {
+        readRecovery ??= window.createHoldReadRecovery({
+            node,
+            request,
+            task,
+            openDrawer,
         });
-        const more = [button("Review hold history", () => history(id, student))];
-        body.append(actions);
-        if (can("sis:audit:read"))
-            more.push(
-                button("View restriction audit", () =>
-                    showAudit(student?.id || record.person_id, id),
-                ),
-            );
-        if (record.office_id && can("sis:restrictions:handoff"))
-            more.push(
-                button(
-                    "Hand off",
-                    () => handoff(id, student),
-                    "btn-outline-primary",
-                    "Hand off to another office",
-                ),
-            );
-        if (record.office_id) {
-            const followUpSummary = recordSummary([
-                ["Assigned to", record.follow_up?.assignee_name || "Unassigned"],
-                ["Follow-up date", record.follow_up?.follow_up_on || "No date set"],
-            ]);
-            body.insertBefore(followUpSummary, actions);
-            actions.append(button("Follow-up & assignment", () => followUp(id, student)));
-        }
-        if (!record.office_id && can("admin:access:manage"))
-            actions.append(button("Set owning office", () => initialRouting(id, record.person_id, student)));
-        if (record.state !== "ended" && record.office_id)
-            actions.append(button("End date", () => decision("end", id, student, record.person_id),
-                "btn-outline-primary", "Set or shorten end date"));
-        actions.prepend(button("Add staff note", () => decision("note", id, student, record.person_id)));
-        if (more.length > 1)
-            actions.append(actionMenu("More", more, { context: "More hold actions" }));
-        else actions.append(more[0]);
-        const notes = node(
-            "section",
-            { class: "record-section", "aria-label": "Internal staff notes" },
-            node("h3", {}, "Internal staff notes"),
-            node(
-                "p",
-                { class: "form-text" },
-                "Staff-only content. Timestamps below use your browser’s local timezone.",
-            ),
-        );
-        body.append(notes);
-        await pages(
-            notes,
-            "note",
-            (after) => request(`/sis/restrictions/${id}/notes/`, "POST", { after }),
-            (rows) =>
-                rows.length
-                    ? node(
-                          "div",
-                          {},
-                          rows.map((note) =>
-                              node(
-                                  "article",
-                                  { class: "surface p-3 mb-3" },
-                                  node(
-                                      "p",
-                                      { class: "form-text" },
-                                      `${note.actor_name || `Staff account …${note.actor_id.slice(-8)}`} · ${new Date(note.created_at).toLocaleString()}`,
-                                  ),
-                                  node(
-                                      "p",
-                                      {
-                                          class: "text-break mb-0",
-                                          style: "white-space: pre-wrap",
-                                      },
-                                      note.content,
-                                  ),
-                              ),
+        return readRecovery;
+    }
+    function view(id, student) {
+        const back =
+            student?.id && can("sis:student:read")
+                ? () => openRecord("students", student)
+                : backToHolds;
+        return holdReads().open(
+            id,
+            student?.person_id,
+            back,
+            async (body, record, guard, context) => {
+                const button = guard.button,
+                    T = holdReads().T;
+                body.replaceChildren(
+                    student?.id && can("sis:student:read")
+                        ? button(
+                              T("Back to student"),
+                              () => openRecord("students", student),
+                              "btn-link mb-3",
+                          )
+                        : button(
+                              T("Back to holds"),
+                              async () => {
+                                  ui.closeDrawer();
+                                  await load();
+                              },
+                              "btn-link mb-3",
                           ),
-                      )
-                    : node("p", {}, "No staff notes have been recorded."),
+                    recordSummary([
+                        [T("Status"), badge(record.state)],
+                        [T("Severity"), record.severity],
+                        [T("Starts"), record.starts_on],
+                        [T("Ends"), record.ends_on || T("Open-ended")],
+                    ]),
+                );
+                const personName =
+                    record.person_name ||
+                    student?.person_name ||
+                    [student?.given_name, student?.family_name]
+                        .filter(Boolean)
+                        .join(" ");
+                if (personName)
+                    body.insertBefore(
+                        node(
+                            "p",
+                            { class: "hold-person-context" },
+                            node("strong", {}, personName),
+                            node(
+                                "span",
+                                {},
+                                record.institutional_id ||
+                                    student?.institutional_id ||
+                                    "",
+                            ),
+                        ),
+                        body.querySelector("dl"),
+                    );
+                body.append(
+                    node(
+                        "p",
+                        { class: "form-text" },
+                        T(
+                            "Dates follow {timezone}. End dates include the entire day. A restriction ending today remains active today.",
+                            { timezone: record.timezone },
+                        ),
+                    ),
+                    node(
+                        "p",
+                        {},
+                        T(
+                            "When active: student registration {student}; staff registration {staff}.",
+                            {
+                                student:
+                                    record.severity >= 99
+                                        ? T("blocked")
+                                        : T("not blocked"),
+                                staff: record.blocks_staff
+                                    ? T("blocked")
+                                    : T("not blocked"),
+                            },
+                        ),
+                    ),
+                    node(
+                        "p",
+                        {},
+                        T("Owning office: {office}", {
+                            office: record.office_name || T("Not assigned"),
+                        }),
+                    ),
+                );
+                const actions = node("div", {
+                    class: "inline-actions",
+                    role: "group",
+                    "aria-label": T("Hold tasks"),
+                });
+                const more = [
+                    button(T("Review hold history"), () => history(id, student)),
+                ];
+                body.append(actions);
+                if (can("sis:audit:read"))
+                    more.push(
+                        button(T("View restriction audit"), () =>
+                            showAudit(student?.id || record.person_id, id),
+                        ),
+                    );
+                if (record.office_id && can("sis:restrictions:handoff"))
+                    more.push(
+                        button(
+                            T("Hand off"),
+                            () => handoff(id, student),
+                            "btn-outline-primary",
+                            T("Hand off to another office"),
+                        ),
+                    );
+                if (record.office_id) {
+                    const followUpSummary = recordSummary([
+                        [
+                            T("Assigned to"),
+                            record.follow_up?.assigned_user_id
+                                ? record.follow_up.assignee_name ||
+                                  T("Colleague name unavailable")
+                                : T("Unassigned"),
+                        ],
+                        [
+                            T("Follow-up date"),
+                            record.follow_up?.follow_up_on || T("No date set"),
+                        ],
+                    ]);
+                    body.insertBefore(followUpSummary, actions);
+                    actions.append(
+                        button(T("Follow-up & assignment"), () =>
+                            followUp(id, student),
+                        ),
+                    );
+                }
+                if (!record.office_id && can("admin:access:manage"))
+                    actions.append(
+                        button(T("Set owning office"), () =>
+                            initialRouting(id, record.person_id, student),
+                        ),
+                    );
+                if (record.state !== "ended" && record.office_id)
+                    actions.append(
+                        button(
+                            T("End date"),
+                            () => decision("end", id, student, record.person_id),
+                            "btn-outline-primary",
+                            T("Set or shorten end date"),
+                        ),
+                    );
+                actions.prepend(
+                    button(T("Add staff note"), () =>
+                        decision("note", id, student, record.person_id),
+                    ),
+                );
+                if (more.length > 1)
+                    actions.append(
+                        actionMenu(T("More"), more, {
+                            context: T("More hold actions"),
+                        }),
+                    );
+                else actions.append(more[0]);
+                const notes = node(
+                    "section",
+                    {
+                        class: "record-section",
+                        "aria-label": T("Internal staff notes"),
+                    },
+                    node("h3", {}, T("Internal staff notes")),
+                    node(
+                        "p",
+                        { class: "form-text" },
+                        T(
+                            "Staff-only content. Timestamps below use your browser’s local timezone.",
+                        ),
+                    ),
+                );
+                body.append(notes);
+                body.append(button(T("Refresh hold details"), guard.refresh));
+                await holdReads().page(
+                    notes,
+                    "note",
+                    (after) =>
+                        request(`/sis/restrictions/${id}/notes/`, "POST", {
+                            after,
+                        }),
+                    (rows) =>
+                        rows.length
+                            ? node(
+                                  "div",
+                                  {},
+                                  rows.map((note) =>
+                                      node(
+                                          "article",
+                                          { class: "surface p-3 mb-3" },
+                                          node(
+                                              "p",
+                                              { class: "form-text" },
+                                              T("{actor} · {time}", {
+                                                  actor:
+                                                      note.actor_name ||
+                                                      T(
+                                                          "Staff account …{reference}",
+                                                          {
+                                                              reference:
+                                                                  note.actor_id.slice(
+                                                                      -8,
+                                                                  ),
+                                                          },
+                                                      ),
+                                                  time: new Date(
+                                                      note.created_at,
+                                                  ).toLocaleString(),
+                                              }),
+                                          ),
+                                          node(
+                                              "p",
+                                              {
+                                                  class: "text-break mb-0",
+                                                  style: "white-space: pre-wrap",
+                                              },
+                                              note.content,
+                                          ),
+                                      ),
+                                  ),
+                              )
+                            : node(
+                                  "p",
+                                  {},
+                                  T("No staff notes have been recorded."),
+                              ),
+                    { state: context, current: guard.current, deny: guard.deny },
+                );
+            },
+            "detail",
+            Boolean(student?.id && can("sis:student:read")),
         );
     }
-    async function history(id, student) {
-        const body = openDrawer("Hold history", "RETAINED DECISIONS");
-        body.append(
-            node(
-                "p",
-                { class: "form-text" },
-                "Earlier decisions remain unchanged. An observed record describes the setup found at that time; it does not identify when or by whom an older hold was placed.",
-            ),
-            button("Back to restriction", () => view(id, student)),
-        );
-        await pages(
-            body,
-            "history",
-            async (cursor) => {
-                const result = await request(`/sis/restrictions/${id}/history/`, "POST", {
-                    cursor,
-                });
-                return { items: result.items, next_after: result.next_cursor };
+    function history(id, student) {
+        return holdReads().open(
+            id,
+            student?.person_id,
+            () => view(id, student),
+            async (body, record, guard, context) => {
+                const button = guard.button,
+                    T = holdReads().T;
+                body.replaceChildren(
+                    node("h3", { class: "h5 text-break" }, record.code),
+                );
+                body.append(
+                    node(
+                        "p",
+                        { class: "form-text" },
+                        T(
+                            "Earlier decisions remain unchanged. An observed record describes the setup found at that time; it does not identify when or by whom an older hold was placed.",
+                        ),
+                    ),
+                    button(T("Back to restriction"), () => view(id, student)),
+                );
+                body.append(
+                    node(
+                        "p",
+                        { class: "form-text" },
+                        T(
+                            "Accepted continuation pages retain their committed history cutoff. First history page starts current discovery.",
+                        ),
+                    ),
+                );
+                await holdReads().page(
+                    body,
+                    "history",
+                    (cursor) =>
+                        request(`/sis/restrictions/${id}/history/`, "POST", {
+                            cursor,
+                        }),
+                    (rows) =>
+                        rows.length
+                            ? grid(
+                                  [
+                                      T("Decision"),
+                                      T("Effective"),
+                                      T("Starts"),
+                                      T("Ends"),
+                                      T("Office"),
+                                      T("Recorded"),
+                                  ],
+                                  rows.map((row) => [
+                                      {
+                                          observed: T("Existing record observed"),
+                                          placed: T("Hold placed"),
+                                          ended: T("End date changed"),
+                                          office_changed: T("Office handoff"),
+                                      }[row.action],
+                                      row.effective_on || T("Not recorded"),
+                                      row.facts?.starts_on || T("—"),
+                                      row.facts
+                                          ? row.facts.ends_on || T("Open")
+                                          : T("—"),
+                                      row.action === "office_changed"
+                                          ? T("{from} → {to}", {
+                                                from: row.from_office,
+                                                to: row.to_office,
+                                            })
+                                          : row.office_name || T("—"),
+                                      new Date(row.recorded_at).toLocaleString(),
+                                  ]),
+                                  T("Retained hold decisions"),
+                              )
+                            : node(
+                                  "p",
+                                  {},
+                                  T(
+                                      "No changes for this hold on this page. Other holds share the person's history; use Next history page if available.",
+                                  ),
+                              ),
+                    { state: context, current: guard.current, deny: guard.deny },
+                );
             },
-            (rows) =>
-                rows.length
-                    ? grid(
-                          ["Decision", "Effective", "Starts", "Ends", "Office", "Recorded"],
-                          rows.map((row) => [
-                              {
-                                  observed: "Existing record observed",
-                                  placed: "Hold placed",
-                                  ended: "End date changed",
-                                  office_changed: "Office handoff",
-                              }[row.action],
-                              row.effective_on,
-                              row.facts?.starts_on || "—",
-                              row.facts ? row.facts.ends_on || "Open" : "—",
-                              row.action === "office_changed"
-                                  ? `${row.from_office} → ${row.to_office}`
-                                  : row.office_name || "—",
-                              new Date(row.recorded_at).toLocaleString(),
-                          ]),
-                          "Retained hold decisions",
-                      )
-                    : node(
-                          "p",
-                          {},
-                          "No changes for this hold on this page. Other holds share the person's history; use Next history page if available.",
-                      ),
+            "history",
         );
     }
     let routingEditor = null;
@@ -499,7 +650,7 @@ window.createWorkspaceRestrictions = function (ui) {
                                   row.office_name || "Not assigned",
                                   `${row.assignee_name || "Unassigned"} · ${row.follow_up_on || "No date set"}`,
                                   badge(row.state),
-                                  button("Review hold", () => view(row.id)),
+                                  button("Review hold", () => view(row.id, { person_id: row.person_id, person_name: row.person_name, institutional_id: row.institutional_id })),
                               ]),
                               "Office hold worklist",
                           )

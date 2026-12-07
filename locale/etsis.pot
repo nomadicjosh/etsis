@@ -29183,3 +29183,219 @@ msgstr ""
 #: resources/views/backend/workspace/hold-initial-routing-labels.php:72
 msgid "Compare current routing before submitting another request."
 msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:9
+msgid "Hold details"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:13
+msgid "RETAINED DECISIONS"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:14
+msgid "RESTRICTION & STAFF NOTES"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:15
+msgid "Retry hold details"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:16
+msgid "Reading current hold details…"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:18
+msgid "Hold details could not be read. Retry this read; no hold decision was submitted."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:21
+msgid "Refresh history page"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:22
+msgid "Retry history page"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:23
+msgid "First history page"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:24
+msgid "History pages"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:25
+msgid "Previous note page"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:26
+msgid "Next note page"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:27
+msgid "Refresh note page"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:28
+msgid "Retry note page"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:29
+msgid "First note page"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:30
+msgid "Note pages"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:31
+msgid "Reading this private page…"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:32
+msgid "Records on this page: {count}.{more}"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:33
+msgid " More are available."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:35
+msgid " This browse reached fifty pages. Start from the first page or contact the records office."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:37
+msgid "This page or cursor is unavailable. Retry it or start from the first page for current discovery."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:39
+msgid "This page could not be read. The accepted page remains displayed. Retry the same requested page."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:41
+msgid "This private page could not be read. Retry the same page; no record was changed."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:51
+msgid "blocked"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:52
+msgid "not blocked"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:53
+msgid "Owning office: {office}"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:55
+msgid "Hold tasks"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:56
+msgid "Review hold history"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:57
+msgid "View restriction audit"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:58
+msgid "Hand off"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:59
+msgid "Hand off to another office"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:61
+msgid "Colleague name unavailable"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:66
+msgid "Set owning office"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:67
+msgid "End date"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:68
+msgid "Set or shorten end date"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:69
+msgid "Add staff note"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:71
+msgid "More hold actions"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:72
+msgid "Internal staff notes"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:75
+msgid "Refresh hold details"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:76
+msgid "{actor} · {time}"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:78
+msgid "No staff notes have been recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:87
+msgid "Existing record observed"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:88
+msgid "Hold placed"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:89
+msgid "End date changed"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:90
+msgid "Office handoff"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:92
+msgid "—"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:95
+msgid "Retained hold decisions"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:48
+msgid "Dates follow {timezone}. End dates include the entire day. A restriction ending today remains active today."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:50
+msgid "When active: student registration {student}; staff registration {staff}."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:74
+msgid "Staff-only content. Timestamps below use your browser’s local timezone."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:77
+msgid "Staff account …{reference}"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:80
+msgid "Earlier decisions remain unchanged. An observed record describes the setup found at that time; it does not identify when or by whom an older hold was placed."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:82
+msgid "Accepted continuation pages retain their committed history cutoff. First history page starts current discovery."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-read-labels.php:97
+msgid "No changes for this hold on this page. Other holds share the person's history; use Next history page if available."
+msgstr ""

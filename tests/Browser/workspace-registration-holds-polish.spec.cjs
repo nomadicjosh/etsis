@@ -113,8 +113,8 @@ async function hold(page, { limited = false, delayed = false, denied = false } =
     const record = { id: id(10), person_id: id(11), code: 'ADVISING.HOLD', severity: 99,
         person_name: 'Alex Example', institutional_id: 'S-FICTIONAL', state: 'active',
         starts_on: '2026-08-24', ends_on: null, blocks_staff: true, timezone: 'America/Los_Angeles',
-        office_id: id(12), office_name: 'Registrar', today: '2026-11-16', revision: 'fictional-hold',
-        follow_up: { assignee_name: 'Jamie Example', follow_up_on: '2026-11-20' },
+        office_id: id(12), office_name: 'Registrar', today: '2026-11-16', revision: 'a'.repeat(64),
+        follow_up: { assigned_user_id: id(14), assignee_name: 'Jamie Example', follow_up_on: '2026-11-20' },
     };
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route('**/sis/**', async route => {
@@ -188,7 +188,7 @@ test('closing a pending hold read prevents late notes and task rendering', async
 
 test('denied hold reads offer no notes or mutation controls', async ({ page }) => {
     const state = await hold(page, { limited: true, denied: true });
-    await expect(page.locator('#drawer-body')).toContainText('This task needs additional access.');
+    await expect(page.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
     await expect(page.getByRole('button', { name: 'Add staff note', exact: true, includeHidden: true })).toHaveCount(0);
     expect(state.calls.some(path => path.endsWith('/notes/'))).toBe(false);
     expect(state.errors).toEqual([]);

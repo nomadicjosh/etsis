@@ -3,7 +3,7 @@ const id=n=>String(n).padStart(26,'0');
 async function fixture(page,options={}){
     const calls=[],errors=[],faults=new Map(),damage=new Map(),gates=new Map(),receipts=new Map();let counter=100,version=0;
     let record={id:id(3),person_id:id(4),code:'FICTIONAL.HOLD',severity:99,starts_on:'2026-08-01',ends_on:'2026-08-20',blocks_staff:true,office_id:id(1),office_name:'Registrar <b>office</b>',today:'2026-08-10',timezone:'UTC'};
-    const current=()=>({...record,revision:version.toString(16).padStart(64,'0'),state:record.today<record.starts_on?'scheduled':record.ends_on!==null&&record.ends_on<record.today?'ended':'active'});
+    const current=()=>({...record,follow_up:null,revision:version.toString(16).padStart(64,'0'),state:record.today<record.starts_on?'scheduled':record.ends_on!==null&&record.ends_on<record.today?'ended':'active'});
     const notes=[{id:id(3),actor_id:id(5),actor_name:'Fictional Staff',content:'Fictional initial evidence.',created_at:'2026-08-10T12:00:00Z'}];
     const f={calls,errors,current,notes,change:patch=>{record={...record,...patch};version++;},fault:(phase,status)=>faults.set(phase,status),damage:(phase,run)=>damage.set(phase,run),gate:phase=>{let release,arrive;const waiting=new Promise(r=>{release=r;}),requested=new Promise(r=>{arrive=r;});gates.set(phase,{waiting,arrive});return{release,requested};}};
     page.on('pageerror',error=>errors.push(error.message));await page.route('**/sis/**',async route=>{
@@ -12,7 +12,7 @@ async function fixture(page,options={}){
         else if(path==='/sis/restrictions/queue/')result={items:[{...current(),person_name:'Fictional Student',institutional_id:'S-FICTIONAL'}],next_after:null};
         else if(path===`/sis/restrictions/${id(3)}/`){phase='source';result=current();}
         else if(path==='/sis/ui/operation-id/'){phase='operation';result={id:id(++counter)};}
-        else if(path.endsWith('/notes/'))result={items:notes,next_after:null};
+        else if(path.endsWith('/notes/'))result={items:[...notes].sort((a,b)=>b.id.localeCompare(a.id)),next_after:null};
         else if(path.endsWith('/notes/append/')||path.endsWith('/end/')){
             phase='save';const ending=path.endsWith('/end/'),original=receipts.get(data.operation_id),status=faults.get(phase);
             if(original&&JSON.stringify(original)!==JSON.stringify(data)||!original&&ending&&data.revision!==current().revision){if(!status)faults.set(phase,409);}

@@ -9,7 +9,7 @@ test('office follow-up keeps drafts on interruption, filters the worklist and re
     const work = { id: hold, office_id: office, assigned_user_id: null, assignee_name: null, follow_up_on: null,
         work_revision: 0, assignee_eligible: true, can_assign_self: true, self_user_id: actor, today: '2026-08-10' };
     const record = () => ({ id: hold, person_id: person, code: 'LIBRARY.HOLD', severity: 99, starts_on: '2026-08-01',
-        ends_on: null, blocks_staff: true, state: 'active', revision: 'original-hold', today: work.today, timezone: 'UTC',
+        ends_on: null, blocks_staff: true, state: 'active', revision: 'a'.repeat(64), today: work.today, timezone: 'UTC',
         office_id: office, office_name: 'Library', follow_up: { ...work } });
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {

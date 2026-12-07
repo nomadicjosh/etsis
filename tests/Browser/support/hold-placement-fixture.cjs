@@ -4,7 +4,7 @@ const person={id:id(4),given_name:'Fictional',family_name:'Student',institutiona
 const offices=[{id:id(1),name:'Registrar <b>office</b>',active:true},{id:id(2),name:'Library',active:true}];
 async function fixture(page,options={}){
     const calls=[],errors=[],faults=new Map(),damage=new Map(),gates=new Map(),receipts=new Map();let counter=100,record=null,version=0,events=0,notes=[],choices=structuredClone(offices),people=[person];
-    const current=()=>record?{...record,revision:version.toString(16).padStart(64,'0'),office_name:choices.find(row=>row.id===record.office_id)?.name||'Fictional later office',today:'2026-08-10',timezone:'UTC',state:record.starts_on>'2026-08-10'?'scheduled':record.ends_on!==null&&record.ends_on<'2026-08-10'?'ended':'active'}:null;
+    const current=()=>record?{...record,follow_up:null,revision:version.toString(16).padStart(64,'0'),office_name:choices.find(row=>row.id===record.office_id)?.name||'Fictional later office',today:'2026-08-10',timezone:'UTC',state:record.starts_on>'2026-08-10'?'scheduled':record.ends_on!==null&&record.ends_on<'2026-08-10'?'ended':'active'}:null;
     const state=()=>structuredClone({record:current(),notes,events});
     const f={calls,errors,current,state,offices:rows=>{choices=rows;},people:rows=>{people=rows;},change:patch=>{record={...record,...patch};version++;events++;notes.push('Fictional later decision.');},fault:(phase,status)=>faults.set(phase,status),damage:(phase,run)=>damage.set(phase,run),gate:phase=>{let release,arrive;const waiting=new Promise(r=>{release=r;}),requested=new Promise(r=>{arrive=r;});gates.set(phase,{waiting,arrive});return{release,requested};}};
     page.on('pageerror',error=>errors.push(error.message));await page.route('**/sis/**',async route=>{

@@ -9,9 +9,9 @@ test('registrars review paged holds, retry notes safely and end a restriction wi
     const holds = Array.from({ length: 51 }, (_, index) => ({ id: id(10 + index), person_id: person,
         code: index ? `HOLD.${index}` : 'ADVISING', severity: 99, starts_on: '2026-08-01', ends_on: '2026-08-20', blocks_staff: true, version: 0 }));
     const notes = new Map([[id(10), Array.from({ length: 51 }, (_, index) => ({ id: id(200 + index), actor_id: id(9),
-        actor_name: 'Taylor Example', created_at: '2026-08-10T12:00:00+00:00', content: `Fictional staff note ${index}` }))]]);
+        actor_name: 'Taylor Example', created_at: '2026-08-10T12:00:00+00:00', content: `Fictional staff note ${index}` })).reverse()]]);
     const describe = hold => ({ ...hold, office_id: id(600), office_name: 'Registrar', state: hold.ends_on && hold.ends_on < '2026-08-10' ? 'ended' : 'active',
-        revision: hold.version.toString(16).padStart(64, '0'), today: '2026-08-10', timezone: 'UTC' });
+        follow_up: null, revision: hold.version.toString(16).padStart(64, '0'), today: '2026-08-10', timezone: 'UTC' });
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
         const path = new URL(route.request().url()).pathname;
@@ -51,7 +51,7 @@ test('registrars review paged holds, retry notes safely and end a restriction wi
             } else if (path.endsWith('/notes/')) {
                 const rows = notes.get(holdId) || [];
                 result = { items: data.after ? rows.slice(50) : rows.slice(0, 50), next_after: !data.after && rows.length > 50 ? rows[49].id : null };
-            } else if (path.endsWith('/history/')) result = { items: [{ action: 'placed', facts: hold, effective_on: hold.starts_on, recorded_at: '2026-08-10T12:00:00+00:00' }], next_cursor: null };
+            } else if (path.endsWith('/history/')) result = { items: [{ action: 'placed', facts: hold, office_name: 'Registrar', effective_on: hold.starts_on, recorded_at: '2026-08-10T12:00:00+00:00' }], next_cursor: null };
             else if (path.endsWith('/end/')) { hold.ends_on = data.ends_on; hold.version++; result = { status: 'saved' }; }
             else result = describe(hold);
         }

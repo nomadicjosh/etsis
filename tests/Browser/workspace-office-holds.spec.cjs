@@ -13,7 +13,7 @@ test('office delegates place and end holds through a private worklist without st
     let operation = 100, ended = false;
     const record = () => ({ id: hold, person_id: person, code: 'FICTIONAL', severity: 99,
         starts_on: '2026-08-01', ends_on: ended ? '2026-08-09' : null, blocks_staff: true,
-        office_id: office, office_name: 'Library', state: ended ? 'ended' : 'active', revision: ended ? 'b'.repeat(64) : 'a'.repeat(64),
+        follow_up: null, office_id: office, office_name: 'Library', state: ended ? 'ended' : 'active', revision: ended ? 'b'.repeat(64) : 'a'.repeat(64),
         today: '2026-08-10', timezone: 'America/Los_Angeles', person_name: 'Alex Example', institutional_id: 'P-EXAMPLE' });
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
