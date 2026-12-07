@@ -81,6 +81,14 @@ final class StudentTranscriptCalculationJourneySetup
             $review['revision'],
             $review['review_token']
         );
+        $level = EntityId::generate();
+        $sis->sql->insert('sis_catalog_classifications', [
+            'id' => $level->value,
+            'kind' => 'academic_level',
+            'code' => 'FICT.CALC',
+            'title' => 'Fictional calculation level',
+            'active' => 1,
+        ]);
         $scope = [];
         if ($scoped) {
             $prior = $sis->workPursuits()->activePursuit($student);
@@ -110,6 +118,7 @@ final class StudentTranscriptCalculationJourneySetup
         }
         return $scope + ['section' => $first->id->value,
             'course_code' => $sis->registration->course($first->courseId)->code,
-            'calculation_profile' => $profile['id'], 'checked_authority' => true];
+            'calculation_profile' => $profile['id'], 'calculation_level' => $level->value,
+            'checked_authority' => true];
     }
 }

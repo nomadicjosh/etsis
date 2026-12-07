@@ -66,6 +66,32 @@ return [
     'denied' => trans('Policy setup is no longer available. Private review details have been cleared.'),
     'maximum' => trans('At most twenty calculation profiles can be published together.'),
     'loading' => trans('Loading calculation-policy setup…'),
+    'retry_read' => trans('Retry calculation-policy read'),
+    'read_failed' => trans('Calculation-policy setup could not be read. Retry this request.'),
+    'retry_review' => trans('Retry calculation publication review'),
+    'review_failed' => trans(
+        'The calculation publication review could not be read. Retry the same proposal or revise it.'
+    ),
+    'pending' => trans('Resolve the original calculation publication before changing or leaving this workflow.'),
+    'show_receipt' => trans('Show original calculation publication receipt'),
+    'current_failed' => trans('The calculation publication was recorded. Read the current policy separately.'),
+    'original' => trans(
+        'Publication {version} confirms the original proposal. The current policy may include later publications.'
+    ),
+    'read_current' => trans('Read current calculation policy'),
+    'replace' => trans('Replace draft with current publication'),
+    'identity_status' => trans('New calculation profile'),
+    'retry_id' => trans('Retry adding calculation profile'),
+    'id_failed' => trans('The calculation profile could not be added. Retry this request.'),
+    'retry_levels' => trans('Retry academic-level lookup'),
+    'levels_loading' => trans('Loading academic-level choices…'),
+    'levels_failed' => trans('Academic-level choices could not be read. Retry the same lookup or find another level.'),
+    'page_limit' => trans('The academic-level page limit was reached. Start a narrower search.'),
+    'level_maximum' => trans('Select at most twenty available academic levels per calculation profile.'),
+    'invalid_profiles' => trans(
+        'Use at most twenty distinct transcript calculation profiles with complete, supported choices.'
+    ),
+    'reason_required' => trans('Enter a reason for this calculation publication.'),
     'reference' => trans('Original publication reference'),
     'duplicate_code' => trans('Choose a distinct code for each calculation profile.'),
     'choose' => trans('Choose explicitly'),

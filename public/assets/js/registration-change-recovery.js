@@ -111,10 +111,13 @@ window.createRegistrationChangeSession = function (ui, title) {
             try { await options.done(receipt); }
             catch { if (current(doneTurn)) announce(L.return_failed, true); }
         }
+        const consent = options.consent ? node('input', { type: 'checkbox', class: 'form-check-input' }) : null;
+        if (consent) preview.append(node('div', { class: 'form-check my-3' },
+            node('label', { class: 'form-check-label' }, consent, options.consent)));
         controls = window.createPrivateDecisionControls({ node, task, root, status, onDenied: deny });
         const confirm = controls.mount(preview, {
-            label: options.label, revise: [...new Set([refresh, ...returns, ...root.querySelectorAll('button')])].filter(control => control !== check),
-            beforeConfirm: () => current(turn) && !blocked && !busy && !refused,
+            label: options.label, revise: [...new Set([refresh, ...returns, ...root.querySelectorAll('button'), ...(consent ? [consent] : [])])].filter(control => control !== check),
+            beforeConfirm: () => current(turn) && !blocked && !busy && !refused && (!consent || consent.checked),
             commit: async () => {
                 if (!current(turn)) return null;
                 busy = pending = true; sync();
@@ -140,7 +143,10 @@ window.createRegistrationChangeSession = function (ui, title) {
             },
             saved: receipt => { if (receipt && current(turn)) return finish(receipt); },
         });
-        confirm.disabled = blocked; announce(''); confirm.focus({ preventScroll: true });
+        consent?.addEventListener('change', () => {
+            if (current(turn) && !busy && !pending && !refused) confirm.disabled = blocked || !consent.checked;
+        });
+        confirm.disabled = blocked || consent !== null; announce(''); (consent || confirm).focus({ preventScroll: true });
     }
     let initial = null;
     function begin() { if (started || !live()) return; started = true; initial?.(); initial = null; }

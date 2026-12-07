@@ -26199,3 +26199,195 @@ msgstr ""
 #: resources/views/shared/ceu-labels.php:83
 msgid "The original CEU decision is confirmed. The values below are current and may include later decisions."
 msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:12
+msgid "New transcript reviews and printable unofficial copies can explicitly select a published profile. Earlier documents retain their original calculation choices."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:23
+msgid "Allowed transcript-program academic levels"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:24
+msgid "Every transcript-program academic level"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:30
+msgid "No selected levels allows every transcript-program level. This controls profile availability; it does not filter coursework."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:69
+msgid "Retry calculation-policy read"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:70
+msgid "Calculation-policy setup could not be read. Retry this request."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:71
+msgid "Retry calculation publication review"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:72
+msgid "The calculation publication review could not be read. Retry the same proposal or revise it."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:75
+msgid "Resolve the original calculation publication before changing or leaving this workflow."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:76
+msgid "Show original calculation publication receipt"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:77
+msgid "The calculation publication was recorded. Read the current policy separately."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:78
+msgid "Publication {version} confirms the original proposal. The current policy may include later publications."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:81
+msgid "Read current calculation policy"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:82
+msgid "Replace draft with current publication"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:83
+msgid "New calculation profile"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:84
+msgid "Retry adding calculation profile"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:85
+msgid "The calculation profile could not be added. Retry this request."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:86
+msgid "Retry academic-level lookup"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:87
+msgid "Loading academic-level choices…"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:88
+msgid "Academic-level choices could not be read. Retry the same lookup or find another level."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:89
+msgid "The academic-level page limit was reached. Start a narrower search."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:90
+msgid "Select at most twenty available academic levels per calculation profile."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:94
+msgid "Enter a reason for this calculation publication."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:100
+msgid "The selected profile applies to the academic coursework included in this copy. Changing it starts a fresh review. Recorded grades and quantities stay unchanged."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:104
+msgid "Applied calculation profile"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:105
+msgid "Earned credit under this profile"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:106
+msgid "Recorded earned credits"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:107
+msgid "GPA under this profile"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:108
+msgid "Recorded earned credits above sum the posted quantities. The profile total below applies the selected repeat rule without changing those records."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:112
+msgid "Calculation needs review"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:114
+msgid "GPA is undetermined. Review retained grading, repeat ties and attempt dates; no missing history has been inferred."
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:118
+msgid "Credit treatment"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:121
+msgid "Included"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:122
+msgid "Repeat not selected"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:123
+msgid "Equivalent credit alternative; counted once"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:124
+msgid "Equivalent GPA alternative; counted once"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:125
+msgid "No earned credit"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:126
+msgid "Audit; no earned credit or GPA"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:127
+msgid "Not included"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:129
+msgid "Grade evidence needs review"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:131
+msgid "Grading policies differ"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:132
+msgid "Required attempt dates are unknown"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:133
+msgid "Attempt ordering is not recorded"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:134
+msgid "Tied attempts have different GPA quantities"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:135
+msgid "Calculation exceeds its supported quantity limit"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:136
+msgid "Transfer excluded from GPA"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:139
+msgid "Withdrawal marker without a GPA grade"
+msgstr ""
+
+#: resources/views/shared/transcript-calculation-labels.php:141
+msgid "Removed"
+msgstr ""

@@ -315,3 +315,130 @@ test('a closed-pursuit copy uses original ownership and a later correction requi
     await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('fulfilled');
     expect(errors).toEqual([]);
 });
+
+const policyPayload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
+const policyKeys = ['operation_id', 'version', 'definition', 'reason', 'revision', 'review_token'];
+async function policyJson(page, path, input = undefined, status = 200, headers = staff) {
+    const response = input === undefined ? await page.request.get(path, { headers }) : await post(page, path, input, headers);
+    expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
+}
+async function policyOffice(page) {
+    const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await openPolicy(office); return office;
+}
+async function openPolicy(office) {
+    await office.goto('/admin/'); await office.locator('.workspace-nav-link[data-workspace="transcripts"]').click();
+    await office.getByRole('button', { name: 'Transcript calculation policies', exact: true }).click();
+    await expect(office.getByLabel('Profile name', { exact: true })).toBeVisible();
+}
+async function publicationReview(office, label, reason) {
+    await office.getByLabel('Profile name', { exact: true }).fill(label);
+    await office.getByLabel('Reason for this publication', { exact: true }).fill(reason);
+    await office.getByRole('button', { name: 'Review calculation publication', exact: true }).click();
+    await office.getByLabel('I reviewed the complete proposed policy and its changes.', { exact: true }).check();
+}
+async function publishPolicy(office, change, reason) {
+    const current = await policyJson(office, '/sis/transcript-calculations/');
+    const review = await policyJson(office, '/sis/transcript-calculations/review/', { version: current.version, definition: current.definition.map(change), reason });
+    const original = Object.fromEntries(policyKeys.map(key => [key, review[key]]));
+    return { original, receipt: await policyJson(office, '/sis/transcript-calculations/confirm/', original, 201) };
+}
+
+test('original calculation publication recovery preserves a later retired policy and already prepared original transcript bytes', async ({ page }) => {
+    test.setTimeout(180000);
+    const ids = await start(page, '?transcript_calculation=1'), before = await facts(page);
+    await page.goto('/portal/student/transcripts/'); await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('pending');
+    const request = (await (await page.request.get('/portal/api/me/')).json()).transcript_requests[0].id;
+    const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await office.goto('/admin/');
+    await office.locator('.workspace-nav-link[data-workspace="transcripts"]').click();
+    await office.getByRole('button', { name: `Open Record ${request.slice(-6)}`, exact: true }).click();
+    await office.getByRole('button', { name: 'Review preparation', exact: true }).click();
+    await office.getByLabel('Transcript calculation profile', { exact: true }).selectOption(ids.calculation_profile);
+    await office.getByLabel('I reviewed the academic record and institutional release requirements', { exact: true }).check();
+    await office.getByRole('button', { name: 'Prepare transcript', exact: true }).click(); await expect(office.locator('#drawer-title')).toHaveText('Prepared transcript');
+    const requestBase = `/sis/transcript-requests/${request}/`, current = await policyJson(office, requestBase + 'fulfillment/');
+    const documentBase = requestBase + `documents/${current.document.id}/`;
+    const html = await (await office.request.get(documentBase + 'view/', { headers: staff })).body();
+    const pdf = await (await post(office, documentBase + 'pdf/', {}, staff)).body();
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    await openPolicy(office); await publicationReview(office, 'Fictional first recovery publication', '  Fictional independently approved repeat rules.  ');
+    let original, receipt, attempts = 0, failCurrent = true;
+    await office.route('**/transcript-calculations/confirm/', async route => {
+        const command = policyPayload(route.request());
+        if (++attempts === 1) { original = command; const response = await route.fetch(); expect(response.status()).toBe(201); receipt = await response.json(); return route.abort('failed'); }
+        expect(command).toEqual(original); await route.continue();
+    });
+    await office.getByRole('button', { name: 'Publish calculation policy', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
+    const later = await publishPolicy(office, profile => ({ ...profile, label: 'Fictional later retired calculation', active: false,
+        repeat_credit: 'all_eligible', repeat_gpa: 'all_eligible' }), 'Fictional later reviewed retirement.'); const afterLater = await facts(page);
+    await office.route('**/transcript-calculations/editor/', async route => {
+        if (failCurrent) { failCurrent = false; return route.fulfill({ status: 503, json: { error: 'Fictional interrupted current policy.' } }); }
+        await route.continue();
+    });
+    await office.keyboard.press('Escape'); await office.getByRole('button', { name: 'Close record', exact: true }).click(); await expect(retry).toBeVisible();
+    await retry.press('Enter'); await office.getByRole('button', { name: 'Show original calculation publication receipt', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText(`Publication ${receipt.version} confirms the original proposal.`);
+    await office.getByRole('button', { name: 'Read current calculation policy', exact: true }).click();
+    await expect(office.getByLabel('Profile name', { exact: true })).toHaveValue('Fictional later retired calculation');
+    await expect(office.getByLabel('Available for new transcript reviews', { exact: true })).not.toBeChecked();
+    await expect(office.getByLabel('Reason for this publication', { exact: true })).toHaveValue(''); expect(attempts).toBe(2);
+    expect(await policyJson(office, '/sis/transcript-calculations/confirm/', original, 201)).toEqual(receipt);
+    expect(await policyJson(office, '/sis/transcript-calculations/confirm/', later.original, 201)).toEqual(later.receipt); expect(await facts(page)).toEqual(afterLater);
+    expect(await (await office.request.get(documentBase + 'view/', { headers: staff })).body()).toEqual(html);
+    expect(await (await post(office, documentBase + 'pdf/', {}, staff)).body()).toEqual(pdf);
+    const retained = await policyJson(office, documentBase);
+    expect(retained.academic_changed).toBe(false); expect(retained.snapshot.totals.gpa_milli).toBe(4000);
+    expect(retained.snapshot.calculation_review.earned_milli).toBe(3000);
+    expect(await facts(page)).toMatchObject({ persons: before.persons, students: before.students, student_credits: before.student_credits,
+        balance_minor: before.balance_minor, financial_digest: before.financial_digest });
+    expect((await page.request.get('/sis/transcript-calculations/editor/')).status()).toBe(403);
+    expect((await post(office, '/sis/transcript-calculations/confirm/', original, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(await office.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('stale calculation policy review retains the selected real level while original retry denial retires an earlier accepted lookup', async ({ page }) => {
+    test.setTimeout(180000);
+    const ids = await start(page, '?transcript_calculation=1'), before = await facts(page), office = await policyOffice(page);
+    const rawReason = '  Fictional private full-policy evidence.  ', rawLabel = '  Fictional retained draft label  ';
+    await office.getByLabel('Profile name', { exact: true }).fill(rawLabel); await office.getByLabel('Reason for this publication', { exact: true }).fill(rawReason);
+    await office.getByLabel('Search academic levels', { exact: true }).fill('  FICT.CALC  '); let lookups = 0, query;
+    await office.route('**/transcript-calculations/levels/**', async route => {
+        if (++lookups === 1) { query = new URL(route.request().url()).search; return route.fulfill({ status: 503, json: { error: 'Fictional interrupted current level choices.' } }); }
+        expect(new URL(route.request().url()).search).toBe(query); await route.continue();
+    });
+    await office.getByRole('button', { name: 'Find levels', exact: true }).click(); await office.getByRole('button', { name: 'Retry academic-level lookup', exact: true }).click();
+    await office.getByLabel('FICT.CALC · Fictional calculation level', { exact: true }).check(); expect(lookups).toBe(2); await office.unroute('**/transcript-calculations/levels/**');
+    let release, arrived, heldReads = 0; const gate = new Promise(resolve => { release = resolve; }), held = new Promise(resolve => { arrived = resolve; });
+    await office.route('**/transcript-calculations/levels/**', async route => {
+        if (++heldReads !== 1) return route.continue();
+        const response = await route.fetch(); expect(response.status()).toBe(200); arrived(); await gate; await route.fulfill({ response });
+    });
+    await office.getByLabel('Search academic levels', { exact: true }).fill('Fictional missing reference'); await office.getByRole('button', { name: 'Find levels', exact: true }).click(); await held;
+    await office.getByRole('button', { name: 'Review calculation publication', exact: true }).click();
+    await office.getByLabel('I reviewed the complete proposed policy and its changes.', { exact: true }).check();
+    await publishPolicy(office, profile => ({ ...profile, label: 'Fictional intervening publication', repeat_gpa: 'all_eligible' }), 'Fictional intervening institutional decision.');
+    const intervening = await facts(page); await office.getByRole('button', { name: 'Publish calculation policy', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Publish calculation policy', exact: true })).toBeDisabled(); expect(await facts(page)).toEqual(intervening);
+    await office.getByRole('button', { name: 'Reload published version and keep draft', exact: true }).click();
+    await expect(office.getByLabel('Profile name', { exact: true })).toHaveValue(rawLabel); await expect(office.getByLabel('Reason for this publication', { exact: true })).toHaveValue(rawReason);
+    await expect(office.getByRole('group', { name: 'Selected academic levels', exact: true })).toContainText('FICT.CALC');
+    await office.getByRole('button', { name: 'Review calculation publication', exact: true }).click();
+    const consent = office.getByLabel('I reviewed the complete proposed policy and its changes.', { exact: true }); await expect(consent).not.toBeChecked(); await consent.check();
+    let original, receipt;
+    await office.route('**/transcript-calculations/confirm/', async route => {
+        original = policyPayload(route.request()); const response = await route.fetch(); expect(response.status()).toBe(201); receipt = await response.json(); await route.abort('failed');
+    }, { times: 1 });
+    await office.getByRole('button', { name: 'Publish calculation policy', exact: true }).click(); await expect(office.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    const after = await facts(page); await page.request.post('/fixture/transcript-calculation-authority/'); await office.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    const retired = office.waitForResponse(response => new URL(response.url()).pathname.endsWith('/transcript-calculations/levels/') && response.status() === 200); release(); await retired; await office.waitForLoadState('networkidle'); await office.unroute('**/transcript-calculations/levels/**');
+    await expect(office.locator('#drawer-body input, #drawer-body select, #drawer-body textarea')).toHaveCount(0); await expect(office.locator('#drawer-body')).not.toContainText('private full-policy evidence');
+    expect(await facts(page)).toEqual(after); await page.request.post('/fixture/transcript-calculation-authority/?restore=1');
+    expect(await policyJson(office, '/sis/transcript-calculations/confirm/', original, 201)).toEqual(receipt);
+    const current = await policyJson(office, '/sis/transcript-calculations/'); expect(current.definition[0].levels).toEqual([ids.calculation_level]); expect(await facts(page)).toEqual(after);
+    await openPolicy(office); await expect(office.getByLabel('Reason for this publication', { exact: true })).toHaveValue('');
+    expect(await facts(page)).toMatchObject({ persons: before.persons, students: before.students, student_credits: before.student_credits,
+        balance_minor: before.balance_minor, financial_digest: before.financial_digest });
+});
