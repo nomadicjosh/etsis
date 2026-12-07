@@ -30367,3 +30367,255 @@ msgstr ""
 #: resources/views/backend/workspace/student-program-decision-labels.php:101
 msgid "Program history could not be read. Retry the same page; no decision was submitted."
 msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:8
+msgid "{year} · revision {revision}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:9
+msgid "No cohort assigned"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:11
+msgid "Changing a cohort preserves earlier assignments and academic work. Degree requirements and specializations stay assigned until separately reviewed."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:12
+msgid "Matriculation cohort"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:14
+msgid "Back to student programs"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:15
+msgid "Accepted cohort decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:16
+msgid "Cohort change recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:17
+msgid "Accepted cohort"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:18
+msgid "Retained program"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:21
+msgid "This is the original accepted decision. The current cohort is read separately and may reflect a later change."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:24
+msgid "Current cohort"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:25
+msgid "Pursuit status"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:28
+msgid "Retry cohort source"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:29
+msgid "Resume cohort draft"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:30
+msgid "Reading current cohort…"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:32
+msgid "The cohort source could not be read. Retry this read; your selection, reason and any accepted result are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:33
+msgid "Current matriculation cohort"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:35
+msgid "Some earlier cohort decisions were not recorded in protected history. Existing receipts remain available."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:37
+msgid "The initial cohort was retained with the program assignment."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:39
+msgid "This pursuit is closed. Its cohort and history remain available."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:40
+msgid "Review cohort change"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:41
+msgid "Refresh cohort"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:42
+msgid "Cohort history"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:43
+msgid "Start another cohort decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:44
+msgid "Choose a published curriculum"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:45
+msgid "Available cohorts"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:46
+msgid "Review change"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:47
+msgid "Selected: {cohort} · {program}."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:48
+msgid "Choose a curriculum above."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:49
+msgid "Reason for cohort change"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:51
+msgid "Enter a registrar reason of up to 1,000 characters."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:52
+msgid "Choose a published curriculum first."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:54
+msgid "Refresh the cohort source before another review. Your selected curriculum and reason are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:55
+msgid "Back to cohort"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:56
+msgid "Published curricula"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:57
+msgid "{cohort} · {program}"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:58
+msgid " · Current"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:59
+msgid "No published curricula on this page."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:60
+msgid "Confirm cohort change"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:63
+msgid "Confirm change"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:64
+msgid "Revise change"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:65
+msgid "Protected cohort decisions"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:68
+msgid "Cohort decisions"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:69
+msgid "No cohort changes on this history page."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:70
+msgid "Earlier cohort receipts"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:72
+msgid "Revision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:73
+msgid "Earlier receipts"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:74
+msgid "No earlier receipts on this page."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:75
+msgid "Back to cohort draft"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:76
+msgid "Back to accepted cohort decision"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:78
+msgid "Protected decisions retain their original labels. Reasons, actor details and raw events are excluded. Pages cover ten underlying pursuit decisions and can contain no cohort changes. Continuations retain their cutoff; the first page starts current discovery."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:80
+msgid "Earlier receipts are separate original records, not reconstructed events. Their calendar labels may reflect current reference data. Modern protected decisions are excluded; a receipt page can be empty and still have a continuation."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:81
+msgid "Previous {list} page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:82
+msgid "Next {list} page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:83
+msgid "Refresh {list} page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:84
+msgid "Retry {list} page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:85
+msgid "First {list} page"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:86
+msgid "Reading {list}…"
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:87
+msgid "This page is ready."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:91
+msgid "This page is unavailable. Retry the same request or start from the first page. Refresh source before another review."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:93
+msgid "This read failed. The accepted page remains displayed. Retry the same requested page."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:95
+msgid "This read failed. Retry the same page; no decision was submitted."
+msgstr ""
+
+#: resources/views/backend/workspace/student-cohort-labels.php:50
+msgid "The selected curriculum is already current. Choose another publication or return to the cohort."
+msgstr ""

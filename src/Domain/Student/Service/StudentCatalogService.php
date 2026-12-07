@@ -63,13 +63,16 @@ final readonly class StudentCatalogService
                     "title" => $catalog["program_title"],
                 ];
             }
+            $entryTerm = $this->records->term($p->entryTermId);
             $this->authorize($actor);
             return [
+                "student_id" => $student->value,
                 "assignment_id" => $assignment->value,
                 "program" => $program,
-                "entry_term" => $this->records->term($p->entryTermId),
+                "entry_term" => $entryTerm,
                 "status" => $p->status,
                 "version" => $context["binding"]["version"] ?? -1,
+                "stream_version" => $context["stream_version"],
                 "current" => $context["catalog"],
                 "history_recorded" => $context["history_recorded"],
                 "earlier_history_unknown" => $context["earlier_history_unknown"],
@@ -90,7 +93,13 @@ final readonly class StudentCatalogService
             $rows = array_slice($rows, 0, 50);
             $items = array_map(StudentProgramStatusLedger::catalogSnapshot(...), $rows);
             $this->authorize($actor);
-            return ["items" => $items, "next_after" => $more ? $rows[49]["id"] : null];
+            return [
+                "student_id" => $student->value,
+                "assignment_id" => $assignment->value,
+                "program_id" => $p->programId->value,
+                "items" => $items,
+                "next_after" => $more ? $rows[49]["id"] : null,
+            ];
         });
     }
 
@@ -119,6 +128,9 @@ final readonly class StudentCatalogService
             $this->audit->record($actor, "student.catalog_change_reviewed", $assignment);
             $this->authorize($actor);
             return [
+                "student_id" => $student->value,
+                "assignment_id" => $assignment->value,
+                "stream_version" => $context["stream_version"],
                 "operation_id" => $operation->value,
                 "version" => $version,
                 "before" => $context["before"],
@@ -202,7 +214,7 @@ final readonly class StudentCatalogService
                     throw new CorruptHistoryException();
                 }
                 $this->authorize($actor);
-                return $result;
+                return $result + ["student_id" => $student->value];
             }
             $context = $this->context($p, $catalog, $version, $reason);
             $revision = $this->revision($context);
@@ -250,7 +262,7 @@ final readonly class StudentCatalogService
                 $operation,
                 $revision,
             );
-            return $result;
+            return $result + ["student_id" => $student->value];
         });
     }
 
@@ -294,13 +306,17 @@ final readonly class StudentCatalogService
                 }
                 $receipts[] = [
                     "year_code" => $row["year_code"],
-                    "catalog_revision" => $row["catalog_revision"],
+                    "catalog_revision" => (int) $row["catalog_revision"],
                     "recorded_at" => $row["created_at"],
                 ];
             }
             $this->audit->record($actor, "student.catalog_history_read", $assignment);
             $this->authorize($actor);
             return [
+                "student_id" => $student->value,
+                "assignment_id" => $assignment->value,
+                "program_id" => $p->programId->value,
+                "stream_version" => $page["version"],
                 "items" => $items,
                 "next_cursor" => $page["next_cursor"],
                 "earlier_receipts" => $receipts,

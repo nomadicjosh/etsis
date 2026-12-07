@@ -524,7 +524,7 @@ window.createWorkspaceStudents = function (ui) {
                                   );
                                   extra.push(
                                       button("Matriculation cohort", () =>
-                                          ui.calendar().studentCatalog(id, item.id, back),
+                                          ui.calendar().studentCatalog(record, item, back),
                                       ),
                                   );
                                   if (

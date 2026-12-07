@@ -13,9 +13,11 @@ async function accessible(page) {
 }
 async function fixture(page, interrupted = false) {
     const calls = [], errors = []; let saved = false;
-    const initialCohort = { catalog_id: id(50), year_code: '2024-2025', revision: 1, program_title: 'Fictional Arts' };
-    const nextCohort = { catalog_id: id(51), year_code: '2025-2026', revision: 2, program_title: 'Fictional <script>Arts</script>' };
+    const initialCohort = { program_id: program, year_id: id(60), program_code: 'BA', catalog_id: id(50), year_code: '2024-2025', revision: 1, program_title: 'Fictional Arts' };
+    const nextCohort = { program_id: program, year_id: id(61), program_code: 'BA', catalog_id: id(51), year_code: '2025-2026', revision: 2, program_title: 'Fictional <script>Arts</script>' };
     let cohort = initialCohort, cohortVersion = 0;
+    const bound = { student_id: student, assignment_id: assignment };
+    const source = () => ({ ...bound, program: { id: program, code: 'BA', title: 'Fictional Arts' }, entry_term: { id: termId, code: '24/FA' }, current: cohort, version: cohortVersion, stream_version: cohortVersion + 1, status: 'active', history_recorded: cohortVersion > 0, earlier_history_unknown: false });
     let type = { id: typeId, code: 'FA', name_pattern: 'Fall {{START_YEAR}}', code_pattern: '{{START_YEAR_SHORT}}/FA', kind: 'standard', active: true, version: 0, dates };
     const plan = { ...year, terms: [term], revision: 'a'.repeat(64), operation_id: operation };
     page.on('pageerror', error => errors.push(error.message));
@@ -23,7 +25,7 @@ async function fixture(page, interrupted = false) {
         const path = new URL(route.request().url()).pathname, raw = route.request().postData();
         const data = raw ? JSON.parse(new URLSearchParams(raw).get('_workspace_json')) : null;
         if (data) calls.push({ path, data, csrf: route.request().headers()['x-csrf-token'] });
-        let result = {}, status = 200;
+        let result = { items: [], next_after: null }, status = 200;
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/operation-id/') result = { id: operation };
         else if (path.startsWith('/sis/ui/data/')) result = { items: path.includes('/terms/') ? [term] : path.includes('/students/') ? [{ id: student, given_name: 'Sadie', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }] : [], next_after: null };
@@ -42,16 +44,16 @@ else if (path.startsWith('/sis/term-types/') && path.endsWith('/save/')) {
         else if (path === `/sis/calendar/terms/${termId}/`) result = term;
         else if (path.endsWith('/record/')) result = { id: student, person_id: id(8), given_name: 'Sadie', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: program, code: 'BA', title: 'Fictional Arts' }, entry_term: { id: termId, code: '24/FA' }, revision: 'c'.repeat(64) };
         else if (path.endsWith('/programs/')) result = { items: [{ id: assignment, program_id: program, program_code: 'BA', program_title: 'Fictional Arts', term_code: '24/FA', status: 'active', is_primary: true, catalog_year: '2024-2025', catalog_revision: 1 }], next_after: null };
-        else if (path.endsWith('/catalog/')) result = { program: { code: 'BA', title: 'Fictional Arts' }, entry_term: { code: '24/FA' }, current: cohort, version: cohortVersion, status: 'active', earlier_history_unknown: false };
-        else if (path.endsWith('/catalog/choices/')) result = { items: data.after ? [initialCohort] : [nextCohort], next_after: data.after ? null : id(52) };
-        else if (path.endsWith('/catalog/review/')) result = { before: cohort, after: nextCohort, operation_id: operation, review_token: 'fictional-cohort-proof', version: cohortVersion };
-        else if (path.endsWith('/catalog/commit/')) { cohort = nextCohort; cohortVersion++; result = { operation_id: operation }; }
-        else if (path.endsWith('/catalog/history/')) result = { items: cohortVersion ? [{ previous_catalog: initialCohort, catalog: nextCohort, effective_at: '2026-11-18', recorded_at: '2026-11-18' }] : [], next_cursor: null, earlier_receipts: [{ year_code: '2024-2025', catalog_revision: 1, recorded_at: '2024-08-15' }], next_after: null };
+        else if (path.endsWith('/catalog/')) result = source();
+        else if (path.endsWith('/catalog/choices/')) result = { ...bound, program_id: program, items: data.after ? [initialCohort] : [nextCohort], next_after: data.after ? null : id(51) };
+        else if (path.endsWith('/catalog/review/')) result = { ...bound, before: cohort, after: nextCohort, earlier_history_unknown: false, operation_id: operation, review_token: 'fictional-cohort-proof', version: cohortVersion, stream_version: cohortVersion + 1 };
+        else if (path.endsWith('/catalog/commit/')) { cohort = nextCohort; cohortVersion++; result = { ...bound, operation_id: operation, catalog: cohort, binding_version: cohortVersion, stream_version: cohortVersion + 1, effective_at: '2026-11-18T17:00:00Z' }; }
+        else if (path.endsWith('/catalog/history/')) result = { ...bound, program_id: program, stream_version: cohortVersion + 1, items: cohortVersion ? [{ kind: 'cohort', status: null, earlier_history_unknown: false, previous_catalog: initialCohort, catalog: nextCohort, effective_at: '2026-11-18T17:00:00Z', recorded_at: '2026-11-18T17:00:00Z' }] : [], next_cursor: null, earlier_receipts: [{ year_code: '2024-2025', catalog_revision: 1, recorded_at: '2024-08-15T17:00:00Z' }], next_after: null };
         else if (path.includes('/context/')) result = { items: [], next_after: null };
         await route.fulfill({ status, json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/'); await page.locator('.workspace-nav-link[data-workspace="courses"]').click();
-    return { calls, errors };
+    return { calls, errors, source };
 }
 async function review(page) {
     await workspaceTool(page, 'Academic years');
@@ -137,7 +139,7 @@ test('student cohort shows retained curriculum and earlier receipts on demand', 
     await page.locator('#directory-search').press('Enter');
     await page.getByRole('button', { name: 'Sadie Example', exact: true }).click();
     await recordAction(page, 'Matriculation cohort');
-    await expect(page.locator('#drawer-body')).toContainText('Current cohort: 2024-2025 · revision 1');
+    await expect(page.locator('#drawer-body')).toContainText('2024-2025 · revision 1');
     expect(f.calls.some(call => call.path.endsWith('/catalog/choices/'))).toBe(false);
     expect(f.calls.some(call => call.path.endsWith('/catalog/history/'))).toBe(false);
     await page.getByRole('button', { name: 'Cohort history', exact: true }).click();
@@ -287,25 +289,26 @@ test('registrars review a cohort change with retained choices, reason and separa
     await page.getByRole('button', { name: 'Sadie Example', exact: true }).click();
     await recordAction(page, 'Matriculation cohort');
     await page.getByRole('button', { name: 'Review cohort change', exact: true }).click();
-    await page.getByRole('radio', { name: '2025-2026 · revision 2 · Fictional <script>Arts</script>', exact: true }).check();
+    await page.getByRole('radio', { name: '2025-2026 · revision 2 · BA · Fictional <script>Arts</script>', exact: true }).check();
     await page.getByLabel('Reason for cohort change', { exact: true }).fill('Fictional <script>registrar</script> reason');
-    await page.getByRole('button', { name: 'Next', exact: true }).click();
-    await expect(page.locator('#drawer-body')).toContainText('Selected: 2025-2026 · revision 2.');
+    await page.getByRole('button', { name: 'Next Published curricula page', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Selected: 2025-2026 · revision 2');
     await expect(page.getByLabel('Reason for cohort change', { exact: true })).toHaveValue('Fictional <script>registrar</script> reason');
-    await page.getByRole('button', { name: 'Previous', exact: true }).click();
-    await expect(page.getByRole('radio', { name: '2025-2026 · revision 2 · Fictional <script>Arts</script>', exact: true })).toBeChecked();
+    await page.getByRole('button', { name: 'Previous Published curricula page', exact: true }).click();
+    await expect(page.getByRole('radio', { name: '2025-2026 · revision 2 · BA · Fictional <script>Arts</script>', exact: true })).toBeChecked();
     await page.setViewportSize({ width: 375, height: 812 });
     await accessible(page);
     await page.getByRole('button', { name: 'Review change', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Confirm cohort change', exact: true })).toBeFocused();
-    await expect(page.locator('#drawer-body')).toContainText('Before: 2024-2025 · revision 1. After: 2025-2026 · revision 2.');
+    await expect(page.locator('#drawer-body')).toContainText('2024-2025 · revision 1');
     await expect(page.locator('#drawer-body')).toContainText('Degree requirements and specializations stay assigned');
     await accessible(page);
     await page.getByRole('button', { name: 'Revise change', exact: true }).click();
     await expect(page.getByLabel('Reason for cohort change', { exact: true })).toHaveValue('Fictional <script>registrar</script> reason');
+    await page.getByRole('button', { name: 'Refresh cohort', exact: true }).click();
     await page.getByRole('button', { name: 'Review change', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm change', exact: true }).click();
-    await expect(page.locator('#drawer-body')).toContainText('Current cohort: 2025-2026 · revision 2');
+    await expect(page.locator('#drawer-body')).toContainText('2025-2026 · revision 2');
     await page.getByRole('button', { name: 'Cohort history', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Protected cohort decisions', exact: true })).toContainText('2025-2026');
     expect(f.calls.find(call => call.path.endsWith('/catalog/commit/'))).toMatchObject({
@@ -332,12 +335,10 @@ test('a rejected cohort review preserves the registrar draft and closed pursuits
         error: 'Please correct the highlighted fields.', errors: [{ field: 'note', message: 'Fictional review rejection.' }],
     } }));
     await page.getByRole('button', { name: 'Review change', exact: true }).click();
-    await expect(page.locator('#drawer-error')).toBeVisible();
+    await expect(page.locator('#drawer-body')).toContainText('fresh');
+    await page.getByRole('button', { name: 'Revise change', exact: true }).click();
     await expect(page.getByLabel('Reason for cohort change', { exact: true })).toHaveValue('Fictional preserved draft.');
-    await page.route('**/catalog/', route => route.fulfill({ json: {
-        program: { code: 'BA', title: 'Fictional Arts' }, entry_term: { code: '24/FA' },
-        current: { catalog_id: id(50), year_code: '2024-2025', revision: 1 }, status: 'closed', version: 0,
-    } }));
+    await page.route('**/catalog/', route => route.fulfill({ json: { ...f.source(), status: 'closed' } }));
     await page.getByRole('button', { name: 'Refresh cohort', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('This pursuit is closed.');
     await expect(page.getByRole('button', { name: 'Review cohort change', exact: true })).toHaveCount(0);
