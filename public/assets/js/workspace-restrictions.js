@@ -177,64 +177,22 @@ window.createWorkspaceRestrictions = function (ui) {
                     : node("p", {}, "No restrictions have been recorded."),
         );
     }
-    async function create(student) {
-        const pendingView = openDrawer("Place restriction", "CONNECTED WORKSPACE");
-        pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading record details…"));
-        const setup = await request("/sis/offices/", "POST", {});
-        if (!pendingView.isConnected) return;
-        const offices = setup.items.filter((row) => Number(row.active) === 1);
-        if (!offices.length) {
-            if (!pendingView.isConnected) return;
-            const body = openDrawer("An owning office is needed", "HOLD SETUP");
-            body.append(
-                node(
-                    "p",
-                    {},
-                    "An administrator must set up an active office and delegate access before a hold can be placed.",
-                ),
-            );
-            if (setup.can_administer) body.append(button("Set up offices", officeSetup));
-            return;
-        }
-        const operation = await request("/sis/ui/operation-id/");
-        if (!pendingView.isConnected) return;
-        const form = await flow(
-            "Place restriction",
-            [
-                [
-                    "office_id",
-                    "Owning office",
-                    "choice",
-                    offices.map((row) => ({ value: row.id, label: row.name })),
-                ],
-                ["code", "Restriction code"],
-                ["severity", "Severity (99+ blocks student registration)", "number"],
-                ["starts_on", "Starts on", "date"],
-                ["ends_on", "Ends on (optional)", "date", "", false],
-                ["blocks_staff", "Also block staff registration", "checkbox"],
-                ["note", "Initial staff note", "textarea"],
-            ],
-            "/sis/restrictions/",
-            (data) => ({
-                ...data,
-                person_id: student.person_id,
-                operation_id: operation.id,
-            }),
-            () => view(operation.id, student),
-            {
-                severity: 99,
-                office_id: offices.length === 1 ? offices[0].id : "",
-            },
-            "Explain the reason for the restriction in the internal note. The note is not shown to the student. This form reuses its operation ID when retried. End dates include the entire day.",
-            { layout: "restriction" },
-        );
-        form.elements.code.maxLength = 22;
-        form.elements.note.autocomplete = "off";
-        const dates = () => {
-            form.elements.ends_on.min = form.elements.starts_on.value;
-        };
-        form.elements.starts_on.addEventListener("input", dates);
-        dates();
+    let placementEditor = null;
+    function placement() {
+        placementEditor ??= window.createHoldPlacement({ node, request, task, openDrawer, officeSetup });
+        return placementEditor;
+    }
+    async function backToHolds() {
+        ui.closeDrawer();
+        await load();
+    }
+    function create(student) {
+        const fromStudent = student.id && can("sis:student:read");
+        return placement().open(student.person_id, {
+            name: [student.given_name, student.family_name].filter(Boolean).join(" "),
+            reference: student.institutional_id || "",
+            backLabel: fromStudent ? "student" : "holds",
+        }, fromStudent ? () => openRecord("students", student) : backToHolds, id => view(id, student));
     }
     async function view(id, student) {
         const body = openDrawer("Hold details", "RESTRICTION & STAFF NOTES");
@@ -465,10 +423,7 @@ window.createWorkspaceRestrictions = function (ui) {
             { class: "inline-actions mb-3" },
             button(
                 "Place a hold",
-                () =>
-                    personSearch(false, "Find a person for this hold", (person) =>
-                        create({ person_id: person.id }),
-                    ),
+                () => placement().find(backToHolds, (id, person) => view(id, { person_id: person.id, given_name: person.given_name, family_name: person.family_name, institutional_id: person.institutional_id })),
                 "btn-primary",
             ),
         );

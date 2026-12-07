@@ -19,7 +19,7 @@ test('registrars review paged holds, retry notes safely and end a restriction wi
         const data = raw ? JSON.parse(new URLSearchParams(raw).get('_workspace_json')) : null;
         if (data) calls.push({ path, data, csrf: route.request().headers()['x-csrf-token'] });
         let result = {};
-        if (path === '/sis/offices/') result = { items: [{ id: id(600), name: 'Registrar', active: 1 }], can_administer: false };
+        if (path === '/sis/offices/') result = { items: [{ id: id(600), name: 'Registrar', active: 1 }], can_administer: false, today: '2026-08-10' };
         else if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/operation-id/') result = { id: id(nextOperation++) };
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, person_id: person, given_name: 'Alex', family_name: 'Example', active: true }], next_after: null };
@@ -99,6 +99,8 @@ test('registrars review paged holds, retry notes safely and end a restriction wi
     await page.getByLabel(/^Ends on/).fill('2026-08-20');
     await page.getByLabel('Initial staff note').fill('Fictional initial reason');
     await page.getByRole('button', { name: 'Place restriction', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Acknowledged hold placement' })).toBeVisible();
+    await page.getByRole('button', { name: 'Review current hold', exact: true }).click();
     await expect(noteSection).toContainText('Fictional initial reason');
     const created = calls.find(call => call.path === '/sis/restrictions/');
     expect(created.data).toMatchObject({ severity: 99, blocks_staff: false, person_id: person });

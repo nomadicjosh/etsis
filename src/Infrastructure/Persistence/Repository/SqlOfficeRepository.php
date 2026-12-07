@@ -98,16 +98,24 @@ final readonly class SqlOfficeRepository implements OfficeRepository
     public function people(string $search, bool $accountsOnly, int $limit): array
     {
         $q = $this->sql->quote(...);
-        $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search));
-        $like = '%' . $escaped . '%';
+        $words = preg_split('/\s+/u', trim($search), -1, PREG_SPLIT_NO_EMPTY) ?: [$search];
+        $conditions = [];
+        $parameters = [];
+        foreach ($words as $word) {
+            $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($word));
+            $like = '%' . $escaped . '%';
+            $conditions[] = '(LOWER(p.' . $q('given_name') . ") LIKE ? ESCAPE '!' OR LOWER(p."
+            . $q('family_name') . ") LIKE ? ESCAPE '!' OR LOWER(i."
+            . $q('institutional_id') . ") LIKE ? ESCAPE '!')";
+            array_push($parameters, $like, $like, $like);
+        }
         return $this->sql->fetch('SELECT p.' . $q('id') . ', p.' . $q('owner_user_id') . ', p.' . $q('given_name')
             . ', p.' . $q('family_name') . ', i.' . $q('institutional_id') . ' FROM ' . $q('sis_persons') . ' p'
             . ' LEFT JOIN ' . $q('sis_person_identifiers') . ' i ON i.' . $q('person_id') . ' = p.' . $q('id')
             . ($accountsOnly ? ' JOIN ' . $q('users') . ' u ON u.' . $q('user_id') . ' = p.' . $q('owner_user_id')
                 . ' AND u.' . $q('sign_in_enabled') . ' = 1' : '')
-            . ' WHERE (LOWER(p.' . $q('given_name') . ") LIKE ? ESCAPE '!' OR LOWER(p." . $q('family_name')
-            . ") LIKE ? ESCAPE '!' OR LOWER(i." . $q('institutional_id') . ") LIKE ? ESCAPE '!')"
-            . ' ORDER BY p.' . $q('family_name') . ', p.' . $q('id'), [$like, $like, $like], $limit);
+            . ' WHERE ' . implode(' AND ', $conditions)
+            . ' ORDER BY p.' . $q('family_name') . ', p.' . $q('id'), $parameters, $limit);
     }
 
     public function owner(EntityId $restriction): ?array

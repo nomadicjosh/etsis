@@ -21,7 +21,7 @@ test('office delegates place and end holds through a private worklist without st
         calls.push({ path, body, method: route.request().method(), csrf: route.request().headers()['x-csrf-token'] });
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if (path === '/sis/offices/') result = { items: [{ id: office, code: 'LIB', name: 'Library', active: 1 }], can_administer: false };
+        else if (path === '/sis/offices/') result = { items: [{ id: office, code: 'LIB', name: 'Library', active: 1 }], can_administer: false, today: '2026-08-10' };
         else if (path === '/sis/ui/operation-id/') result = { id: id(operation++) };
         else if (path === '/sis/offices/people/') result = { items: [{ id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'P-EXAMPLE' }] };
         else if (path === '/sis/restrictions/queue/') result = { items: [record()], next_after: null };

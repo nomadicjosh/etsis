@@ -28867,3 +28867,187 @@ msgstr ""
 #: resources/views/backend/workspace/restriction-decision-labels.php:69
 msgid "Choose an end date on or after the start and earlier than any current end date."
 msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:11
+msgid "Back to holds"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:12
+msgid "PLACE A HOLD"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:14
+msgid "Place restriction"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:16
+msgid "Resolve the original placement before changing or leaving this task."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:17
+msgid "Refresh placement offices"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:19
+msgid "Reading current office access and preparing the placement…"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:21
+msgid "The placement was refused. Refresh office access and check your retained fields before saving."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:23
+msgid "Placement setup could not be read. Retry this read; all unfinished fields are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:25
+msgid "The original placement was accepted. Its acknowledgement is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:28
+msgid "The placement was accepted. Read the current hold again."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:29
+msgid "Selected person: {name}"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:30
+msgid "The person selected in the current record."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:31
+msgid "Restriction code"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:40
+msgid "Acknowledged hold placement"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:41
+msgid "Hold placed."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:42
+msgid "Accepted placement: {reference}"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:44
+msgid "This is the original submitted placement. Current routing and dates are read separately."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:46
+msgid "Reading current hold facts…"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:50
+msgid "Current details may include later office or end-date decisions. The original placement will not be applied again."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:51
+msgid "Review current hold"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:53
+msgid "The placement was accepted, but current facts could not be read. Retry only the read; the acknowledgement is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:54
+msgid "Choose an owning office"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:55
+msgid "Earlier office is no longer available"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:56
+msgid "Severity (99+ blocks student registration)"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:58
+msgid "Ends on (optional)"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:59
+msgid "Also block staff registration"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:60
+msgid "Initial staff note"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:62
+msgid "Explain the hold in the private staff note. Dates include the entire end day. Fields stay in this task until it is closed."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:64
+msgid "No active owning office is available under your current authority."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:65
+msgid "Set up offices"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:67
+msgid "Choose an active office available under your current authority."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:69
+msgid "Enter a restriction code of up to twenty-two characters without control characters."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:71
+msgid "Enter a whole-number severity from zero to one thousand."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:72
+msgid "Enter a valid start date."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:74
+msgid "Use an end date on or after the start, or leave it blank."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:77
+msgid "Find a person for this hold"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:78
+msgid "Find a person for a hold"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:79
+msgid "Search people"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:80
+msgid "Hold subject matches"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:81
+msgid "Retry person search"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:83
+msgid "Enter two to eighty characters without control characters."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:85
+msgid "Finding people within current hold-management authority…"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:86
+msgid "{name} · {reference}"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:88
+msgid "Matches: {count}. Up to twenty-five are shown; narrow the search to find another person."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:90
+msgid "People could not be read. Retry this exact search; your search text is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-placement-labels.php:92
+msgid "Enter at least two characters of a name or institutional ID."
+msgstr ""

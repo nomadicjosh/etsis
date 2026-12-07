@@ -476,4 +476,46 @@ final class OfficeHoldScopeTest extends TestCase
         $this->expectException(AccessDeniedException::class);
         $this->holds($f)->queue();
     }
+
+    public function testPersonSearchMatchesFullNamesWithoutExpandingWildcardsOrAccountScope(): void
+    {
+        $f = new SisFixture();
+        $profiles = [];
+        foreach (
+            [['Fictional Lookup', 'Browser Student'], ['Another', 'Browser Person'],
+            ['Percent%_!', 'Literal Only']] as $index => [$given, $family]
+        ) {
+            $profiles[] = $f->registrationService()->register(
+                EntityId::generate(),
+                $given,
+                $family,
+                'hold.lookup.' . $index . '@example.invalid',
+                'hold_lookup_' . chr(97 + $index),
+                \Codefy\Framework\Support\Password::hash('Fictional lookup test password only.')
+            );
+        }
+        $before = EventStoreFixture::historyDigest($f->sql);
+        self::assertSame(
+            [$profiles[0]->id->value],
+            array_column($this->offices($f)->people('  fictional   BROWSER  ')['items'], 'id')
+        );
+        self::assertSame(
+            [$profiles[0]->id->value],
+            array_column($this->offices($f)->people('student fictional')['items'], 'id')
+        );
+        self::assertSame([], $this->offices($f)->people('Fictional Person')['items']);
+        self::assertSame(
+            [$profiles[2]->id->value],
+            array_column($this->offices($f)->people('%_! Literal')['items'], 'id')
+        );
+        $repository = new SqlOfficeRepository($f->sql);
+        self::assertSame([$profiles[1]->id->value], array_column($repository->people('Browser', false, 1), 'id'));
+        $f->sql->update('users', ['sign_in_enabled' => 0], ['user_id' => $profiles[2]->ownerUserId->value]);
+        self::assertSame(
+            [$profiles[2]->id->value],
+            array_column($this->offices($f)->people('%_! Literal')['items'], 'id')
+        );
+        self::assertSame([], $this->offices($f)->people('%_! Literal', true)['items']);
+        self::assertSame($before, EventStoreFixture::historyDigest($f->sql));
+    }
 }
