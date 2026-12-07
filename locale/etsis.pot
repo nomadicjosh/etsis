@@ -29051,3 +29051,135 @@ msgstr ""
 #: resources/views/backend/workspace/hold-placement-labels.php:92
 msgid "Enter at least two characters of a name or institutional ID."
 msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:12
+msgid "Wait for the routing request before changing or leaving this task."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:13
+msgid "Assign owning office"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:14
+msgid "EARLIER UNASSIGNED HOLD"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:16
+msgid "Current hold routing"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:17
+msgid "Current owning office"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:19
+msgid "Current state"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:27
+msgid "Acknowledged initial routing"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:28
+msgid "Office assigned."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:29
+msgid "Submitted office: {name}"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:31
+msgid "This acknowledgement applies to the received routing save. Current routing is read separately."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:32
+msgid "Retry routing read"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:33
+msgid "Resume routing draft"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:35
+msgid "Reading current hold routing and administrative office choices…"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:37
+msgid "Later office or hold decisions remain intact. This read submits no routing request."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:39
+msgid "Routing could not be read. Retry only the read; your draft and any acknowledgement are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:40
+msgid "Earlier office unavailable"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:41
+msgid "Your unfinished routing"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:42
+msgid "Proposed office: {name}"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:44
+msgid "This hold already has an owning office. Initial routing is unavailable; review current details for a separately reviewed handoff."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:46
+msgid "The hold is still unassigned. Adopting this source does not submit a routing request."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:48
+msgid "A current read cannot identify which request assigned an office or establish whether your reason was recorded. No original-request receipt is inferred."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:49
+msgid "Use current unassigned source and keep my draft"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:50
+msgid "Compare current routing"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:52
+msgid "Current routing checked. Your proposed office and reason are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:56
+msgid "Routing reason"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:57
+msgid "Choose a current active office."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:60
+msgid "Assigning the current responsible office…"
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:62
+msgid "The routing save was refused. Compare current routing before another save; your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:64
+msgid "The routing result is unknown. Compare current routing before another save; your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:66
+msgid "Assign only the current responsible office for this earlier unassigned hold. Its original office remains unknown. Dates, registration effects and earlier history stay intact."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:68
+msgid "An owning office is already assigned. Use the separate reviewed handoff to move this hold."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:70
+msgid "No active office is available for initial routing. Your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/hold-initial-routing-labels.php:72
+msgid "Compare current routing before submitting another request."
+msgstr ""

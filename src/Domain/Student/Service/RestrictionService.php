@@ -427,14 +427,10 @@ final readonly class RestrictionService
             $this->offices->lock($office);
             $this->access->requirePermission(\Domain\Office\Service\OfficeScope::ADMIN);
             $this->authorize($actor);
-            $this->scope->office($office);
+            $this->chooseOffice($office);
             $this->ledger->verify($hold->personId);
-            $existing = $this->offices->owner($hold->id);
-            if ($existing !== null) {
-                if ($existing['id'] !== $office->value) {
-                    throw new ConcurrentModificationException('This hold already has an owning office.');
-                }
-                return;
+            if ($this->offices->owner($hold->id) !== null) {
+                throw new ConcurrentModificationException('This hold already has an owning office.');
             }
             $this->check($this->revision($this->get($hold->id)), $revision);
             $this->offices->bind($hold->id, $office);
@@ -442,6 +438,15 @@ final readonly class RestrictionService
             $this->audit->record($actor, 'restriction.office_assigned', $hold->id);
             $this->access->requirePermission(\Domain\Office\Service\OfficeScope::ADMIN);
             $this->authorize($actor, $hold->id);
+            $this->chooseOffice($office);
+            $this->check($this->revision($this->get($hold->id)), $revision);
+            if (
+                ($this->offices->owner($hold->id)['id'] ?? null) !== $office->value
+                || !$this->sameNote($operation, $hold->id, $actor, $content)
+            ) {
+                throw new ConcurrentModificationException('The routing changed before completion.');
+            }
+            $this->ledger->verify($hold->personId);
         });
     }
 

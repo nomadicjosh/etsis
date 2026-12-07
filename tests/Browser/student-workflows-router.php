@@ -548,6 +548,10 @@ try {
             require_once $root . '/tests/Support/StudentHoldHandoffJourneySetup.php';
             $academic = Tests\Support\StudentHoldHandoffJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['initial_routing'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentHoldRoutingJourneySetup.php';
+            $academic = Tests\Support\StudentHoldRoutingJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['advising'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentAdvisingJourneySetup.php';
@@ -793,6 +797,43 @@ try {
     }
     if ($path === '/fixture/transfer-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:transfer:manage'], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
+    if (
+        ($state['routing_fixture'] ?? false) && $path === '/fixture/earlier-unassigned-hold/'
+        && $_SERVER['REQUEST_METHOD'] === 'POST'
+    ) {
+        if (!isset($state['routing_earlier_hold'])) {
+            // Controlled earlier current facts only: no fabricated placement, actor, office or protected event.
+            $hold = new Domain\Student\Restriction(
+                EntityId::generate(),
+                new EntityId($state['person']),
+                'FICTIONAL.EARLIER',
+                99,
+                new Domain\Shared\ValueObject\DateRange(new DateTimeImmutable('2026-08-01')),
+                true
+            );
+            new Infrastructure\Persistence\Repository\SqlRestrictionRepository($httpSis->sql)->add($hold);
+            $state['routing_earlier_hold'] = $hold->id->value;
+            file_put_contents($directory . '/state.json', json_encode($state, JSON_THROW_ON_ERROR));
+        }
+        header('Cache-Control: private, no-store');
+        echo json_encode(['id' => $state['routing_earlier_hold']], JSON_THROW_ON_ERROR);
+        return;
+    }
+    if (
+        ($state['routing_fixture'] ?? false) && $path === '/fixture/initial-routing-authority/'
+        && $_SERVER['REQUEST_METHOD'] === 'POST'
+    ) {
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'admin:access:manage'], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
             new EntityId($state['staff']),

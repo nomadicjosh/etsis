@@ -518,4 +518,131 @@ final class OfficeHoldScopeTest extends TestCase
         self::assertSame([], $this->offices($f)->people('%_! Literal', true)['items']);
         self::assertSame($before, EventStoreFixture::historyDigest($f->sql));
     }
+
+    public function testInitialRoutingNeverAcknowledgesAnAlreadyAssignedOfficeOrUnrecordedReason(): void
+    {
+        $f = new SisFixture();
+        $hold = $this->hold($f->student()->personId);
+        new SqlRestrictionRepository($f->sql)->add($hold);
+        $service = $this->holds($f);
+        $service->create($this->hold($hold->personId), 'Fictional separate modern hold.', $f->office);
+        $beforeRouting = $f->sql->rows('sis_history_events');
+        $revision = $service->view($hold->id)['revision'];
+        $operation = EntityId::generate();
+        $service->bind($hold->id, $f->office, $operation, $revision, 'Fictional original routing.');
+        self::assertSame($beforeRouting, $f->sql->rows('sis_history_events'));
+        self::assertSame(['observed'], array_column($service->history($hold->id)['items'], 'action'));
+        $before = [$f->sql->rows('sis_history_events'), $service->notes($hold->id), $service->view($hold->id)];
+        $other = $this->otherOffice($f);
+        foreach ([$f->office, $other] as $office) {
+            foreach ([$operation, EntityId::generate()] as $retry) {
+                try {
+                    $service->bind($hold->id, $office, $retry, $revision, 'Fictional unaccepted replacement reason.');
+                    self::fail('Already assigned routing was acknowledged without recording the submitted reason.');
+                } catch (ConcurrentModificationException) {
+                    self::assertSame($before, [
+                        $f->sql->rows('sis_history_events'), $service->notes($hold->id), $service->view($hold->id),
+                    ]);
+                }
+            }
+        }
+    }
+
+    public function testInitialRoutingRefusesRetiredTargetsWithoutChangingEarlierFacts(): void
+    {
+        $f = new SisFixture();
+        $hold = $this->hold($f->student()->personId);
+        new SqlRestrictionRepository($f->sql)->add($hold);
+        $service = $this->holds($f);
+        $before = $f->sql->rows('sis_history_events');
+        $revision = $service->view($hold->id)['revision'];
+        $f->sql->update('sis_offices', ['active' => 0], ['id' => $f->office->value]);
+        try {
+            $service->bind($hold->id, $f->office, EntityId::generate(), $revision, 'Fictional retired-office refusal.');
+            self::fail('A retired office accepted initial routing.');
+        } catch (ValidationException $error) {
+            self::assertSame('office_id', $error->errors[0]['field']);
+            self::assertSame($before, $f->sql->rows('sis_history_events'));
+            self::assertSame([], $f->sql->rows('sis_restriction_offices'));
+            self::assertSame([], $f->sql->rows('sis_restriction_notes'));
+        }
+    }
+
+    public function testInitialRoutingCompletionRejectsChangedReasonOfficeAndHoldFactsAtomically(): void
+    {
+        foreach (['reason', 'office', 'facts', 'retirement'] as $change) {
+            $f = new SisFixture();
+            $hold = $this->hold($f->student()->personId);
+            new SqlRestrictionRepository($f->sql)->add($hold);
+            $revision = $this->holds($f)->view($hold->id)['revision'];
+            $operation = EntityId::generate();
+            $other = $this->otherOffice($f);
+            $before = [$f->sql->rows('sis_history_events'), $f->sql->rows('sis_restrictions')];
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')->willReturnCallback(
+                function ($actor, $action) use ($f, $hold, $operation, $other, $change): void {
+                    if ($action !== 'restriction.office_assigned') {
+                        return;
+                    }
+                    match ($change) {
+                        'reason' => $f->sql->update('sis_restriction_notes', [
+                        'encrypted_content' => $f->dropCipher->seal('Fictional altered note.'),
+                        ], ['id' => $operation->value]),
+                        'office' => $f->sql->update(
+                            'sis_restriction_offices',
+                            ['office_id' => $other->value],
+                            ['id' => $hold->id->value]
+                        ),
+                        'facts' => $f->sql->update('sis_restrictions', ['severity' => 1], ['id' => $hold->id->value]),
+                        'retirement' => $f->sql->update('sis_offices', ['active' => 0], ['id' => $f->office->value]),
+                    };
+                }
+            );
+            try {
+                $this->holds($f, $audit)->bind(
+                    $hold->id,
+                    $f->office,
+                    $operation,
+                    $revision,
+                    'Fictional routing reason.'
+                );
+                self::fail('Changed routing completion was accepted.');
+            } catch (ConcurrentModificationException | ValidationException) {
+                self::assertSame($before, [$f->sql->rows('sis_history_events'), $f->sql->rows('sis_restrictions')]);
+                self::assertSame([], $f->sql->rows('sis_restriction_offices'));
+                self::assertSame([], $f->sql->rows('sis_restriction_notes'));
+                self::assertSame(1, (int) $f->sql->rows('sis_offices', ['id' => $f->office->value], 1)[0]['active']);
+            }
+        }
+    }
+
+    public function testInitialRoutingRollsBackWhenAdministrativeAuthorityIsLostAtCompletion(): void
+    {
+        $f = new SisFixture();
+        $hold = $this->hold($f->student()->personId);
+        new SqlRestrictionRepository($f->sql)->add($hold);
+        $revision = $this->holds($f)->view($hold->id)['revision'];
+        $before = $f->sql->rows('sis_history_events');
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(function ($actor, $action) use ($f): void {
+            if ($action === 'restriction.office_assigned') {
+                $f->access->staff = false;
+                $f->access->grants = [OfficeScope::HOLD_MANAGE];
+            }
+        });
+        try {
+            $this->holds($f, $audit)->bind(
+                $hold->id,
+                $f->office,
+                EntityId::generate(),
+                $revision,
+                'Fictional final-duty refusal.'
+            );
+            self::fail('A routing save survived lost administrative authority.');
+        } catch (AccessDeniedException) {
+            self::assertSame($before, $f->sql->rows('sis_history_events'));
+            self::assertSame([], $f->sql->rows('sis_restriction_offices'));
+            self::assertSame([], $f->sql->rows('sis_restriction_notes'));
+        }
+    }
 }

@@ -275,31 +275,7 @@ window.createWorkspaceRestrictions = function (ui) {
             actions.append(button("Follow-up & assignment", () => followUp(id, student)));
         }
         if (!record.office_id && can("admin:access:manage"))
-            actions.append(
-                button("Set owning office", async () => {
-                    const setup = await request("/sis/offices/", "POST", {});
-                    const choices = setup.items
-                        .filter((row) => Number(row.active) === 1)
-                        .map((row) => ({ value: row.id, label: row.name }));
-                    const operation = await request("/sis/ui/operation-id/");
-                    await flow(
-                        "Assign owning office",
-                        [
-                            ["office_id", "Owning office", "choice", choices],
-                            ["reason", "Routing reason", "textarea"],
-                        ],
-                        `/sis/restrictions/${id}/office/`,
-                        (data) => ({
-                            ...data,
-                            operation_id: operation.id,
-                            revision: record.revision,
-                        }),
-                        () => view(id, student),
-                        {},
-                        "Route this earlier hold to its current responsible office. Its original office remains unknown; this does not change registration rules or rewrite history.",
-                    );
-                }),
-            );
+            actions.append(button("Set owning office", () => initialRouting(id, record.person_id, student)));
         if (record.state !== "ended" && record.office_id)
             actions.append(button("End date", () => decision("end", id, student, record.person_id),
                 "btn-outline-primary", "Set or shorten end date"));
@@ -396,6 +372,11 @@ window.createWorkspaceRestrictions = function (ui) {
                           "No changes for this hold on this page. Other holds share the person's history; use Next history page if available.",
                       ),
         );
+    }
+    let routingEditor = null;
+    function initialRouting(id, person, student) {
+        routingEditor ??= window.createHoldInitialRouting({ node, request, task, openDrawer });
+        return routingEditor.open(id, person, () => view(id, student));
     }
     let decisionEditor = null;
     function decision(kind, id, student, person) {
