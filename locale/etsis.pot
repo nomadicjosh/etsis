@@ -28155,3 +28155,191 @@ msgstr ""
 #: resources/views/shared/graduate-approval-recovery-labels.php:39
 msgid "Course sections could not be read. Retry the same search or page."
 msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:8
+msgid "Acceptance checklist"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:9
+msgid "Require checklist completion before acceptance"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:11
+msgid "Needed items must be Complete or Not needed. If no items are needed, save casework as Done to record that review. Earlier admissions decisions remain unchanged."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:12
+msgid "Save checklist policy"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:13
+msgid "Application revisions"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:14
+msgid "When applicants may revise answers"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:16
+msgid "Each resubmission retains earlier answers and uses the original form. Accepted, rejected, withdrawn and matriculated applications cannot be edited."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:17
+msgid "Save revision policy"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:18
+msgid "Only after staff request corrections"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:19
+msgid "Anytime before an admissions decision"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:20
+msgid "Offer acceptance"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:22
+msgid "Require applicant acceptance before matriculation"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:24
+msgid "New offers retain this policy. Issued letters and completed matriculations stay unchanged."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:25
+msgid "Save offer policy"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:26
+msgid "Applicant withdrawal"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:27
+msgid "How applicants may withdraw"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:29
+msgid "Applies before matriculation. Pending requests pause matriculation and offer responses. Applicants may cancel an existing request even if the policy changes."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:30
+msgid "Save withdrawal policy"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:31
+msgid "Request staff approval"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:32
+msgid "Withdraw immediately"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:35
+msgid "Admissions policies are no longer available with your current access."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:37
+msgid "Leave the unsaved policy changes?"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:39
+msgid "Not required"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:40
+msgid "Retry loading admissions policies"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:41
+msgid "Loading admissions policies…"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:43
+msgid "Admissions policies could not be read. Retry this read to continue."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:45
+msgid "Set the institution’s rules for checklist completion, applicant answers, offer acceptance and withdrawal. Save each policy separately. Earlier decisions and issued offers keep their recorded policy."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:46
+msgid "Current policy comparison"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:49
+msgid "Compare and adopt the current source before saving this retained choice."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:50
+msgid "The choice matches the last checked source."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:51
+msgid "Unsaved changes."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:52
+msgid "Saving policy…"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:54
+msgid "Policy saved. Your newer changes are still unsaved."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:55
+msgid "{policy} policy saved."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:57
+msgid "The save was refused. Compare current policy before saving again; your choice is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:59
+msgid "The save result is unknown. Compare current policy before saving again; your choice is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:60
+msgid "Return to my policy choice"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:61
+msgid "Reading current policy…"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:62
+msgid "Use current source and keep my choice"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:64
+msgid "Current source adopted. Your choice is retained; no save was sent."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:65
+msgid "Use current policy choice"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:66
+msgid "Current policy choice loaded. No save was sent."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:67
+msgid "Current institutional choice"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:68
+msgid "Your unsaved choice"
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:70
+msgid "This read cannot identify which request changed the policy. Adopting a source or choice does not save a policy."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:72
+msgid "Compare the current policy with your choice before adopting this source."
+msgstr ""
+
+#: resources/views/backend/workspace/admission-policy-recovery-labels.php:74
+msgid "Current policy could not be read. Retry comparison; every policy draft is retained."
+msgstr ""

@@ -15,10 +15,10 @@ async function fixture(page) {
     });
     f.release = release;
     f.policies = {
-        offers: { require_acceptance: true, revision: "offer-1" },
-        checklist: { required: false, revision: "checklist-1" },
-        answers: { mode: "request", revision: "answer-1" },
-        withdrawals: { mode: "request", revision: "withdrawal-1" },
+        offers: { require_acceptance: true, revision: 0 },
+        checklist: { required: false, revision: 0 },
+        answers: { mode: "request", revision: 0 },
+        withdrawals: { mode: "request", revision: 0 },
     };
     page.on("pageerror", (error) => f.errors.push(error.message));
     await page.route("**/sis/**", async (route) => {
@@ -72,9 +72,9 @@ async function fixture(page) {
         else if (path === "/sis/admission-policy/") {
             if (data) {
                 f.policies[data.area] = {
-                    ...f.policies[data.area],
-                    ...data,
-                    revision: `${data.area}-2`,
+                    [data.area === "offers" ? "require_acceptance" : data.area === "checklist" ? "required" : "mode"]:
+                        data[data.area === "offers" ? "require_acceptance" : data.area === "checklist" ? "required" : "mode"],
+                    revision: data.revision + 1,
                 };
                 result = f.policies[data.area];
             } else result = f.policies;
@@ -164,7 +164,7 @@ test("failed follow-up paging retains the accepted page and retry cursor", async
     await expect(body(page)).toContainText("First Applicant");
     f.fail = "/sis/admissions/follow-ups/";
     await button(page, "Next").click();
-    await expect(page.locator("#drawer-error")).toContainText("unavailable");
+    await expect(body(page)).toContainText("Could not refresh the queue. Previous results are still shown.");
     await expect(body(page)).toContainText("First Applicant");
     await expect(button(page, "Previous")).toBeDisabled();
     await button(page, "Next").click();
@@ -228,11 +228,11 @@ test("saving one admissions policy preserves other drafts and sends its own revi
     await button(page, "Save revision policy").click();
     expect(f.calls.filter((c) => c.data && c.path === "/sis/admission-policy/")).toMatchObject([
         {
-            data: { area: "offers", require_acceptance: false, revision: "offer-1" },
+            data: { area: "offers", require_acceptance: false, revision: 0 },
             csrf: "fictional-test-token",
         },
         {
-            data: { area: "answers", mode: "before_decision", revision: "answer-1" },
+            data: { area: "answers", mode: "before_decision", revision: 0 },
             csrf: "fictional-test-token",
         },
     ]);
@@ -248,12 +248,13 @@ test("policy save failures retain the draft and denied access removes policy con
     await page.getByLabel("How applicants may withdraw", { exact: true }).selectOption("direct");
     f.fail = "/sis/admission-policy/";
     await button(page, "Save withdrawal policy").click();
-    await expect(page.locator("#drawer-error")).toContainText("unavailable");
+    await expect(body(page)).toContainText("The save result is unknown");
     await expect(page.getByLabel("How applicants may withdraw", { exact: true })).toHaveValue(
         "direct",
     );
     f.deny = "/sis/admission-policy/";
-    await button(page, "Save withdrawal policy").click();
+    await page.getByRole("group", { name: "Applicant withdrawal", exact: true })
+        .getByRole("button", { name: "Compare current policy", exact: true }).click();
     await expect(body(page)).toContainText("no longer available with your current access");
     await expect(button(page, "Save offer policy")).toHaveCount(0);
     expect(f.errors).toEqual([]);
@@ -263,19 +264,20 @@ test("policy saving disables all save actions while preserving newer input as an
 }) => {
     const f = await fixture(page);
     await f.policiesOpen();
+    await page.getByLabel("Require applicant acceptance before matriculation", { exact: true }).uncheck();
     f.delay = "/sis/admission-policy/";
     await button(page, "Save offer policy").click();
     await f.pending;
     await expect(button(page, "Save checklist policy")).toBeDisabled();
     await page
         .getByLabel("Require applicant acceptance before matriculation", { exact: true })
-        .uncheck();
+        .check();
     f.release();
     await expect(page.getByRole("group", { name: "Offer acceptance", exact: true })).toContainText(
         "Your newer changes are still unsaved.",
     );
     await expect(
         page.getByLabel("Require applicant acceptance before matriculation", { exact: true }),
-    ).not.toBeChecked();
+    ).toBeChecked();
     expect(f.errors).toEqual([]);
 });

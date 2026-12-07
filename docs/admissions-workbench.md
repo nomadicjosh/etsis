@@ -16,7 +16,19 @@ Applicants open **Start your application → Identity correction requests**, rev
 
 ## Institutional policies
 
-Choose **Admissions → Policies**. Acceptance checklist, Application revisions, Offer acceptance and Applicant withdrawal have separate labeled groups, explanations and save actions. Each save sends that policy’s current revision. Saving one policy preserves unsaved choices in the others. While a save is pending, save actions are unavailable; a newer input remains marked as unsaved after the accepted response. Ordinary failures keep the draft; denied access removes the controls. Earlier decisions and issued offers retain their recorded policies.
+Choose **Admissions → Policies**. Acceptance checklist, Application revisions, Offer acceptance and Applicant withdrawal have separate labeled groups, explanations and save actions. Each save sends that policy’s current revision. Saving one policy preserves unsaved choices in the others. While a save is pending, save actions are unavailable; a newer input remains marked as unsaved after the accepted response. Refused or unknown saves require current-source comparison before another write; denied access removes the controls. Earlier decisions and issued offers retain their recorded policies.
+
+## Recover institutional policy setup
+
+Checklist completion, answer revisions, offer acceptance and applicant withdrawal keep separate drafts and source revisions. Saving one policy preserves all other unsaved choices. While a save is in flight, save/comparison actions and ordinary drawer exits are blocked; inputs can still capture newer choices. An accepted response applies only to its submitted value. A newer edit remains unsaved.
+
+If a save is refused or its outcome is unknown, the choice stays visible and that policy cannot be saved again until its source is checked. Select **Compare current policy** within its group. The comparison shows the institution's current value and your unfinished choice. **Use current source and keep my choice** adopts only that policy's revision; **Use current policy choice** deliberately replaces only its draft. Neither action writes a policy. A failed read can be retried, and returning to the choice retires the earlier comparison response.
+
+These settings use ordinary audited configuration saves. A source read cannot establish which request changed a setting. If the current value already matches your choice, adopting it leaves the draft clean without another write or an invented original receipt. A later different value requires a deliberate fresh save after adoption. Changes in the other three policies are never silently adopted.
+
+Lost read/write authority clears every policy form and retires older successful reads and detached controls. Generic errors omit upstream details. Drafts remain in private page memory, outside browser storage; the existing discard prompt protects unsaved drawer exits after pending work resolves.
+
+The [policy setup recovery bundle](student-browser-qualification.md#admissions-policy-setup-recovery-completion-bundle) verifies real policy saves alongside issued offers, applicant requests, retained original answers, matriculation and charged registration. An issued offer keeps its original acceptance requirement after the current setting changes. An existing withdrawal request keeps its identity and can still be cancelled under a later staff-only policy. Broader institution-led policy, retention, native-engine and manual acceptance remain separate gates.
 
 ## Start or continue a case
 

@@ -785,6 +785,20 @@ try {
         echo '{}';
         return;
     }
+    if ($path === '/fixture/admission-policy-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $permission = $httpSis->sql->rows('sis_access_permissions', [
+            'name' => ($_GET['read'] ?? '') === '1' ? 'sis:admissions:manage' : 'sis:admissions:policy',
+        ], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
     if ($path === '/fixture/graduate-approval-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $advisor = ($_GET['advisor'] ?? '') === '1';
         $permission = $httpSis->sql->rows('sis_access_permissions', [
