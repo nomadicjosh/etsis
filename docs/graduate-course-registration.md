@@ -29,7 +29,7 @@ Select **Compare current policy** to read today's institutional policy without r
 
 Lost authority clears private fields and proofs. Closed or superseded drawers retire late replies and detached input events. Generic local errors omit upstream payloads. Existing policy and approval permissions, protected history and registration-time rules continue to apply.
 
-The [policy authoring completion bundle](student-browser-qualification.md#graduate-policy-authoring-recovery-completion-bundle) covers fictional browser and actual-provider recovery. It includes a genuine unknown publication, a separate later policy, the real undefined-GPA registration refusal, accepted billed registration under a deliberately disabled policy, and original registration retry after re-enablement. Institutional graduate-policy approval, broader consent-screen recovery and native histories/contention/retention acceptance remain separate gates.
+The [policy authoring completion bundle](student-browser-qualification.md#graduate-policy-authoring-recovery-completion-bundle) covers fictional browser and actual-provider recovery. It includes a genuine unknown publication, a separate later policy, the real undefined-GPA registration refusal, accepted billed registration under a deliberately disabled policy, and original registration retry after re-enablement. The [approval recovery workflow](#recover-graduate-course-approval-decisions) covers the separate consent screens. Institutional graduate-policy approval and native histories/contention/retention acceptance remain separate gates.
 
 ## Set a minimum grade for continued enrollment
 
@@ -48,6 +48,18 @@ The registrar opens the student's workspace record or an individual registration
 The student sees the academic eligibility, advisor approval and registrar override checks in ordinary registration readiness. Personal status responses omit protected reasons, GPA source details and raw event history. The approval status screen itself does not enroll the student: return to registration, refresh its review and confirm registration normally.
 
 A changed published graduate policy, assigned advisor, selected course definition, section offering or program cohort requires fresh approvals for the new context. Academic work and GPA are checked again at registration even after both approvals. Advisors and registrars can separately revoke their decisions; revoking advisor approval also invalidates its dependent registrar override. Revocation remains possible when a later GPA no longer meets the minimum.
+
+## Recover graduate-course approval decisions
+
+The advisor portal and authorized staff workspace use the same recovery controls. Section selection reads twenty-four-row descending pages. Failed searches or continuations retry the same query/cursor; changing the search retires its earlier response and removes those choices. Returning from an approval screen restores the section search and loaded choices in private page memory. Refine the search after two hundred forty choices.
+
+The selected student, section and pursuit stay fixed while the approval screen is open. **Refresh eligibility** rechecks that pursuit and retains the exact action and reason. If an action is no longer available, it remains identified and requires an explicit replacement; the editor does not substitute another action. A changed pursuit or lost private-read authority clears the draft. History return checks current source authority, retains the same-pursuit draft and restores focus. These controls are available under the existing independent duties.
+
+**Review decision** freezes the action, reason, stream version and effective timestamp in an actor-bound proof. A definite refusal requires a fresh review. An unknown confirmation offers **Retry original request**, which sends that same command and proof; editing and ordinary exits remain locked while the outcome is unresolved. This applies separately to advisor approval/revocation and registrar override/revocation.
+
+A known acknowledgement identifies the original decision even when later decisions exist for the pursuit. If its following source read is unavailable, **Retry approval read** reads only current eligibility and creates no second decision. A successful retry of an earlier approval does not reinstate consent that was later revoked. Confirmation-authority loss clears the private reason/proof, and late replies or detached controls cannot restore them. Generic errors omit upstream payloads. Drafts and proofs stay outside browser storage.
+
+The [approval recovery completion bundle](student-browser-qualification.md#graduate-approval-and-revocation-recovery-completion-bundle) connects actual retained degree/calculation selection, posted undergraduate grades, assigned advising, both independent approvals and billed owner registration. New entry is refused while either approval is missing. Later revocation preserves an already accepted enrollment, credit, charge and original registration receipt. Institutional policy, larger/native histories/contention and independent manual acceptance remain separate gates.
 
 ## Retained facts and operational bounds
 

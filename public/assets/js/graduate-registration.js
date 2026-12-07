@@ -1,154 +1,188 @@
-/* Protected reviews and drafts stay in memory. Accepted academic facts remain on the server. */
+/* Graduate decisions retain their original reviewed command until its outcome is known. */
 window.createGraduateRegistration = function (ui) {
-    "use strict";
-    const { node, request, task, openDrawer } = ui;
-    const t = key => ui.labels[key];
-    const pending = new Set();
-    const supportAllowed = policy => ui.historyChecks && ui.can && [
-        'sis:history:verify', 'sis:audit:read', 'sis:registration:manage',
-        ...(policy ? ['sis:registration:graduate-policy:publish'] : ['sis:student:read', 'sis:registration:graduate-override']),
-    ].every(ui.can);
-    const button = (key, run, style = "btn-outline-primary", icon = null) => node("button", {
-        type: "button", class: `btn ${style}`, onclick: event => task(run, event.currentTarget),
-    }, ...(icon ? [node("i", { class: `bi bi-${icon} me-2`, "aria-hidden": "true" })] : []), t(key));
-    const paragraph = text => node("p", { class: "form-text" }, text);
-    const field = (id, key, control, help = null) => {
-        control.id = id;
-        if (help) control.setAttribute("aria-describedby", `${id}-help`);
-        return node("div", { class: "mb-3" }, node("label", { class: "form-label", for: id }, t(key)), control,
-            help ? node("p", { id: `${id}-help`, class: "form-text" }, t(help)) : null);
-    };
-    const reasonField = () => node("textarea", { class: "form-control", required: true, maxLength: 1000, rows: 3 });
-    const deny = (body, failure) => {
-        if (![401, 403].includes(failure.status)) return false;
-        if (body.isConnected) body.replaceChildren(node("p", { role: "alert" }, t("denied")));
-        return true;
-    };
-    let policyEditor = null;
-    const policy = back => (policyEditor ??= window.createGraduatePolicyEditor(ui)).open(back);
-    async function open(student, section, back = null, pursuit = null, restore = null) {
-        const key = `${student}:${section}`;
-        const body = openDrawer(t("approvals"), t("eyebrow"));
-        body.append(paragraph(t("loading")));
-        if (pending.has(key)) {
-            body.replaceChildren(paragraph(t("pending")), button("refresh", () => open(student, section, back, pursuit)));
-            if (back) body.append(button("back", back, "btn-link", "arrow-left"));
-            return;
+    'use strict';
+    const { node, request, task, openDrawer, labels: L } = ui;
+    const labels = JSON.parse(document.getElementById('graduate-approval-recovery-labels').textContent);
+    const T = (message, values = {}) => (labels[message] || message).replace(/\{([a-z_]+)\}/g, (_, key) => String(values[key] ?? ''));
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
+    const text = value => typeof value === 'string' && value.trim() !== '' && [...value].length <= 2000;
+    const integer = value => Number.isSafeInteger(value) && value >= 0 && value <= 2000;
+    const trim = value => value.replace(/^[ \t\n\r\0\v]+|[ \t\n\r\0\v]+$/g, '');
+    const validReason = value => trim(value) !== '' && [...value].length <= 1000 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value);
+    const stamp = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(value)
+        && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 19) === value.slice(0, 19);
+    const validSource = (value, pursuit) => value && id(value.pursuit_id) && (!pursuit || value.pursuit_id === pursuit) && integer(value.version)
+        && ['required', 'can_advisor', 'can_registrar', 'advisor_recorded', 'registrar_recorded'].every(key => typeof value[key] === 'boolean')
+        && Array.isArray(value.checks) && value.checks.length <= 3 && (!value.required || value.checks.length > 0)
+        && value.checks.every(check => check && ['graduate_academic', 'graduate_advisor', 'graduate_registrar'].includes(check.code)
+            && ['met', 'blocked'].includes(check.status) && text(check.label) && text(check.message))
+        && new Set(value.checks.map(check => check.code)).size === value.checks.length;
+    const available = value => [
+        ...(value.can_advisor ? [...(value.required ? ['advisor_approve'] : []), ...(value.advisor_recorded ? ['advisor_revoke'] : [])] : []),
+        ...(value.can_registrar ? [...(value.required ? ['registrar_override'] : []), ...(value.registrar_recorded ? ['registrar_revoke'] : [])] : []),
+    ];
+    const actions = (...controls) => node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, ...controls);
+    let session = null, policyEditor = null;
+    function start(title, clear, back) {
+        if (session && !session.beforeLeave()) return null;
+        session?.dispose();
+        session = window.createRegistrationChangeSession({ node, request, task: run => task(run), open: () => openDrawer(title, L.eyebrow), clear,
+            onDenied: () => {
+                session.root.append(node('p', {}, L.denied));
+                if (back) {
+                    const exit = node('button', { type: 'button', class: 'btn btn-outline-primary' }, L.back);
+                    exit.addEventListener('click', () => { if (exit.isConnected && window.privateWorkflowActive(exit)) task(back); });
+                    session.root.append(exit);
+                }
+            },
+        }, title);
+        return session;
+    }
+    function open(student, section, back = null, pursuit = null, restore = null) {
+        if (!id(student) || !id(section) || pursuit !== null && !id(pursuit)) return;
+        let source = null, draft = restore || null, accepted = null;
+        const s = start(L.approvals, () => { source = draft = accepted = null; }, back); if (!s) return;
+        const base = `${ui.prefix || '/sis'}/students/${student}/graduate-courses/${section}/`;
+        const button = (turn, label, run) => s.button(label, () => { if (s.current(turn)) return run(); });
+        const leave = () => { if (s.beforeLeave()) { s.dispose(); return back?.(); } };
+        function checks(value) {
+            return node('section', { 'aria-label': T('Current graduate-course eligibility'), class: 'text-break' },
+                ...(!value.required ? [node('p', { role: 'status' }, L.not_required)] : []),
+                ...value.checks.map(check => node('section', { class: 'border rounded bg-white p-3 my-3' },
+                    node('h3', { class: 'h6' }, check.label), node('p', { class: check.status === 'met' ? 'text-success' : 'text-danger' }, check.message))));
         }
-        const base = `${ui.prefix || "/sis"}/students/${student}/graduate-courses/${section}/`;
-        let saved;
-        try { saved = await request(`${base}current/`, "POST", pursuit ? { pursuit_id: pursuit } : {}); }
-        catch (failure) {
-            if (!deny(body, failure)) throw failure;
-            if (restore) restore.reason = '';
-            return;
+        async function read(acknowledgement = accepted) {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const retry = button(turn, T('Retry approval read'), () => read(acknowledgement)); retry.disabled = true;
+            s.root.replaceChildren(s.status, ...(acknowledgement ? [node('p', { role: 'status' }, L.recorded),
+                node('p', { class: 'text-break' }, T('Acknowledged decision: {reference}', { reference: acknowledgement.operation_id }))] : []),
+                actions(retry, ...(draft ? [button(turn, T('Return to approval draft'), () => edit())] : []), ...(back ? [button(turn, L.back, leave)] : [])));
+            s.announce(T('Reading current graduate-course approvals…'));
+            try {
+                const current = await request(`${base}current/`, 'POST', pursuit ? { pursuit_id: pursuit } : {});
+                if (!s.current(turn)) return;
+                if (!validSource(current, pursuit) || acknowledgement && current.version < acknowledgement.version) { s.deny(); return; }
+                const changed = source && JSON.stringify(source) !== JSON.stringify(current);
+                source = current; pursuit = current.pursuit_id;
+                if (draft && draft.pursuit !== pursuit) { s.deny(); return; }
+                if (!draft) draft = { pursuit, action: available(source)[0] || '', reason: '' };
+                edit(changed ? T('Current eligibility checked. Your action and reason are retained; review them against these checks.') : '', acknowledgement);
+            } catch (error) {
+                if (!s.current(turn)) return;
+                if ([401, 403, 404].includes(error.status)) s.deny();
+                else s.announce(T('Approval details could not be read. Retry this read; your draft and any acknowledgement are retained.'), true);
+            } finally { if (s.current(turn)) retry.disabled = false; }
         }
-        if (!body.isConnected) return;
-        body.replaceChildren(paragraph(t("approval_help")));
-        if (!saved.required) body.append(node("p", { role: "status" }, t("not_required")));
-        for (const check of saved.checks) body.append(node("section", { class: "record-section bg-white border rounded p-3 mb-3" },
-            node("h3", { class: "h6" }, check.label), node("p", { role: "status", class: check.status === "met" ? "text-success" : "text-danger" }, check.message)));
-        const actions = [];
-        if (saved.can_advisor) {
-            if (saved.required) actions.push("advisor_approve");
-            if (saved.advisor_recorded) actions.push("advisor_revoke");
-        }
-        if (saved.can_registrar) {
-            if (saved.required) actions.push("registrar_override");
-            if (saved.registrar_recorded) actions.push("registrar_revoke");
-        }
-        let captureDraft = () => ({ pursuit: saved.pursuit_id, action: null, reason: '' });
-        if (actions.length) {
-            const action = node("select", { class: "form-select" }, ...actions.map(key => node("option", { value: key }, t(key))));
-            const reason = reasonField();
-            if (restore && restore.pursuit === saved.pursuit_id && actions.includes(restore.action)) {
-                action.value = restore.action;
-                reason.value = restore.reason;
+        function edit(message = '', acknowledgement = accepted) {
+            const turn = s.next(); if (turn === null || !s.live() || !source || !draft) return;
+            const allowed = available(source), form = node('form', { class: 'record-form' });
+            s.root.replaceChildren(s.status, node('p', { class: 'form-text' }, L.approval_help),
+                ...(acknowledgement ? [node('p', { role: 'status' }, L.recorded),
+                    node('p', { class: 'text-break' }, T('Acknowledged decision: {reference}', { reference: acknowledgement.operation_id })),
+                    node('p', {}, source.version === acknowledgement.version ? T('Current history includes this acknowledged decision.')
+                        : T('Later decisions exist for this pursuit. The acknowledgement remains the original result.'))] : []), checks(source));
+            if (allowed.length || draft.action || draft.reason) {
+                const action = node('select', { id: 'graduate-approval-action', class: 'form-select', required: true },
+                    node('option', { value: '' }, T('Choose an approval action')),
+                    ...allowed.map(key => node('option', { value: key }, L[key])));
+                if (draft.action && !allowed.includes(draft.action)) action.append(node('option', { value: draft.action, disabled: true },
+                    `${L[draft.action]}${T(' (no longer available)')}`));
+                action.value = draft.action;
+                const reason = node('textarea', { id: 'graduate-approval-reason', class: 'form-control', required: true, maxLength: 1000, rows: 3, value: draft.reason });
+                form.append(node('div', { class: 'mb-3' }, node('label', { class: 'form-label', for: action.id }, L.review_decision), action),
+                    node('div', { class: 'mb-3' }, node('label', { class: 'form-label', for: reason.id }, L.reason), reason));
+                action.addEventListener('change', () => { if (s.current(turn) && action.isConnected && draft) draft.action = action.value; });
+                reason.addEventListener('input', () => { if (s.current(turn) && reason.isConnected && draft) draft.reason = reason.value; });
+                const review = node('button', { type: 'submit', class: 'btn btn-primary' }, L.review_decision); form.append(actions(review));
+                form.addEventListener('submit', event => { event.preventDefault(); if (s.current(turn)) task(async () => {
+                    if (!allowed.includes(draft.action)) { s.announce(T('Choose an action available under the current eligibility and duties. Your reason is retained.'), true); return; }
+                    if (!form.reportValidity()) return;
+                    if (!validReason(draft.reason)) { s.announce(T('Provide a reason of at most one thousand characters without control characters.'), true); return; }
+                    return reviewDraft();
+                }); });
+                s.root.append(form);
+            } else s.root.append(node('p', { role: 'status' }, T('No approval action is currently available to this account.')));
+            const navigation = actions(button(turn, L.refresh, () => read()), ...(back ? [button(turn, L.back, leave)] : []));
+            if (ui.historyChecks && ui.can && ['sis:history:verify', 'sis:audit:read', 'sis:registration:manage', 'sis:student:read', 'sis:registration:graduate-override'].every(ui.can)) {
+                const check = button(turn, L.check_approvals, () => {
+                    let retained = structuredClone(draft); const selected = pursuit;
+                    s.dispose(); let panel;
+                    const observer = new MutationObserver(() => { if (!panel?.isConnected || !window.privateWorkflowActive(panel)) { retained = null; observer.disconnect(); } });
+                    panel = ui.historyChecks().open('graduate', selected, () => {
+                        if (!retained || !panel?.isConnected || !window.privateWorkflowActive(panel)) return;
+                        const copy = retained; retained = null; observer.disconnect(); open(student, section, back, selected, copy);
+                    });
+                    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert'] });
+                });
+                navigation.append(check);
+                if (restore) { requestAnimationFrame(() => { if (s.current(turn) && check.isConnected) check.focus({ preventScroll: true }); }); restore = null; }
             }
-            const submit = node("button", { type: "submit", class: "btn btn-primary" }, t("review_decision"));
-            const form = node("form", { class: "record-form" }, field("graduate-approval-action", "review_decision", action),
-                field("graduate-approval-reason", "reason", reason), submit);
-            const error = node("p", { role: "alert", class: "text-danger" });
-            body.append(form, error);
-            captureDraft = () => ({ pursuit: saved.pursuit_id, action: action.value, reason: reason.value });
-
-            form.addEventListener("submit", event => {
-                event.preventDefault();
-                task(async () => {
-                    if (!form.reportValidity() || pending.has(key)) return;
-                    let review;
-                    try { review = await request(`${base}review/`, "POST", { pursuit_id: saved.pursuit_id,
-                        action: action.value, reason: reason.value, version: saved.version }); }
-                    catch (failure) { if (!deny(body, failure) && body.isConnected) error.textContent = failure.message; return; }
-                    if (!body.isConnected) return;
-                    const panel = openDrawer(t("decision_review"), t("eyebrow"));
-                    panel.append(node("h3", { class: "h5" }, t(review.action)), node("p", { class: "text-break" }, review.reason));
-                    const confirm = button("confirm", async () => {
-                        if (pending.has(key)) return;
-                        pending.add(key);
-                        for (const control of panel.querySelectorAll("button")) control.disabled = true;
-                        try {
-                            await request(`${base}confirm/`, "POST", { ...review, pursuit_id: saved.pursuit_id });
-                            if (panel.isConnected) {
-                                panel.replaceChildren(node("p", { role: "status" }, t("recorded")),
-                                    button("refresh", () => open(student, section, back, saved.pursuit_id)));
-                                if (back) panel.append(button("back", back, "btn-link", "arrow-left"));
-                            }
-                        } catch (failure) { if (!deny(panel, failure) && panel.isConnected) panel.append(node("p", { role: "alert" }, failure.message)); }
-                        finally { pending.delete(key); if (panel.isConnected) for (const control of panel.querySelectorAll("button")) control.disabled = false; }
-                    }, "btn-primary", "check2");
-                    panel.append(node("div", { class: "inline-actions" }, confirm,
-                        button("back", () => open(student, section, back, saved.pursuit_id), "btn-link", "arrow-left")));
-                }, submit);
+            s.root.append(navigation); s.announce(message);
+        }
+        async function reviewDraft() {
+            accepted = null;
+            const intent = { pursuit_id: pursuit, action: draft.action, reason: draft.reason, version: source.version };
+            await s.review({ label: L.confirm, returns: [[L.back, () => edit()]], refresh: () => read(),
+                read: () => request(`${base}review/`, 'POST', intent),
+                valid: value => value && id(value.operation_id) && value.action === intent.action && value.version === intent.version
+                    && value.reason === trim(intent.reason) && /^[a-f0-9]{64}$/.test(value.revision) && stamp(value.effective_at)
+                    && typeof value.review_token === 'string' && value.review_token.length > 0 && value.review_token.length <= 8192,
+                command: value => ({ ...Object.fromEntries(['operation_id', 'action', 'version', 'reason', 'revision', 'effective_at', 'review_token'].map(key => [key, value[key]])), pursuit_id: pursuit }),
+                submit: command => request(`${base}confirm/`, 'POST', command),
+                validReceipt: (value, command) => value && value.status === 'recorded' && value.operation_id === command.operation_id && value.version === command.version + 1,
+                present: value => [node('h3', { class: 'h5' }, L.decision_review), node('h4', { class: 'h6' }, L[value.action]),
+                    node('p', { class: 'text-break' }, value.reason), node('p', { class: 'form-text' }, T('This decision applies to this student, section and selected pursuit. New registration still requires current eligibility.'))],
+                done: receipt => { accepted = receipt; draft = null; return read(receipt); },
             });
         }
-        const navigation = node("div", { class: "inline-actions" }, button("refresh", () => open(student, section, back, saved.pursuit_id),
-            "btn-outline-secondary", "arrow-clockwise"), ...(back ? [button("back", back, "btn-link", "arrow-left")] : []));
-        if (supportAllowed(false)) {
-            const check = button('check_approvals', () => {
-                const draft = captureDraft();
-                const panel = ui.historyChecks().open('graduate', saved.pursuit_id, async () => {
-                    if (!panel.isConnected) return;
-                    await open(student, section, back, saved.pursuit_id, draft);
-                });
-            }, 'btn-outline-secondary', 'shield-check');
-            navigation.append(check);
-            if (restore) requestAnimationFrame(() => { if (body.isConnected) check.focus(); });
-        }
-        body.append(navigation);
+        s.begin(() => read());
     }
-
-    async function choose(student, pursuit, back) {
-        const body = openDrawer(t("approvals"), t("eyebrow"));
-        const search = node("input", { type: "search", class: "form-control", maxLength: 80 });
-        const form = node("form", { class: "record-form" }, field("graduate-section-search", "choose_section", search),
-            node("button", { type: "submit", class: "btn btn-outline-primary" }, t("find_sections")));
-        const list = node("section", { class: "record-section bg-white border rounded p-3 mb-3" });
-        const error = node("p", { role: "alert", class: "text-danger" });
-        let after = null, generation = 0;
-        const more = button("more_sections", () => load(true));
-        async function load(append = false) {
-            const own = ++generation;
+    function choose(student, pursuit = null, back = null, restore = null) {
+        if (!id(student) || pursuit !== null && !id(pursuit)) return;
+        let query = restore?.query || '', cursor = restore?.cursor || null, rows = restore?.rows || [], failed = false, serial = 0;
+        const s = start(L.approvals, () => { query = ''; cursor = null; rows = []; serial++; }, back); if (!s) return;
+        const input = node('input', { id: 'graduate-section-search', type: 'search', class: 'form-control', maxLength: 80, value: query });
+        const form = node('form', { class: 'record-form' }, node('label', { for: input.id, class: 'form-label' }, L.choose_section), input);
+        const list = node('section', { 'aria-label': T('Matching course sections'), class: 'text-break' });
+        const more = s.button(L.more_sections, () => load(true)), find = node('button', { type: 'submit', class: 'btn btn-outline-primary' }, L.find_sections);
+        form.append(actions(find)); more.hidden = !cursor;
+        const leave = () => { if (s.beforeLeave()) { s.dispose(); return back?.(); } };
+        const retry = s.button(T('Retry section read'), () => load(failed)); retry.hidden = true;
+        function draw() {
+            list.replaceChildren(...rows.map(row => s.button(`${row.course_code} · ${row.section_code} · ${row.term_code} — ${row.title}`, () => {
+                const snapshot = { query, cursor, rows: structuredClone(rows) }; s.dispose();
+                return open(student, row.id, () => choose(student, pursuit, back, snapshot), pursuit);
+            })));
+            if (!rows.length) list.append(node('p', {}, L.no_sections));
+        }
+        input.addEventListener('input', () => { if (!s.live() || !input.isConnected) return; serial++; cursor = null; more.hidden = true; retry.hidden = true; find.disabled = false;
+            // A changed query must not relabel or reuse an earlier result page.
+            query = input.value; rows = []; list.replaceChildren(); s.announce(T('Search changed. Find sections to read current results.')); });
+        form.addEventListener('submit', event => { event.preventDefault(); if (s.live()) task(() => load(false)); });
+        async function load(append) {
+            if (!s.live() || append && !cursor) return;
+            const own = ++serial, raw = query, after = append ? cursor : null;
+            find.disabled = more.disabled = retry.disabled = true; retry.hidden = true; s.announce(T('Reading course sections…'));
             try {
-                const page = await request(`/portal/api/courses/?${new URLSearchParams({ q: search.value.trim(), after: append ? after || "" : "" })}`);
-                if (!body.isConnected || own !== generation) return;
-                if (!append) list.replaceChildren();
-                if (!page.items.length && !append) list.append(node("p", { role: "status" }, t("no_sections")));
-                for (const item of page.items) list.append(button("open_approvals", () => open(student, item.id,
-                    () => choose(student, pursuit, back), pursuit)));
-                // Labels are rendered as text; source titles never become markup.
-                const controls = page.items.length ? [...list.querySelectorAll("button")].slice(-page.items.length) : [];
-                controls.forEach((control, i) => { const item = page.items[i];
-                    control.textContent = `${item.course_code} · ${item.section_code} · ${item.term_code} — ${item.title}`;
-                    control.classList.add("text-start", "text-wrap", "w-100", "mb-2"); });
-                after = page.next_after;
-                more.hidden = !after;
-            } catch (failure) { if (!deny(body, failure) && body.isConnected && own === generation) error.textContent = failure.message; }
+                const page = await request(`/portal/api/courses/?${new URLSearchParams({ q: raw.trim(), ...(after ? { after } : {}) })}`);
+                if (!s.live() || own !== serial || raw !== query) return;
+                if (!page || !Array.isArray(page.items) || page.items.length > 24 || !page.items.every((row, index, values) => id(row.id)
+                    && ['course_code', 'section_code', 'term_code', 'title'].every(key => text(row[key]))
+                    && (!after || row.id < after) && (index === 0 || row.id < values[index - 1].id))
+                    || !(page.next_after === null || page.items.length === 24 && page.next_after === page.items[23].id)) { s.deny(); return; }
+                if ((append ? rows.length : 0) + page.items.length > 240) { cursor = null; more.hidden = true; s.announce(T('Two hundred forty sections are loaded. Refine the search to continue.'), true); return; }
+                rows = append ? [...rows, ...page.items] : page.items; cursor = page.next_after; more.hidden = !cursor; draw(); s.announce('');
+            } catch (error) {
+                if (!s.live() || own !== serial) return;
+                if ([401, 403, 404].includes(error.status)) s.deny();
+                else { failed = append; retry.hidden = false; s.announce(T('Course sections could not be read. Retry the same search or page.'), true); }
+            } finally { if (s.live() && own === serial) find.disabled = more.disabled = retry.disabled = false; }
         }
-        form.addEventListener("submit", event => { event.preventDefault(); task(() => load(), form.querySelector("button")); });
-        body.append(paragraph(t("approval_help")), form, list, error, more,
-            ...(back ? [button("back", back, "btn-link", "arrow-left")] : []));
-        await load();
+        s.root.replaceChildren(s.status, form, list, actions(retry, more, ...(back ? [s.button(L.back, leave)] : [])));
+        s.begin(() => restore ? (draw(), Promise.resolve()) : load(false));
     }
-    return { policy, open, choose };
+    return { open, choose, policy(back = null) {
+        if (session && !session.beforeLeave()) return;
+        session?.dispose(); return (policyEditor ??= window.createGraduatePolicyEditor(ui)).open(back);
+    } };
 };

@@ -9,7 +9,7 @@ async function fixture(page) {
         { id: id(12), code: 'SCI.UG', title: 'Fictional sciences' }];
     const levels = [{ id: id(21), code: 'UG', title: 'Undergraduate', active: true }, { id: id(22), code: 'GR', title: 'Graduate', active: true }];
     const faults=new Map(),gates=new Map(),damage=new Map(),observations=new Map();let counter=0;
-    const state = { programs, pages:new Map(), saved: [], campus: false, revision: 'a'.repeat(64), failure: 0, deny: false, requests: [], errors: [] };
+    const state = { approvalVersion:0, advisorRecorded:false, registrarRecorded:false, programs, pages:new Map(), saved: [], campus: false, revision: 'a'.repeat(64), failure: 0, deny: false, requests: [], errors: [] };
     state.fault=(phase,status)=>faults.set(phase,status);
     state.damage=(phase,change)=>damage.set(phase,change);
     state.change=(saved,campus=false)=>{state.saved=[...saved].sort();state.campus=campus;state.revision=(++counter).toString(16).padStart(64,'0');};
@@ -55,14 +55,19 @@ async function fixture(page) {
         else if (path.endsWith('/graduate-registration-policy/publish/')) result = { status: 'published', version: 1, publication_id: id(25) };
         else if (path.includes('/graduate-courses/') && path.endsWith('/current/') && state.approvalDenied) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });
         else if (path.includes('/graduate-courses/') && path.endsWith('/current/')) result = {
-            pursuit_id: id(31), version: 0, required: !state.noApprovalActions, can_advisor: !state.noApprovalActions, can_registrar: false,
-            advisor_recorded: false, registrar_recorded: false,
+            pursuit_id: id(31), version: state.approvalVersion, required: !state.noApprovalActions, can_advisor: !state.noApprovalActions, can_registrar: false,
+            advisor_recorded: state.advisorRecorded, registrar_recorded: state.registrarRecorded,
             checks: [{ code: 'graduate_academic', label: 'Graduate-course academic eligibility', status: 'met', message: 'The current pursuit meets the academic policy.' },
                 { code: 'graduate_advisor', label: 'Advisor approval', status: 'blocked', message: 'Assigned-advisor approval is required.' }],
         };
         else if (path.includes('/graduate-courses/') && path.endsWith('/review/')) result = { ...data, operation_id: id(40),
             revision: 'c'.repeat(64), effective_at: '2026-11-25T12:00:00.000000Z', review_token: 'fictional-approval-proof' };
-        else if (path.includes('/graduate-courses/') && path.endsWith('/confirm/')) result = { status: 'recorded', operation_id: id(40), version: 1 };
+        else if (path.includes('/graduate-courses/') && path.endsWith('/confirm/')) {
+            state.approvalVersion=data.version+1;
+            if(data.action.startsWith('advisor_'))state.advisorRecorded=data.action==='advisor_approve';
+            else state.registrarRecorded=data.action==='registrar_override';
+            result = { status: 'recorded', operation_id: data.operation_id, version: state.approvalVersion };
+        }
         result=structuredClone(result);
         const held=gates.get(phase);if(held){gates.delete(phase);held.arrive();await held.waiting;}
         if(status)return route.fulfill({status,json:{error:'Fictional private eligibility upstream trace.'}});

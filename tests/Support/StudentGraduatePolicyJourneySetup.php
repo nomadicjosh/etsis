@@ -20,12 +20,12 @@ use SisFixture;
 /** Canonical fictional accounts and published level references; policy and registration outcomes use HTTP. */
 final class StudentGraduatePolicyJourneySetup
 {
-    public static function references(SisFixture $sis): array
+    public static function references(SisFixture $sis, ?EntityId $year = null): array
     {
         require_once __DIR__ . '/OfferingCreditFixture.php';
         require_once __DIR__ . '/ProgramPublicationFixture.php';
         $program = new \ProgramPublicationFixture($sis);
-        $year = new EntityId($program->calendar->year(2027)['id']);
+        $year ??= new EntityId($program->calendar->year(2027)['id']);
         $undergraduate = new EntityId($program->classifications->save(
             ClassificationKind::AcademicLevel,
             null,

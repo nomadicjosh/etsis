@@ -28071,3 +28071,87 @@ msgstr ""
 #: resources/views/backend/workspace/graduate-policy-editor-labels.php:47
 msgid "Proposed graduate-course policy"
 msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:8
+msgid "Current graduate-course eligibility"
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:9
+msgid "Retry approval read"
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:10
+msgid "Acknowledged decision: {reference}"
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:11
+msgid "Return to approval draft"
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:12
+msgid "Reading current graduate-course approvals…"
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:14
+msgid "Current eligibility checked. Your action and reason are retained; review them against these checks."
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:16
+msgid "Approval details could not be read. Retry this read; your draft and any acknowledgement are retained."
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:18
+msgid "Current history includes this acknowledged decision."
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:20
+msgid "Later decisions exist for this pursuit. The acknowledgement remains the original result."
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:21
+msgid "Choose an approval action"
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:22
+msgid " (no longer available)"
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:24
+msgid "Choose an action available under the current eligibility and duties. Your reason is retained."
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:26
+msgid "Provide a reason of at most one thousand characters without control characters."
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:28
+msgid "No approval action is currently available to this account."
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:30
+msgid "This decision applies to this student, section and selected pursuit. New registration still requires current eligibility."
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:31
+msgid "Matching course sections"
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:32
+msgid "Retry section read"
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:34
+msgid "Search changed. Find sections to read current results."
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:35
+msgid "Reading course sections…"
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:37
+msgid "Two hundred forty sections are loaded. Refine the search to continue."
+msgstr ""
+
+#: resources/views/shared/graduate-approval-recovery-labels.php:39
+msgid "Course sections could not be read. Retry the same search or page."
+msgstr ""

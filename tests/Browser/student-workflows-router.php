@@ -113,6 +113,10 @@ try {
             require_once $root . '/tests/Support/StudentHistoryCheckJourneySetup.php';
             $academic = Tests\Support\StudentHistoryCheckJourneySetup::references($sis);
         }
+        if (($_GET['graduate_approvals'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentGraduateApprovalJourneySetup.php';
+            $academic = Tests\Support\StudentGraduateApprovalJourneySetup::references($sis);
+        }
         if (($_GET['graduate_policy'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentGraduatePolicyJourneySetup.php';
             $academic = Tests\Support\StudentGraduatePolicyJourneySetup::references($sis);
@@ -229,6 +233,9 @@ try {
             $owner = $person->ownerUserId;
         } elseif (($_GET['history_checks'] ?? '') === '1') {
             $person = Tests\Support\StudentHistoryCheckJourneySetup::owner($sis);
+            $owner = $person->ownerUserId;
+        } elseif (($_GET['graduate_approvals'] ?? '') === '1') {
+            $person = Tests\Support\StudentGraduateApprovalJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
         } elseif (($_GET['graduate_policy'] ?? '') === '1') {
             $person = Tests\Support\StudentGraduatePolicyJourneySetup::owner($sis);
@@ -430,6 +437,14 @@ try {
                 $academic
             ) + $academic;
         }
+        if (($_GET['graduate_approvals'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentGraduateApprovalJourneySetup::create(
+                $sis,
+                $student->id,
+                $academic
+            ) + $academic;
+        }
         if (($_GET['history_checks'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             $academic = Tests\Support\StudentHistoryCheckJourneySetup::create($sis) + $academic;
@@ -574,7 +589,8 @@ try {
                 'student', 'section', 'credit_course', 'ceu_course', 'course_code', 'program', 'term', 'degree',
                 'requirements_version', 'eligibility_other', 'eligibility_campus', 'contact_faculty',
                 'subject_id', 'subject_course', 'subject_version',
-                'graduate_level', 'undergraduate_level', 'graduate_course_version', 'graduate_program_release',
+                'graduate_source_section', 'graduate_level', 'undergraduate_level',
+                'graduate_course_version', 'graduate_program_release',
                 'prereq_course', 'prereq_initial_version', 'prereq_a', 'prereq_b', 'prereq_c', 'exception_pursuit',
                 'occupant_student', 'later_student', 'grade_request', 'person', 'calculation_profile',
                 'calculation_level',
@@ -762,6 +778,21 @@ try {
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
             new EntityId($state['staff']),
+            new EntityId($permission['id']),
+            ($_GET['restore'] ?? '') === '1'
+        );
+        header('Cache-Control: private, no-store');
+        echo '{}';
+        return;
+    }
+    if ($path === '/fixture/graduate-approval-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $advisor = ($_GET['advisor'] ?? '') === '1';
+        $permission = $httpSis->sql->rows('sis_access_permissions', [
+            'name' => $advisor ? 'sis:registration:graduate-advisor-approve' : 'sis:registration:graduate-override',
+        ], 1)[0];
+        new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
+            Domain\Access\Enum\GrantKind::UserPermission,
+            new EntityId($state[$advisor ? 'advisor_user' : 'staff']),
             new EntityId($permission['id']),
             ($_GET['restore'] ?? '') === '1'
         );
