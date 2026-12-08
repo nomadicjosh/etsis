@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
-require_once dirname(__DIR__) . "/Support/StudentRequirementsFixture.php";
-require_once dirname(__DIR__) . "/Support/TransferAwardFixture.php";
-
 use Domain\DegreeAudit\Repository\AcademicInputRepository;
 use Domain\DegreeAudit\Service\AcademicCalculationService;
 use Domain\DegreeAudit\Service\AcademicInputService;
@@ -27,6 +24,12 @@ use TransferAwardFixture;
 
 final class AcademicCalculationTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        require_once dirname(__DIR__) . "/Support/StudentRequirementsFixture.php";
+        require_once dirname(__DIR__) . "/Support/TransferAwardFixture.php";
+    }
+
     private function service(
         StudentRequirementsFixture $f,
         ?AcademicInputRepository $repository = null,
@@ -235,10 +238,8 @@ final class AcademicCalculationTest extends TestCase
         );
         $s->registration->addSection($section);
         [$second, $secondEnrollment] = $this->work($f, 'A', $section);
-        foreach (
-            [[$first, $firstEnrollment, '2026-01-01'], [$second, $secondEnrollment, '2026-02-01']]
-            as [$section, $enrollment, $date]
-        ) {
+        $periods = [[$first, $firstEnrollment, '2026-01-01'], [$second, $secondEnrollment, '2026-02-01']];
+        foreach ($periods as [$section, $enrollment, $date]) {
             $completion = $s->academicDates();
             $review = $completion->review(
                 $f->student,
@@ -451,7 +452,10 @@ final class AcademicCalculationTest extends TestCase
                 throw new \LogicException('This fixture supplies only a whole-student inventory.');
             }
 
-            public function __construct(private \SisFixture $s) {}
+            public function __construct(private \SisFixture $s)
+            {
+            }
+
             public function inventory(EntityId $student): AcademicInputInventory
             {
                 $result = new SqlAcademicInputRepository($this->s->sql)->inventory($student);
@@ -566,7 +570,7 @@ final class AcademicCalculationTest extends TestCase
         }
     }
 
-    public function testCompletionOrderingDoesNotSubstituteInstructionalDatesAndLaterPoliciesDoNotReplaceSelection(): void
+    public function testCompletionOrderingPreservesMissingDatesAndSelectedPolicy(): void
     {
         $f = $this->institution("latest_eligible", "completion_date");
         [$first] = $this->datedOffering($f, "2026-08-24", "2026-09-30");
@@ -591,23 +595,52 @@ final class AcademicCalculationTest extends TestCase
         $s = $f->f->sis;
         $s->clock->time = new \DateTimeImmutable("2027-01-10T10:00:00-07:00");
         $completion = $s->academicDates();
-        foreach ([[$first, $oldEnrollment, "2026-11-20"], [$second, $newEnrollment, "2026-12-20"]] as [$section, $enrollment, $date]) {
-            $review = $completion->review($f->student, $section->id, $enrollment, $date, 1, "Fictional confirmed actual completion.");
+        $completions = [[$first, $oldEnrollment, "2026-11-20"], [$second, $newEnrollment, "2026-12-20"]];
+        foreach ($completions as [$section, $enrollment, $date]) {
+            $review = $completion->review(
+                $f->student,
+                $section->id,
+                $enrollment,
+                $date,
+                1,
+                "Fictional confirmed actual completion."
+            );
             $completion->commit($f->student, $section->id, $review["review_token"]);
         }
         $calculation = $this->service($f);
         $original = $calculation->preview($f->student, $f->assignment);
         self::assertSame(3000, $original["totals"]["gpa_milli"]);
-        $grade = $s->academicCredits()->review($f->student, $first->id, $oldEnrollment, new EntityId($grades["F"]), 2, reason: "Fictional later grade correction.");
+        $grade = $s->academicCredits()->review(
+            $f->student,
+            $first->id,
+            $oldEnrollment,
+            new EntityId($grades["F"]),
+            2,
+            reason: "Fictional later grade correction."
+        );
         $s->academicCredits()->commit($f->student, $first->id, $grade["review_token"]);
         self::assertSame(3000, $calculation->preview($f->student, $f->assignment)["totals"]["gpa_milli"]);
-        $changed = $completion->review($f->student, $first->id, $oldEnrollment, "2027-01-02", 3, "Fictional source completion correction.");
+        $changed = $completion->review(
+            $f->student,
+            $first->id,
+            $oldEnrollment,
+            "2027-01-02",
+            3,
+            "Fictional source completion correction."
+        );
         $completion->commit($f->student, $first->id, $changed["review_token"]);
         $after = $calculation->preview($f->student, $f->assignment);
         self::assertSame(0, $after["totals"]["gpa_milli"]);
         self::assertSame(3000, $after["totals"]["earned_milli"]);
         self::assertSame(3000, $original["totals"]["gpa_milli"]);
-        $clear = $completion->review($f->student, $first->id, $oldEnrollment, null, 4, "Fictional completion evidence withdrawn.");
+        $clear = $completion->review(
+            $f->student,
+            $first->id,
+            $oldEnrollment,
+            null,
+            4,
+            "Fictional completion evidence withdrawn."
+        );
         $completion->commit($f->student, $first->id, $clear["review_token"]);
         self::assertFalse($calculation->preview($f->student, $f->assignment)["totals"]["gpa_ready"]);
     }
@@ -622,9 +655,14 @@ final class AcademicCalculationTest extends TestCase
         $f->assign();
         [$section] = $this->datedOffering($f, "2026-08-24", "2026-12-18");
         $this->work($f, "A", $section);
-        $t = new TransferAwardFixture($s, $f->f->catalog->fixture->cipher, $f->student,
-            course: $section->courseId, completedOn: new \DateTimeImmutable("2026-12-31"));
         $s->clock->time = new \DateTimeImmutable("2027-01-10T10:00:00-07:00");
+        $t = new TransferAwardFixture(
+            $s,
+            $f->f->catalog->fixture->cipher,
+            $f->student,
+            course: $section->courseId,
+            completedOn: new \DateTimeImmutable("2026-12-31")
+        );
         $change = new \Domain\Transfer\ValueObject\AwardChange("amend", 3000, "B", "Fictional accepted GPA grade.");
         $grade = $t->service()->preview($f->student, $t->award, $change);
         $t->service()->confirm(
@@ -801,15 +839,11 @@ final class AcademicCalculationTest extends TestCase
         }
         $reader = $this->service($f);
         self::assertFalse($reader->preview($f->student, $f->assignment)["totals"]["gpa_ready"]);
-        foreach (
-            [[$first, $one, "2026-07-01"], [$second, $two, "2026-08-01"]]
-            as [$section, $enrollment, $completion]
-        ) {
+        $completions = [[$first, $one, "2026-07-01"], [$second, $two, "2026-08-01"]];
+        foreach ($completions as [$section, $enrollment, $completion]) {
             $r = $dates->review($f->student, $section->id, $enrollment, $completion, 2, "Fictional actual completion.");
             $dates->commit($f->student, $section->id, $r["review_token"]);
         }
         self::assertSame(3000, $reader->preview($f->student, $f->assignment)["totals"]["gpa_milli"]);
     }
-
-
 }

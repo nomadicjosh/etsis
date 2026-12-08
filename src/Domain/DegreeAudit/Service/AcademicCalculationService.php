@@ -11,6 +11,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentRecordRepository;
@@ -35,14 +36,14 @@ final readonly class AcademicCalculationService
      */
     public function preview(EntityId $student, EntityId $assignment, ?HistoryReadBudget $budget = null): array
     {
-        $this->requirements->authorizeRead($student, $assignment);
+        $reader = $this->requirements->authorizeRead($student, $assignment);
         try {
-            return $this->transactions->run(function () use ($student, $assignment, $budget): array {
+            return $this->transactions->run(function () use ($student, $assignment, $budget, $reader): array {
                 $this->students->lock($student);
                 $budget ??= new HistoryReadBudget();
                 $context = $this->requirements->calculationContext($student, $assignment, $budget);
                 if ($context === null) {
-                    $this->requirements->authorizeRead($student, $assignment);
+                    $this->authorizeReader($student, $assignment, $reader);
                     return ["status" => "needs_selection"];
                 }
                 $inputs = $this->inputs->collect($student, $assignment, $budget);
@@ -85,7 +86,7 @@ final readonly class AcademicCalculationService
                         "code" => $issue["code"],
                     ];
                 }
-                $this->requirements->authorizeRead($student, $assignment);
+                $this->authorizeReader($student, $assignment, $reader);
                 return [
                     "status" => "review",
                     "input_status" => $inputs->status->value,
@@ -123,7 +124,13 @@ final readonly class AcademicCalculationService
             $status = "inconsistent";
         }
         // No partial calculation survives a failed nested read/transaction.
-        $this->requirements->authorizeRead($student, $assignment);
+        $this->authorizeReader($student, $assignment, $reader);
         return ["status" => $status];
+    }
+    private function authorizeReader(EntityId $student, EntityId $assignment, EntityId $reader): void
+    {
+        if ($this->requirements->authorizeRead($student, $assignment)->value !== $reader->value) {
+            throw new AccessDeniedException('The academic reader changed.');
+        }
     }
 }

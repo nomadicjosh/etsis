@@ -36,7 +36,7 @@ final readonly class SisAcademicWorkController
                 new EntityId($student),
                 new EntityId($assignment),
                 FormInput::from($request)->optionalId("after"),
-            ),
+            ) + ['read_mode' => 'academic_work'],
         );
     }
     public function matches(ServerRequest $request, string $student, string $assignment): ResponseInterface
@@ -46,7 +46,7 @@ final readonly class SisAcademicWorkController
                 new EntityId($student),
                 new EntityId($assignment),
                 FormInput::from($request)->optionalId("after"),
-            ),
+            ) + ['read_mode' => 'requirement_matches'],
         );
     }
     public function progress(ServerRequest $request, string $student, string $assignment): ResponseInterface
@@ -106,7 +106,8 @@ final readonly class SisAcademicWorkController
                 409,
             );
         }
-        return new JsonResponse($result);
+        return new JsonResponse($result + ['student_id' => $student, 'assignment_id' => $assignment,
+            'read_mode' => 'academic_calculations']);
     }
     public function verify(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
@@ -124,6 +125,7 @@ final readonly class SisAcademicWorkController
         }
         // Never serialize the internal snapshot: references include restricted early removals.
         return new JsonResponse([
+            'student_id' => $student, 'assignment_id' => $assignment, 'read_mode' => 'academic_verification',
             "status" => $result->status->value,
             "current_record_count" =>
                 $result->status === AcademicInputStatus::Limited ? null : count($result->items),

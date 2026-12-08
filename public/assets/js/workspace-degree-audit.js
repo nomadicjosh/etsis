@@ -4442,13 +4442,21 @@ window.createWorkspaceDegreeAudit = function (ui) {
         ambiguous_repeat: "Tied repeat attempts have different GPA weights; no winner has been assumed.",
         arithmetic_limit: "The calculation reached its supported numeric limit.",
     };
-    async function academicCalculations(base, back) {
-        const data = await post(`${base}academic-work/calculations/`, {});
-        renderCalculations(base, back, data);
+    let academicReadRecoveryStudio = null;
+    function academicReads() {
+        return academicReadRecoveryStudio ??= window.createStudentAcademicReads({ node, screen, post,
+            active: workActive, deny: () => denyStudentContext(dialog),
+            button: (...args) => degreeReads().button(...args),
+            renderWork: renderAcademicWork, renderVerification: renderAcademicVerification,
+            renderCalculations });
+    }
+    function academicCalculations(base, back) {
+        return academicReads().calculations(base, back);
     }
 
     function renderCalculations(base, back, data, offset = 0) {
         const body = screen("Credits & GPA", "RETAINED ACADEMIC POLICIES");
+        const calculationButton = (...args) => degreeReads().button(body, ...args);
         body.append(
             node(
                 "p",
@@ -4458,8 +4466,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
         );
         body.append(
             actions(
-                button("Refresh credits & GPA", () => academicCalculations(base, back)),
-                button("Back to previous screen", back),
+                calculationButton("Refresh credits & GPA", () => academicCalculations(base, back)),
+                calculationButton("Back to previous screen", back),
             ),
         );
         if (data.status === "needs_selection") {
@@ -4470,7 +4478,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     "Select published degree requirements for this pursuit before calculating credits and GPA. The system will use that publication's retained policies.",
                 ),
             );
-            return;
+            return body;
         }
         if (data.status === "limited") {
             body.append(
@@ -4480,7 +4488,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     "The review reached its work limit. No partial totals or records are shown. This is not a failed academic requirement; ask the registrar to arrange a controlled review.",
                 ),
             );
-            return;
+            return body;
         }
         const context = data.context,
             totals = data.totals;
@@ -4647,30 +4655,18 @@ window.createWorkspaceDegreeAudit = function (ui) {
         );
         const pages = actions();
         if (offset > 0)
-            pages.append(button("Previous contributions", () => renderCalculations(base, back, data, offset - 20)));
+            pages.append(calculationButton("Previous contributions", () => renderCalculations(base, back, data, offset - 20)));
         if (offset + 20 < data.records.length)
-            pages.append(button("Next contributions", () => renderCalculations(base, back, data, offset + 20)));
+            pages.append(calculationButton("Next contributions", () => renderCalculations(base, back, data, offset + 20)));
         body.append(pages);
+        return body;
     }
-    function academicReadRecovery(body, retry, back, backLabel) {
-        body.replaceChildren(
-            node("p", { role: "status", class: "form-text" }, ui.academicWorkLabels.unavailable),
-            actions(button(ui.academicWorkLabels.retry, retry), button(backLabel, back)),
-        );
+    function verifyAcademicInputs(base, back) {
+        return academicReads().verify(base, back);
     }
-    async function verifyAcademicInputs(base, back) {
-        const pendingView = screen("Academic input verification", "STUDENT ACADEMIC RECORDS");
-        pendingView.append(node("p", { role: "status", class: "form-text" }, ui.academicWorkLabels.loading));
-        let data;
-        try {
-            data = await post(`${base}academic-work/verify/`, {});
-        } catch (error) {
-            if (!pendingView.isConnected) return;
-            academicReadRecovery(pendingView, () => verifyAcademicInputs(base, back), back, ui.academicWorkLabels.back_work);
-            throw error;
-        }
-        if (!pendingView.isConnected) return;
+    function renderAcademicVerification(base, back, data) {
         const body = screen("Academic input verification", "STUDENT ACADEMIC RECORDS");
+        const verificationButton = (...args) => degreeReads().button(body, ...args);
         const limited = data.status === "limited";
         const gaps = data.status === "history_gaps";
         body.append(
@@ -4709,25 +4705,17 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 ),
             ),
             actions(
-                button("Refresh verification", () => verifyAcademicInputs(base, back)),
-                button("Back to academic work", back),
+                verificationButton("Refresh verification", () => verifyAcademicInputs(base, back)),
+                verificationButton("Back to academic work", back),
             ),
         );
+        return body;
     }
-    async function academicWork(base, back, after = null, stack = [], matching = false) {
-        const pendingView = screen(matching ? "Requirement matches" : "Academic work", "STUDENT ACADEMIC RECORDS");
-        pendingView.append(node("p", { role: "status", class: "form-text" }, ui.academicWorkLabels.loading));
-        let data;
-        try {
-            data = await post(`${base}academic-work/${matching ? "matches/" : ""}`, after ? { after } : {});
-        } catch (error) {
-            if (!pendingView.isConnected) return;
-            academicReadRecovery(pendingView, () => academicWork(base, back, after, stack, matching), back,
-                ui.academicWorkLabels.back_requirements);
-            throw error;
-        }
-        if (!pendingView.isConnected) return;
-        const body = screen(matching ? "Requirement matches" : "Academic work", "STUDENT ACADEMIC RECORDS");
+    function academicWork(base, back, after = null, stack = [], matching = false) {
+        return academicReads().work(base, back, after, stack, matching);
+    }
+    function renderAcademicWork(body, base, data, matching, resume) {
+        const workButton = (...args) => degreeReads().button(body, ...args);
         body.append(
             node(
                 "p",
@@ -4740,22 +4728,15 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 "Grades and credits use retained record facts. Earlier records may have unknown history. Term labels marked current are navigation labels, not retained historical definitions. The list is not ordered by completion date.",
             ),
             actions(
-                button(matching ? "Refresh requirement matches" : "Refresh academic work", () =>
-                    academicWork(base, back, null, [], matching),
+                workButton("Credits & GPA", () =>
+                    academicCalculations(base, resume),
                 ),
-                button(matching ? "View academic work only" : "Check requirement matches", () =>
-                    academicWork(base, back, after, stack, !matching),
+                workButton("Review course placement", () =>
+                    groupAllocation(base, resume),
                 ),
-                button("Credits & GPA", () =>
-                    academicCalculations(base, () => academicWork(base, back, after, stack, matching)),
+                workButton("Verify academic inputs", () =>
+                    verifyAcademicInputs(base, resume),
                 ),
-                button("Review course placement", () =>
-                    groupAllocation(base, () => academicWork(base, back, after, stack, matching)),
-                ),
-                button("Verify academic inputs", () =>
-                    verifyAcademicInputs(base, () => academicWork(base, back, after, stack, matching)),
-                ),
-                button("Back to degree requirements", back),
             ),
         );
         if (matching) {
@@ -4871,7 +4852,6 @@ window.createWorkspaceDegreeAudit = function (ui) {
         body.append(cards);
         if (!data.items.length)
             body.append(node("p", { class: "audit-empty" }, "No current academic work on this page."));
-        pager(body, data, after, stack, (a, s) => academicWork(base, back, a, s, matching));
     }
     function workMatches(item, limit) {
         const section = node(

@@ -9,6 +9,8 @@ use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\DegreeAudit\Repository\AcademicWorkRepository;
 use Domain\DegreeAudit\ValueObject\AcademicWorkView;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -32,15 +34,20 @@ final readonly class AcademicWorkService
     }
 
     /** @return array<string,mixed> */
-    public function page(EntityId $student, EntityId $assignment, ?EntityId $after = null): array
-    {
+    public function page(
+        EntityId $student,
+        EntityId $assignment,
+        ?EntityId $after = null,
+        ?HistoryReadBudget $budget = null,
+    ): array {
+        $reader = $this->access->authenticatedUserId();
         $this->authorize($student, $assignment);
-        return $this->transactions->run(function () use ($student, $assignment, $after): array {
+        return $this->transactions->run(function () use ($student, $assignment, $after, $budget, $reader): array {
             $this->students->lock($student);
             $this->authorize($student, $assignment);
             $rows = $this->work->page($student, $after);
             $items = [];
-            $budget = new \Domain\Shared\EventSourcing\HistoryReadBudget();
+            $budget ??= new HistoryReadBudget();
             foreach (array_slice($rows, 0, 20) as $row) {
                 $id = new EntityId($row["id"]);
                 $input = match ($row["credit_type"]) {
@@ -58,6 +65,9 @@ final readonly class AcademicWorkService
                 $items[] = AcademicWorkView::fromLedger($id->value, $input, $row["term_code"]);
             }
             $this->authorize($student, $assignment);
+            if ($this->access->authenticatedUserId()->value !== $reader->value) {
+                throw new AccessDeniedException('The academic-work reader changed.');
+            }
             return [
                 "student_id" => $student->value,
                 "assignment_id" => $assignment->value,

@@ -103,13 +103,16 @@ for (const state of ["needs_selection", "limited"]) {
     });
 }
 
-test("rejected calculations preserve academic work and announce a safe error", async ({ page }) => {
+test("rejected calculations clear prior work and offer local retry and current-work return", async ({ page }) => {
     const f = await fixture(page, { assigned: true, rejectCalculations: true });
     await page.getByRole("button", { name: "Academic work", exact: true }).click();
     await page.getByRole("button", { name: "Credits & GPA", exact: true }).click();
     const studio = page.locator("dialog.degree-audit-studio");
-    await expect(studio.getByRole("heading", { name: "Academic work", exact: true })).toBeVisible();
-    await expect(studio.getByRole("alert")).toContainText("Ask a registrar to review this record");
+    await expect(studio.getByRole("heading", { name: "Credits & GPA", exact: true })).toBeVisible();
+    await expect(studio.getByRole("alert")).toContainText("academic read could not be verified");
+    await expect(studio).not.toContainText("MATH.101");
+    await expect(studio.getByRole("button", { name: "Try academic read again", exact: true })).toBeEnabled();
+    await studio.getByRole("button", { name: "Back to previous screen", exact: true }).click();
     await expect(studio).toContainText("MATH.101");
     await accessible(page);
     expect(f.errors).toEqual([]);

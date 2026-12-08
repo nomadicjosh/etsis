@@ -10,6 +10,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentRecordRepository;
@@ -33,15 +34,16 @@ final readonly class AcademicInputService
         EntityId $assignment,
         ?HistoryReadBudget $budget = null,
     ): AcademicInputSet {
-        $this->requirements->authorizeRead($student, $assignment);
+        $reader = $this->requirements->authorizeRead($student, $assignment);
         try {
             return $this->transactions->run(function () use (
                 $student,
                 $assignment,
                 $budget,
+                $reader,
             ): AcademicInputSet {
                 $this->students->lock($student);
-                $this->requirements->authorizeRead($student, $assignment);
+                $this->authorizeReader($student, $assignment, $reader);
                 $budget ??= new HistoryReadBudget();
                 $result = $this->pursuits->forPursuit(
                     $this->verifier->verify($student, $budget),
@@ -49,7 +51,7 @@ final readonly class AcademicInputService
                     $assignment,
                     $budget
                 );
-                $this->requirements->authorizeRead($student, $assignment);
+                $this->authorizeReader($student, $assignment, $reader);
                 return $result;
             });
         } catch (HistoryReadLimitException) {
@@ -58,7 +60,13 @@ final readonly class AcademicInputService
             $status = AcademicInputStatus::Inconsistent;
         }
         // A failed nested history read rolls back its transaction; no partial snapshot escapes it.
-        $this->requirements->authorizeRead($student, $assignment);
+        $this->authorizeReader($student, $assignment, $reader);
         return new AcademicInputSet($status);
+    }
+    private function authorizeReader(EntityId $student, EntityId $assignment, EntityId $reader): void
+    {
+        if ($this->requirements->authorizeRead($student, $assignment)->value !== $reader->value) {
+            throw new AccessDeniedException('The academic reader changed.');
+        }
     }
 }

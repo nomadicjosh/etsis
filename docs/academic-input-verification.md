@@ -4,6 +4,10 @@ Open **Students → the student → Student programs → Degree requirements →
 
 The ordinary academic-work list still loads 20 records at a time. Verification is a separate bounded operation over the available sources; it does not combine independent list pages into an apparent complete audit.
 
+## Recover an unavailable verification
+
+The [academic-reader recovery bundle](student-academic-work.md#recover-academic-reads-and-comparisons) provides **Try academic read again** in the verification screen. Retry repeats the minimized status/count read; it exposes no internal routing snapshot or restricted removed attempts. Unavailable/inconsistent reads display no earlier or partial counts. **Back to academic work** rereads the accepted page and plain/matching mode. Denied or mismatched results clear private context, expired sign-in redirects, and dismissed/retired replies stay inactive. The signed-in reader and current read authority are verified through collection. Verification, history gaps and work-limit outcomes preserve their existing meanings and create no academic decision.
+
 ## Which pursuit can use the work?
 
 Prerequisites, academic-work candidates, requirement matching, credit/GPA calculations, allocations, combined degree/specialization progress and temporary audit tests use the **selected student-program pursuit**. Coursework from another pursuit, including an earlier attempted, completed or closed program, is excluded unless a registrar has explicitly approved reuse of that particular record for the receiving pursuit. Majors, minors, specializations or an institution's combined dual-degree program can be components of one pursuit; they are not automatically separate pursuit records. This boundary does not add those curriculum features where they are still unfinished.

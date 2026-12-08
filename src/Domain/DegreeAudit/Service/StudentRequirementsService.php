@@ -54,9 +54,14 @@ final readonly class StudentRequirementsService
     ) {
     }
     /** Authorize the pursuit scope without replaying its selected catalog publications. */
-    public function authorizeRead(EntityId $student, EntityId $assignment): void
+    public function authorizeRead(EntityId $student, EntityId $assignment): EntityId
     {
+        $reader = $this->access->authenticatedUserId();
         $this->scope($student, $assignment, verify: false);
+        if ($this->access->authenticatedUserId()->value !== $reader->value) {
+            throw new AccessDeniedException('The academic reader changed.');
+        }
+        return $reader;
     }
     /** Read the actual selected pursuit date without resolving catalog publications or inferring a start. */
     public function pursuitStartedOn(EntityId $student, EntityId $assignment, HistoryReadBudget $budget): ?string

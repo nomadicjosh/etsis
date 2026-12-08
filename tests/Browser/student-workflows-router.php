@@ -553,6 +553,10 @@ try {
             $references = Tests\Support\StudentSpecializationRequirementJourneySetup::create($sis, degree: true);
             $academic = $references + $academic;
         }
+        if (($_GET['academic_read_recovery'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentAcademicReadJourneySetup.php';
+            $academic = Tests\Support\StudentAcademicReadJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['cohort_recovery'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentCohortJourneySetup.php';
             $academic = Tests\Support\StudentCohortJourneySetup::create($sis) + $academic;
@@ -633,7 +637,7 @@ try {
                 'equivalency', 'institution', 'course_version', 'next_program', 'cohort_a', 'cohort_b',
                 'specialization_a', 'specialization_b', 'specialization_catalog', 'specialization_template',
                 'specialization_requirements_1', 'specialization_requirements_2', 'prior_credits', 'advisor_person',
-                'degree_template', 'degree_requirements_1', 'degree_requirements_2',
+                'degree_template', 'degree_requirements_1', 'degree_requirements_2', 'academic_read_sections',
                 'next_section', 'next_course_code', 'follow_sections', 'substitute_section',
                 'substitute_course', 'substitute_version', 'substitute_code',
                 'replacement_course', 'replacement_version', 'replacement_code', 'posting_term',

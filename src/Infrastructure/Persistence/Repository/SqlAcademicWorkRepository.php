@@ -26,7 +26,7 @@ final readonly class SqlAcademicWorkRepository implements AcademicWorkRepository
                 ["id" => $after->value, "student_id" => $student->value],
                 1,
             )[0] ??
-            throw new \Domain\Shared\Exception\RecordNotFoundException(
+            throw new \Domain\Shared\Exception\ConcurrentModificationException(
                 "This academic-work page changed. Start again from the first page.",
             );
             $boundary =

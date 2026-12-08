@@ -4,6 +4,10 @@ Open **Students → the student → Student programs → Degree requirements →
 
 The review loads only when requested. It uses the student's selected degree publication, including that publication's repeat-credit, repeat-GPA, transfer-GPA and grading references. It does not use today's degree draft, latest published degree or current installation settings. Select published requirements for the pursuit first if no selection exists.
 
+## Recover an unavailable comparison
+
+The [academic-reader recovery bundle](student-academic-work.md#recover-academic-reads-and-comparisons) adds an immediate loading screen, **Try academic read again** and the originating return. Initial or refreshed failures display no earlier or partial totals. Retry repeats only this read. Returning to Academic work rereads its accepted page and selected plain/matching mode; contribution pages within a successful calculation still reuse that one captured result. Denied/mismatched work clears private details and named privacy context, sign-in expiry follows the existing redirect, and closed/replaced responses or captured controls remain retired. Current actor and read authority are checked through completion. Known zero, not-applicable and undetermined GPA retain their separate meanings.
+
 ## Reading the totals
 
 - **Earned credits** applies the retained repeat-credit policy to eligible current awards. A course shared across several requirement groups still creates only its actual earned credit. Waivers create no earned credit.

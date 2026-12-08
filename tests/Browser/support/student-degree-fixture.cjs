@@ -1254,6 +1254,13 @@ async function fixture(page, options = {}) {
             response = { items: adjustmentHistory, next_cursor: null };
         else if (path.startsWith("/sis/ui/data/") || path.startsWith("/sis/ui/context/"))
             response = { items: [], next_after: null };
+        if (path.startsWith(base + 'academic-work/') && response) {
+            const kind = path.slice((base + 'academic-work/').length);
+            Object.assign(response, { student_id: student, assignment_id: assignment,
+                read_mode: kind === 'matches/' ? 'requirement_matches' : kind === 'verify/' ? 'academic_verification'
+                    : kind === 'calculations/' ? 'academic_calculations' : 'academic_work' });
+            if (kind === 'calculations/' && response.context) response.context.requirements_version_id = version;
+        }
         if (response === undefined) throw new Error(`Unexpected fixture request: ${path}`);
         await route.fulfill({ json: response, headers: { "Cache-Control": "private, no-store" } });
     });

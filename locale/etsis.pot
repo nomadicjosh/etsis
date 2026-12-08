@@ -31391,3 +31391,79 @@ msgstr ""
 #: resources/views/backend/workspace/degree-read-labels.php:43
 msgid "The history page could not be read. Retry the same requested page; the accepted page and position are retained."
 msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:9
+msgid "The academic read could not be verified. Try this read again or return; no earlier or partial results are displayed."
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:10
+msgid "Requirement matches"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:11
+msgid "Academic work"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:12
+msgid "STUDENT ACADEMIC RECORDS"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:15
+msgid "Try academic read again"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:16
+msgid "Refresh requirement matches"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:17
+msgid "Refresh academic work"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:19
+msgid "View academic work only"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:20
+msgid "Check requirement matches"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:21
+msgid "Back to degree requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:22
+msgid "Loading academic records…"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:24
+msgid "Current records on this page: {count}. These pages are current reads, not a frozen historical inventory."
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:27
+msgid "Academic page read."
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:28
+msgid "Academic input verification"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:29
+msgid "Credits & GPA"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:30
+msgid "Back to academic work"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:31
+msgid "Back to previous screen"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:18
+msgid "First academic work page"
+msgstr ""
+
+#: resources/views/backend/workspace/academic-read-labels.php:26
+msgid "Fifty academic work pages have been reached. Start from the first page to continue browsing."
+msgstr ""

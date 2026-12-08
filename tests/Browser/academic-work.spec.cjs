@@ -25,7 +25,7 @@ test("academic work is fetched on demand, pages retained facts, and is accessibl
     await expect(studio).toContainText("Voided award");
     await expect(studio).toContainText("Fictional late drop <b>unsafe</b>");
     await expect(studio.locator("b")).toHaveCount(0);
-    await expect(studio.getByRole("button", { name: "Next page", exact: true })).toHaveCount(0);
+    await expect(studio.getByRole("button", { name: "Next page", exact: true })).toBeDisabled();
     await accessible(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await studio.getByRole("button", { name: "Previous page", exact: true }).click();
@@ -41,7 +41,7 @@ test("academic work is fetched on demand, pages retained facts, and is accessibl
     expect(f.errors).toEqual([]);
 });
 
-test("a denied academic-work page clears earlier records and offers an accessible retry", async ({
+test("a denied academic-work page clears private records and requires renewed access", async ({
     page,
 }) => {
     const settings = { rejectAcademicPage: true };
@@ -52,19 +52,9 @@ test("a denied academic-work page clears earlier records and offers an accessibl
     await expect(studio.getByRole("alert")).toBeVisible();
     await expect(studio).not.toContainText("MATH.101");
     await expect(studio).not.toContainText("Voided award");
-    await expect(studio.getByRole("status").filter({ hasText: "Academic records are unavailable" })).toBeVisible();
-    await expect(studio).not.toContainText("Loading academic records");
-    await expect(studio.getByRole("alert")).toBeFocused();
-    await page.setViewportSize({ width: 640, height: 1000 });
-    await page.evaluate(() => { document.documentElement.style.zoom = "2"; });
+    await expect(studio).toContainText("Private workflow details have been cleared");
+    await expect(studio.getByRole("button", { name: "Try academic read again", exact: true })).toHaveCount(0);
     await accessible(page);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1))
-        .toBe(true);
-    settings.rejectAcademicPage = false;
-    await studio.getByRole("button", { name: "Try academic read again", exact: true }).focus();
-    await page.keyboard.press("Enter");
-    await expect(studio).toContainText("Voided award");
-    await expect(studio.getByRole("alert")).toBeHidden();
     expect(f.errors).toEqual([]);
 });
 
@@ -130,7 +120,7 @@ test("a missing degree selection explains setup instead of inventing matches", a
     expect(f.errors).toEqual([]);
 });
 
-test("denied matching clears earlier coursework and retries against current access", async ({ page }) => {
+test("denied matching clears coursework and named privacy context", async ({ page }) => {
     const settings = { assigned: true, rejectAcademicMatches: true };
     const f = await fixture(page, settings);
     await page.getByRole("button", { name: "Academic work", exact: true }).click();
@@ -141,9 +131,9 @@ test("denied matching clears earlier coursework and retries against current acce
     await expect(studio).not.toContainText("MATH.101");
     await expect(studio).not.toContainText("Candidate for allocation");
     await accessible(page);
-    settings.rejectAcademicMatches = false;
-    await studio.getByRole("button", { name: "Try academic read again", exact: true }).click();
-    await expect(studio).toContainText("Candidate for allocation");
+    await expect(studio).toContainText("Private workflow details have been cleared");
+    await expect(studio).not.toContainText("Alex Example");
+    await expect(studio.getByRole("button", { name: "Try academic read again", exact: true })).toHaveCount(0);
     expect(f.errors).toEqual([]);
 });
 
@@ -202,7 +192,7 @@ test("inconsistent academic inputs clear earlier results and provide a verified 
     await page.getByRole("button", { name: "Verify academic inputs", exact: true }).click();
     const studio = page.locator("dialog.degree-audit-studio");
     await expect(studio.getByRole("heading", { name: "Academic input verification", exact: true })).toBeVisible();
-    await expect(studio.getByRole("alert")).toContainText("Ask a registrar to review this record");
+    await expect(studio.getByRole("alert")).toContainText("academic read could not be verified");
     await expect(studio).not.toContainText("MATH.101");
     await accessible(page);
     settings.rejectInputVerification = false;

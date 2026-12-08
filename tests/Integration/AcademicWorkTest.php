@@ -4,13 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
-require_once dirname(__DIR__) . "/Support/TransferAwardFixture.php";
-
 use SisFixture;
 use HiatusFixture;
 use TransferAwardFixture;
 use DateTimeImmutable;
-
 use Domain\DegreeAudit\Repository\AcademicWorkRepository;
 use Domain\DegreeAudit\Service\AcademicWorkService;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
@@ -24,6 +21,11 @@ use PHPUnit\Framework\TestCase;
 
 final class AcademicWorkTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        require_once dirname(__DIR__) . "/Support/TransferAwardFixture.php";
+    }
+
     private function service(SisFixture $f, ?AcademicWorkRepository $work = null): AcademicWorkService
     {
         return new AcademicWorkService(
@@ -112,8 +114,17 @@ final class AcademicWorkTest extends TestCase
     ): EntityId {
         $id = EntityId::generate();
         $source = EntityId::generate();
-        $section = new \Domain\Registration\Section(EntityId::generate(), $course, $term ?? $f->term,
-            null, 'OLD.' . $id->value, 20, true, true, new \Domain\Finance\ValueObject\Money(0, 'USD'));
+        $section = new \Domain\Registration\Section(
+            EntityId::generate(),
+            $course,
+            $term ?? $f->term,
+            null,
+            'OLD.' . $id->value,
+            20,
+            true,
+            true,
+            new \Domain\Finance\ValueObject\Money(0, 'USD')
+        );
         $f->registration->addSection($section);
         $f->sql->insert('sis_enrollments', ['id' => $source->value, 'student_id' => $student->value,
             'section_id' => $section->id->value, 'term_id' => ($term ?? $f->term)->value, 'status' => 'A',
@@ -242,7 +253,7 @@ final class AcademicWorkTest extends TestCase
         self::assertEqualsCanonicalizing($ids, $found);
         self::assertCount(25, array_unique($found));
         $f->sql->execute("DELETE FROM sis_academic_credits WHERE id = ?", [$first["next_after"]]);
-        $this->expectException(RecordNotFoundException::class);
+        $this->expectException(\Domain\Shared\Exception\ConcurrentModificationException::class);
         $service->page($student, $assignment, new EntityId($first["next_after"]));
     }
 
@@ -274,7 +285,7 @@ final class AcademicWorkTest extends TestCase
             self::assertTrue(true);
         }
         $this->oldCredit($f, $other, $section->courseId);
-        $this->expectException(RecordNotFoundException::class);
+        $this->expectException(\Domain\Shared\Exception\ConcurrentModificationException::class);
         $service->page($other, $assignment, $credit);
     }
 
