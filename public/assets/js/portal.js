@@ -2358,7 +2358,7 @@
                                 open: title => { const body = el('div'); dialog(title, body); return body; }
                             }).list(account.id, changed)),
                             action(config.aid_labels.title, () => window.createInstitutionalAid({ node: el, request, task,
-                                staff: false, labels: config.aid_labels,
+                                staff: false, account, labels: config.aid_labels,
                                 open: title => { const body = el('div'); dialog(title, body); return body; }
                             }).list(account.id, changed)),
                             action(config.payment_sharing_labels.share, () => accountPayments.link(account, close)),

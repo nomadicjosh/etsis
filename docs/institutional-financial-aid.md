@@ -56,6 +56,12 @@ Reviews last twenty minutes and bind operator, scope, instruction and source pos
 
 The migration adds no grants, fixtures, institutional awards, opening balances, bank requests, reporting source or notification category. Native PostgreSQL migration/preservation and fictional business/browser tests do not qualify federal processing or institutional accounting policy.
 
+## Recover a student grant read
+
+If the aid list or a selected package cannot load, choose **Retry aid read** to request the same page or package. If a later page cannot load, the last loaded page stays visible and can be kept. **Back to aid packages** rereads the same page and returns keyboard focus to the selected package when it is still there. Denied or mismatched reads clear the private view. These controls do not submit a decision.
+
+Package detail shows the actual accounting dates once aid is applied to the term account or returned. These dates are separate from the offer's earliest disbursement date and from the dates on which the decisions were recorded.
+
 ## Recover a grant decision
 
 New/revised award types, offers, student acceptance/decline, staff withdrawal, disbursement and return share the reviewed-form recovery used by billing and invoice refunds. After an interrupted response, choose **Retry original request**. The exact proof and original draft stay locked, including award choices/amounts, terms/dates, private funding reference and explicit acknowledgments. Refresh and return are paused. Native drawer/modal closure, owner navigation, replacement dialogs and page departure cannot silently abandon an uncertain confirmation. A successful command must also finish its current award/package read; a failed or conflicting read retains that original retry.

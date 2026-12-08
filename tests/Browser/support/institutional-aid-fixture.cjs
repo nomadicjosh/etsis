@@ -16,7 +16,7 @@ async function fixture(page, portal = false, status = 'offered', options = {}) {
     await page.route(/\/(sis|portal\/api)\//, async route => {
         const req = route.request(), u = new URL(req.url()), path = u.pathname;
         const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json') || '{}') : {};
-        state.calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
+        state.calls.push({ path, url: path + u.search, data, csrf: req.headers()['x-csrf-token'] });
         if (path.includes('/aid/') && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access changed.' } });
         const stage = path.endsWith('/confirm/') ? 'commit' : path.endsWith('/review/') || path.endsWith('/offer/') ? 'review'
             : /\/aid\/funds\/[^/]+\/$/.test(path) ? 'fund' : path.includes('/aid/packages/') ? 'package'
@@ -28,6 +28,9 @@ async function fixture(page, portal = false, status = 'offered', options = {}) {
         else if (path === '/sis/ui/data/accounts/') result = { items: [account], next_after: null };
         else if (path === `/sis/accounts/${account.id}/`) result = { ...account, entries: state.status === 'disbursed'
             ? [{ operation_id: id(20), type: 'payment', minor: 3000, currency: 'USD', aid_package_id: id(6), reversed: false }] : [], position: 2 };
+        else if (path === '/portal/api/accounts/context/') result = {
+            students: [{ id: account.student_id, institutional_id: account.institutional_id }], accounts: [account], payment_id: id(18),
+        };
         else if (path === '/portal/api/me/') result = { person: { id: id(8), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
             contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [],
             accounts: [account], transcript_requests: [], news: [] };
@@ -38,10 +41,18 @@ async function fixture(page, portal = false, status = 'offered', options = {}) {
             if (state.paged && !u.searchParams.has('after')) result.next_after = fund.id;
         }
         else if (path.endsWith('/aid/chart/')) result.items = [liability];
-        else if (path.endsWith(`/aid/accounts/${account.id}/`)) result = { items: [{ id: id(6), version: state.version, definition: definition() }],
-            next_after: null, currency: 'USD', term_code: 'Fictional fall', account_id: account.id };
-        else if (path.endsWith(`/aid/packages/${id(6)}/`)) result = { id: id(6), version: state.version, definition: definition(),
-            term_code: 'Fictional fall', balance_minor: 12345, history: [{ version: state.version, status: state.status, recorded_on: '2026-08-10' }] };
+        else if (path.endsWith(`/aid/accounts/${account.id}/`)) {
+            const after = u.searchParams.get('after');
+            const ids = portal && state.packagePages ? after ? [41] : Array.from({ length: 20 }, (_, i) => 21 + i) : [6];
+            result = { items: ids.map(value => ({ id: id(value), version: state.version, definition: definition() })),
+                next_after: portal && state.packagePages && !after ? id(40) : null,
+                currency: 'USD', term_code: 'Fictional fall', account_id: account.id };
+        } else if (path.endsWith(`/aid/packages/${id(6)}/`) || portal && state.packagePages && /\/aid\/packages\/[^/]+\/$/.test(path)) {
+            result = { id: path.split('/').at(-2), version: state.version, definition: definition(),
+                term_code: 'Fictional fall', balance_minor: 12345,
+                history: Array.from({ length: state.version }, (_, i) => ({ version: i + 1,
+                    status: i === state.version - 1 ? state.status : i === 0 ? 'offered' : 'accepted', recorded_on: '2026-08-10' })) };
+        }
         else if (path.includes('/aid/') && (path.endsWith('/review/') || path.endsWith('/offer/'))) {
             if (state.late) await new Promise(resolve => setTimeout(resolve, 150));
             state.action = path.includes('/funds/') ? 'funds' : path.endsWith('/offer/') ? 'offer' : data.action;

@@ -33501,3 +33501,39 @@ msgstr ""
 #: resources/views/shared/attendance-cost-labels.php
 msgid "This revision withdrew the estimate."
 msgstr ""
+
+#: resources/views/shared/aid-labels.php
+msgid "Reading institutional aid…"
+msgstr ""
+
+#: resources/views/shared/aid-labels.php
+msgid "Institutional aid loaded."
+msgstr ""
+
+#: resources/views/shared/aid-labels.php
+msgid "The aid package could not be read. Retry the same request or go back."
+msgstr ""
+
+#: resources/views/shared/aid-labels.php
+msgid "Retry aid read"
+msgstr ""
+
+#: resources/views/shared/aid-labels.php
+msgid "Keep the last loaded aid view"
+msgstr ""
+
+#: resources/views/shared/aid-labels.php
+msgid "Refresh this aid view"
+msgstr ""
+
+#: resources/views/shared/aid-labels.php
+msgid "That aid package is no longer on this page."
+msgstr ""
+
+#: resources/views/shared/aid-labels.php
+msgid "Applied to the term account on"
+msgstr ""
+
+#: resources/views/shared/aid-labels.php
+msgid "Returned on"
+msgstr ""

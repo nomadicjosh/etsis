@@ -157,3 +157,37 @@ test('offer revision retains a later-page award, distinct amounts and choices wi
     for (const select of await body(page).getByLabel('Award type', { exact: true }).all()) await expect(select.locator(`option[value="${id(7)}"]`)).toHaveCount(1);
     await review(page); expect(s.calls.filter(c => c.path.endsWith('/offer/')).at(-1).data.lines).toEqual([{ fund_id: id(5), minor: 3015 }, { fund_id: id(7), minor: 2000 }]); expect(s.errors).toEqual([]);
 });
+
+test('owner aid continuation keeps the accepted page and returns from the selected package to its exact cursor', async ({ page }) => {
+    const s = await fixture(page, true);
+    const control = name => button(page, name);
+    s.packagePages = true;
+    await control('Refresh this aid view').click();
+    await expect(control('View aid package')).toHaveCount(20);
+    s.faults.scope = 503;
+    await control('Load more').click();
+    await expect(body(page).getByRole('alert')).toBeFocused();
+    await expect(control('View aid package')).toHaveCount(20);
+    await expect(control('View aid package').first()).toBeDisabled();
+    await control('Keep the last loaded aid view').click();
+    await expect(control('View aid package').first()).toBeEnabled();
+    await control('Load more').click();
+    await expect(control('Retry aid read')).toBeVisible();
+    s.faults.scope = 0;
+    await control('Retry aid read').click();
+    await expect(control('View aid package')).toHaveCount(1);
+    await control('View aid package').click();
+    await expect(body(page)).toContainText('Aid package decisions');
+    await control('Back to aid packages').click();
+    await expect(control('View aid package')).toBeFocused();
+    expect(s.calls.filter(c => c.url.includes('after=')).map(c => c.url)).toEqual(
+        Array(4).fill(`/portal/api/aid/accounts/${s.account.id}/?after=${id(40)}`),
+    );
+    await control('Previous page').click();
+    await expect(control('View aid package')).toHaveCount(20);
+    s.alter = { package: r => ({ ...r, definition: { ...r.definition, account_id: id(999) } }) };
+    await control('View aid package').first().click();
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(body(page)).not.toContainText('Fictional terms');
+    expect(s.errors).toEqual([]);
+});

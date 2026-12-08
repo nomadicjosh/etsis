@@ -81,7 +81,84 @@ window.createInstitutionalAid = function (ui) {
                 [field.name, field.type === 'checkbox' ? field.checked : field.value])), ...options,
         });
     }
+    function ownerList(account, back) {
+        const { view, navigation, focusRow, page, first, id } = window.createOwnerBillingReader({
+            node, request, task, labels: L, prefix: base,
+        });
+        const scope = ui.account;
+        const states = ['offered', 'accepted', 'declined', 'cancelled', 'disbursed', 'returned'];
+        const label = (value, max = 500) => typeof value === 'string' && value.trim() !== '' && value.length <= max;
+        const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+            && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+        const positive = n => Number.isSafeInteger(n) && n > 0;
+        const row = r => {
+            const d = r?.definition;
+            return id(r?.id) && Number.isInteger(r.version) && r.version >= 1 && r.version <= 4
+                && d?.account_id === account && d.currency === scope.currency && label(d.title) && label(d.terms, 4000)
+                && states.includes(d.status) && date(d.deadline) && date(d.available_on)
+                && (d.disbursed_on == null || date(d.disbursed_on)) && (d.returned_on == null || date(d.returned_on))
+                && Array.isArray(d.lines) && d.lines.length >= 1 && d.lines.length <= 10
+                && d.lines.every(line => label(line?.name) && positive(line.minor))
+                && positive(d.total_minor) && d.total_minor === d.lines.reduce((sum, line) => sum + line.minor, 0);
+        };
+        const bound = (r, selected) => row(r) && r.id === selected && label(r.term_code)
+            && Array.isArray(r.history) && r.history.length === r.version
+            && r.history.every((h, i) => h?.version === i + 1 && date(h.recorded_on) && states.includes(h.status))
+            && r.history.at(-1).status === r.definition.status;
+        const display = d => details({ title: d.title, status: d.status, terms: d.terms, deadline: d.deadline,
+            available_on: d.available_on, total_minor: d.total_minor, currency: d.currency,
+            lines: d.lines.map(line => ({ name: line.name, minor: line.minor })),
+        });
+        const openList = (body, source = first(), selected = null) => {
+            const v = view(body, back, L.back_account);
+            const load = (target = source, focus = null) => v.run(
+                `accounts/${account}/${target.after ? `?${new URLSearchParams({ after: target.after })}` : ''}`,
+                r => r?.account_id === account && r.currency === scope.currency && label(r.term_code)
+                    && page(r.items, r.next_after, target, row, true), r => {
+                    v.content.replaceChildren(text(L.intro), node('p', { class: 'fw-semibold text-break' }, r.term_code),
+                        ...r.items.map(item => card(item.definition.title, text(L[item.definition.status]),
+                            text(money(item.definition.total_minor, item.definition.currency)),
+                            v.button(L.view, () => openPackage(body, item.id, target), false, { 'data-owner-billing-row': item.id }))),
+                        ...(r.items.length ? [] : [text(L.empty)]));
+                    navigation(v, target, r.next_after, load);
+                    focusRow(v, focus, L.owner_missing);
+                }, () => load(target, focus));
+            v.start(() => load(source, selected));
+        };
+        function openPackage(body, selected, source, observed = null) {
+            const v = view(body, () => openList(body, source, selected), L.back_packages, L.view);
+            const render = r => {
+                const d = r.definition;
+                const decide = kind => {
+                    v.retire();
+                    return action(r, kind, null, L.back_packages, {
+                        verify: current => bound(current, selected), display,
+                        resume: (current = null) => openPackage(ui.open(L.view), selected, source, current),
+                    });
+                };
+                v.content.replaceChildren(text(L.intro), text(r.term_code), display(d),
+                    ...(d.disbursed_on ? [text(`${L.owner_posted} ${d.disbursed_on}`)] : []),
+                    ...(d.returned_on ? [text(`${L.owner_returned} ${d.returned_on}`)] : []),
+                    ...(d.status === 'offered' ? [actions(v.button(L.accept, () => decide('accept')),
+                        v.button(L.decline, () => decide('decline')))] : []),
+                    card(L.history, ...r.history.map(h => text(`${h.version} · ${L[h.status]} · ${h.recorded_on}`))));
+                v.controls.replaceChildren(v.button(L.owner_refresh, load));
+                v.say(L.owner_loaded);
+                v.status.focus();
+            };
+            const load = () => v.run(`packages/${selected}/`, r => bound(r, selected), render, load);
+            v.start(() => {
+                if (!observed) return load();
+                if (bound(observed, selected)) render(observed);
+                else v.deny();
+            });
+        }
+        const body = ui.open(L.title);
+        if (id(account) && scope?.id === account && /^[A-Z]{3}$/.test(scope.currency)) openList(body);
+        else view(body).deny(false);
+    }
     async function list(account, back, after = null) {
+        if (!ui.staff) return ownerList(account, back);
         const body = ui.open(L.title);
         body.append(button(L.back_account, back, 'arrow-left'), text(L.intro));
         const nav = actions(); body.append(nav);
@@ -235,10 +312,14 @@ window.createInstitutionalAid = function (ui) {
             `${h.version} · ${L[h.status]} · ${h.recorded_on}${h.reason ? ` · ${h.reason}` : ''}`));
         body.append(history);
     }
-    async function action(r, kind, back, backLabel = L.back_packages) {
+    async function action(r, kind, back, backLabel = L.back_packages, owner = null) {
         const body = ui.open(L[kind]), form = node('form', { class: 'card card-body bg-white border' });
-        const context = node('div', {}, details(r.definition));
-        body.append(button(L.back_record, () => show(r.id, back, backLabel), 'arrow-left'), context, text(L[`${kind}_help`]));
+        const packageDetails = owner?.display ?? details;
+        const context = node('div', {}, packageDetails(r.definition));
+        const resume = current => owner ? owner.resume(current) : show(r.id, back, backLabel, current);
+        const read = () => owner ? call(body, `packages/${r.id}/`, 'GET', undefined, owner.verify)
+            : currentPackage(body, r.id, r.definition);
+        body.append(button(L.back_record, () => resume(null), 'arrow-left'), context, text(L[`${kind}_help`]));
         const reason = ui.staff ? field(form, 'reason', L.reason, '', 'textarea') : null;
         const reference = kind === 'disburse' ? field(form, 'reference', L.reference) : null;
         if (reference) reference.maxLength = 120;
@@ -246,14 +327,14 @@ window.createInstitutionalAid = function (ui) {
         if (!ui.staff) check(form, 'decision', L.owner_decision, false, true);
         reviewed(body, form, () => call(body, `packages/${encodeURIComponent(r.id)}/review/`, 'POST', { version: r.version,
             action: kind, ...(reason ? { reason: reason.value } : {}), ...(reference ? { reference: reference.value, eligible: eligible.checked } : {}) }),
-        current => show(r.id, back, backLabel, current), {
-            current: () => currentPackage(body, r.id, r.definition),
+        resume, {
+            current: read,
             refresh: async () => {
-                const current = await currentPackage(body, r.id, r.definition);
+                const current = await read();
                 if (!activeView(body)) return;
                 const available = { accept: ['offered'], decline: ['offered'], cancel: ['offered', 'accepted'], disburse: ['accepted'], return: ['disbursed'] };
-                if (!available[kind].includes(current.definition.status)) await show(r.id, back, backLabel, current);
-                else { r = current; context.replaceChildren(details(current.definition)); }
+                if (!available[kind].includes(current.definition.status)) await resume(current);
+                else { r = current; context.replaceChildren(packageDetails(current.definition)); }
             },
         });
     }

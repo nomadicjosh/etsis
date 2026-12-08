@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Owner institutional grant browsing
+
+A student with a real term charge and institutional offer retries interrupted account-list and selected-package reads. Returning restores focus to the package and an unrelated account is refused. Subsequent acceptance, disbursement and return remain separate decisions. The package shows the retained actual accounting dates without private staff details. Focused browser coverage verifies exact cursor retry and return, preservation of the previously loaded page, and clearing of a mismatched package. See [student grant read recovery](institutional-financial-aid.md#recover-a-student-grant-read).
+
 ## Owner cost-of-attendance revisions
 
 A connected student registers and receives a charge. Staff publish a standard estimate, then assign, revise and withdraw the student's estimate through reviewed, CSRF-protected commands. The student retries the exact interrupted read, returns to the same budget with keyboard focus restored, and compares the changed amounts and withdrawal at 320 pixels. The original estimate remains unchanged, private staff evidence is omitted, and another account is denied. The budget decisions leave the bill and enrollment unchanged. Focused browser checks cover paging and removal of mismatched responses. See [cost-of-attendance planning](cost-of-attendance.md#student-portal).
