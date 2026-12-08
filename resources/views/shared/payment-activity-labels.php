@@ -38,8 +38,19 @@ return [
     'retry' => trans('Request verification'),
     'refresh' => trans('Refresh payment activity'),
     'queued' => trans('Verification is queued on the server. Refresh this activity after processing.'),
+    'verify_failed' => trans('Verification could not be confirmed. Refresh the activity before requesting it again.'),
     'empty' => trans('No online checkouts on this page.'),
     'next' => trans('Next page'),
+    'previous' => trans('Previous page'),
+    'first' => trans('Start from newest payment activity'),
+    'page_bound' => trans('Fifty pages reached. Start from the newest payment activity to continue.'),
+    'loading_page' => trans('Loading payment activity…'),
+    'read_failed' => trans('Payment activity could not be read. Retry the same page.'),
+    'page_retained' => trans('The requested page is unavailable. The last successfully loaded page is still shown.'),
+    'retry_read' => trans('Retry payment activity read'),
+    'receipt_absent' => trans(
+        'The selected receipt is no longer on this page. Start from the newest activity to look again.'
+    ),
     'denied' => trans('Payment activity is unavailable with your current access.'),
     'review_help' => trans(
         'Student accounts must reconcile this provider outcome. '

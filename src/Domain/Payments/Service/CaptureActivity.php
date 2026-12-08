@@ -106,6 +106,7 @@ final readonly class CaptureActivity
         }
         $this->authorize($kind, $target, $mode, $actor);
         return ['items' => $items, 'held_minor' => CaptureState::held($states),
+            'target' => ['kind' => $kind, 'id' => $target->value, 'channel' => $mode, 'after' => $after?->value],
             'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
     }
 

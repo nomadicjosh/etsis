@@ -71,8 +71,9 @@ test('owner checkout respects a pending bank debit and the remaining unreserved 
     await page.route('**/portal/api/**', async route => {
         const path = new URL(route.request().url()).pathname;
         let result = { items: [], next_after: null };
-        if (path === '/portal/api/me/') result = { payment_id: id(4), person: { id: id(2), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
-            contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [], accounts: [{ id: id(1), term_id: id(3), balance_minor: 12345, currency: 'USD' }], transcript_requests: [], news: [] };
+        if (path === '/portal/api/accounts/context/') result = { payment_id: id(4), students: [{ id: id(2) }],
+            accounts: [{ id: id(1), student_id: id(2), term_id: id(3), balance_minor: 12345, currency: 'USD' }] };
+        else if (path === `/portal/api/accounts/${id(1)}/`) result = { id: id(1), balance_minor: 12345, currency: 'USD', entries: [] };
         else if (path.endsWith('/payments/status/')) result = { enabled: true, methods: ['card'], pending, available_minor: available };
         await route.fulfill({ json: result });
     });
@@ -139,9 +140,10 @@ test('students choose a partial amount and receipt options before hosted checkou
         const req = route.request(), path = new URL(req.url()).pathname;
         const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : {};
         calls.push({ path, data }); let result = { items: [], next_after: null };
-        if (path === '/portal/api/me/') result = { payment_id: id(4), person: { id: id(2), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
-            contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [], accounts: [{ id: id(1), term_id: id(3), balance_minor: 12345, currency: 'USD' }], transcript_requests: [], news: [] };
-        else if (path.endsWith('/payments/status/')) result = { enabled: true, methods: ['card', 'ach'] };
+        if (path === '/portal/api/accounts/context/') result = { payment_id: id(4), students: [{ id: id(2) }],
+            accounts: [{ id: id(1), student_id: id(2), term_id: id(3), balance_minor: 12345, currency: 'USD' }] };
+        else if (path === `/portal/api/accounts/${id(1)}/`) result = { id: id(1), balance_minor: 12345, currency: 'USD', entries: [] };
+        else if (path.endsWith('/payments/status/')) result = { enabled: true, methods: ['card', 'ach'], available_minor:12345, pending:null };
         else if (path.endsWith('/payments/checkout/')) result = { url: 'https://checkout.stripe.com/c/pay/fictional-student' };
         await route.fulfill({ json: result });
     });
@@ -163,7 +165,7 @@ test('staff reviews receipt resending and editing the reason removes the confirm
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/data/accounts/') result.items = [{ id: id(1), title: 'Fictional student', institutional_id: 'FICT.001', student_id: id(2), term_id: id(3), balance_minor: 1000, currency: 'USD' }];
         else if (path === `/sis/accounts/${id(1)}/`) result = { id: id(1), balance_minor: 1000, currency: 'USD', entries: [] };
-        else if (path === `/sis/payment-activity/account/${id(1)}/`) result = { held_minor: 0, next_after: null, items: [{ id: id(4), currency: 'USD', authorized_minor: 1000, capture_minor: 1000, received_minor: 1000,
+        else if (path === `/sis/payment-activity/account/${id(1)}/`) result = { held_minor: 0, next_after: null, target: {kind:'account',id:id(1),channel:'staff',after:null}, items: [{ collection:'card', id: id(4), currency: 'USD', authorized_minor: 1000, capture_minor: 1000, received_minor: 1000,
             state: 'paid', origin: 'payer', can_retry: false, receipts: [{ id: id(5), role: 'payer', status: 'uncertain', version: 2 }] }] };
         else if (path === `/sis/payment-receipts/${id(5)}/review/`) result = { role: 'payer', reason: data.reason, review_token: 'fictional-resend' };
         await route.fulfill({ json: result });
@@ -197,9 +199,10 @@ test('the owner resumes an original partial checkout instead of replacing its am
         const req = route.request(), path = new URL(req.url()).pathname;
         const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : {};
         calls.push({ path, data }); let result = { items: [], next_after: null };
-        if (path === '/portal/api/me/') result = { payment_id: id(4), person: { id: id(2), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
-            contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [], accounts: [{ id: id(1), term_id: id(3), balance_minor: 12345, currency: 'USD' }], transcript_requests: [], news: [] };
-        else if (path.endsWith('/payments/status/')) result = { enabled: true, methods: ['card'], pending: { amount_minor: 1234 } };
+        if (path === '/portal/api/accounts/context/') result = { payment_id: id(4), students: [{ id: id(2) }],
+            accounts: [{ id: id(1), student_id: id(2), term_id: id(3), balance_minor: 12345, currency: 'USD' }] };
+        else if (path === `/portal/api/accounts/${id(1)}/`) result = { id: id(1), balance_minor: 12345, currency: 'USD', entries: [] };
+        else if (path.endsWith('/payments/status/')) result = { enabled: true, methods: ['card'], available_minor:12345, pending: { amount_minor: 1234, collection:'card', can_resume:true } };
         else if (path.endsWith('/payments/checkout/')) result = { url: 'https://checkout.stripe.com/c/pay/fictional-student' };
         await route.fulfill({ json: result });
     });

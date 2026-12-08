@@ -28,6 +28,7 @@ async function fixture(page, portal = false, options = {}) {
         } else if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/data/accounts/') result = { items: [row], next_after: null };
         else if (path === `/sis/accounts/${account}/` || path === `/portal/api/accounts/${account}/`) result = { ...row, entries: [], position: 4 };
+        else if (path === '/portal/api/accounts/context/') result = { students:[{id:student}], accounts:[row], payment_id:payment };
         else if (path === '/portal/api/me/') result = { person: { id: id(3), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
             contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [],
             accounts: [row], transcript_requests: [], news: [], payment_id: payment };
@@ -35,10 +36,16 @@ async function fixture(page, portal = false, options = {}) {
         else if (path.includes('/payment-activity/') && path.endsWith('/retry/')) result = { status: 'queued' };
         else if (path.includes('/payment-activity/')) {
             if (state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
-            result = { items: [{ id: payment, currency: 'USD', authorized_minor: 12345, capture_minor: 11345,
+            const after = u.searchParams.get('after');
+            const [kind,targetId] = path.split('/payment-activity/')[1].split('/');
+            const item = { id: state.next && after ? id(14) : payment, currency: 'USD', authorized_minor: 12345, capture_minor: 11345,
                 received_minor: ['received', 'paid', 'returned', 'return_pending', 'return_review'].includes(state.phase) ? 11345 : null,
-                collection: state.collection, state: state.phase, origin: 'owner', receipts: state.receipt ? [{ id: id(16), role: 'student', status: state.receiptStatus, version: state.receiptVersion }] : [], can_retry: state.phase !== 'returned' }],
-                held_minor: 11345, next_after: state.next && !u.searchParams.has('after') ? payment : null };
+                collection: state.collection, state: state.phase, origin: 'owner',
+                receipts: state.receipt && (!state.next || after) ? [{ id: id(16), role: 'student', status: state.receiptStatus, version: state.receiptVersion }] : [],
+                can_retry: state.phase !== 'returned' };
+            result = { items: state.next && !after ? Array.from({length:20}, (_,i) => ({...item,id:id(34-i)})) : [item],
+                target: {kind,id:targetId,after,channel:portal ? 'owner' : 'staff'},
+                held_minor: 11345, next_after: state.next && !after ? payment : null };
         }
         if (stage === 'activity' && state.alter) result = state.alter(result);
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });

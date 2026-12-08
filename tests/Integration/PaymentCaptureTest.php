@@ -285,6 +285,13 @@ final class PaymentCaptureTest extends TestCase
         $checkout->checkout($id, $account);
         $activity = $this->activity($f);
         $view = $activity->show('account', $account, 'owner');
+        self::assertSame(
+            ['kind' => 'account', 'id' => $account->value, 'channel' => 'owner', 'after' => null],
+            $view['target']
+        );
+        $empty = $activity->show('account', $account, 'owner', $id);
+        self::assertSame($id->value, $empty['target']['after']);
+        self::assertSame([], $empty['items']);
         self::assertSame('open', $view['items'][0]['state']);
         self::assertStringNotContainsString('sk_test_', json_encode($view));
         self::assertStringNotContainsString('sealed_gateway', json_encode($view));

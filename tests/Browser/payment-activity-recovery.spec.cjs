@@ -13,7 +13,7 @@ async function editor(page) {
 async function review(page) { await button(page, 'Review receipt resend').click(); await expect(button(page, 'Confirm receipt resend')).toBeFocused(); }
 for (const accepted of [false, true]) test(`receipt resend retains the original ${accepted ? 'accepted request through required-current-read conflict' : 'unknown request'} and protects its draft and native task`, async ({ page }) => {
     const s = await editor(page); await review(page); s.faults[accepted ? 'activity' : 'commit'] = accepted ? 409 : 503;
-    await button(page, 'Confirm receipt resend').click(); const retry = button(page, 'Retry original request'); await expect(retry).toBeEnabled();
+    await button(page, 'Confirm receipt resend').click(); const retry = button(page, accepted ? 'Retry current payment activity' : 'Retry original request'); await expect(retry).toBeEnabled();
     await expect(field(page)).toBeDisabled(); await expect(button(page, 'Refresh receipt details')).toBeDisabled(); await expect(button(page, 'Review receipt resend')).toBeDisabled(); await button(page, 'Back to record').click(); await expect(retry).toBeVisible();
     await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Close record', exact: true }).click(); await expect(retry).toBeVisible();
     await page.locator('[data-workspace="people"]').first().dispatchEvent('click'); await expect(retry).toBeVisible();
@@ -26,7 +26,7 @@ for (const accepted of [false, true]) test(`receipt resend retains the original 
         await retry.scrollIntoViewIfNeeded(); await page.screenshot({ path: '/tmp/etsis-receipt-recovery.png' });
     }
     s.faults = {}; await retry.focus(); await page.keyboard.press('Enter'); await expect(retry).toHaveCount(0); await expect(root(page)).toContainText('Queued for email');
-    const calls = s.calls.filter(c => c.path.endsWith('/payment-receipts/confirm/')); expect(calls).toHaveLength(2); expect(calls[1].data).toEqual(calls[0].data); expect(s.accepted.size).toBe(1); expect(s.errors).toEqual([]);
+    const calls = s.calls.filter(c => c.path.endsWith('/payment-receipts/confirm/')); expect(calls).toHaveLength(accepted ? 1 : 2); if (!accepted) expect(calls[1].data).toEqual(calls[0].data); expect(s.accepted.size).toBe(1); expect(s.errors).toEqual([]);
 });
 test('definitely refused receipt changes keep reason and comparison through failed refresh before a fresh proof', async ({ page }) => {
     const s = await editor(page); await review(page); s.faults.commit = 409; await button(page, 'Confirm receipt resend').click(); await expect(button(page, 'Confirm receipt resend')).toBeDisabled();
@@ -109,3 +109,57 @@ for (const owner of [false, true]) {
         await expect(root(page)).toContainText('Private workflow details have been cleared'); await expect(root(page)).not.toContainText('Maximum capture'); expect(s.errors).toEqual([]);
     });
 }
+
+for (const owner of [true,false]) test(`${owner ? 'owner' : 'staff'} retries and returns through exact payment activity pages`,async ({page}) => {
+    const s = await fixture(page,owner,{phase:'paid',next:true});
+    s.faults.activity = 503;
+    await button(page,'Next page').press('Enter');
+    await expect(root(page).getByRole('alert')).toContainText('last successfully loaded page');
+    await expect(root(page).getByRole('heading',{name:'Payment recorded',exact:true})).toHaveCount(20);
+    expect(s.calls.filter(c => c.path.includes('/payment-activity/')).at(-1).query).toBe(`?after=${payment}`);
+    s.faults = {};
+    await button(page,'Retry payment activity read').press('Enter');
+    await expect(root(page).getByRole('heading',{name:'Payment recorded',exact:true})).toHaveCount(1);
+    await expect(button(page,'Start from newest payment activity')).toBeVisible();
+    await button(page,'Previous page').press('Enter');
+    await expect(root(page).getByRole('heading',{name:'Payment recorded',exact:true})).toHaveCount(20);
+    expect(s.calls.filter(c => c.path.includes('/payment-activity/')).map(c => c.query)).toEqual(['',`?after=${payment}`,`?after=${payment}`,'']);
+    expect(s.errors).toEqual([]);
+});
+
+test('wrong payment activity scope clears private amounts during refresh',async ({page}) => {
+    const s = await fixture(page,true);
+    s.alter = result => ({...result,target:{...result.target,id:id(999)}});
+    await button(page,'Refresh payment activity').press('Enter');
+    await expect(root(page)).toContainText('Private workflow details have been cleared');
+    await expect(root(page)).not.toContainText('Maximum capture');
+    await expect(button(page,'Request verification')).toHaveCount(0);
+});
+
+test('returning from a receipt review restores its action on the accepted continuation page',async ({page}) => {
+    const s = await fixture(page,false,{phase:'paid',receipt:true,next:true});
+    await button(page,'Next page').press('Enter');
+    await button(page,'Review receipt resend').press('Enter');
+    await button(page,'Back to record').press('Enter');
+    await expect(button(page,'Review receipt resend')).toBeFocused();
+    expect(s.calls.filter(c => c.path.includes('/payment-activity/')).map(c => c.query)).toEqual(['',`?after=${payment}`,`?after=${payment}`]);
+});
+
+test('a confirmed resend never presents a pre-confirmation delivery revision',async ({page}) => {
+    const s = await editor(page);
+    const previous = s.receiptVersion;
+    await review(page);
+    s.alter = packet => ({...packet,items:packet.items.map(row => ({...row,
+        receipts:row.receipts.map(receipt => ({...receipt,version:previous,status:'uncertain'})),
+    }))});
+    await button(page,'Confirm receipt resend').click();
+    const retry = button(page,'Retry current payment activity');
+    await expect(retry).toBeEnabled();
+    await expect(field(page)).toBeDisabled();
+    await expect(root(page)).not.toContainText('Queued for email');
+    delete s.alter;
+    await retry.press('Enter');
+    await expect(root(page)).toContainText('Queued for email');
+    expect(count(s,'/payment-receipts/confirm/')).toBe(1);
+    expect(s.errors).toEqual([]);
+});

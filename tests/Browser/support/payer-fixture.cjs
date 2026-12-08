@@ -35,8 +35,8 @@ async function ownerFixture(page, active = false, options = {}) {
         if (state.gates[stage]) await state.gates[stage];
         if (state.faults[stage]) return route.fulfill(fault(state.faults[stage]));
         let result = { items: [], next_after: null };
-        if (path === '/portal/api/me/') result = { person: { id: id(2), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' }, contact: { preferred_name: '', phone: '', address: '', version: 0 },
-            students: [], applications: [], restrictions: [], accounts: [{ id: id(1), term_id: id(3), balance_minor: 12345, currency: 'USD' }], transcript_requests: [], news: [] };
+        if (path === '/portal/api/accounts/context/') result = { students: [{ id: id(2) }], payment_id: id(4),
+            accounts: [{ id: id(1), student_id: id(2), term_id: id(3), balance_minor: 12345, currency: 'USD' }] };
         else if (stage === 'current') {
             result = { account_id: id(1), term_id: id(3), version: state.version, status: state.active ? 'active' : state.version ? 'revoked' : 'none',
                 url: state.active ? `https://campus.example.invalid/payer/#${id(1)}.${String(state.version).padStart(43, 'x')}` : null };

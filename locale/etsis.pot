@@ -33069,3 +33069,39 @@ msgstr ""
 #: src/Domain/Scheduling/Service/BookingUpdatesService.php:139
 msgid "Online"
 msgstr ""
+
+#: resources/views/shared/payment-activity-labels.php:41
+msgid "Verification could not be confirmed. Refresh the activity before requesting it again."
+msgstr ""
+
+#: resources/views/shared/payment-activity-labels.php:45
+msgid "Start from newest payment activity"
+msgstr ""
+
+#: resources/views/shared/payment-activity-labels.php:46
+msgid "Fifty pages reached. Start from the newest payment activity to continue."
+msgstr ""
+
+#: resources/views/shared/payment-activity-labels.php:47
+msgid "Loading payment activity…"
+msgstr ""
+
+#: resources/views/shared/payment-activity-labels.php:48
+msgid "Payment activity could not be read. Retry the same page."
+msgstr ""
+
+#: resources/views/shared/payment-activity-labels.php:50
+msgid "Retry payment activity read"
+msgstr ""
+
+#: resources/views/shared/payment-activity-labels.php:51
+msgid "The selected receipt is no longer on this page. Start from the newest activity to look again."
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:33
+msgid "Retry current payment activity"
+msgstr ""
+
+#: resources/views/shared/payment-sharing-labels.php:34
+msgid "The resend was recorded. Retry reading current activity without requesting another resend."
+msgstr ""

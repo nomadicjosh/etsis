@@ -34,7 +34,8 @@ async function fixture(page, purpose = 'application') {
         else if (path.endsWith('/service-fees/page/')) result = { items: [fee()], next_after: null };
         else if (path.includes('/payment-activity/')) result = { items: [{ id: id(15), currency: 'USD',
             authorized_minor: 2500, capture_minor: 2500, received_minor: state.cleared ? 2500 : null,
-            state: state.cleared ? 'paid' : 'reserved', can_retry: !state.cleared }],
+            state: state.cleared ? 'paid' : 'reserved', can_retry: !state.cleared, collection: 'card', origin: 'owner', receipts: [] }],
+            target: {kind:'fee',id:feeId,after:null,channel:path.startsWith('/sis/') ? 'staff' : 'owner'},
             held_minor: state.cleared ? 0 : 2500, next_after: null };
         else if (path.endsWith('/service-fees/prepare/')) result = fee();
         else if (path.endsWith(`/service-fees/${feeId}/`)) result = fee();

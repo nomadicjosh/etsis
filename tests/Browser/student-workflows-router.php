@@ -680,8 +680,13 @@ try {
     $directory = $fixtureRoot . '/' . $session;
     $state = json_decode(file_get_contents($directory . '/state.json'), true, 16, JSON_THROW_ON_ERROR);
     if ($path === '/fixture/advance/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-        $state['now'] = ($_GET['phase'] ?? '') === 'withdrawal'
-        ? '2026-08-20T10:00:00-07:00' : '2027-12-20T10:00:00-08:00';
+        $phase = $_GET['phase'] ?? '';
+        $state['now'] = match ($phase) {
+            'withdrawal' => '2026-08-20T10:00:00-07:00',
+            'receipt_activity' => ($state['payment_receipts'] ?? false)
+                ? (new DateTimeImmutable($state['now']))->modify('+2 hours')->format(DATE_ATOM) : $state['now'],
+            default => '2027-12-20T10:00:00-08:00',
+        };
         file_put_contents($directory . '/state.json', json_encode($state, JSON_THROW_ON_ERROR));
         header('Cache-Control: private, no-store');
         echo '{}';

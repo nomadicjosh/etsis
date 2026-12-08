@@ -57,9 +57,15 @@ Reading staff activity requires `sis:finance:read`; receipt resending additional
 
 ## Recover a receipt resend
 
-If **Confirm receipt resend** or its required current-activity read is interrupted, use **Retry original request**. Keep the original proof: the private reason, new review and refresh stay locked until acceptance and the current read finish. Close, task return, record replacement, navigation and page departure are protected while the result is uncertain. Confirmation queues an explicit delivery attempt; it does not send email in the browser or post another payment.
+If acceptance is uncertain after **Confirm receipt resend**, use **Retry original request** to resend the same proof. Once the resend is known to be recorded, **Retry current payment activity** only reloads the authorized page. It does not request another email. The private reason, new review and refresh stay locked until acceptance and the current read finish. Close, task return, record replacement, navigation and page departure are protected while the result is uncertain. Confirmation queues an explicit delivery attempt; it does not send email in the browser or post another payment.
 
 A definitely refused or stale confirmation requires **Refresh receipt details** before another review. Failed refresh retains the reason and rejected comparison. A successful read keeps the reason for a fresh eligible review, or returns to current activity if that receipt is already queued or is no longer on the selected page. Refresh and confirmation preserve that page's cursor; the screen does not scan an unbounded history to find a receipt. Editing the reason invalidates an earlier comparison. Pending refresh prevents another review/confirmation.
+
+### Find and return to an older payment
+
+**Previous page** returns to the preceding activity page. **Start from newest payment activity** begins a fresh discovery, including after the fifty-page limit. If changing pages fails, the last successfully loaded page stays visible. **Retry payment activity read** requests the exact failed account or fee and cursor. A mismatched or denied response clears private details instead of displaying it.
+
+Returning from a receipt review rereads the same activity page and restores focus to that receipt, if still present. If the receipt is missing, the page says so without searching or selecting a different payment. The connected fictional journey verifies this with an original paid receipt behind twenty newer checkouts. An unavailable read after a confirmed resend does not queue a second attempt, and neither the activity reads nor the resend change the recorded balance or enrollment.
 
 An accepted retry for the same delivery attempt can return its current status after worker processing or review expiry, without scheduling another send. A later separately reviewed resend replaces that operational attempt; an older proof is then stale and cannot replace it. This is separate from financial operation receipts and protected original checkout choices. Resending after a later account charge still uses the original recipient, recorded time and received amount. A requested resend can duplicate an earlier email, including one whose delivery acknowledgment was lost.
 

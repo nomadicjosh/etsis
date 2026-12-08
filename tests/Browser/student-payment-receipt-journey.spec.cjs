@@ -55,9 +55,9 @@ async function recover(s, failedRead = false) {
         }
         expect(data).toEqual(command); await route.continue();
     });
-    await button(p, 'Confirm receipt resend').click(); const retry = button(p, 'Retry original request'); await expect(retry).toBeEnabled();
+    await button(p, 'Confirm receipt resend').click(); const retry = button(p, failedRead ? 'Retry current payment activity' : 'Retry original request'); await expect(retry).toBeEnabled();
     await expect(body(p).getByLabel('Reason for resending this receipt', { exact: true })).toBeDisabled(); await expect(button(p, 'Refresh receipt details')).toBeDisabled();
-    await pageEscape(p); await retry.focus(); await p.keyboard.press('Enter'); await expect(retry).toHaveCount(0); expect(attempts).toBe(2);
+    await pageEscape(p); await retry.focus(); await p.keyboard.press('Enter'); await expect(retry).toHaveCount(0); expect(attempts).toBe(failedRead ? 1 : 2);
     await p.unroute('**/sis/payment-receipts/confirm/'); if (failedRead) await p.unroute('**' + s.path); return command;
 }
 async function pageEscape(p) { await p.keyboard.press('Escape'); await expect(p.locator('#record-drawer')).toBeVisible(); }
@@ -169,4 +169,64 @@ test('a genuine non-owner statement refusal clears balances and a prior accepted
     await page.getByRole('button', { name: 'View statement', exact: true }).click(); await expect(dialog).toContainText('$70.01');
     await expect(dialog.getByRole('table', { name: 'Your student account entries', exact: true })).toContainText('payment');
     expect(await facts(page)).toEqual(s.paid); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('an older receipt stays reachable across a real checkout continuation and a confirmed resend with a lost activity read', async ({page}) => {
+    test.setTimeout(180000);
+    const s = await setup(page), p = s.office;
+    for (let i = 0; i < 20; i++) {
+        expect((await page.request.post('/fixture/advance/?phase=receipt_activity')).ok()).toBe(true);
+        const {payment_id} = await json(page, '/portal/api/accounts/context/');
+        await json(page, '/portal/api/payments/checkout/', {
+            payment_id, account_id:s.paid.account_id, amount_minor:100, collection:'card',
+        });
+    }
+    const baseline = await facts(page);
+    expect(baseline.financial_digest).toBe(s.paid.financial_digest);
+    const first = await json(p,s.path,undefined,staff);
+    expect(first.items).toHaveLength(20);
+    expect(first.items.every(row => row.id !== s.payment)).toBe(true);
+    const cursor = '?after=' + first.next_after;
+    const continuation = await json(p,s.path + cursor,undefined,staff);
+    expect(continuation.target).toEqual({kind:'account',id:s.paid.account_id,channel:'staff',after:first.next_after});
+    expect(continuation.items.map(row => row.id)).toEqual([s.payment]);
+    const calls = [];
+    let continuationUnavailable = true, acceptedReadUnavailable = false;
+    await p.route(url => url.pathname === s.path, route => {
+        const query = new URL(route.request().url()).search;
+        calls.push(query);
+        if (query && (continuationUnavailable || acceptedReadUnavailable)) {
+            continuationUnavailable = acceptedReadUnavailable = false;
+            return route.fulfill({ status:503, json:{error:'Fictional private activity fault.'} });
+        }
+        return route.continue();
+    });
+    await activity(s);
+    await button(p,'Next page').press('Enter');
+    await expect(body(p).getByRole('alert')).toContainText('last successfully loaded page');
+    await expect(body(p).getByRole('heading',{name:'Checkout open · No money recorded',exact:true})).toHaveCount(20);
+    await button(p,'Retry payment activity read').press('Enter');
+    await button(p,'Review receipt resend').press('Enter');
+    await body(p).getByLabel('Reason for resending this receipt',{exact:true}).fill(reason);
+    await button(p,'Review receipt resend').click();
+    let writes = 0;
+    await p.route('**/sis/payment-receipts/confirm/',async route => {
+        writes++;
+        const response = await route.fetch();expect(response.ok()).toBe(true);
+        acceptedReadUnavailable = true;
+        await route.fulfill({response});
+    });
+    await button(p,'Confirm receipt resend').click();
+    await expect(button(p,'Retry current payment activity')).toBeEnabled();
+    const delivered = await worker(page,'mail',true);
+    expect(delivered.mail_hashes).toEqual([s.hash,s.hash]);
+    await button(p,'Retry current payment activity').press('Enter');
+    const state = body(p).getByText('Student receipt · Accepted by mail transport',{exact:true});
+    await expect(button(p,'Review receipt resend')).toBeFocused();
+    await expect(state).toBeVisible();
+    expect(writes).toBe(1);
+    await button(p,'Previous page').press('Enter');
+    await expect(body(p).getByRole('heading',{name:'Checkout open · No money recorded',exact:true})).toHaveCount(20);
+    expect(calls).toEqual(['',cursor,cursor,cursor,cursor,'']);
+    expect(await facts(page)).toEqual(baseline);
 });
