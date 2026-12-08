@@ -202,6 +202,10 @@ final readonly class RegistrationUpdatesService
             ) {
                 throw new CorruptHistoryException();
             }
+            $student = new EntityId($row["student_id"]);
+            if ($this->admissions->student($student)->personId->value !== $person->id->value) {
+                throw new AccessDeniedException();
+            }
             if ($row["read_at"] === null) {
                 $at = $this->clock
                     ->now()
@@ -218,13 +222,21 @@ final readonly class RegistrationUpdatesService
             $currentPerson = $this->person($actor);
             if (
                 $currentPerson->id->value !== $person->id->value ||
+                $this->admissions->student($student)->personId->value !== $person->id->value ||
                 $this->updates->owned($actor, $person->id, $notice) != $row
             ) {
                 throw new ConcurrentModificationException(
                     "The registration update changed before completion.",
                 );
             }
-            return ["unread" => false];
+            return [
+                "unread" => false,
+                "notice_id" => $notice->value,
+                "revision" => $revision,
+                "status" => $row["status"],
+                "student_id" => $row["student_id"],
+                "entry_id" => $row["entry_id"],
+            ];
         });
     }
 }

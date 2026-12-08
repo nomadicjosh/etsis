@@ -19,6 +19,18 @@ window.createWaitlistRequests = function (ui) {
         year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short',
     });
     const time = value => node('time', {datetime:value}, formatter.format(new Date(value)));
+    const validRequest = (result, student, entry) => validEntry(result) && result.student_id === student
+        && result.entry_id === entry && date(result.status_at) && Date.parse(result.status_at) >= Date.parse(result.requested_at);
+    const outcomeFacts = result => [
+        node('p', { class: 'text-break fw-semibold' }, `${result.course_code} · ${result.section_code}`),
+        node('p', {}, t.current_labels),
+        node('p', {}, result.status === 'active' ? t.waiting.replace('{rank}', result.rank) : t[result.status]),
+        node('dl', { class: 'detail-list' }, node('dt', {}, t.requested_at), node('dd', {}, time(result.requested_at)),
+            ...(result.status === 'active' ? [] : [node('dt', {}, t.status_at), node('dd', {}, time(result.status_at))])),
+        ...(result.credits_milli == null ? [] : [node('p', {}, `${creditLabel}: ${result.credits_milli / 1000}`)]),
+        ...(result.status === 'registered' ? [node('p', {}, t.historical_completion)] : []),
+        ...(result.status === 'removed' ? [node('p', {}, t.outcome_removed)] : []),
+    ];
     const validPolicy = policy => policy && typeof policy.enabled === 'boolean' && integer(policy.maximum_active)
         && policy.maximum_active >= 1 && policy.maximum_active <= 100 && policy.ordering === 'accepted_fifo' && policy.allocation === 'oldest_may_register';
     const validContext = (data, section) => data && data.section_id === section && text(data.section_code) && text(data.course_code)
@@ -116,19 +128,11 @@ window.createWaitlistRequests = function (ui) {
                 try {
                     const result = await request(`/portal/api/waitlists/${student}/requests/${item.entry_id}/`);
                     if (!s.current(turn)) return;
-                    if (!validEntry(result) || result.student_id !== student || result.entry_id !== item.entry_id
-                        || result.section_id !== item.section_id || !date(result.status_at)
-                        || Date.parse(result.status_at) < Date.parse(result.requested_at)) {
+                    if (!validRequest(result, student, item.entry_id) || result.section_id !== item.section_id) {
                         s.deny(); return;
                     }
                     const heading = node('h3', { class:'h5', tabindex:'-1' }, t.request_heading);
-                    s.root.replaceChildren(heading, message(`${result.course_code} · ${result.section_code}`),
-                        message(t.current_labels),
-                        message(result.status === 'active' ? t.waiting.replace('{rank}',result.rank) : t[result.status]),
-                        node('dl', {class:'detail-list'}, node('dt',{},t.requested_at), node('dd',{},time(result.requested_at)),
-                            ...(result.status === 'active' ? [] : [node('dt',{},t.status_at),node('dd',{},time(result.status_at))])),
-                        ...(result.credits_milli == null ? [] : [message(`${creditLabel}: ${result.credits_milli / 1000}`)]),
-                        ...(result.status === 'registered' ? [message(t.historical_completion)] : []), s.status,
+                    s.root.replaceChildren(heading, ...outcomeFacts(result), s.status,
                         ...(result.status === 'active' ? [s.button(t.options, () => {
                             if (s.current(turn)) {
                                 showPlace(item.section_id, () => showRequest(item,position), true, undefined, item.entry_id);
@@ -233,7 +237,41 @@ window.createWaitlistRequests = function (ui) {
         }
         return { s, history, showPlace };
     }
+    async function outcome(host, target) {
+        const root = node('div'), status = node('p', { role: 'status', tabindex: '-1' });
+        const current = () => ui.active() && root.isConnected && host.contains(root);
+        const control = (message, run) => node('button', { type: 'button', class: 'btn campus-button-outline',
+            onclick: () => void run(true) }, message);
+        let busy = false;
+        host.replaceChildren(node('p', {}, node('a', { href: '/portal/student/registration/' }, t.back)), root);
+        async function load(focus = false) {
+            if (!current() || busy) return;
+            busy = true; status.setAttribute('role', 'status'); status.textContent = t.request_loading;
+            root.replaceChildren(status);
+            if (focus) status.focus();
+            const deny = () => { throw Object.assign(new Error(), { status: 403 }); };
+            try {
+                if (!id(target?.student_id) || !id(target?.entry_id)) deny();
+                const result = await request(`/portal/api/waitlists/${target.student_id}/requests/${target.entry_id}/`);
+                if (!current()) return;
+                if (!validRequest(result, target.student_id, target.entry_id)
+                    || !['registered', 'removed'].includes(result.status)) deny();
+                const facts = node('div', { tabindex: '-1' }, ...outcomeFacts(result));
+                root.replaceChildren(facts, control(t.refresh_request, load));
+                if (focus) facts.focus();
+            } catch (error) {
+                if (!current()) return;
+                const denied = [401, 403, 404].includes(error.status);
+                status.setAttribute('role', 'alert');
+                status.textContent = denied ? t.outcome_unavailable : t.request_failed;
+                if (!denied) root.append(control(t.retry_request, load));
+                status.focus();
+            } finally { busy = false; }
+        }
+        await load();
+    }
     return {
+        outcome,
         mine(student, back, after = null, previous = []) {
             if (after !== null && !id(after) || previous.length > 49 || previous.some(value => value !== null && !id(value))) return;
             const work = start(student, back, t.title); work?.s.begin(() => work.history({ after, previous }));

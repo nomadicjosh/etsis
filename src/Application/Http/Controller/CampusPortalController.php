@@ -132,6 +132,22 @@ final readonly class CampusPortalController
         return $this->standalone('bookings', 'Booking updates');
     }
 
+    public function waitlistOutcome(string $student, string $entry): ResponseInterface
+    {
+        if (!$this->gate->isLoggedIn()) {
+            return new RedirectResponse($this->renderer->loginUrl());
+        }
+        return $this->renderer->render('workspace', trans('Waitlist request details'), [
+            'section' => 'waitlistoutcome',
+            'public' => ['programs' => [], 'terms' => []],
+            'applicationPage' => false,
+            'waitlistOutcomeTarget' => [
+                'student_id' => (new EntityId($student))->value,
+                'entry_id' => (new EntityId($entry))->value,
+            ],
+        ])->withHeader('Referrer-Policy', 'no-referrer');
+    }
+
     public function transcriptRequestStatus(string $id): ResponseInterface
     {
         if (!$this->gate->isLoggedIn()) {

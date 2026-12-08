@@ -311,6 +311,14 @@ if ($path === '/' || str_starts_with($path, '/portal/') || in_array($path, ['/lo
             'publicRegistrationEnabled' => ($_GET['registration'] ?? '') !== 'closed',
             'applicationSelection' => \Application\Http\Security\ApplicationContinuation::selection($_GET),
             'url' => $path === '/login/' ? '/auth/' : '/create/'];
+    } elseif (preg_match('~^/portal/student/([^/]+)/waitlists/([^/]+)/$~D', $path, $waitlistMatch)) {
+        $template = 'workspace';
+        $data += [
+            'section' => 'waitlistoutcome',
+            'public' => ['programs' => [], 'terms' => []],
+            'applicationPage' => false,
+            'waitlistOutcomeTarget' => ['student_id' => $waitlistMatch[1], 'entry_id' => $waitlistMatch[2]],
+        ];
     } elseif (preg_match('~^/portal/student/grades/records/([^/]+)/$~D', $path, $gradeMatch)) {
         $template = 'workspace';
         $data += [

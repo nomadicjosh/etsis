@@ -4,7 +4,7 @@ const AxeBuilder = require('@axe-core/playwright').default;
 const id = n => String(n).padStart(26, '0');
 async function fixture(page, { staff = false, count = 2 } = {}) {
     const requests = [], errors = [];
-    let denied = false;
+    let denied = false, mismatch = false;
     let items = Array.from({ length: count }, (_, n) => ({ id: id(100 - n), revision: n + 2,
         status: n % 2 ? 'removed' : 'registered', unread: true, recorded_at: '2026-11-23T12:00:00.000000Z',
         course_code: 'HIST 101', section_code: `Fictional ${100 - n}`, term_code: 'FALL26',
@@ -26,7 +26,8 @@ async function fixture(page, { staff = false, count = 2 } = {}) {
                 return route.fulfill({ json: { deleted: true } });
             }
             item.unread = false;
-            return route.fulfill({ json: { unread: false } });
+            return route.fulfill({ json: { unread: false, notice_id: mismatch ? id(5) : notice,
+                revision: item.revision, status: item.status, student_id: id(7), entry_id: id(200 + Number(notice)) } });
         }
         const rows = items.filter(item => (url.searchParams.get('include_read') === '1' || item.unread)
             && (!url.searchParams.get('after') || item.id < url.searchParams.get('after')));
@@ -39,7 +40,7 @@ async function fixture(page, { staff = false, count = 2 } = {}) {
     await trigger.click();
     const dialog = page.getByRole('dialog', { name, exact: true });
     const section = dialog.locator('.notification-feed');
-    return { requests, errors, trigger, dialog, section, deny: () => { denied = true; } };
+    return { requests, errors, trigger, dialog, section, deny: () => { denied = true; }, mismatch: () => { mismatch = true; } };
 }
 for (const staff of [false, true]) test(`${staff ? 'staff' : 'portal'} reads and deletes saved updates without recreating feedback`, async ({ page }) => {
     const f = await fixture(page, { staff });
@@ -102,4 +103,39 @@ test('closing rejects a late update and controls reflow at 320px with enlarged t
     await page.keyboard.press('Escape');
     await expect(f.trigger).toBeFocused();
     expect(f.errors).toEqual([]);
+});
+
+
+test('a stale waitlist notice cannot navigate to another request', async ({ page }) => {
+    const f = await fixture(page);
+    f.mismatch();
+    const current = page.url();
+    await f.section.getByRole('button', { name: 'View waitlist outcome', exact: true }).first().click();
+    await expect(f.section.getByRole('alert')).toContainText('This notification changed or is unavailable.');
+    expect(page.url()).toBe(current);
+    expect(f.requests.filter(row => row.method === 'POST').map(row => row.path))
+        .toEqual([`/portal/api/registration-updates/${id(100)}/read/`]);
+    expect(f.errors).toEqual([]);
+});
+
+test('a saved outcome clears earlier details when refresh returns a different request or an active request', async ({ page }) => {
+    await fixture(page);
+    const exact = `/portal/api/waitlists/${id(7)}/requests/${id(300)}/`;
+    let status = 'registered', entry = id(300);
+    await page.route('**' + exact, route => route.fulfill({ json: { entry_id: entry, student_id: id(7), section_id: id(3),
+        course_code: 'HIST.100', section_code: 'Fictional section', status, rank: status === 'active' ? 1 : null,
+        requested_at: '2026-11-20T11:00:00Z', status_at: '2026-11-23T12:00:00Z' } }));
+    const path = `/portal/student/${id(7)}/waitlists/${id(300)}/`;
+    const content = page.locator('#campus-service-content');
+    const refresh = content.getByRole('button', { name: 'Refresh this request', exact: true });
+    await page.goto(path);
+    await expect(content).toContainText('Completed by registration');
+    entry = id(301);
+    await refresh.press('Enter');
+    await expect(content.getByRole('alert')).toHaveText('This waitlist outcome is unavailable to you.');
+    await expect(content).not.toContainText('Fictional section');
+    entry = id(300); status = 'active';
+    await page.goto(path);
+    await expect(content.getByRole('alert')).toHaveText('This waitlist outcome is unavailable to you.');
+    await expect(content.getByRole('button', { name: 'Withdraw waitlist request' })).toHaveCount(0);
 });

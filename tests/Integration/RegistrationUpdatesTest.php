@@ -147,15 +147,18 @@ final class RegistrationUpdatesTest extends TestCase
             ) {
                 self::assertArrayNotHasKey($private, $notice);
             }
-            self::assertSame(
-                ["unread" => false],
-                $service->read(
-                    new EntityId($notice["id"]),
-                    $notice["revision"],
-                ),
-            );
+            $source = $s->sql->rows("sis_registration_updates")[0];
+            $destination = [
+                "unread" => false,
+                "notice_id" => $notice["id"],
+                "revision" => $notice["revision"],
+                "status" => $notice["status"],
+                "student_id" => $student->id->value,
+                "entry_id" => $source["entry_id"],
+            ];
+            self::assertSame($destination, $service->read(new EntityId($notice["id"]), $notice["revision"]));
             $read = $s->sql->rows("sis_registration_updates");
-            $service->read(new EntityId($notice["id"]), $notice["revision"]);
+            self::assertSame($destination, $service->read(new EntityId($notice["id"]), $notice["revision"]));
             self::assertSame($read, $s->sql->rows("sis_registration_updates"));
             self::assertSame([], $service->page()["items"]);
             self::assertCount(1, $service->page(false)["items"]);

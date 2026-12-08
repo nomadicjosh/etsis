@@ -33,6 +33,8 @@ return [
     'view_request' => trans('View request details'),
     'back_requests' => trans('Back to your waitlist requests'),
     'request_heading' => trans('Waitlist request details'),
+    'outcome_unavailable' => trans('This waitlist outcome is unavailable to you.'),
+    'outcome_removed' => trans('This request was removed. Any later request is a separate record.'),
     'request_loading' => trans('Loading the selected waitlist request…'),
     'request_failed' => trans('This waitlist request could not be read. Retry this same request.'),
     'retry_request' => trans('Retry waitlist request read'),

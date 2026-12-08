@@ -367,7 +367,7 @@ return [
     'registration_denied' => trans_html('Registration updates are unavailable for this account.'),
     'registration_changed' => trans_html('This update changed or is unavailable. Refresh the list.'),
     'registration_new' => trans_html('New registration updates are available.'),
-    'registration_link' => trans_html('View your registration'),
+    'registration_link' => trans_html('View waitlist outcome'),
     'registration_marked' => trans_html('Registration update marked as read.'),
     'registration_deleted' => trans_html('Registration update deleted.'),
     'announcement_delete' => trans_html('Delete announcement'),

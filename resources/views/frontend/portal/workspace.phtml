@@ -13,6 +13,7 @@ $sections = [
     'standinghistory' => [Codefy\Framework\Helpers\trans('Recorded academic standing'), 'mortarboard'],
     'graduation' => [Codefy\Framework\Helpers\trans('Graduation & credentials'), 'award'],
     'advising' => ['Advising', 'people'],
+    'waitlistoutcome' => [Codefy\Framework\Helpers\trans('Waitlist request details'), 'calendar3'],
     'registration' => ['Course registration', 'calendar2-plus'],
     'timetable' => ['My timetable', 'calendar3-week'],
     'bookings' => ['Booking updates', 'bell'],
@@ -66,6 +67,7 @@ $client = [
     'owner_transcript_labels' => require dirname(__DIR__, 2) . '/shared/owner-transcript-labels.php',
     'transcript_design_labels' => require dirname(__DIR__, 2) . '/backend/workspace/transcript-design-labels.php',
     'course_auditing_labels' => require dirname(__DIR__, 2) . '/shared/course-auditing-labels.php',
+    'waitlist_outcome_target' => $waitlistOutcomeTarget ?? null,
     'waitlist_labels' => require dirname(__DIR__, 2) . '/shared/waitlist-labels.php',
     'credit_policy_labels' => require dirname(__DIR__, 2) . '/backend/workspace/credit-policy-labels.php',
     'prerequisite_origin_labels' => require dirname(__DIR__, 2) . '/shared/prerequisite-origin-labels.php',
@@ -83,7 +85,7 @@ $client = [
             <nav aria-label="Campus services">
                 <?php foreach ($sections as $key => [$label, $icon]) : ?>
                     <?php
-                    if (in_array($key, ['graduation', 'transcriptstatus', 'standinghistory', 'graderecord'], true)) {
+                    if (in_array($key, ['graduation', 'transcriptstatus', 'standinghistory', 'graderecord', 'waitlistoutcome'], true)) {
                         continue;
                     }
                     $serviceUrl = match ($key) {

@@ -2557,6 +2557,11 @@
             applications(container);
             return;
         }
+        if (config.section === 'waitlistoutcome') {
+            await window.createWaitlistRequests({ node: el, request, active: () => !pageLeaving })
+                .outcome(container, config.waitlist_outcome_target);
+            return;
+        }
         if (config.section === 'graderecord') {
             await gradeRecord(container);
             return;

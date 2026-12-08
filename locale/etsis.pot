@@ -33313,3 +33313,15 @@ msgstr ""
 #: resources/views/shared/notification-labels.php
 msgid "This is a withdrawn attempt."
 msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "View waitlist outcome"
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php
+msgid "This waitlist outcome is unavailable to you."
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php
+msgid "This request was removed. Any later request is a separate record."
+msgstr ""

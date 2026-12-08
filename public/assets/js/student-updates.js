@@ -35,6 +35,16 @@ window.academicRecordPresentation = (() => {
             node('div', {}, node('dt', {}, t(key)), node('dd', {}, value))));
     return { id, valid, facts };
 })();
+window.readWaitlistNotice = async (request, item) => {
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const stale = () => Object.assign(new Error(), { status: 409 });
+    if (!id(item.id) || !Number.isInteger(item.revision) || item.revision < 1 || item.revision > 2000
+        || !['registered', 'removed'].includes(item.status)) throw stale();
+    const read = await request(`/portal/api/registration-updates/${item.id}/read/`, 'POST', { revision: item.revision });
+    if (read?.notice_id !== item.id || read.revision !== item.revision || read.status !== item.status || read.unread !== false
+        || !id(read.student_id) || !id(read.entry_id)) throw stale();
+    return `/portal/student/${read.student_id}/waitlists/${read.entry_id}/`;
+};
 window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'registration', notificationsOnly = false, changed = () => {}, initialItem = null, backToFeed = null }) => {
     if (!['registration', 'advising', 'academic', 'transcript', 'standing', 'graduation', 'admissions'].includes(kind)) throw new Error('Unsupported student update source.');
     const advising = kind === 'advising', academic = kind === 'academic', transcript = kind === 'transcript', standing = kind === 'standing';
@@ -70,7 +80,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
         registration_denied: 'Registration updates are unavailable for this account.',
         registration_changed: 'This update changed or is unavailable. Refresh the list.',
         registration_new: 'New registration updates are available.',
-        registration_link: 'View your registration', registration_marked: 'Registration update marked as read.',
+        registration_link: 'View waitlist outcome', registration_marked: 'Registration update marked as read.',
         registration_deleted: 'Registration update deleted.',
         announcement_unread: 'Unread', announcement_read: 'Read',
     };
@@ -142,8 +152,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
                         : graduation ? button('registration_link', 'arrow-right', () => openGraduation(item))
                         : academic ? button('registration_link', 'arrow-right', () => openAcademicRecord(item))
                         : advising ? button('registration_link', 'arrow-right', () => openCheckIn(item))
-                        : node('a', { href: '/portal/student/registration/', class: 'btn btn-outline-secondary btn-sm' },
-                            icon('arrow-right'), text('registration_link')));
+                        : button('registration_link', 'arrow-right', () => openWaitlistOutcome(item)));
                 card.append(actions); list.append(card);
             }
             const paging = node('nav', { class: 'd-flex flex-wrap gap-2', 'aria-label': text('registration_pages') });
@@ -168,6 +177,17 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
                 status.textContent = text(action === 'delete' ? 'registration_deleted' : 'registration_marked');
                 status.focus();
             }
+        } catch (error) { failed(turn, error); }
+        finally { if (active(turn)) controls(false); }
+    }
+    async function openWaitlistOutcome(item) {
+        const turn = ++serial;
+        controls(true);
+        try {
+            const path = await window.readWaitlistNotice(request, item);
+            if (!active(turn)) return;
+            changed();
+            window.location.assign(path);
         } catch (error) { failed(turn, error); }
         finally { if (active(turn)) controls(false); }
     }
