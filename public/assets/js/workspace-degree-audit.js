@@ -114,14 +114,18 @@ window.createWorkspaceDegreeAudit = function (ui) {
             {
                 type: "button",
                 class: `btn ${style}`,
-                onclick: (e) =>
-                    task(async () => {
+                onclick: (e) => {
+                    const control = e.currentTarget;
+                    if (!workActive(control)) return;
+                    return task(async () => {
+                        if (!workActive(control)) return;
                         try {
                             await run();
                         } catch (error) {
                             fail(error);
                         }
-                    }, e.currentTarget),
+                    }, control);
+                },
             },
             label,
         );
@@ -3147,7 +3151,13 @@ window.createWorkspaceDegreeAudit = function (ui) {
         unknown: "Needs review",
         not_required: "No minimum required",
     };
+    let specializationProgressRecovery = null;
     async function degreeProgress(base, back) {
+        if (/\/specializations\/[0-7][0-9A-HJKMNP-TV-Z]{25}\/requirements\/$/.test(base)) {
+            specializationProgressRecovery ??= window.createSpecializationProgressRead({ node, screen, post, button,
+                active: workActive, deny: () => denyStudentContext(dialog), render: renderDegreeProgress });
+            return specializationProgressRecovery.open(base, back);
+        }
         const data = await post(`${base}progress/`, {});
         renderDegreeProgress(base, back, data);
     }
@@ -6562,6 +6572,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 close();
                 return back();
             })),
+        requirementsTree: item => degreeTree(item),
         inspectRequirements: (item, back) => referenceEntry(() =>
             preview(item, "degree", () => {
                 close();

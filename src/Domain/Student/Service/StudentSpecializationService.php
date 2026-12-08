@@ -371,8 +371,12 @@ final readonly class StudentSpecializationService
                     : 'This publication belongs to a different program revision.';
             }
             unset($item);
+            $subject = $this->subject($student, $assignment);
             $this->authorize($actor, true);
-            return $page + [
+            return $page + $subject + [
+                'specialization_id' => $specialization->value,
+                'version' => $root->playhead(),
+                'scope' => $scope,
                 'revision' => $this->revision($scope, $root, $program),
                 'template_id' => $template['id'] ?? null,
                 'current' => $root->requirements()[$specialization->value] ?? null,
@@ -406,8 +410,13 @@ final readonly class StudentSpecializationService
             $scope = $all['scope'];
             $selected = $all['bindings'][$specialization->value] ?? null;
             $requirements = $all['requirements'][$specialization->value] ?? null;
+            $subject = $this->subject($student, $assignment);
             $this->authorize($actor);
-            return [
+            return $subject + [
+                'specialization_id' => $specialization->value,
+                'scope' => $scope,
+                'version' => $all['version'],
+                'revision' => $all['revision'],
                 'selection' => $selected, 'requirements' => $requirements,
                 'cohort_changed' => $selected !== null && !$this->sameCohort($scope, $selected),
                 'can_manage' => $this->canManage($actor) && $scope['status'] === 'active' &&
@@ -446,7 +455,9 @@ final readonly class StudentSpecializationService
             }
         }
         $this->authorizeProgressRead($student, $assignment, $actor);
-        return ['scope' => $scope, 'program' => $program, 'selection' => $selection,
+        return ['scope' => $scope, 'version' => $root->playhead(),
+            'revision' => $this->revision($scope, $root, $program),
+            'program' => $program, 'selection' => $selection,
             'requirements' => $requirements, 'bindings' => $root->requirements(), 'cohort_changed' => $changed];
     }
 
@@ -516,8 +527,11 @@ final readonly class StudentSpecializationService
             $data = ['purpose' => 'student-specialization-requirements', 'actor_id' => $actor->value,
                 'revision' => $revision, 'expected_version' => $root->playhead(), 'payload' => $p,
                 'reason' => $reason, 'expires_at' => $this->clock->now()->getTimestamp() + 1200];
+            $subject = $this->subject($student, $assignment);
             $this->authorize($actor, true);
-            return ['before' => $before, 'requirements' => $requirements, 'reason' => $reason,
+            return $subject + ['specialization_id' => $specialization->value,
+                'operation_id' => $p['decision_id'], 'version' => $root->playhead(), 'revision' => $revision,
+                'before' => $before, 'requirements' => $requirements, 'reason' => $reason,
                 'review_token' => $this->cipher->seal(json_encode($data, JSON_THROW_ON_ERROR))];
         });
     }
@@ -570,8 +584,9 @@ final readonly class StudentSpecializationService
             $scope = $this->scope($student, $assignment, $actor, $budget);
             $loaded = $this->load($assignment, $scope, $budget, $data);
             if ($loaded['receipt'] !== null) {
+                $subject = $this->subject($student, $assignment);
                 $this->authorize($actor, true);
-                return $loaded['receipt'];
+                return $loaded['receipt'] + $subject + ['specialization_id' => $specialization->value];
             }
             $root = $loaded['root'];
             $this->assertRequirementTarget($scope, $root, $specialization);
@@ -615,7 +630,9 @@ final readonly class StudentSpecializationService
             $this->selections->projectRequirements($assignment, $root->requirements());
             $this->audit->record($actor, 'student.specialization_requirements_assigned', $assignment);
             $this->finishProjection($actor, $assignment, $root, $data['expires_at']);
-            return $receipt;
+            $subject = $this->subject($student, $assignment);
+            $this->authorize($actor, true);
+            return $receipt + $subject + ['specialization_id' => $specialization->value];
         });
     }
 

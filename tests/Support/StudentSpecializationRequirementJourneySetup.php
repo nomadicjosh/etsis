@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Support;
+
+use Domain\DegreeAudit\ValueObject\AuditRequirementsV3;
+use Domain\Shared\ValueObject\EntityId;
+use Domain\DegreeAudit\Service\CourseGroupService;
+use Domain\DegreeAudit\Service\RequirementsService;
+use Domain\DegreeAudit\ValueObject\CourseGroupDefinition;
+use EventStoreFixture;
+use SisFixture;
+
+/** Reference publications only; every student assignment is made by the native HTTP journey. */
+final class StudentSpecializationRequirementJourneySetup
+{
+    public static function create(SisFixture $sis): array
+    {
+        require_once __DIR__ . '/StudentSpecializationJourneySetup.php';
+        $result = StudentSpecializationJourneySetup::create($sis);
+        $history = EventStoreFixture::history($sis->connection->queryBuilder());
+        $groups = new CourseGroupService(
+            new \Infrastructure\Persistence\Repository\SqlCourseGroupRepository($sis->sql),
+            new \Domain\Catalog\Service\PublishedCourseReader($history),
+            $history,
+            $sis->access,
+            $sis->transactions,
+            $sis->audit,
+            $sis->dropCipher,
+            $sis->clock,
+            $sis->gradingScales(),
+            new \Domain\Rules\Service\CourseRuleService(
+                new \Infrastructure\Persistence\Repository\SqlCourseRuleRepository($sis->sql),
+                new \Domain\Catalog\Service\PublishedCourseReader($history),
+                $sis->access,
+                $sis->transactions,
+                $sis->audit,
+                $sis->clock
+            ),
+            new \Infrastructure\Persistence\Repository\SqlTransferInstitutionDirectory($sis->sql),
+            new \Infrastructure\Persistence\Repository\SqlAccessRepository($sis->sql)
+        );
+        $degrees = new RequirementsService(
+            new \Infrastructure\Persistence\Repository\SqlRequirementsRepository($sis->sql),
+            $sis->coursePublications(),
+            $history,
+            $sis->access,
+            $sis->transactions,
+            $sis->audit,
+            $sis->dropCipher,
+            $sis->clock,
+            $groups,
+            new \Domain\DegreeAudit\Service\RequirementProgramContext(
+                new \Infrastructure\Persistence\Repository\SqlProgramDefinitionRepository($sis->sql),
+                new \Domain\Catalog\Service\PublishedProgramReader(
+                    $history,
+                    new \Infrastructure\Persistence\Repository\SqlProgramDefinitionRepository($sis->sql)
+                )
+            ),
+            new \Domain\DegreeAudit\Service\PublishedRequirementsReader($history)
+        );
+        $course = $sis->section()->courseId;
+        $version = $sis->publishCourse($course);
+        $group = EntityId::generate();
+        $definition = CourseGroupDefinition::blank('Fictional ART reference group')->definition;
+        $definition['min_credits_milli'] = 3000;
+        $definition['courses'] = [['course_id' => $course->value, 'version_id' => $version->value]];
+        $definition['rules'] = [['id' => EntityId::generate()->value, 'mode' => 'all',
+            'minimum_courses' => 1, 'course_ids' => [$course->value]]];
+        $groups->create($group, new CourseGroupDefinition($definition));
+        $approval = $groups->review($group, 'Fictional group reference approval.');
+        $groupVersion = $groups->publish($group, $approval['review_token'])['operation_id'];
+        $catalog = $sis->sql->rows('sis_program_catalogs', ['id' => $result['specialization_catalog']], 1)[0];
+        $draft = $degrees->open(
+            $sis->program,
+            new EntityId($catalog['year_id']),
+            new EntityId($result['specialization_a'])
+        );
+        $id = new EntityId($draft['id']);
+        $definition = AuditRequirementsV3::blank('Fictional ART requirements')->definition;
+        $definition['policies']['repeat_credit'] = 'highest_earned';
+        $definition['policies']['repeat_gpa'] = 'all_eligible';
+        $definition['policies']['transfer_overall_gpa'] = 'exclude';
+        $definition['groups'] = [['group_id' => $group->value, 'version_id' => $groupVersion]];
+        $definition['min_credits_milli'] = 6000;
+        $definition['min_resident_milli'] = 0;
+        for ($n = 1; $n <= 12; $n++) {
+            $definition['name'] = 'Fictional ART requirements ' . $n;
+            $draft = $degrees->save($id, $draft['revision'], new AuditRequirementsV3($definition));
+            $review = $degrees->review($id, 'Fictional reference approval.');
+            $receipt = $degrees->publish($id, $review['review_token']);
+            if ($n <= 2) {
+                $result['specialization_requirements_' . $n] = $receipt['operation_id'];
+            }
+        }
+        return $result + ['specialization_template' => $id->value];
+    }
+}

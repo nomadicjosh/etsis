@@ -30919,3 +30919,223 @@ msgstr ""
 #: resources/views/backend/workspace/student-specialization-labels.php:72
 msgid "Use search text of up to 200 characters without control characters."
 msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:8
+msgid "{name} · Assigned publication {version}"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:10
+msgid "No requirements publication has been assigned to this specialization."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:11
+msgid "Specialization requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:12
+msgid "RETAINED STUDENT REQUIREMENTS"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:13
+msgid "Back to specialization choices"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:14
+msgid "Accepted requirements assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:15
+msgid "Requirements assignment recorded."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:18
+msgid "This is the original accepted assignment. Current requirements are read separately and may reflect a later assignment or removal."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:19
+msgid "Retry requirements source"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:20
+msgid "Resume requirements draft"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:21
+msgid "Reading the current requirements assignment…"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:23
+msgid "The requirements source could not be read. Retry only this read; your publication, reason and any accepted result are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:24
+msgid "Current requirements assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:26
+msgid "Assign an exact published requirements version. Later publications do not replace it. Degree requirements, earned work and financial records keep their separate decisions."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:28
+msgid "The cohort changed after this assignment. Earlier requirements remain retained. Review specialization choices against the current cohort before assigning new requirements."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:30
+msgid "A new assignment needs an active pursuit, current cohort selection and degree-assignment permission."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:31
+msgid "Inspect assigned requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:32
+msgid "Review specialization progress"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:33
+msgid "Specialization exceptions"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:34
+msgid "Choose a requirements publication"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:35
+msgid "Refresh requirements source"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:36
+msgid "Back to builder"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:37
+msgid "Requirements preview"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:38
+msgid "Review selected publication"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:39
+msgid "Selected: {name} · Publication {version}"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:41
+msgid " This selection is already assigned or unavailable in the current context. Choose another publication or return to requirements."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:42
+msgid "Choose a matching publication below."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:43
+msgid "Previous requirements page"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:44
+msgid "Next requirements page"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:45
+msgid "Refresh requirements page"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:46
+msgid "Retry requirements page"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:47
+msgid "First requirements page"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:48
+msgid "Enter a reason of up to 1,000 characters."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:49
+msgid "Choose specialization requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:51
+msgid "Refresh requirements source before another review. Your publication, reason and accepted page are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:52
+msgid "Reason for assigning these requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:53
+msgid "Back to assigned requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:54
+msgid "Reading published requirements…"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:55
+msgid "Review publication {version}"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:56
+msgid "Matches this pursuit’s retained program revision."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:58
+msgid "This publication belongs to a different program revision."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:60
+msgid "No requirements are published on this page for this specialization and academic year."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:61
+msgid "Publications on this page: {count}."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:65
+msgid "This page or source changed. Retry the requested page or start from the first page, and refresh source before another review."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:67
+msgid "The accepted page remains displayed. Retry the same requested requirements page."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:69
+msgid "Published requirements could not be read. Retry this page; no assignment was submitted."
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:70
+msgid "Inspect reviewed requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:73
+msgid "Confirm requirements assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:74
+msgid "Revise requirements assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:75
+msgid "Specialization progress review"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:76
+msgid "INDEPENDENT RETAINED REVIEW"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:77
+msgid "Retry specialization progress"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:78
+msgid "Back to specialization requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:79
+msgid "Reading current specialization progress…"
+msgstr ""
+
+#: resources/views/backend/workspace/specialization-requirement-labels.php:81
+msgid "Specialization progress could not be verified. Retry this read; no earlier or partial totals are displayed."
+msgstr ""

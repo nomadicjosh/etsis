@@ -84,7 +84,9 @@ final readonly class SisStudentSpecializationController
                 'status' => 'inconsistent',
             ], 409);
         }
-        return new JsonResponse($result);
+        return new JsonResponse($result + [
+            'student_id' => $student, 'assignment_id' => $assignment, 'specialization_id' => $specialization,
+        ]);
     }
     public function requirementChoices(
         ServerRequest $request,

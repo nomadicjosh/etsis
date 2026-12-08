@@ -544,6 +544,10 @@ try {
             require_once $root . '/tests/Support/StudentSpecializationJourneySetup.php';
             $academic = Tests\Support\StudentSpecializationJourneySetup::create($sis) + $academic;
         }
+        if (($_GET['specialization_requirements'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentSpecializationRequirementJourneySetup.php';
+            $academic = Tests\Support\StudentSpecializationRequirementJourneySetup::create($sis) + $academic;
+        }
         if (($_GET['cohort_recovery'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentCohortJourneySetup.php';
             $academic = Tests\Support\StudentCohortJourneySetup::create($sis) + $academic;
@@ -621,7 +625,9 @@ try {
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
                 'required_course', 'planning_section', 'target_program', 'target_term', 'deferred_term',
                 'replacement_section', 'replacement_section_code', 'timetable_date',
-                'equivalency', 'institution', 'course_version', 'next_program', 'cohort_a', 'cohort_b', 'specialization_a', 'specialization_b', 'specialization_catalog', 'prior_credits', 'advisor_person',
+                'equivalency', 'institution', 'course_version', 'next_program', 'cohort_a', 'cohort_b',
+                'specialization_a', 'specialization_b', 'specialization_catalog', 'specialization_template',
+                'specialization_requirements_1', 'specialization_requirements_2', 'prior_credits', 'advisor_person',
                 'next_section', 'next_course_code', 'follow_sections', 'substitute_section',
                 'substitute_course', 'substitute_version', 'substitute_code',
                 'replacement_course', 'replacement_version', 'replacement_code', 'posting_term',

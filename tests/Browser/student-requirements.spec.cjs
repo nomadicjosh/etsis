@@ -94,9 +94,9 @@ test("missing publications and rejected reviews remain clear and preserve entere
 });
 test("cohort corrections keep the selected requirements visible with a review notice", async ({ page }) => {
     const f = await fixture(page, { assigned: true, changed: true });
-    await expect(page.locator("dialog.degree-audit-studio").getByRole("status")).toContainText(
-        "matriculation cohort changed",
-    );
+    await expect(
+        page.locator("dialog.degree-audit-studio").getByRole("status").filter({ hasText: "matriculation cohort changed" }),
+    ).toBeVisible();
     await expect(page.locator("dialog.degree-audit-studio")).toContainText("MATH.101 · Algebra");
     await accessible(page);
     expect(f.calls.some((c) => c.path.endsWith("/assign/"))).toBe(false);

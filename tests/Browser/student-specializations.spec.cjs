@@ -57,16 +57,17 @@ async function fixture(
         specializations: offered.filter((item) => ids.includes(item.id)),
     });
     let selected = summary([offered[0].id]),
-        prepared = null, version = 1;
+        prepared = null, version = assigned ? 2 : 1;
     const subject = { student_id: student, person_id: person, assignment_id: assignment };
     const history = [selected];
     const requirementsPath = `${base}${offered[0].id}/requirements/`;
     const requirements = {
+        template_id: id(60), program_id: programId, academic_year_id: id(9), program_version_id: id(10), specialization_id: offered[0].id,
         version_id: id(70),
         version: 1,
         specialization: offered[0],
         program_publication: {
-            ...program,
+            ...program, version_id: id(10),
             definition: {
                 ...program.definition,
                 classifications: {
@@ -86,6 +87,9 @@ async function fixture(
     };
     if (exclusions) program.specializations.component_exclusions = [[offered[0].id, offered[1].id]];
     const reference = {
+        decision_id: id(90), previous_decision_id: id(88), selection_decision_id: id(89), student_id: student, assignment_id: assignment,
+        program_id: programId, academic_year_id: id(9), program_version_id: id(10), specialization_id: offered[0].id,
+        cohort_binding_revision: 0, template_id: id(60), requirements_version_id: id(70),
         requirements_name: requirements.definition.name,
         requirements_version: 1,
     };
@@ -260,8 +264,8 @@ async function fixture(
                 review_token: "fictional-requirements-review",
             };
         } else if (path === requirementsPath + "commit/") {
-            binding = reference;
-            result = { operation_id: id(90) };
+            binding = reference; version++;
+            result = { ...subject, specialization_id: offered[0].id, operation_id: id(90), first_version: version, last_version: version, event_ids: [id(190)] };
         } else if (path === base)
             result = {
                 ...subject, version,
@@ -284,6 +288,13 @@ async function fixture(
         } else if (path === base + "history/") result = { ...subject, version,
             items: history.map((selection, index) => ({ kind: 'choices', selection, version: index + 1,
                 effective_at: "2026-08-10T17:00:00Z", recorded_at: "2026-08-10T17:00:00Z" })), next_cursor: null };
+        if (path === requirementsPath || path === requirementsPath + 'choices/' || path === requirementsPath + 'review/') {
+            result = { ...result, ...subject, specialization_id: offered[0].id, version, revision: 'a'.repeat(64),
+                scope: { student_id: student, assignment_id: assignment, program_id: programId, entry_term_id: id(8), status: readOnly ? 'closed' : 'active', status_position: 1, academic_year_id: id(9), program_version_id: id(10), cohort_binding_revision: 0 } };
+        }
+        if (path === requirementsPath + 'choices/') result.items = result.items.map(row => ({ ...row, schema_version: 4, specialization_id: offered[0].id, academic_year_code: '2024-2025', program_version_id: row.assignable ? id(10) : id(11) }));
+        if (path === requirementsPath + 'review/') result.operation_id = id(90);
+        if (path === requirementsPath + 'progress/') result = { ...result, student_id: student, assignment_id: assignment, specialization_id: offered[0].id };
         await route.fulfill({
             json: result,
             headers: { "Cache-Control": "private, no-store" },
@@ -618,8 +629,9 @@ test("requirements review failures preserve the reason and earlier cohort assign
     await expect(
         page
             .getByRole("alert")
-            .filter({ hasText: "The requirements changed." }),
+            .filter({ hasText: "fresh" }),
     ).toBeVisible();
+    await page.getByRole('button', { name: 'Revise requirements assignment', exact: true }).click();
     await expect(
         page.getByLabel("Reason for assigning these requirements", {
             exact: true,
