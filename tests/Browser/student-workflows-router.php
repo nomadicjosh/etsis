@@ -613,6 +613,7 @@ try {
                 'sis:aid:sap:manage',
                 'sis:aid:sap:evaluate',
                 'sis:aid:sap:decide',
+                'sis:aid:sap:appeal',
                 'sis:student:read',
             ]);
         }

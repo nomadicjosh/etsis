@@ -65,7 +65,8 @@ window.createSapOutcomes = function (ui) {
             const render = r => {
                 v.content.replaceChildren(text(L.owner_help),
                     ...(replaced ? [node('p', { role: 'status' }, L.owner_earlier_ack)] : []),
-                    summary(r.summary), card(L.instructions, text(r.summary.instructions)), appeals.mount(r, student, resume));
+                    summary(r.summary), card(L.instructions, text(r.summary.instructions)),
+                    appeals.mount(r, student, resume, current => bound(current, selected)));
                 if (r.summary.outcome !== 'voided') {
                     v.content.append(r.summary.acknowledged ? text(L.acknowledged) : v.button(L.ack, () => {
                         v.retire();

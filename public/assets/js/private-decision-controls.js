@@ -81,8 +81,8 @@ window.mountPrivateReviewForm = function (ui) {
         lock(true); const buttons = [...preview.querySelectorAll("button")].map(field => [field, field.disabled]);
         buttons.forEach(([field]) => { field.disabled = true; });
         try {
-            await options.refresh(draft);
-            if (active(body) && form.isConnected) { needsRefresh = false; invalidate(); }
+            const refreshed = await options.refresh(draft);
+            if (refreshed !== false && active(body) && form.isConnected) { needsRefresh = false; invalidate(); }
         }
         finally {
             refreshing = false;

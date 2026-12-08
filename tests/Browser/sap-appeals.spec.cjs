@@ -17,7 +17,7 @@ async function fixture(page, phase = 'initial', staff = false) {
         if (s.phase === 'offered') a.offer = { plan: s.offerPlan || plan, message: 'Fictional reviewed academic plan.' };
         return { outcome: ({ initial: 'ineligible', pending: 'ineligible', offered: 'plan_pending', active: 'probation', continued: 'plan', denied: 'ineligible', withdrawn: 'ineligible' })[s.phase],
             program, assessment_period: s.phase === 'continued' ? period : term, period: s.phase === 'continued' ? summer : period, decided_on: s.phase === 'continued' ? '2027-05-21' : '2026-12-21',
-            instructions: 'Fictional student notice: contact the aid office for recovery and appeal guidance.', notice_id: id(9), source_current: true, notice_pending: true, acknowledged: false, period_elapsed: false,
+            instructions: 'Fictional student notice: contact the aid office for recovery and appeal guidance.', notice_id: s.notice || id(9), source_current: true, notice_pending: true, acknowledged: false, period_elapsed: false,
             appeal_options: { enabled: true, allow_plans: true, deadline_days: null }, ...(a ? { appeal: a } : {}), ...(s.plan ? { plan: s.plan } : {}) };
     }
     function record() {
@@ -49,7 +49,7 @@ async function fixture(page, phase = 'initial', staff = false) {
                 let action = { ...d, occurred_on: '2026-12-21' };
                 if (d.kind === 'appeal_decided') action.plan = d.recovery === 'academic_plan' ? { terms: d.plan_terms, finish_on: d.finish_on, finish_kind: d.finish_kind } : null;
                 if (d.kind === 'plan_reviewed') action.decision = { period: summer };
-                s.action = action; result = { proposal: { id: id(6), definition: action }, operation_id: id(22), review_token: 'fictional-appeal-proof' };
+                s.action = action; result = { proposal: { id: id(6), version: d.version, definition: action }, operation_id: id(22), review_token: 'fictional-appeal-proof' };
             } else if (path.endsWith('/confirm/')) {
                 if (s.stale) { s.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional stale review.' } }); }
                 ++s.version;
@@ -59,7 +59,10 @@ async function fixture(page, phase = 'initial', staff = false) {
                 if (d.kind === 'plan_agreed') { s.phase = d.accept ? 'active' : 'denied'; if (d.accept) s.plan = { ...(s.offerPlan || plan), id: id(20), accepted_version: s.version, status: 'active' }; }
                 if (d.kind === 'plan_reviewed') s.phase = 'continued';
                 result = { id: id(6), version: s.version };
-            } else if (path.endsWith(`/${id(6)}/`)) result = record();
+            } else if (path.endsWith(`/${id(6)}/`)) {
+                if (s.currentFault) return route.fulfill({ status: s.currentFault, json: { error: 'Fictional status unavailable.' } });
+                result = record();
+            }
             else result = { items: [record()], next_after: null, today: '2026-12-21',
                 ...(staff ? {} : { student_id: student.id, after: u.searchParams.get('after') }) };
         }
@@ -126,6 +129,40 @@ test('changed and stale appeals keep the draft while access loss clears private 
     await expect(page.getByRole('button', { name: 'Confirm this action', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Review this action', exact: true }).click(); s.stale = true;
     await page.getByRole('button', { name: 'Confirm this action', exact: true }).click(); await expect(changed).toHaveValue('Fictional revised change.');
-    s.denied = true; await page.getByRole('button', { name: 'Review this action', exact: true }).click();
-    await expect(changed).toHaveCount(0); await expect(page.getByText('This appeal is no longer available to your account.')).toBeVisible(); expect(s.errors).toEqual([]);
+    await expect(page.getByRole('button', { name: 'Review this action', exact: true })).toBeDisabled();
+    s.currentFault = 503;
+    const refresh = page.getByRole('button', { name: 'Refresh SAP appeal details', exact: true });
+    await refresh.click();
+    await expect(page.locator('#campus-dialog-body').getByRole('alert')
+        .filter({ hasText: /^Current appeal information could not be verified\.$/ })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Review this action', exact: true })).toBeDisabled();
+    await expect(changed).toHaveValue('Fictional revised change.');
+    s.currentFault = null;
+    await refresh.click();
+    await expect(page.getByRole('button', { name: 'Review this action', exact: true })).toBeEnabled();
+    await expect(changed).toHaveValue('Fictional revised change.');
+    s.denied = true; await refresh.click();
+    await expect(changed).toHaveCount(0);
+    await expect(page.locator('#campus-dialog-body').getByRole('alert')).toHaveText('This appeal is no longer available to your account.');
+    expect(s.errors).toEqual([]);
+});
+
+test('refresh after a refused plan consent returns the new offer without carrying over consent', async ({ page }) => {
+    const s = await fixture(page, 'offered');
+    const button = name => page.getByRole('dialog').getByRole('button', { name, exact: true });
+    await button('Agree to academic plan').click();
+    await button('Review this action').click();
+    s.notice = id(44);
+    s.version++;
+    s.offerPlan = { terms: 'Fictional replacement plan terms.', finish_on: '2027-09-01', finish_kind: 'standards' };
+    s.stale = true;
+    await button('Confirm this action').click();
+    await expect(button('Confirm this action')).toBeDisabled();
+    await button('Refresh SAP appeal details').click();
+    await expect(page.getByRole('dialog')).toContainText('Fictional replacement plan terms.');
+    await expect(button('Agree to academic plan')).toBeVisible();
+    await expect(button('Confirm this action')).toHaveCount(0);
+    expect(s.plan).toBeNull();
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(1);
+    expect(s.errors).toEqual([]);
 });

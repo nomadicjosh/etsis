@@ -53,6 +53,12 @@ The owner opens the offer, reads its exact terms, finish date, goal and notice m
 
 An old review cannot accept changed or voided terms. A current source and unexpired covered period are required to agree. The owner can still record an actual decline after a source correction or period end; decline never activates the plan. Declining an initial offer leaves SAP requirement not met. Declining amended terms retains the original active plan.
 
+## Recover an interrupted student decision
+
+If the reply is lost after submitting or withdrawing an appeal, requesting a plan change, or agreeing to or declining a plan, choose **Retry original request**. The reviewed action remains locked while acceptance is uncertain. If acceptance is known but the current case cannot load, **Retry current SAP appeal** only rereads the case and does not repeat the decision.
+
+If a confirmation is refused, **Refresh SAP appeal details** checks the actual current case before allowing another review. It preserves unsubmitted explanations when the same notice and action still apply. If the offer or notice has changed, it returns to the current outcome. Earlier consent never applies to replacement terms.
+
 ## Review progress before another period
 
 For an active plan, staff choose **Review academic plan progress**. First record a complete current SAP assessment for the case's previously covered payment period. The progress review selects that assessment and, when continuing, the following enrolled payment period. Confirm complete period coverage, record whether the agreed conditions were met, and provide the actual date, approved-system progress reference, student-facing message and private reason.

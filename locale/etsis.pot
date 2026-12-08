@@ -33657,3 +33657,23 @@ msgstr ""
 #: resources/views/shared/sap-labels.php
 msgid "Your acknowledgment was recorded for the earlier notice. It does not apply to this newer notice."
 msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Refresh SAP appeal details"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Current appeal details loaded. Review the action again before confirming."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Current appeal information could not be verified."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Your action was recorded. Retry reading the current appeal and notice."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Retry current SAP appeal"
+msgstr ""

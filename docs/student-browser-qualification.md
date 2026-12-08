@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Owner SAP appeal and plan consent recovery
+
+A connected student submits a private appeal and loses the accepted reply. The exact retry returns the original receipt. Staff review the real request and offer a finite plan without activating it. The owner explicitly agrees, then recovers an interrupted current read without submitting consent twice. Original receipts, private evidence boundaries, enrollment and billing are unchanged. Focused browser tests verify retained draft text on temporary refresh failure and that a replacement offer starts with no consent. See [student appeal decision recovery](sap-appeals-and-plans.md#recover-an-interrupted-student-decision).
+
 ## Owner SAP notice acknowledgment recovery
 
 A connected student reads a real SAP warning after a temporary detail-read interruption and explicitly acknowledges it. The initial accepted reply is lost, and the exact retry recovers the original receipt. A second interruption affects only the current read. Staff issue a replacement before the student retries that read, and the new notice correctly remains unacknowledged. The original receipt and both notices stay in history, an unrelated owner is refused, and enrollment and billing remain unchanged. The connected test also verifies that pressing Escape cannot discard the pending recovery. See [notice acknowledgment](sap-outcomes-and-notices.md#notice-delivery-and-owner-acknowledgment).

@@ -32,8 +32,9 @@ window.createSapAppeals = function (ui) {
     function locked(r) {
         return ['pending', 'offered'].includes(r.summary.appeal?.status) || r.summary.plan?.status === 'active';
     }
-    function mount(r, student, back) {
+    function mount(r, student, back, verify = null) {
         const body = node('div'), a = r.summary.appeal, p = r.summary.plan, options = r.summary.appeal_options;
+        const edit = (kind, preset = {}) => form(student, r, back, kind, preset, verify);
         if (a) {
             const info = card(L.title, text(L[a.status]), text(`${L.submitted_on}: ${a.submitted_on}`));
             if (a.why_failed) info.append(node('details', {}, node('summary', {}, L.why), text(a.why_failed), node('h4', { class: 'h6 mt-3' }, L.changed), text(a.what_changed)));
@@ -43,24 +44,24 @@ window.createSapAppeals = function (ui) {
         if (p) body.append(plan(p), text(L[p.status]));
         if (a?.status === 'offered') body.append(plan(a.offer.plan), text(a.offer.message));
         const actions = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' }); body.append(actions);
-        if (!ui.staff && r.summary.outcome !== 'voided') {
+        if (!ui.staff && verify && r.summary.outcome !== 'voided') {
             if (options?.enabled && r.summary.source_current && !r.summary.period_elapsed && !['pending', 'offered'].includes(a?.status)) {
-                if (r.summary.outcome === 'ineligible' && p?.status !== 'active') actions.append(button(L.submit, () => form(student, r, back, 'appeal_submitted'), 'send'));
-                if (p?.status === 'active') actions.append(button(L.amend, () => form(student, r, back, 'appeal_submitted', { purpose: 'plan_change' }), 'pencil-square'));
+                if (r.summary.outcome === 'ineligible' && p?.status !== 'active') actions.append(button(L.submit, () => edit('appeal_submitted'), 'send'));
+                if (p?.status === 'active') actions.append(button(L.amend, () => edit('appeal_submitted', { purpose: 'plan_change' }), 'pencil-square'));
             }
-            if (a?.status === 'pending') actions.append(button(L.withdraw, () => form(student, r, back, 'appeal_withdrawn'), 'x-circle'));
+            if (a?.status === 'pending') actions.append(button(L.withdraw, () => edit('appeal_withdrawn'), 'x-circle'));
             if (a?.status === 'offered') {
-                if (r.summary.source_current && !r.summary.period_elapsed) actions.append(button(L.agree, () => form(student, r, back, 'plan_agreed', { accept: true }), 'check2-circle'));
-                actions.append(button(L.decline, () => form(student, r, back, 'plan_agreed', { accept: false }), 'x-circle'));
+                if (r.summary.source_current && !r.summary.period_elapsed) actions.append(button(L.agree, () => edit('plan_agreed', { accept: true }), 'check2-circle'));
+                actions.append(button(L.decline, () => edit('plan_agreed', { accept: false }), 'x-circle'));
             }
         }
         if (allowed('sis:aid:sap:appeal') && a && r.summary.outcome !== 'voided') {
-            if (a.status === 'pending' && r.summary.source_current) actions.append(button(L.review, () => form(student, r, back, 'appeal_decided'), 'clipboard-check'));
-            if (a.status !== 'voided') actions.append(button(L.void, () => form(student, r, back, 'appeal_voided'), 'x-circle'));
-            if (p?.status === 'active' && p.id !== a.id) actions.append(button(L.void_plan, () => form(student, r, back, 'appeal_voided', { appeal_id: p.id }), 'x-circle'));
+            if (a.status === 'pending' && r.summary.source_current) actions.append(button(L.review, () => edit('appeal_decided'), 'clipboard-check'));
+            if (a.status !== 'voided') actions.append(button(L.void, () => edit('appeal_voided'), 'x-circle'));
+            if (p?.status === 'active' && p.id !== a.id) actions.append(button(L.void_plan, () => edit('appeal_voided', { appeal_id: p.id }), 'x-circle'));
         }
         if (allowed('sis:aid:sap:decide') && p?.status === 'active' && !['pending', 'offered'].includes(a?.status)) {
-            actions.append(button(L.monitor, () => form(student, r, back, 'plan_reviewed'), 'clipboard-data'));
+            actions.append(button(L.monitor, () => edit('plan_reviewed'), 'clipboard-data'));
         }
         return body;
     }
@@ -74,7 +75,8 @@ window.createSapAppeals = function (ui) {
         if (a.kind === 'plan_reviewed') info.append(text(`${L.period}: ${a.decision?.period.code || a.period.code}`));
         return info;
     }
-    async function form(student, old, back, kind, preset = {}) {
+    async function form(student, old, back, kind, preset = {}, verify = null) {
+        let current = old;
         const a = old.summary.appeal, p = old.summary.plan;
         const body = ui.open(L[kind]); body.append(button(L.back, back, 'arrow-left'));
         const f = node('form', { class: 'card card-body bg-white border', autocomplete: 'off' });
@@ -121,13 +123,10 @@ window.createSapAppeals = function (ui) {
         }
         const reason = ui.staff ? field(f, L.reason, '', 'textarea') : null;
         if (reason) reason.maxLength = 1000;
-        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.review_action), review = node('div', { 'aria-live': 'polite' });
-        f.append(submit); let generation = 0;
-        const invalidate = () => { ++generation; review.replaceChildren(); }; f.addEventListener('input', invalidate); f.addEventListener('change', invalidate);
         function values() {
             let d = { kind, appeal_id: preset.appeal_id || a?.id };
-            if (kind === 'appeal_submitted') d = { kind, notice_id: old.summary.notice_id, purpose: preset.purpose || 'reconsideration', why_failed: why.value, what_changed: changed.value };
-            else if (kind === 'appeal_withdrawn' || kind === 'plan_agreed') Object.assign(d, { notice_id: old.summary.notice_id, ...(kind === 'plan_agreed' ? { accept: preset.accept } : {}) });
+            if (kind === 'appeal_submitted') d = { kind, notice_id: current.summary.notice_id, purpose: preset.purpose || 'reconsideration', why_failed: why.value, what_changed: changed.value };
+            else if (kind === 'appeal_withdrawn' || kind === 'plan_agreed') Object.assign(d, { notice_id: current.summary.notice_id, ...(kind === 'plan_agreed' ? { accept: preset.accept } : {}) });
             else {
                 Object.assign(d, { occurred_on: date.value, message: message.value });
                 if (reference) d.reference = reference.value;
@@ -136,9 +135,107 @@ window.createSapAppeals = function (ui) {
                 if (kind === 'plan_reviewed') Object.assign(d, { appeal_id: p.id, plan_version: p.accepted_version, assessment_id: assessment.value,
                     period_id: complete.checked ? null : period.value, complete: complete.checked, conditions_met: conditions.checked, periods_reviewed: coverage.checked });
             }
-            return { ...d, id: old.id, version: old.version, student_id: student,
+            return { ...d, id: old.id, version: current.version, student_id: student,
                 reason: reason ? reason.value : kind === 'appeal_submitted' ? L.submit_reason : kind === 'appeal_withdrawn' ? L.withdraw_reason : L.agree_reason };
         }
+        if (!ui.staff && verify) {
+            const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
+            body.append(status);
+            const controls = window.createPrivateDecisionControls({
+                node, task, root: body, status, deniedMessage: L.denied_access,
+                onDenied: () => body.removeAttribute('data-private-confirmation-pending'),
+            });
+            const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+            const denied = () => Object.assign(new Error(L.denied_access), { status: 403 });
+            const handled = async run => {
+                try { return await controls.guard(run); }
+                catch (error) {
+                    if (![401, 403, 404].includes(error.status)) throw error;
+                    return null;
+                }
+            };
+            const read = async () => {
+                let fresh;
+                try { fresh = await request(base + `${old.id}/`); }
+                catch (error) {
+                    if ([401, 403, 404].includes(error.status)) throw denied();
+                    throw new Error(L.owner_read_failed);
+                }
+                if (!verify(fresh)) throw denied();
+                if (fresh.version < current.version) throw new Error(L.owner_read_failed);
+                return fresh;
+            };
+            const stillAvailable = s => {
+                if (s.notice_id !== old.summary.notice_id || s.outcome === 'voided') return false;
+                if (kind === 'appeal_submitted') {
+                    return s.appeal_options?.enabled && s.source_current && !s.period_elapsed
+                        && !['pending', 'offered'].includes(s.appeal?.status)
+                        && (preset.purpose === 'plan_change' ? s.plan?.id === p?.id && s.plan?.status === 'active'
+                            : s.outcome === 'ineligible' && s.plan?.status !== 'active');
+                }
+                if (s.appeal?.id !== a?.id) return false;
+                return kind === 'appeal_withdrawn' ? s.appeal.status === 'pending'
+                    : s.appeal.status === 'offered' && (!preset.accept || s.source_current && !s.period_elapsed);
+            };
+            window.mountPrivateReviewForm({
+                node, task, button, root: body, form: f, controls,
+                labels: { review: L.review_action, refresh: L.owner_refresh, confirm: L.confirm },
+                send: () => handled(async () => {
+                    const data = values();
+                    const result = await request(base + 'review/', 'POST', data);
+                    const proposal = result?.proposal, d = proposal?.definition;
+                    if (!id(result?.operation_id) || typeof result.review_token !== 'string'
+                        || !result.review_token.length || result.review_token.length > 131072
+                        || proposal?.id !== data.id || proposal.version !== data.version || d?.kind !== kind
+                        || d.notice_id !== data.notice_id
+                        || (kind === 'appeal_submitted' ? d.purpose !== data.purpose || d.why_failed !== data.why_failed
+                            || d.what_changed !== data.what_changed : d.appeal_id !== data.appeal_id)
+                        || (kind === 'plan_agreed' && d.accept !== data.accept)) throw denied();
+                    return { ...result, review_token: { ...data, operation_id: result.operation_id, review_token: result.review_token } };
+                }),
+                comparison: result => [actionDetails(result.proposal.definition)],
+                commit: async command => {
+                    const receipt = await request(base + 'confirm/', 'POST', command);
+                    if (receipt?.id !== command.id || receipt.version !== command.version + 1) throw new Error(L.owner_read_failed);
+                    return receipt;
+                },
+                readRecovery: { label: L.owner_retry_current, message: L.owner_current_failed },
+                current: async receipt => {
+                    const fresh = await read();
+                    if (fresh.version < receipt.version) throw new Error(L.owner_read_failed);
+                    return fresh;
+                },
+                saved: fresh => back(fresh),
+                capture: () => null,
+                refresh: async () => {
+                    try {
+                        return await handled(async () => {
+                            const fresh = await read();
+                            if (!window.privateWorkflowActive(body) || !f.isConnected) return;
+                            if (!stillAvailable(fresh.summary)) return back(fresh);
+                            current = fresh;
+                            status.setAttribute('role', 'status');
+                            status.textContent = L.owner_refreshed;
+                            status.focus();
+                        });
+                    } catch {
+                        if (!window.privateWorkflowActive(body) || !f.isConnected) return false;
+                        status.setAttribute('role', 'alert');
+                        status.textContent = L.owner_read_failed;
+                        status.focus();
+                        return false;
+                    }
+                },
+            });
+            return;
+        }
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.review_action);
+        const review = node('div', { 'aria-live': 'polite' });
+        f.append(submit);
+        let generation = 0;
+        const invalidate = () => { ++generation; review.replaceChildren(); };
+        f.addEventListener('input', invalidate);
+        f.addEventListener('change', invalidate);
         f.addEventListener('submit', e => {
             e.preventDefault(); if (!f.reportValidity()) return;
             task(async () => {
