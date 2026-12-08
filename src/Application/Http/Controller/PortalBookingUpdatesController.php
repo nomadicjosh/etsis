@@ -34,7 +34,9 @@ final readonly class PortalBookingUpdatesController
 
     public function read(ServerRequest $request, string $id): ResponseInterface
     {
-        $this->updates->acknowledge(new EntityId($id), FormInput::from($request)->integer('version'));
-        return new JsonResponse(['status' => 'read']);
+        $booking = new EntityId($id);
+        $version = FormInput::from($request)->integer('version');
+        $this->updates->acknowledge($booking, $version);
+        return new JsonResponse(['status' => 'read', 'id' => $booking->value, 'version' => $version]);
     }
 }

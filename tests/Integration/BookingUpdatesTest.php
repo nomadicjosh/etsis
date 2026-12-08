@@ -83,6 +83,7 @@ final class BookingUpdatesTest extends TestCase
         self::assertSame('Request approved', $page['items'][0]['label']);
         $detail = $updates->detail($booking->id);
         self::assertTrue($detail['unread']);
+        self::assertSame(1, $detail['unread_count']);
         self::assertSame('Online', $detail['booking']['location']);
         self::assertTrue($updates->detail($booking->id)['unread']);
         $before = $f->sql->one('sis_bookings', ['id' => $booking->id->value]);
@@ -91,6 +92,7 @@ final class BookingUpdatesTest extends TestCase
         self::assertSame(0, $updates->page()['unread_count']);
         self::assertCount(1, $updates->page(false)['items']);
         self::assertFalse($updates->detail($booking->id)['unread']);
+        self::assertSame(0, $updates->detail($booking->id)['unread_count']);
         self::assertSame($before['version'], $f->sql->one('sis_bookings', ['id' => $booking->id->value])['version']);
         self::assertCount(1, $f->sql->rows('sis_audit', ['action' => 'booking.update_read']));
         self::assertSame($events, $f->sql->rows('sis_history_events'));
@@ -203,6 +205,8 @@ final class BookingUpdatesTest extends TestCase
         self::assertCount(20, $first['items']);
         self::assertSame(23, $first['unread_count']);
         $next = $updates->page(true, $first['next']['at'], new EntityId($first['next']['id']));
+        self::assertSame(['unread_only' => true, 'after_at' => $first['next']['at'],
+            'after_id' => $first['next']['id']], $next['query']);
         self::assertCount(3, $next['items']);
         self::assertNull($next['next']);
         self::assertCount(23, array_unique(array_column([...$first['items'], ...$next['items']], 'id')));

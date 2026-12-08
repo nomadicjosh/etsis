@@ -6,7 +6,7 @@ const quotedInterpreter = `'${interpreter.replaceAll("'", "'\\''")}'`;
 
 module.exports = defineConfig({
     testDir: './tests/Browser',
-    testIgnore: ['student-workflows.spec.cjs', 'student-registration-journeys.spec.cjs',
+    testIgnore: ['student-booking-updates-journey.spec.cjs', 'student-workflows.spec.cjs', 'student-registration-journeys.spec.cjs',
         'student-privacy-grade-journey.spec.cjs', 'student-authentication-journeys.spec.cjs',
         'student-transcript-calculation-journey.spec.cjs', 'student-graduation-journey.spec.cjs', 'student-group-graduation-journey.spec.cjs',
         'student-transfer-journey.spec.cjs', 'student-transfer-lifecycle-journey.spec.cjs', 'student-payment-plan-journey.spec.cjs', 'student-withdrawal-finance-journey.spec.cjs', 'student-invoice-refund-journey.spec.cjs', 'student-invoice-journey.spec.cjs', 'student-institutional-grant-journey.spec.cjs', 'student-payer-link-journey.spec.cjs', 'student-payment-receipt-journey.spec.cjs', 'student-transcript-routing-journey.spec.cjs', 'student-owner-transcript-journey.spec.cjs', 'student-unofficial-record-journey.spec.cjs',

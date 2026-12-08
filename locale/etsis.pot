@@ -32913,3 +32913,159 @@ msgstr ""
 #: resources/views/shared/enrollment-agreement-labels.php:17
 msgid "Sign by"
 msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:8
+msgid "See the latest approval, rescheduling or cancellation for each of your requests. Class timetables remain in My timetable."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:13
+msgid "Your booking updates"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:14
+msgid "Booking update details"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:15
+msgid "Refresh booking updates"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:16
+msgid "Refresh this booking update"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:17
+msgid "Unread booking updates (%count%)"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:19
+msgid "Back to booking updates"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:22
+msgid "No booking updates are available yet."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:23
+msgid "There are no unread booking updates."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:24
+msgid "Booking update pages"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:27
+msgid "Fifty pages reached. Refresh booking updates to start again."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:31
+msgid "Previous meeting"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:32
+msgid "Meeting details"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:33
+msgid "Replacement meeting"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:34
+msgid "Previous meeting dates"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:35
+msgid "More meeting dates"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:36
+msgid "Mark update as read"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:37
+msgid "Marking the displayed update as read…"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:38
+msgid "Marked as read."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:39
+msgid "This update is still unread. You can mark the displayed revision as read."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:40
+msgid "A newer update is shown. Review it before marking it as read."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:41
+msgid "A newer update is available. Refresh it before marking it as read."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:42
+msgid "The acknowledgement could not be confirmed. Refresh this update to check whether it is read."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:43
+msgid "The current read status is unavailable. Retry the update read."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:44
+msgid "Loading booking updates…"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:45
+msgid "Booking updates loaded."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:46
+msgid "The selected update is no longer on this page. Use Refresh booking updates to start again."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:49
+msgid "Booking updates could not be loaded. Retry the same page."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:50
+msgid "The requested page is unavailable. The last successfully loaded page is still shown."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:53
+msgid "Loading this booking update…"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:54
+msgid "This booking update could not be loaded. Retry the same update."
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:55
+msgid "Retry booking updates page"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:56
+msgid "Retry booking update read"
+msgstr ""
+
+#: resources/views/shared/booking-update-labels.php:57
+msgid "Booking updates are unavailable with your current access."
+msgstr ""
+
+#: src/Domain/Scheduling/BookingUpdateKind.php:19
+msgid "Request approved"
+msgstr ""
+
+#: src/Domain/Scheduling/BookingUpdateKind.php:20
+msgid "Booking cancelled"
+msgstr ""
+
+#: src/Domain/Scheduling/BookingUpdateKind.php:21
+msgid "Meeting cancelled"
+msgstr ""
+
+#: src/Domain/Scheduling/BookingUpdateKind.php:22
+msgid "Meeting rescheduled"
+msgstr ""
+
+#: src/Domain/Scheduling/Service/BookingUpdatesService.php:139
+msgid "Online"
+msgstr ""

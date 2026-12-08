@@ -221,6 +221,7 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
         <script defer src="/assets/js/owner-transcript-requests.js"></script>
         <script defer src="/assets/js/transcript-copies.js"></script>
         <script defer src="/assets/js/owner-directory-privacy.js"></script>
+        <script defer src="/assets/js/booking-updates.js"></script>
         <script defer src="/assets/js/portal.js"></script>
     </head>
     <body class="campus-site">

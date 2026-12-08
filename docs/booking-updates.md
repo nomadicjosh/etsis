@@ -10,6 +10,14 @@ Choose **Read update** to review the affected meeting. A reschedule shows the pr
 
 Opening a detail does not mark it as read. **Mark update as read** acknowledges the displayed update revision. If a newer change arrives first, refresh the detail and review that change before acknowledging it. Repeating the same accepted acknowledgement adds no duplicate audit entry and cannot clear a newer update. Read tracking records the owner's acknowledgement choice; it does not alter the booking's business revision or invalidate a scheduler's otherwise-current review.
 
+## Recover a booking update or acknowledgement
+
+If a page fails to load, **Retry booking updates page** requests the same filter and cursor. During paging, the last successfully loaded page stays visible. **Refresh booking updates** starts from the first page, including after the fifty-page limit. Returning from an update checks the previously selected page again and restores focus to that update if it still belongs there. For example, an acknowledged update no longer belongs in an unread-only list.
+
+A failed detail read offers **Retry booking update read** for that same booking. If the acknowledgement reply is lost, **Refresh this booking update** checks its current read status without sending another acknowledgement. If that read also fails, retry the read. A newer decision is shown as a new revision and must be reviewed before acknowledging it. Counts come from the authorized server response, so the inbox does not guess how many updates remain unread. Denied or mismatched results clear private details.
+
+The connected fictional journey creates 21 actual requests and approvals, recovers the exact continuation, and verifies an accepted acknowledgement with a lost reply before a separate staff cancellation. The cancellation remains unread until acknowledged as its own revision. An unrelated requester cannot read the update, and subsequent charged course registration stays independent.
+
 The inbox and details always use the signed-in owner, with no account selector or administrative bypass. Related rescheduled bookings must belong to that same owner and match the recorded replacement link. Reads are private/no-store, browser mutations retain framework CSRF protection, and debug collectors remain suppressed. An expired login returns the browser to sign-in. Private booking text stays in page memory and is not stored in browser storage or copied into email jobs.
 
 Apply migration `20261115000019_AddSisBookingUpdates.php`. It adds nullable latest-update/read-tracking fields and an owner/date/identity index to the existing booking table. Earlier bookings retain their fields and receive no invented historical updates. New updates reuse ordinary audited booking CRUD; they create no new message queue, event journal, copied message body or background process. Existing booking retention controls also govern this working metadata.

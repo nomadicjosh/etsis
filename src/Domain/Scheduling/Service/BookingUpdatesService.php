@@ -19,6 +19,8 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Owner-only current updates; acknowledgement is independent of the booking's business revision. */
 final readonly class BookingUpdatesService
 {
@@ -51,6 +53,7 @@ final readonly class BookingUpdatesService
         $count = $this->bookings->unreadUpdates($owner);
         $this->sameOwner($owner);
         return ['items' => $items, 'unread_count' => $count,
+            'query' => ['unread_only' => $unreadOnly, 'after_at' => $afterAt, 'after_id' => $after?->value],
             'next' => count($rows) > 20 ? ['at' => $rows[19]['notice_at'], 'id' => $rows[19]['id']] : null,
             'timezone' => $this->clock->now()->getTimezone()->getName()];
     }
@@ -75,8 +78,13 @@ final readonly class BookingUpdatesService
         }
         $result = $this->label($notice) + [
             'booking' => $this->packet($booking, $occurrence), 'replacement' => $replacement,
+            'unread_count' => $this->bookings->unreadUpdates($owner),
         ];
-        if ($this->bookings->ownerUpdate($owner, $id)['notice_version'] !== $notice['notice_version']) {
+        $fresh = $this->bookings->ownerUpdate($owner, $id);
+        if (
+            $fresh['notice_version'] !== $notice['notice_version']
+            || $fresh['seen_notice_version'] !== $notice['seen_notice_version']
+        ) {
             throw new ConcurrentModificationException('There is a newer booking update. Refresh to read it.');
         }
         $this->sameOwner($owner);
@@ -128,7 +136,8 @@ final readonly class BookingUpdatesService
         $room = $booking->roomId === null ? null : $this->rooms->get($booking->roomId);
         $zone = $this->clock->now()->getTimezone();
         $items = $occurrence === null ? $booking->occurrences : [$booking->occurrence($occurrence)];
-        return ['status' => $booking->status, 'location' => $room === null ? 'Online' : ($room->name ?? $room->code),
+        $location = $room === null ? trans('Online') : ($room->name ?? $room->code);
+        return ['status' => $booking->status, 'location' => $location,
             'room_code' => $room?->code, 'timezone' => $zone->getName(),
             'meetings' => array_map(static fn($meeting): array => [
                 'starts_at' => $meeting->time->startsAt->format(DATE_ATOM),

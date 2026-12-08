@@ -596,6 +596,12 @@ try {
             require_once $root . '/tests/Support/StudentAdvisingJourneySetup.php';
             $academic = Tests\Support\StudentAdvisingJourneySetup::create($sis, $student->id) + $academic;
         }
+        if (($_GET['booking_updates'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            Tests\Support\StudentJourneyStaffSetup::grant($sis, ['sis:scheduling:manage']);
+            $academic['booking_room'] = $sis->room('FICTIONAL.BOOKINGS', 20)->value;
+            $academic['checked_authority'] = true;
+        }
         $section = isset($academic['section'])
         ? $sis->registration->section(new EntityId($academic['section'])) : $sis->section(fee: 10000);
         if (($_GET['ceus'] ?? '') === '1' && ($_GET['ceu_drafts'] ?? '') === '1') {
@@ -660,7 +666,7 @@ try {
                 'handoff_library', 'handoff_bursar', 'handoff_receiver',
                 'second_graduate_student', 'conferral_candidates', 'tuition_schedule', 'next_course_code',
                 'grant_liability', 'second_grant_liability',
-                'transcript_colleague', 'transcript_colleague_person',
+                'transcript_colleague', 'transcript_colleague_person', 'booking_room',
             ])),
             JSON_THROW_ON_ERROR
         );

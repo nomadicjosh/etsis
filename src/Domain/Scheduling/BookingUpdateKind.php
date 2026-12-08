@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Domain\Scheduling;
 
+use function Codefy\Framework\Helpers\trans;
+
 enum BookingUpdateKind: string
 {
     case Approved = 'approved';
@@ -14,10 +16,10 @@ enum BookingUpdateKind: string
     public function label(): string
     {
         return match ($this) {
-            self::Approved => 'Request approved',
-            self::Cancelled => 'Booking cancelled',
-            self::MeetingCancelled => 'Meeting cancelled',
-            self::Rescheduled => 'Meeting rescheduled',
+            self::Approved => trans('Request approved'),
+            self::Cancelled => trans('Booking cancelled'),
+            self::MeetingCancelled => trans('Meeting cancelled'),
+            self::Rescheduled => trans('Meeting rescheduled'),
         };
     }
 }
