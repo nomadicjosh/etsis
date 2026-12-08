@@ -45,6 +45,7 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
         return { id: id(6), version, definition: d, history: [...(s.record?.history || []),
             { version, definition: d, recorded_at: '2026-12-21', reason: 'FICTIONAL.PRIVATE.REASON' }] };
     }
+    s.compete = () => { s.record = record(s.proposal); };
     function visible(r) {
         if (mode !== 'owner') return { ...r, can_evaluate: !s.withdrawEvaluate };
         const history = r.history.map(h => {
@@ -101,11 +102,16 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
                 result = { ...visible(s.record), id: path.split('/').at(-2) };
             } else if (path.endsWith(`/${id(6)}/`)) {
                 if (s.recordFault) return route.fulfill({ status: s.recordFault, json: { error: 'Fictional current assessment unavailable.' } });
+                if (!s.record) return route.fulfill({ status: 404, json: { error: 'Fictional missing assessment.' } });
                 result = visible(s.record);
             }
             else if (path.endsWith(`/${policy.id}/`)) result = policy;
             else {
                 result.items = u.searchParams.has('student_id') ? (s.record ? [visible(s.record)] : []) : [policy];
+                if (u.searchParams.has('student_id') && mode !== 'owner') {
+                    result.student_id = student.id;
+                    result.can_evaluate = !s.withdrawEvaluate;
+                }
                 if (mode === 'owner') {
                     result.student_id = student.id;
                     result.after = u.searchParams.get('after');
@@ -178,7 +184,10 @@ test('changed form invalidates review, stale source preserves draft and lost acc
     await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click(); s.stale = true;
     await page.getByRole('button', { name: 'Confirm SAP record', exact: true }).click();
     await expect(page.getByLabel('Cumulative GPA', { exact: true })).toHaveValue('2.5');
-    await expect(page.getByRole('button', { name: 'Confirm SAP record', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Confirm SAP record', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Refresh SAP assessment details', exact: true }).click();
+    await expect(page.getByLabel('I reviewed all applicable enrollment periods', { exact: false })).not.toBeChecked();
+    await page.getByLabel('I reviewed all applicable enrollment periods', { exact: false }).check();
     await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click(); s.denied = true;
     await page.getByRole('button', { name: 'Confirm SAP record', exact: true }).click();
     await expect(page.getByLabel('Cumulative GPA', { exact: true })).toHaveCount(0);
@@ -251,7 +260,10 @@ test('coursework source changes clear the calculation and lost access clears the
     await page.getByRole('button', { name: 'Review SAP assessment', exact: true }).click(); s.stale = true;
     await page.getByRole('button', { name: 'Confirm SAP record', exact: true }).click();
     await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveValue('Fictional complete review.');
+    await expect(page.getByRole('button', { name: 'Confirm SAP record', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Refresh SAP assessment details', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Confirm SAP record', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('I verified pursuit applicability', { exact: false })).not.toBeChecked();
     s.denied = true; await page.getByRole('button', { name: 'Calculate recorded coursework', exact: true }).click();
     await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveCount(0);
     expect(s.errors).toEqual([]);
@@ -608,5 +620,24 @@ test('refused SAP correction preserves the draft on failed refresh and clears it
         .filter({ hasText: 'This SAP information is no longer available to your account.' })).toBeFocused();
     await expect(evidence).toHaveCount(0);
     expect(s.record.version).toBe(1);
+    expect(s.errors).toEqual([]);
+});
+
+test('a competing first assessment replaces the stale draft without a second confirmation', async ({ page }) => {
+    const s = await fixture(page);
+    await measurements(page);
+    const drawer = page.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await button('Review SAP assessment').click();
+    await expect(button('Confirm SAP record')).toBeEnabled();
+    s.compete();
+    s.stale = true;
+    await button('Confirm SAP record').click();
+    await expect(button('Confirm SAP record')).toBeDisabled();
+    await button('Refresh SAP assessment details').click();
+    await expect(button('Correct SAP assessment')).toBeVisible();
+    await expect(button('Confirm SAP record')).toHaveCount(0);
+    expect(s.record.version).toBe(1);
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(1);
     expect(s.errors).toEqual([]);
 });

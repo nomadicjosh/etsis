@@ -740,7 +740,10 @@ final readonly class SapAssessmentService
                 }
             }
             return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null,
-                ...($mode === 'owner' ? ['student_id' => $student->value, 'after' => $after?->value] : [])];
+                ...($student === null ? [] : ['student_id' => $student->value, 'after' => $after?->value]),
+                ...($mode === 'staff' && $student !== null ? [
+                    'can_evaluate' => $this->roles->allows($actor->value, self::EVALUATE),
+                ] : [])];
         });
     }
     public function choices(string $kind, ?EntityId $student = null, ?EntityId $after = null): array

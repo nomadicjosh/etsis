@@ -43,6 +43,9 @@ final class SapAssessmentTest extends TestCase
         $s = $f->aid->g->sis;
         $id = new EntityId($f->save(null, 0, $f->aid->student, $f->assessment())['id']);
         self::assertTrue($f->service->show($id)['can_evaluate']);
+        $staffPage = $f->service->index($f->aid->student);
+        self::assertSame($f->aid->student->value, $staffPage['student_id']);
+        self::assertTrue($staffPage['can_evaluate']);
         $permission = $s->sql->one('sis_access_permissions', ['name' => 'sis:aid:sap:evaluate']);
         $f->aid->g->roles->assign(
             \Domain\Access\Enum\GrantKind::UserPermission,
@@ -52,9 +55,11 @@ final class SapAssessmentTest extends TestCase
         );
         $restricted = $f->service->show($id);
         self::assertFalse($restricted['can_evaluate']);
+        self::assertFalse($f->service->index($f->aid->student)['can_evaluate']);
         self::assertSame(1, $restricted['version']);
         $f->aid->asOwner();
         self::assertArrayNotHasKey('can_evaluate', $f->service->show($id, 'owner'));
+        self::assertArrayNotHasKey('can_evaluate', $f->service->index($f->aid->student, mode: 'owner'));
     }
     public function testMaximumFrameFailsWhenRemainingRequirementsCannotFitEvenBeforeLimitIsReached(): void
     {

@@ -269,7 +269,7 @@ window.createSapAssessments = function (ui) {
             const matchedValues = policyStudio.selection({ form, body, student, d, voided, controls, policies, select });
             refreshPolicy = async () => {
                 const selected = policy.value;
-                if (voided || !selected || selected === `${d.policy.id}:${d.policy.version}`) {
+                if (voided || !selected || selected === `${d?.policy.id}:${d?.policy.version}`) {
                     matchedValues.refresh();
                     return;
                 }
@@ -277,7 +277,7 @@ window.createSapAssessments = function (ui) {
                 const latest = await request(base + `${policyId}/`);
                 if (!window.privateWorkflowActive(body) || !form.isConnected) return;
                 if (latest?.id !== policyId || latest.definition?.kind !== 'policy'
-                    || latest.definition.program?.id !== d.program.id || !Number.isInteger(latest.version)) {
+                    || latest.definition.program?.id !== policies.get(selected)?.definition.program.id || !Number.isInteger(latest.version)) {
                     throw Object.assign(new Error(L.denied), { status: 403 });
                 }
                 if (latest.version !== Number(version) || !latest.definition.active) {
@@ -327,7 +327,7 @@ window.createSapAssessments = function (ui) {
             if (student) { input.voided = voided; const [id, version] = controls.policy.value.split(':'); input.policy_id = id; input.policy_version = Number(version); }
             return { ...input, ...policyValues(), ...selectionValues(), ...courseworkValues(), id: old?.id || null, version: old?.version || 0, student_id: student, reason: reason.value };
         }
-        if (student && old) {
+        if (student) {
             const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
             body.append(status);
             const active = () => window.privateWorkflowActive(body) && form.isConnected;
@@ -342,15 +342,22 @@ window.createSapAssessments = function (ui) {
                     return null;
                 }
             };
-            const read = async () => {
-                const fresh = await request(base + `${old.id}/`);
+            let reviewed = null;
+            const read = async (input, missing = false) => {
+                let fresh;
+                try { fresh = await request(base + `${input.id}/`); }
+                catch (error) {
+                    if (missing && error.status === 404) return null;
+                    throw error;
+                }
                 const source = fresh?.definition;
-                if (fresh?.id !== old.id || source?.kind !== 'student' || source.student_id !== student
-                    || source.pursuit_id !== d.pursuit_id || source.term?.id !== d.term.id || fresh.can_evaluate !== true
+                if (fresh?.id !== input.id || source?.kind !== 'student' || source.student_id !== student
+                    || source.pursuit_id !== input.pursuit_id || source.term?.id !== input.term_id || fresh.can_evaluate !== true
                     || !Number.isInteger(fresh.version) || !Array.isArray(fresh.history)) throw denied();
-                if (fresh.version < old.version) throw new Error(L.correction_read_failed);
+                if (fresh.version < input.version) throw new Error(L.correction_read_failed);
                 return fresh;
             };
+            const resume = fresh => old ? back(fresh) : show(fresh.id, back, fresh);
             window.mountPrivateReviewForm({
                 node, task, button, root: body, form, controls: recovery,
                 labels: { review: L.review, confirm: L.confirm, refresh: L.correction_refresh },
@@ -358,13 +365,14 @@ window.createSapAssessments = function (ui) {
                     const input = value();
                     const r = await request(base + 'review/', 'POST', input);
                     const p = r?.proposal, source = p?.definition;
-                    if (p?.id !== old.id || p.version !== old.version || source?.kind !== 'student'
+                    if (!label(p?.id) || (old && p.id !== old.id) || p.version !== input.version || source?.kind !== 'student'
                         || source.student_id !== student || source.pursuit_id !== input.pursuit_id || source.term?.id !== input.term_id
                         || source.voided !== input.voided || source.policy?.id !== input.policy_id || source.policy.version !== input.policy_version
                         || ['attempted_milli', 'completed_milli', 'remaining_milli', 'gpa_milli', 'evaluated_on'].some(key => source.measures?.[key] !== input[key])
                         || !label(r.operation_id) || typeof r.review_token !== 'string' || !r.review_token.length
                         || r.review_token.length > 131072) throw denied();
-                    return { ...r, review_token: { ...input, operation_id: r.operation_id, review_token: r.review_token } };
+                    reviewed = { ...input, id: p.id, operation_id: r.operation_id, review_token: r.review_token };
+                    return { ...r, review_token: reviewed };
                 }),
                 comparison: r => {
                     const source = r.proposal.definition;
@@ -373,23 +381,30 @@ window.createSapAssessments = function (ui) {
                 },
                 commit: async input => {
                     const receipt = await request(base + 'confirm/', 'POST', input);
-                    if (receipt?.id !== old.id || receipt.version !== old.version + 1) throw new Error(L.correction_read_failed);
+                    if (receipt?.id !== input.id || receipt.version !== input.version + 1) throw new Error(L.correction_read_failed);
                     return receipt;
                 },
                 readRecovery: { label: L.correction_retry_current, message: L.correction_current_failed },
                 current: async receipt => {
-                    const fresh = await read();
+                    const fresh = await read(reviewed);
                     if (fresh.version < receipt.version) throw new Error(L.correction_read_failed);
                     return fresh;
                 },
-                saved: fresh => back(fresh),
+                saved: resume,
                 capture: () => null,
                 refresh: async () => {
                     try {
                         return await handle(async () => {
-                            const fresh = await read();
+                            if (!old) {
+                                const scope = await request(base + `?student_id=${encodeURIComponent(student)}`);
+                                if (scope?.student_id !== student || scope.can_evaluate !== true) throw denied();
+                            }
+                            const unchanged = reviewed?.pursuit_id === controls.pursuit_id.value && reviewed?.term_id === controls.term_id.value;
+                            const target = old ? { id: old.id, version: old.version, pursuit_id: d.pursuit_id, term_id: d.term.id }
+                                : unchanged ? reviewed : null;
+                            const fresh = target ? await read(target, !old) : null;
                             if (!active()) return;
-                            if (fresh.version !== old.version) return back(fresh);
+                            if (fresh && (!old || fresh.version !== old.version)) return resume(fresh);
                             await refreshPolicy();
                             if (!active()) return;
                             courseworkValues.refresh?.();

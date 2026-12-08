@@ -1008,14 +1008,6 @@ test('student compares real SAP assessment corrections and a void against retain
         maximum_numerator: 3, maximum_denominator: 2, frequency: 'payment_period', active: true,
         policy_reference: 'FICTIONAL.PRIVATE.SAP.POLICY' };
     const publication = await decide({ ...policy, version: 0 });
-    const measures = { student_id: ids.student, pursuit_id: pursuit, term_id: ids.term, policy_id: publication.id,
-        policy_version: 1, attempted_milli: 30000, completed_milli: 20000, remaining_milli: 100000, gpa_milli: 1900,
-        evaluated_on: '2026-12-21', complete_review: true, evidence_reference: 'FICTIONAL.PRIVATE.SAP.EVIDENCE', voided: false };
-    const assessment = await decide({ ...measures, version: 0 });
-    const recordPath = `/portal/api/sap-assessments/${assessment.id}/`;
-    const original = (await (await page.request.get(recordPath)).json()).current;
-
-    await decide({ ...policy, id: publication.id, version: 1, minimum_gpa_milli: 3000 });
     const office = await page.context().newPage();
     await office.setExtraHTTPHeaders(staff);
     await office.goto('/admin/workspace/students/');
@@ -1025,7 +1017,42 @@ test('student compares real SAP assessment corrections and a void against retain
     await recordAction(office, 'Satisfactory academic progress');
     const drawer = office.locator('#drawer-body');
     const action = name => drawer.getByRole('button', { name, exact: true });
-    await action('View SAP record').click();
+    await action('Record SAP assessment').click();
+    await drawer.getByLabel('Program pursuit', { exact: true }).selectOption(pursuit);
+    await drawer.getByLabel('Completed review period', { exact: true }).selectOption(ids.term);
+    await drawer.getByLabel('Applicable SAP publication', { exact: true }).selectOption(`${publication.id}:1`);
+    for (const [label, value] of [['Cumulative attempted credits', '30'], ['Cumulative completed credits', '20'],
+        ['Credits still required to finish', '100'], ['Cumulative GPA', '1.9'], ['Evaluation date', '2026-12-21'],
+        ['Complete cumulative review reference', 'FICTIONAL.PRIVATE.SAP.EVIDENCE'],
+        ['Private staff reason', 'Fictional first assessment evidence.']]) {
+        await drawer.getByLabel(label, { exact: true }).fill(value);
+    }
+    await drawer.getByLabel('I reviewed all applicable enrollment periods', { exact: false }).check();
+    await action('Review SAP assessment').click();
+    let initialCommand, assessment, initialAttempts = 0;
+    await office.route('**' + base + 'confirm/', async route => {
+        const input = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++initialAttempts === 1) {
+            initialCommand = input;
+            const accepted = await route.fetch();
+            expect(accepted.status()).toBe(200);
+            assessment = await accepted.json();
+            return route.abort('failed');
+        }
+        expect(input).toEqual(initialCommand);
+        return route.continue();
+    });
+    await action('Confirm SAP record').click();
+    await expect(action('Retry original request')).toBeEnabled();
+    await expect(drawer.getByLabel('Program pursuit')).toBeDisabled();
+    await action('Retry original request').press('Enter');
+    await expect(drawer.getByText('Measured standards not met', { exact: true }).first()).toBeVisible();
+    expect(initialAttempts).toBe(2);
+    await office.unroute('**' + base + 'confirm/');
+    const recordPath = `/portal/api/sap-assessments/${assessment.id}/`;
+    const original = (await (await page.request.get(recordPath)).json()).current;
+
+    await decide({ ...policy, id: publication.id, version: 1, minimum_gpa_milli: 3000 });
     await action('Correct SAP assessment').click();
     await drawer.getByLabel('Applicable SAP publication', { exact: true }).selectOption(`${publication.id}:2`);
     await drawer.getByLabel('Cumulative GPA', { exact: true }).fill('3.1');
@@ -1104,7 +1131,7 @@ test('student compares real SAP assessment corrections and a void against retain
     expect(denied.status()).toBe(403);
     expect(denied.headers()['cache-control']).toContain('no-store');
     await office.unroute('**' + base + 'confirm/');
-    for (const [command, receipt] of [[commands[0], receipts[0]], [commands[2], receipts[1]]]) {
+    for (const [command, receipt] of [[initialCommand, assessment], [commands[0], receipts[0]], [commands[2], receipts[1]]]) {
         const retried = await post(office, base + 'confirm/', command, staff);
         expect(retried.status()).toBe(200);
         expect(await retried.json()).toEqual(receipt);
