@@ -1058,3 +1058,100 @@ test('student compares real SAP assessment corrections and a void against retain
     expect(denied.headers()['cache-control']).toContain('no-store');
     expect(await facts(page)).toEqual(afterStaff);
 });
+
+test('SAP notice acknowledgment recovers the exact accepted receipt without acknowledging a replacement notice', async ({ page }) => {
+    const ids = await start(page, '?sap_outcome=1');
+    await register(page);
+    const staff = { 'X-Fictional-Staff': '1' };
+    const assessments = '/sis/sap-assessments/', outcomes = '/sis/sap-outcomes/';
+    const choices = await page.request.get(`${assessments}choices/?kind=pursuits&student_id=${ids.student}`, { headers: staff });
+    expect(choices.status()).toBe(200);
+    const pursuit = (await choices.json()).items[0].id;
+    expect((await page.request.post('/fixture/advance/?phase=sap_outcome')).status()).toBe(200);
+    async function decide(base, input) {
+        const reason = 'Fictional confidential SAP evidence.';
+        const review = await post(page, base + 'review/', { ...input, reason }, staff);
+        expect(review.status()).toBe(200);
+        const { proposal, operation_id, review_token } = await review.json();
+        const saved = await post(page, base + 'confirm/', { ...input, id: proposal.id, reason, operation_id, review_token }, staff);
+        expect(saved.status()).toBe(200);
+        return saved.json();
+    }
+    const policy = await decide(assessments, { version: 0, name: 'Fictional notice policy', program_id: ids.program,
+        level: 'undergraduate', unit: 'semester', program_length_milli: 120000, minimum_gpa_milli: 2000, pace_numerator: 2,
+        pace_denominator: 3, maximum_numerator: 3, maximum_denominator: 2, frequency: 'payment_period', active: true,
+        outcomes_enabled: true, warnings_allowed: true, student_instructions: 'Fictional notice. Contact the financial aid office.',
+        policy_reference: 'FICTIONAL.PRIVATE.POLICY' });
+    const assessment = await decide(assessments, { version: 0, student_id: ids.student, pursuit_id: pursuit, term_id: ids.term,
+        policy_id: policy.id, policy_version: 1, attempted_milli: 30000, completed_milli: 20000, remaining_milli: 100000,
+        gpa_milli: 1900, evaluated_on: '2026-12-21', complete_review: true, evidence_reference: 'FICTIONAL.PRIVATE.MEASURES',
+        voided: false });
+    const decision = { student_id: ids.student, kind: 'decision', assessment_id: assessment.id, period_id: ids.target_term,
+        warning: true, prior_status: 'first_evaluation', prior_reference: 'FICTIONAL.PRIVATE.PRIOR', periods_reviewed: true,
+        occurred_on: '2026-12-21' };
+    const outcome = await decide(outcomes, { ...decision, version: 0 });
+    const base = '/portal/api/sap-outcomes/', selected = base + outcome.id + '/';
+    const before = await facts(page);
+
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: 'Satisfactory academic progress', exact: true }).click();
+    const modal = page.getByRole('dialog');
+    const button = name => modal.getByRole('button', { name, exact: true });
+    await button('SAP decisions and notices').click();
+    await page.route('**' + selected, route => route.fulfill({ status: 409, json: { error: 'Fictional temporary read conflict.' } }), { times: 1 });
+    await button('View outcome and notice').click();
+    await button('Retry SAP notice read').press('Enter');
+    const acknowledge = button('Acknowledge this notice');
+    await acknowledge.click();
+    expect(await facts(page)).toEqual(before);
+
+    let original, receipt, attempts = 0;
+    await page.route('**' + base + 'confirm/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++attempts === 1) {
+            original = command;
+            const accepted = await route.fetch();
+            expect(accepted.status()).toBe(200);
+            receipt = await accepted.json();
+            return route.abort('failed');
+        }
+        expect(command).toEqual(original);
+        return route.continue();
+    });
+    await button('Confirm acknowledgment').click();
+    await expect(button('Retry original request')).toBeEnabled();
+    await expect(button('Back to outcome')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(modal).toBeVisible();
+    await page.route('**' + selected, route => route.fulfill({ status: 409, json: { error: 'Fictional delayed current notice.' } }), { times: 1 });
+    await button('Retry original request').press('Enter');
+    const readAgain = button('Retry current SAP notice');
+    await expect(readAgain).toBeEnabled();
+    expect(attempts).toBe(2);
+    await decide(outcomes, { ...decision, id: outcome.id, version: receipt.version });
+    const after = await facts(page);
+    expect(after).toEqual({ ...before, events: before.events + 2, history_digest: after.history_digest });
+
+    await readAgain.press('Enter');
+    await expect(modal).toContainText('It does not apply to this newer notice.');
+    await expect(acknowledge).toBeVisible();
+    await expect(modal).not.toContainText('You acknowledged this notice.');
+    await expect(modal).not.toContainText(/FICTIONAL\.PRIVATE|confidential SAP evidence/);
+    const current = await page.request.get(selected);
+    expect(current.headers()['cache-control']).toContain('no-store');
+    expect(current.headers()['phpdebugbar-id']).toBeUndefined();
+    const data = await current.json();
+    expect(data.summary.notice_id).not.toBe(original.notice_id);
+    expect(data.summary.acknowledged).toBe(false);
+    expect(data.history.map(item => item.kind)).toEqual(['decision', 'acknowledgment', 'decision']);
+    await button('Back to SAP decisions').press('Enter');
+    await expect(button('View outcome and notice')).toBeFocused();
+    const denied = await page.request.get(selected, { headers: { 'X-Fictional-Outsider': '1' } });
+    expect(denied.status()).toBe(403);
+    expect(denied.headers()['cache-control']).toContain('no-store');
+    await page.unroute('**' + base + 'confirm/');
+    const retried = await post(page, base + 'confirm/', original);
+    expect(retried.status()).toBe(200);
+    expect(await retried.json()).toEqual(receipt);
+    expect(await facts(page)).toEqual(after);
+});

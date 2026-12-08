@@ -33617,3 +33617,43 @@ msgstr ""
 #: resources/views/shared/sap-labels.php
 msgid "No recorded measurements changed."
 msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Reading SAP notice information…"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "SAP notice information loaded."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "The SAP notice information could not be read. Retry the same request or go back."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Retry SAP notice read"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Keep the last loaded notice view"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Refresh this notice view"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "That SAP notice is no longer on this page."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Retry current SAP notice"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Your acknowledgment was recorded. Retry reading the current notice."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Your acknowledgment was recorded for the earlier notice. It does not apply to this newer notice."
+msgstr ""

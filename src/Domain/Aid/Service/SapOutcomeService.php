@@ -613,7 +613,8 @@ final readonly class SapOutcomeService
             }
             return $item;
         }, $r['history']);
-        return ['id' => $r['id'], 'version' => $r['version'], 'summary' => $summary, 'history' => $history];
+        return ['id' => $r['id'], 'student_id' => $d['student_id'], 'version' => $r['version'],
+            'summary' => $summary, 'history' => $history];
     }
 
     public function show(EntityId $id, string $mode = 'staff'): array
@@ -672,7 +673,8 @@ final readonly class SapOutcomeService
                 }
             }
             return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null,
-                 'today' => $this->clock->now()->format('Y-m-d')];
+                'today' => $this->clock->now()->format('Y-m-d'),
+                ...($mode === 'owner' ? ['student_id' => $student->value, 'after' => $after?->value] : [])];
         });
     }
 }

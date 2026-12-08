@@ -22,7 +22,9 @@ async function fixture(page, phase = 'initial', staff = false) {
     }
     function record() {
         const summaryValue = summary();
-        return { id: id(6), version: s.version, summary: summaryValue, history: [], ...(staff ? { today: s.phase === 'active' ? '2027-05-21' : '2026-12-21',
+        return { id: id(6), version: s.version, student_id: student.id, summary: summaryValue,
+            history: Array.from({ length: s.version }, (_, i) => ({ version: i + 1, kind: 'decision', outcome: summaryValue.outcome,
+                occurred_on: '2026-12-21', recorded_at: '2026-12-21', period, instructions: summaryValue.instructions })), ...(staff ? { today: s.phase === 'active' ? '2027-05-21' : '2026-12-21',
             state: { decision: { student_id: student.id, pursuit_id: id(5), assessment: { id: id(4), definition: { term } }, period }, deliveries: [], appeal: summaryValue.appeal, plan: s.plan } } : {}) };
     }
     page.on('pageerror', e => s.errors.push(e.message));
@@ -58,7 +60,8 @@ async function fixture(page, phase = 'initial', staff = false) {
                 if (d.kind === 'plan_reviewed') s.phase = 'continued';
                 result = { id: id(6), version: s.version };
             } else if (path.endsWith(`/${id(6)}/`)) result = record();
-            else result = { items: [record()], next_after: null, today: '2026-12-21' };
+            else result = { items: [record()], next_after: null, today: '2026-12-21',
+                ...(staff ? {} : { student_id: student.id, after: u.searchParams.get('after') }) };
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });

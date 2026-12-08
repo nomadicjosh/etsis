@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Owner SAP notice acknowledgment recovery
+
+A connected student reads a real SAP warning after a temporary detail-read interruption and explicitly acknowledges it. The initial accepted reply is lost, and the exact retry recovers the original receipt. A second interruption affects only the current read. Staff issue a replacement before the student retries that read, and the new notice correctly remains unacknowledged. The original receipt and both notices stay in history, an unrelated owner is refused, and enrollment and billing remain unchanged. The connected test also verifies that pressing Escape cannot discard the pending recovery. See [notice acknowledgment](sap-outcomes-and-notices.md#notice-delivery-and-owner-acknowledgment).
+
 ## Owner SAP assessment revisions
 
 A registered student reads a real assessment after staff publish two versions of the policy, correct the assessment under the second version, and void it without changing the corrected measurements. The student retries the exact read, sees both retained policy thresholds and the recorded changes, and can return from the separate SAP decisions view. The original assessment stays intact, staff reasoning stays private, another account is refused, and no academic or billing records change. Focused browser coverage verifies exact paging, return focus, denied mismatched student scope, and narrow layout. See [student SAP assessment reading](satisfactory-academic-progress.md#read-or-compare-an-assessment-as-a-student).

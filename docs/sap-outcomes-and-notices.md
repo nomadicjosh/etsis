@@ -54,6 +54,10 @@ Use **Record completed notice delivery** only after the institution has actually
 
 In the portal, the actual owner opens the full notice, chooses **Acknowledge this notice**, then confirms. The protected event records the actual authenticated actor and date. It acknowledges reading, not an aid-package acceptance, appeal waiver or agreement with the decision. A repeated read is unchanged; an already accepted request retry retains its original receipt. An old review cannot acknowledge a different later notice.
 
+If an outcome page or notice cannot load, **Retry SAP notice read** rereads that same selection. A failed continuation keeps the last loaded page available. **Back to SAP decisions** rereads the same page and returns focus to the original notice when it is still there. Denied or mismatched reads clear the private view.
+
+If the acknowledgment response is lost, **Retry original request** resends the unchanged reviewed command for the same notice. When the server confirms acceptance but the current notice cannot load, **Retry current SAP notice** performs only a read. The dialog retains the pending acknowledgment until its result is known. If staff have issued a replacement in the meantime, the student sees that the earlier acknowledgment was recorded and does not apply to the replacement.
+
 This workflow supports documented external delivery and actual portal acknowledgment. Institutions must use their approved notification process and determine its suitability for required notices. It does not add a bulk sender, new bell category, silent email claim or automatic federal reporting.
 
 ## Correct mistakes and preserve earlier facts

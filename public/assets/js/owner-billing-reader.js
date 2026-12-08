@@ -41,7 +41,12 @@ window.createOwnerBillingReader = function ({ node, request, task, labels: L, on
         views.set(body, api);
         body.replaceChildren(...(backControl ? [backControl] : []), status, content, controls);
         const opening = () => { ready = true; begin?.(); };
-        const hiding = () => retire();
+        const hiding = event => {
+            if (event.type === 'hide.bs.modal') {
+                // A private confirmation can veto the close later in this event's dispatch.
+                queueMicrotask(() => { if (!event.defaultPrevented) retire(); });
+            } else retire();
+        };
         let begin = null;
         modal?.addEventListener('shown.bs.modal', opening);
         modal?.addEventListener('hide.bs.modal', hiding);

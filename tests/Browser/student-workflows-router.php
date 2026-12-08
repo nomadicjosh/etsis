@@ -606,14 +606,26 @@ try {
                 'sis:student:read',
             ]);
         }
-        if (($_GET['sap_assessment'] ?? '') === '1') {
+        if (($_GET['sap_assessment'] ?? '') === '1' || ($_GET['sap_outcome'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             Tests\Support\StudentJourneyStaffSetup::grant($sis, [
                 'sis:aid:sap:read',
                 'sis:aid:sap:manage',
                 'sis:aid:sap:evaluate',
+                'sis:aid:sap:decide',
                 'sis:student:read',
             ]);
+        }
+        if (($_GET['sap_outcome'] ?? '') === '1') {
+            $next = EntityId::generate();
+            $sis->sql->insert('sis_terms', [
+                'id' => $next->value,
+                'code' => 'FICT.SPRING',
+                'starts_on' => '2027-01-05',
+                'ends_on' => '2027-05-20',
+                'add_drop_ends_on' => '2027-01-20',
+            ]);
+            $academic['target_term'] = $next->value;
         }
         if (($_GET['booking_updates'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -702,6 +714,7 @@ try {
         $phase = $_GET['phase'] ?? '';
         $state['now'] = match ($phase) {
             'withdrawal' => '2026-08-20T10:00:00-07:00',
+            'sap_outcome' => '2026-12-21T10:00:00-08:00',
             'receipt_activity' => ($state['payment_receipts'] ?? false)
             ? (new DateTimeImmutable($state['now']))->modify('+2 hours')->format(DATE_ATOM) : $state['now'],
             default => '2027-12-20T10:00:00-08:00',

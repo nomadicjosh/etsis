@@ -40,7 +40,7 @@ async function fixture(page, owner = false) {
     function visible(r) {
         const out = { ...r, summary: summary(r) };
         if (!owner) return out;
-        return { id: r.id, version: r.version, summary: out.summary,
+        return { id: r.id, student_id: s.wrongStudent ? id(99) : student.id, version: r.version, summary: out.summary,
             history: r.history.map(h => ({ version: h.version, recorded_at: h.recorded_at, kind: h.definition.kind,
                 occurred_on: '2026-12-21', ...(h.definition.kind === 'decision' ? { outcome: h.definition.outcome, period,
                     instructions: policy.outcomes.student_instructions } : {}) })) };
@@ -50,7 +50,7 @@ async function fixture(page, owner = false) {
     await page.route(/\/(sis|portal\/api)\//, async route => {
         const req = route.request(), u = new URL(req.url()), path = u.pathname;
         const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json') || '{}') : {};
-        s.calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
+        s.calls.push({ path, url: path + u.search, data, csrf: req.headers()['x-csrf-token'] });
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         if (path === '/sis/ui/data/students/') result.items = [student];
@@ -64,15 +64,31 @@ async function fixture(page, owner = false) {
             }
         }
         if (path.includes('/sap-outcomes/')) {
+            if (owner && path === '/portal/api/sap-outcomes/' && s.listFault) {
+                return route.fulfill({ status: s.listFault, json: { error: 'Fictional list conflict.' } });
+            }
             if (s.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
             if (path.endsWith('/review/')) {
                 if (s.late) await new Promise(resolve => setTimeout(resolve, 200));
-                s.proposal = action(data); result = { proposal: { id: id(6), definition: s.proposal }, operation_id: id(11), review_token: 'fictional-outcome-proof' };
+                s.proposal = action(data); result = { proposal: { id: id(6), version: data.version, definition: s.proposal }, operation_id: id(11), review_token: 'fictional-outcome-proof' };
             } else if (path.endsWith('/confirm/')) {
                 if (s.stale) { s.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional changed source.' } }); }
                 s.record = record(s.proposal); result = { id: id(6), version: s.record.version };
+            } else if (owner && s.paged && path !== '/portal/api/sap-outcomes/') {
+                result = { ...visible(s.record), id: path.split('/').at(-2) };
             } else if (path.endsWith(`/${id(6)}/`)) result = visible(s.record);
-            else result = { items: s.record ? [visible(s.record)] : [], next_after: null, today: '2026-12-21' };
+            else {
+                result = { items: s.record ? [visible(s.record)] : [], next_after: null, today: '2026-12-21' };
+                if (owner) {
+                    result.student_id = student.id;
+                    result.after = u.searchParams.get('after');
+                    if (s.paged) {
+                        result.items = (result.after ? [41] : Array.from({ length: 20 }, (_, i) => 21 + i))
+                            .map(i => ({ ...visible(s.record), id: id(i) }));
+                        result.next_after = result.after ? null : id(40);
+                    }
+                }
+            }
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -147,4 +163,38 @@ test('owner reads an accessible private notice and explicitly acknowledges it, w
     await page.getByRole('button', { name: 'Confirm acknowledgment', exact: true }).click();
     await expect(page.getByText('You acknowledged this notice.', { exact: true })).toBeVisible();
     expect(s.calls.filter(c => c.path.endsWith('/sap-outcomes/confirm/'))).toHaveLength(1); expect(s.errors).toEqual([]);
+});
+
+test('owner notice paging retries the same continuation and clears a record for a different student', async ({ page }) => {
+    const s = await fixture(page, true);
+    const modal = page.getByRole('dialog');
+    const control = name => modal.getByRole('button', { name, exact: true });
+    const records = control('View outcome and notice');
+    s.paged = true;
+    await control('Refresh this notice view').click();
+    await expect(records).toHaveCount(20);
+    s.listFault = 409;
+    await control('More').click();
+    await expect(modal.getByRole('alert')).toBeFocused();
+    await expect(records.first()).toBeDisabled();
+    await control('Keep the last loaded notice view').click();
+    await expect(records.first()).toBeEnabled();
+    await control('More').click();
+    await expect(control('Retry SAP notice read')).toBeVisible();
+    s.listFault = null;
+    await control('Retry SAP notice read').click();
+    await expect(records).toHaveCount(1);
+    await records.click();
+    await expect(control('Acknowledge this notice')).toBeVisible();
+    await control('Back to SAP decisions').click();
+    await expect(records).toBeFocused();
+    expect(s.calls.filter(c => c.url.includes('after=')).map(c => c.url)).toEqual(
+        Array(4).fill(`/portal/api/sap-outcomes/?student_id=${id(1)}&after=${id(40)}`),
+    );
+    s.wrongStudent = true;
+    await records.click();
+    await expect(modal.getByRole('alert')).toContainText('This SAP outcome is no longer available to your account.');
+    await expect(control('Acknowledge this notice')).toHaveCount(0);
+    await expect(control('Back to SAP decisions')).toHaveCount(0);
+    expect(s.errors).toEqual([]);
 });
