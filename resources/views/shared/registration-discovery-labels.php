@@ -22,6 +22,11 @@ return [
     'filters_help' => trans_html(
         'Results use your last submitted filters. Submit changed filters to start a new search.'
     ),
+    'focused_course' => trans_html(
+        'Showing only the selected course. Choose a program pursuit separately before reviewing registration.',
+    ),
+    'invalid_course_filter' => trans_html('This course link is invalid. Clear it to search all courses.'),
+    'focused_empty_help' => trans_html('Try another term or clear the course selection to see other courses.'),
     'more' => trans_html('Show more sections'),
     'loading' => trans_html('Loading the selected course search…'),
     'failed' => trans_html('This course search could not be read. Retry the same search or submit new filters.'),

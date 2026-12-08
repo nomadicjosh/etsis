@@ -90,14 +90,31 @@ test('an unmet course leads through exact discovery to reviewed registration for
         await page.getByText('Named-course review', { exact: true }).click();
     };
     await openProgress();
-    await page.getByRole('link', { name: `Find sections for ${ids.course_code}`, exact: true }).click();
+    const publicCourse = await page.getByRole('link', { name: `Find sections for ${ids.course_code}`, exact: true })
+        .getAttribute('href');
+    const course = new URL(publicCourse, page.url()).searchParams.get('course');
+    const privateLink = page.getByRole('link', { name: `Plan registration for ${ids.course_code}`, exact: true });
+    await expect(privateLink).toHaveAttribute('href', `/portal/student/registration/?course=${course}`);
+    const queries = [];
+    let fault = true;
+    await page.route('**/portal/api/courses/**', route => {
+        queries.push(new URL(route.request().url()).searchParams);
+        if (fault) {
+            fault = false;
+            return route.fulfill({ status: 409, json: { error: 'Fictional course discovery failure.' } });
+        }
+        return route.continue();
+    });
+    await privateLink.click();
     expect(new URL(page.url()).searchParams.get('course')).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
     expect(page.url()).not.toContain(ids.student);
     expect(page.url()).not.toContain(ids.target_pursuit);
+    await page.getByRole('button', { name: 'Retry course search', exact: true }).press('Enter');
     await expect(page.locator('.campus-course-card')).toHaveCount(1);
-    await expect(page.getByRole('link', { name: 'Show all courses', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'View registration options', exact: true }).click();
-    await expect(page.locator('.campus-course-card')).toHaveCount(1);
+    expect(queries.map(query => query.get('course'))).toEqual([course, course]);
+    expect(queries.every(query => !query.has('student_id') && !query.has('assignment_id'))).toBe(true);
+    await page.unroute('**/portal/api/courses/**');
+    await expect(page.getByRole('button', { name: 'Show all courses', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Review & register', exact: true }).click();
     const confirm = page.getByRole('button', { name: 'Confirm registration', exact: true });
     await expect(confirm).toBeDisabled();
@@ -124,6 +141,7 @@ test('an unmet course leads through exact discovery to reviewed registration for
     await page.goto('/portal/student/progress/');
     await openProgress();
     await expect(page.getByRole('link', { name: `Find sections for ${ids.course_code}`, exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: `Plan registration for ${ids.course_code}`, exact: true })).toHaveCount(0);
     await page.getByText('1 matching attempt', { exact: true }).click();
     await expect(page.locator('main')).toContainText('Awaiting a final grade');
     expect(errors).toEqual([]);
@@ -137,11 +155,24 @@ test('an owner confirms a secondary-pursuit schedule and recovers the exact acce
         if (response.status() >= 500) errors.push(`${response.status()} ${new URL(response.url()).pathname}`);
     });
     const ids = await start(page, '?progress_registration=1');
-    await page.goto('/portal/student/registration/');
+    await page.goto('/portal/student/progress/');
     const before = await facts(page);
     const me = await (await page.request.get('/portal/api/me/')).json();
-    await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(2);
-    for (const add of await page.getByRole('button', { name: 'Add to schedule', exact: true }).all()) await add.click();
+    const programs = await (await post(page, `/portal/api/students/${ids.student}/degree-programs/`, {})).json();
+    const target = programs.items.find(item => item.id === ids.target_pursuit);
+    await page.getByRole('button', { name: `Review progress · ${target.program_code} · ${target.term_code}`, exact: true }).click();
+    await page.getByText('Course-group details', { exact: true }).click();
+    await page.getByText('Named-course review', { exact: true }).click();
+    await page.getByRole('link', { name: `Plan registration for ${ids.course_code}`, exact: true }).click();
+    const add = page.getByRole('button', { name: 'Add to schedule', exact: true });
+    await expect(add).toHaveCount(1);
+    await add.click();
+    await page.getByRole('button', { name: 'Show all courses', exact: true }).press('Enter');
+    await expect(add).toHaveCount(2);
+    expect(new URL(page.url()).searchParams.has('course')).toBe(false);
+    await expect(page.getByRole('region', { name: 'Your planned schedule' })).toContainText('1 of 10 sections selected');
+    await page.locator('.campus-course-card').filter({ hasText: ids.course_code + '.EXTRA' })
+        .getByRole('button', { name: 'Add to schedule', exact: true }).click();
     const reviewButton = page.getByRole('button', { name: 'Review schedule', exact: true });
     await expect(page.getByRole('region', { name: 'Your planned schedule' })).toContainText('2 of 10 sections selected');
     await expect(reviewButton).toBeDisabled();

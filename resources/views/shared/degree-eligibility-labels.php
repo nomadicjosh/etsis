@@ -5,6 +5,7 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'plan_course' => trans_html('Plan registration for {course}'),
     'find_sections' => trans_html('Find sections for {course}'),
     'sections_help' => trans_html(
         'Explore sections for a course with no matching work in this review. Course options are choices, '

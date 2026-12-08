@@ -1029,3 +1029,59 @@ test('registration discovery rejects malformed owned enrollment context before r
     expect(sources).toBe(0); expect(await page.locator('#campus-main').innerText()).not.toContain('Private stale');
     await expect(planRegion(page)).toHaveCount(0);
 });
+
+
+test('an exact course stays selected through continuation retry and a text search until explicitly cleared', async ({ page }) => {
+    await mockServices(page);
+    const target = id(80), cursor = id(70);
+    const reads = [];
+    let attempts = 0;
+    await page.route('**/portal/api/courses/**', route => {
+        const params = new URL(route.request().url()).searchParams;
+        const query = { course: params.get('course'), term: params.get('term'), q: params.get('q'), after: params.get('after') };
+        reads.push(query);
+        if (!query.course) return route.fulfill({ json: { items: [{ ...resultCourse(84, 'MATH.101.EXTRA'), course_id: id(81) }], next_after: null } });
+        if (query.after && ++attempts === 1) return route.fulfill({ status: 409, json: { error: 'Fictional continuation unavailable' } });
+        const item = query.after ? resultCourse(69, 'MATH.101') : resultCourse(70, 'MATH.101');
+        return route.fulfill({ json: { items: [{ ...item, course_id: target }], next_after: query.q || query.after ? null : cursor } });
+    });
+    await page.goto(`/portal/student/registration/?course=${target}&term=${term}`);
+    const catalog = page.getByRole('region', { name: 'Find your next course', exact: true });
+    await catalog.getByRole('button', { name: 'Add to schedule', exact: true }).click();
+    await catalog.getByRole('button', { name: 'Show more sections', exact: true }).click();
+    await catalog.getByRole('button', { name: 'Retry course search', exact: true }).press('Enter');
+    await expect(catalog.locator('.campus-course-card')).toHaveCount(2);
+    expect(reads[1]).toEqual({ course: target, term, q: '', after: cursor });
+    expect(reads[2]).toEqual(reads[1]);
+    await page.getByLabel('Course code or title', { exact: true }).fill('MATH.101');
+    await findSections(page).click();
+    await expect(catalog.locator('.campus-course-card')).toHaveCount(1);
+    expect(reads.at(-1)).toEqual({ course: target, term, q: 'MATH.101', after: '' });
+    await catalog.getByRole('button', { name: 'Show all courses', exact: true }).press('Enter');
+    await expect(catalog).toContainText('MATH.101.EXTRA');
+    expect(reads.at(-1)).toEqual({ course: null, term, q: 'MATH.101', after: '' });
+    expect(new URL(page.url()).searchParams.has('course')).toBe(false);
+    await expect(planRegion(page)).toContainText('1 of 10 sections selected');
+});
+
+test('registration does not broaden an invalid course URL or render a result from another course', async ({ page }) => {
+    await mockServices(page);
+    let reads = 0;
+    await page.route('**/portal/api/courses/**', route => {
+        reads++;
+        return route.fulfill({ json: { items: [{ ...course, course_id: id(81) }], next_after: null } });
+    });
+    await page.goto('/portal/student/registration/?course=invalid');
+    const catalog = page.getByRole('region', { name: 'Find your next course', exact: true });
+    await expect(catalog.getByRole('alert')).toContainText('This course link is invalid');
+    expect(reads).toBe(0);
+    await expect(catalog.locator('.campus-course-card')).toHaveCount(0);
+    await page.goto(`/portal/student/registration/?course=${id(80).toLowerCase()}`);
+    await expect(catalog.getByRole('alert')).toContainText('This course link is invalid');
+    expect(reads).toBe(0);
+    await page.goto(`/portal/student/registration/?course=${id(80)}`);
+    await expect(catalog.getByRole('alert')).toContainText('Course results could not be verified');
+    await expect(catalog.locator('.campus-course-card')).toHaveCount(0);
+    await expect(planRegion(page)).toBeVisible();
+    expect(reads).toBe(1);
+});

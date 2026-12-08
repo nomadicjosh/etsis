@@ -33357,3 +33357,19 @@ msgstr ""
 #: resources/views/shared/notification-labels.php
 msgid "Course registration status"
 msgstr ""
+
+#: resources/views/shared/degree-eligibility-labels.php
+msgid "Plan registration for {course}"
+msgstr ""
+
+#: resources/views/shared/registration-discovery-labels.php
+msgid "Showing only the selected course. Choose a program pursuit separately before reviewing registration."
+msgstr ""
+
+#: resources/views/shared/registration-discovery-labels.php
+msgid "This course link is invalid. Clear it to search all courses."
+msgstr ""
+
+#: resources/views/shared/registration-discovery-labels.php
+msgid "Try another term or clear the course selection to see other courses."
+msgstr ""

@@ -711,15 +711,20 @@ window.createDegreeNamedCourseReview = function (ui, rows, resolve) {
             );
             const body = node("tbody");
             for (const row of rows.slice(offset, offset + 20)) {
+                const course = ui.catalogLinks
+                    ? /^\/portal\/courses\/\?course=([0-7][0-9A-HJKMNP-TV-Z]{25})$/.exec(row.catalog_url || '')?.[1]
+                    : null;
                 body.append(
                     node(
                         "tr",
                         {},
                         node("th", { scope: "row" }, `${row.course_code} · ${row.course_title}`,
-                            ui.catalogLinks && /^\/portal\/courses\/\?course=[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(row.catalog_url || '')
-                                ? node('div', { class: 'mt-2' }, node('a', {
-                                    href: row.catalog_url, class: 'btn btn-sm campus-button-outline',
-                                }, window.degreeEligibilityLabels.find_sections.replace('{course}', row.course_code))) : null),
+                            course ? node('div', { class: 'mt-2 d-flex flex-wrap gap-2' },
+                                node('a', { href: `/portal/student/registration/?course=${course}`,
+                                    class: 'btn btn-sm campus-button-outline' },
+                                window.degreeEligibilityLabels.plan_course.replace('{course}', row.course_code)),
+                                node('a', { href: row.catalog_url, class: 'btn btn-sm campus-button-outline' },
+                                    window.degreeEligibilityLabels.find_sections.replace('{course}', row.course_code))) : null),
                         node(
                             "td",
                             {},

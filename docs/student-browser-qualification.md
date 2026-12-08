@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Named degree requirement to registration planning
+
+The connected student opens an unmet named course from the non-primary degree pursuit and retries an interrupted exact course search. A similarly coded course is excluded. The student explicitly selects the pursuit before the reviewed single-section registration, which posts one charge and leaves the primary program unchanged. The schedule continuation adds that exact course, deliberately broadens the search without losing the selection, then reviews and confirms the two-section plan for the same non-primary pursuit. Its discarded accepted reply recovers the original command without another charge. Focused checks bind exact course, term, search and cursor through retries and reject malformed links and cross-course section responses. See [missing named-course discovery](student-degree-progress.md#find-sections-for-a-missing-named-course).
+
 ## Course-registration notice to exact owner enrollment
 
 The connected billing journey opens the billed enrollment from a genuine notice, retries its exact read without loading the broader registration context, then follows the replacement notice after an early drop. The saved link still reports the drop after the notice is deleted and the student registers again. A separate connected withdrawal and reinstatement updates the same enrollment link without adding a charge or replacing its credit identity. Owner checks deny another account, and focused browser tests refuse mismatched notice and enrollment responses. The page passes automated WCAG 2.2 A/AA and doubled-text reflow at 320 pixels. See [course-registration notices](account-notifications.md#course-registration-notices).

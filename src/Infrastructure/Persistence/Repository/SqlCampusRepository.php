@@ -145,6 +145,8 @@ final readonly class SqlCampusRepository implements CampusRepository
                 $q("code") .
                 " AS " .
                 $q("section_code") .
+                ", s." .
+                $q("course_id") .
                 ", d." .
                 $q("mode") .
                 " AS " .
