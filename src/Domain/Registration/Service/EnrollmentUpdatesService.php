@@ -16,6 +16,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -94,6 +95,56 @@ final readonly class EnrollmentUpdatesService
         return $this->mutate($notice, $revision, true);
     }
 
+    /** Exact operational status, never a list or the restricted early-drop history. */
+    public function ownerOutcome(EntityId $student, EntityId $enrollment): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $person = $this->person($actor);
+        try {
+            $this->requireOwner($actor, $person, $student);
+            $section = $this->ledger->notificationSection($enrollment, $student) ?? throw new AccessDeniedException();
+            return $this->transactions->run(function () use ($actor, $person, $student, $enrollment, $section): array {
+                $this->records->lockStudent($student);
+                $this->people->lockPerson($person->id);
+                $this->records->lockSection($section);
+                $this->requireOwner($actor, $person, $student);
+                if ($this->ledger->notificationSection($enrollment, $student)?->value !== $section->value) {
+                    throw new AccessDeniedException();
+                }
+                $source = $this->ledger->ownerOutcomeFacts($enrollment, $student, new HistoryReadBudget());
+                $facts = $source['facts'];
+                $offering = $this->records->section($section);
+                $course = $this->records->courseForSection($offering);
+                if ($facts['section_id'] !== $section->value || $facts['term_id'] !== $offering->termId->value) {
+                    throw new CorruptHistoryException();
+                }
+                $this->requireOwner($actor, $person, $student);
+                return [
+                    'enrollment_id' => $enrollment->value,
+                    'student_id' => $student->value,
+                    'course_code' => $course->code,
+                    'course_title' => $course->title,
+                    'section_code' => $offering->code,
+                    'term_code' => $source['term_code'],
+                    'status' => $source['status'],
+                    'effective_at' => str_replace(' ', 'T', $facts['status_at']) . 'Z',
+                ];
+            });
+        } catch (RecordNotFoundException) {
+            throw new AccessDeniedException();
+        }
+    }
+
+    private function requireOwner(EntityId $actor, Person $person, EntityId $student): void
+    {
+        if (
+            $this->person($actor)->id->value !== $person->id->value ||
+            $this->people->student($student)->personId->value !== $person->id->value
+        ) {
+            throw new AccessDeniedException();
+        }
+    }
+
     private function source(array $row, HistoryReadBudget $budget): array
     {
         $source = $this->ledger->notificationFacts(
@@ -140,6 +191,10 @@ final readonly class EnrollmentUpdatesService
                 ));
             }
             $budget = new HistoryReadBudget();
+            $student = new EntityId($row['student_id']);
+            if (!$delete) {
+                $this->requireOwner($actor, $person, $student);
+            }
             $source = $delete ? null : $this->source($row, $budget);
             if ($delete) {
                 $this->updates->delete($actor, $person->id, $notice);
@@ -158,7 +213,18 @@ final readonly class EnrollmentUpdatesService
                     'Course-registration notifications changed. Refresh the list.',
                 ));
             }
-            return $delete ? ['deleted' => true] : ['unread' => false];
+            if ($delete) {
+                return ['deleted' => true];
+            }
+            $this->requireOwner($actor, $person, $student);
+            return [
+                'unread' => false,
+                'notice_id' => $notice->value,
+                'revision' => $revision,
+                'status' => $row['status'],
+                'student_id' => $student->value,
+                'enrollment_id' => $row['enrollment_id'],
+            ];
         });
     }
 }

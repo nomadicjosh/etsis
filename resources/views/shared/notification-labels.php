@@ -132,7 +132,17 @@ return [
     'enrollment_dropped' => trans_html('Course dropped'),
     'enrollment_withdrawn' => trans_html('Course withdrawal recorded'),
     'enrollment_reinstated' => trans_html('Course registration reinstated'),
-    'enrollment_link' => trans_html('View your registration'),
+    'enrollment_current_help' => trans_html(
+        'This status is for this enrollment only. A later registration is separate.',
+    ),
+    'enrollment_current_status' => trans_html('Current status'),
+    'enrollment_effective' => trans_html('Status effective'),
+    'enrollment_go_registration' => trans_html('Back to registration'),
+    'enrollment_refresh_status' => trans_html('Refresh enrollment status'),
+    'enrollment_loading_status' => trans_html('Reading this enrollment status…'),
+    'enrollment_denied_status' => trans_html('This enrollment status is unavailable to you.'),
+    'enrollment_failed_status' => trans_html('The enrollment status could not be loaded. Retry this enrollment.'),
+    'enrollment_link' => trans_html('View enrollment status'),
     'admissions_updates' => trans_html('Admissions updates'),
     'admissions_loading' => trans_html('Loading admissions updates...'),
     'admissions_help' => trans_html(

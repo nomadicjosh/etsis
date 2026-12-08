@@ -35,15 +35,19 @@ window.academicRecordPresentation = (() => {
             node('div', {}, node('dt', {}, t(key)), node('dd', {}, value))));
     return { id, valid, facts };
 })();
-window.readWaitlistNotice = async (request, item) => {
+window.readRegistrationOutcomeNotice = async (request, item, kind = 'registration') => {
     const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
     const stale = () => Object.assign(new Error(), { status: 409 });
-    if (!id(item.id) || !Number.isInteger(item.revision) || item.revision < 1 || item.revision > 2000
-        || !['registered', 'removed'].includes(item.status)) throw stale();
-    const read = await request(`/portal/api/registration-updates/${item.id}/read/`, 'POST', { revision: item.revision });
+    const enrollment = kind === 'enrollment';
+    if (!enrollment && kind !== 'registration') throw stale();
+    const allowed = enrollment ? ['registered', 'dropped', 'withdrawn', 'reinstated'] : ['registered', 'removed'];
+    if (!id(item.id) || !Number.isInteger(item.revision) || item.revision < 1
+        || item.revision > (enrollment ? 2147483647 : 2000) || !allowed.includes(item.status)) throw stale();
+    const read = await request(`/portal/api/${kind}-updates/${item.id}/read/`, 'POST', { revision: item.revision });
+    const target = enrollment ? read?.enrollment_id : read?.entry_id;
     if (read?.notice_id !== item.id || read.revision !== item.revision || read.status !== item.status || read.unread !== false
-        || !id(read.student_id) || !id(read.entry_id)) throw stale();
-    return `/portal/student/${read.student_id}/waitlists/${read.entry_id}/`;
+        || !id(read.student_id) || !id(target)) throw stale();
+    return `/portal/student/${read.student_id}/${enrollment ? 'enrollments' : 'waitlists'}/${target}/`;
 };
 window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'registration', notificationsOnly = false, changed = () => {}, initialItem = null, backToFeed = null }) => {
     if (!['registration', 'advising', 'academic', 'transcript', 'standing', 'graduation', 'admissions'].includes(kind)) throw new Error('Unsupported student update source.');
@@ -184,7 +188,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
         const turn = ++serial;
         controls(true);
         try {
-            const path = await window.readWaitlistNotice(request, item);
+            const path = await window.readRegistrationOutcomeNotice(request, item);
             if (!active(turn)) return;
             changed();
             window.location.assign(path);

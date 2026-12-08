@@ -33325,3 +33325,35 @@ msgstr ""
 #: resources/views/shared/waitlist-labels.php
 msgid "This request was removed. Any later request is a separate record."
 msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "View enrollment status"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "This status is for this enrollment only. A later registration is separate."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Status effective"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Refresh enrollment status"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Reading this enrollment status…"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "This enrollment status is unavailable to you."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "The enrollment status could not be loaded. Retry this enrollment."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Course registration status"
+msgstr ""

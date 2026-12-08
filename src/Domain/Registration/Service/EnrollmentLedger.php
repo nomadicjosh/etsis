@@ -21,6 +21,7 @@ use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
@@ -620,12 +621,32 @@ final readonly class EnrollmentLedger
             "history_version" => $root->playhead(),
         ] + ($root->corequisites() === null ? [] : ["corequisites" => $root->corequisites()]);
     }
+    public function notificationSection(EntityId $enrollment, EntityId $student): ?EntityId
+    {
+        $mapping = $this->records->mapping($enrollment);
+        return ($mapping['student_id'] ?? null) === $student->value ? new EntityId($mapping['section_id']) : null;
+    }
+
     /** Minimal protected source for private notices; no notification is created by replay. */
     public function notificationFacts(EntityId $id, EntityId $student, HistoryReadBudget $budget): array
     {
+        return $this->recordedOutcome($id, $student, $budget) ?? throw new CorruptHistoryException();
+    }
+
+    public function ownerOutcomeFacts(EntityId $id, EntityId $student, HistoryReadBudget $budget): array
+    {
+        $outcome = $this->recordedOutcome($id, $student, $budget) ?? throw new RecordNotFoundException();
+        return $outcome + ['term_code' => $this->records->termCode(new EntityId($outcome['facts']['term_id']))];
+    }
+
+    private function recordedOutcome(EntityId $id, EntityId $student, HistoryReadBudget $budget): ?array
+    {
         $root = $this->load($id, $budget);
-        $facts = $root->facts() ?? throw new CorruptHistoryException();
-        if ($facts['student_id'] !== $student->value || $root->notificationStatus() === null) {
+        $facts = $root->facts();
+        if ($facts === null || $root->notificationStatus() === null) {
+            return null;
+        }
+        if ($facts['student_id'] !== $student->value) {
             throw new CorruptHistoryException();
         }
         return ['facts' => $facts, 'decision_id' => $root->decision(),

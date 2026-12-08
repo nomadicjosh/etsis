@@ -678,6 +678,12 @@ test('a registrar reinstates the same late withdrawal with current duties, lost-
         enrollment_status: 'W', student_credits: 1, balance_minor: 10000, financial_digest: original.financial_digest });
     const base = `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${original.enrollment_id}/reinstatement/`;
     await json(page, `${base}review/`, { reason: 'Fictional owner cannot reinstate.' }, {}, 403);
+    const outcomePath = `/portal/student/${ids.student}/enrollments/${original.enrollment_id}/`;
+    const outcome = page.locator('#campus-service-content');
+    await page.locator('#campus-notifications-open').click();
+    await page.locator('.workspace-notification-dialog').getByRole('button', { name: 'View enrollment status' }).click();
+    await expect(page).toHaveURL(new RegExp(outcomePath + '$'));
+    await expect(outcome).toContainText('Course withdrawal recorded');
     await page.setExtraHTTPHeaders(staff);
     await openReinstatement(page);
     await page.request.post('/fixture/reinstatement-authority/');
@@ -705,12 +711,17 @@ test('a registrar reinstates the same late withdrawal with current duties, lost-
     expect(await facts(page)).toMatchObject({ enrollment_id: original.enrollment_id, credit_id: original.credit_id,
         balance_minor: 10000, financial_digest: original.financial_digest });
     await page.setExtraHTTPHeaders({});
+    await page.goto(outcomePath);
+    await expect(outcome).toContainText('Course registration reinstated');
+    await expect(outcome).not.toContainText('Course withdrawal recorded');
     await page.goto('/portal/student/registration/');
     await expect(page.getByRole('table', { name: 'Your course registrations' })).toContainText('Registered');
     const grades = await json(page, `/portal/api/students/${ids.student}/transcript/`);
     expect(grades.items[0].grade_code).toBeNull();
     await drop(page);
     const laterWithdrawal = await facts(page);
+    await page.goto(outcomePath);
+    await expect(outcome).toContainText('Course withdrawal recorded');
     await json(page, `${base}confirm/`, accepted, staff);
     expect(await facts(page)).toEqual(laterWithdrawal);
     const history = await json(page, `/sis/students/${ids.student}/registration-history/`, {}, staff);

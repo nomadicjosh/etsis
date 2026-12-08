@@ -2399,6 +2399,56 @@
         container.append(more);
     }
 
+    async function enrollmentOutcome(container) {
+        const target = config.enrollment_outcome_target;
+        const t = key => notificationLabels[key];
+        const root = el('div'), status = el('p', { role: 'status', tabindex: '-1' });
+        const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+        const text = (value, max) => typeof value === 'string' && value.trim() !== '' && Array.from(value).length <= max;
+        const active = () => !pageLeaving && root.isConnected && container.contains(root);
+        let busy = false;
+        container.replaceChildren(el('p', {}, el('a', { href: '/portal/student/registration/' }, t('enrollment_go_registration'))), root);
+        async function load(focus = false) {
+            if (busy || !active()) return;
+            busy = true;
+            const refresh = el('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => void load(true) },
+                t('enrollment_refresh_status'));
+            status.setAttribute('role', 'status');
+            status.textContent = t('enrollment_loading_status');
+            root.replaceChildren(status);
+            if (focus) status.focus();
+            const deny = () => { throw Object.assign(new Error(), { status: 403 }); };
+            try {
+                if (!id(target?.student_id) || !id(target?.enrollment_id)) deny();
+                const data = await request(`/portal/api/students/${target.student_id}/enrollment-outcomes/${target.enrollment_id}/`);
+                if (!active()) return;
+                if (data?.student_id !== target.student_id || data.enrollment_id !== target.enrollment_id
+                    || !['registered', 'dropped', 'withdrawn', 'reinstated'].includes(data.status)
+                    || !text(data.course_code, 100) || !text(data.course_title, 300) || !text(data.section_code, 100) || !text(data.term_code, 100)
+                    || typeof data.effective_at !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(data.effective_at)
+                    || !Number.isFinite(Date.parse(data.effective_at))) deny();
+                const title = el('h2', { class: 'h5 text-break', tabindex: '-1' },
+                    `${data.course_code} · ${data.course_title} · ${data.section_code} · ${data.term_code}`);
+                root.replaceChildren(title, el('p', {}, t('enrollment_current_help')),
+                    el('dl', { class: 'record-summary record-summary-paired' },
+                        el('div', {}, el('dt', {}, t('enrollment_current_status')), el('dd', {}, t(`enrollment_${data.status}`))),
+                        el('div', {}, el('dt', {}, t('enrollment_effective')), el('dd', {}, el('time', { datetime: data.effective_at },
+                            new Date(data.effective_at).toLocaleString(undefined, {
+                                year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+                            }))))), refresh);
+                if (focus) title.focus();
+            } catch (error) {
+                if (!active()) return;
+                const denied = [401, 403, 404].includes(error.status);
+                status.setAttribute('role', 'alert');
+                status.textContent = t(denied ? 'enrollment_denied_status' : 'enrollment_failed_status');
+                if (!denied) root.append(refresh);
+                status.focus();
+            } finally { busy = false; }
+        }
+        await load();
+    }
+
     async function gradeRecord(container) {
         const { id, valid, facts } = window.academicRecordPresentation;
         const t = key => notificationLabels[key];
@@ -2555,6 +2605,10 @@
         if (!config.signedIn) {
             container.replaceChildren();
             applications(container);
+            return;
+        }
+        if (config.section === 'enrollmentoutcome') {
+            await enrollmentOutcome(container);
             return;
         }
         if (config.section === 'waitlistoutcome') {

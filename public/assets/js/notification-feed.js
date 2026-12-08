@@ -123,11 +123,10 @@ window.createNotificationFeed = ({ node, request, labels, importLabels = {}, moo
             const actions = node('div', { class: 'd-flex flex-wrap gap-2' });
             if (!['feedback', 'import'].includes(kind)) {
                 const label = kind === 'moodle_grade' ? moodleGradeLabels.open : kind === 'announcement' ? text('feed_open_announcement') : text(`${kind}_link`);
-                if (['enrollment', 'admissions', 'window'].includes(kind)) {
+                if (['admissions', 'window'].includes(kind)) {
                     actions.append(node('a', { class: 'btn btn-sm btn-outline-secondary',
                         href: kind === 'admissions' ? `/portal/admissions-updates/?update=${encodeURIComponent(item.id)}`
-                            : kind === 'window' ? `/portal/student/registration/?term=${encodeURIComponent(item.id)}`
-                                : '/portal/student/registration/', onclick: event => {
+                            : `/portal/student/registration/?term=${encodeURIComponent(item.id)}`, onclick: event => {
                             if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button > 0) return;
                             event.preventDefault(); if (!busy) void open(row);
                         } }, icon('arrow-right'), label));
@@ -210,10 +209,10 @@ window.createNotificationFeed = ({ node, request, labels, importLabels = {}, moo
             finally { if (active(turn)) controls(false); }
             return;
         }
-        if (row.kind === 'registration') {
+        if (['registration', 'enrollment'].includes(row.kind)) {
             const turn = ++serial; controls(true);
             try {
-                const path = await window.readWaitlistNotice(request, row.item);
+                const path = await window.readRegistrationOutcomeNotice(request, row.item, row.kind);
                 if (!active(turn)) return;
                 row.item.unread = false;
                 changed();
@@ -222,7 +221,7 @@ window.createNotificationFeed = ({ node, request, labels, importLabels = {}, moo
             finally { if (active(turn)) controls(false); }
             return;
         }
-        if (['enrollment', 'admissions', 'window'].includes(row.kind)) {
+        if (['admissions', 'window'].includes(row.kind)) {
             const turn = ++serial; controls(true);
             try {
                 if (row.item.unread) await request(`${definitions.find(source => source.kind === row.kind).endpoint}${encodeURIComponent(row.item.id)}/read/`,
@@ -231,8 +230,7 @@ window.createNotificationFeed = ({ node, request, labels, importLabels = {}, moo
                 changed();
                 window.location.assign(row.kind === 'admissions'
                     ? `/portal/admissions-updates/?update=${encodeURIComponent(row.item.id)}`
-                    : row.kind === 'window' ? `/portal/student/registration/?term=${encodeURIComponent(row.item.id)}`
-                        : '/portal/student/registration/');
+                    : `/portal/student/registration/?term=${encodeURIComponent(row.item.id)}`);
             } catch (error) { if (active(turn)) fail(error); }
             finally { if (active(turn)) controls(false); }
             return;

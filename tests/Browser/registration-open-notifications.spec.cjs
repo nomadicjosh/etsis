@@ -112,7 +112,7 @@ test('the registration screen selects only a current configured term from the no
     await notificationPerson(page, { portal: true });
     const terms = [], errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/portal/api/me/', route => route.fulfill({ json: { person: { id: 'fictional-person' },
+    await page.route('**/portal/api/me/', route => route.fulfill({ json: { person: { id: '01K00000000000000000000004' },
         students: [{ id: '01K00000000000000000000003', primary_program_id: '01K00000000000000000000001', enrollments: [] }],
         applications: [], accounts: [], contact: {}, news: [] } }));
     await page.route('**/portal/api/courses/**', route => {
@@ -121,9 +121,9 @@ test('the registration screen selects only a current configured term from the no
     });
     await page.goto(`/portal/student/registration/?term=${term}`);
     await expect(page.getByRole('combobox', { name: 'Academic term', exact: true })).toHaveValue(term);
-    expect(terms).toEqual([term]);
+    await expect.poll(() => terms).toEqual([term]);
     await page.goto('/portal/student/registration/?term=unrecognized-value');
     await expect(page.getByRole('combobox', { name: 'Academic term', exact: true })).toHaveValue('');
-    expect(terms).toEqual([term, '']);
+    await expect.poll(() => terms).toEqual([term, '']);
     expect(errors).toEqual([]);
 });

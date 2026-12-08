@@ -64,11 +64,25 @@ final class EnrollmentUpdatesTest extends TestCase
             self::assertArrayNotHasKey($key, $notice);
         }
         $before = $this->facts($s);
-        self::assertSame(['unread' => false], $service->read(new EntityId($notice['id']), $notice['revision']));
+        $read = $service->read(new EntityId($notice['id']), $notice['revision']);
+        self::assertSame([
+            'unread' => false,
+            'notice_id' => $notice['id'],
+            'revision' => $notice['revision'],
+            'status' => 'registered',
+            'student_id' => $student->id->value,
+            'enrollment_id' => $enrollment->id->value,
+        ], $read);
         self::assertSame([], $service->page()['items']);
         self::assertFalse($service->page(false)['items'][0]['unread']);
         $service->delete(new EntityId($notice['id']), $notice['revision']);
         self::assertSame([], $s->sql->rows('sis_enrollment_updates'));
+        $outcome = $service->ownerOutcome($student->id, $enrollment->id);
+        self::assertSame([
+            'enrollment_id', 'student_id', 'course_code', 'course_title', 'section_code', 'term_code', 'status',
+            'effective_at',
+        ], array_keys($outcome));
+        self::assertSame('registered', $outcome['status']);
         array_pop($before);
         $after = $this->facts($s);
         array_pop($after);
@@ -106,6 +120,8 @@ final class EnrollmentUpdatesTest extends TestCase
         $service->read(new EntityId($notice['id']), $notice['revision']);
         $service->delete(new EntityId($notice['id']), $notice['revision']);
         $facts = $this->facts($s);
+        self::assertSame('dropped', $service->ownerOutcome($student->id, $enrollment->id)['status']);
+        self::assertSame($facts, $this->facts($s));
         self::assertSame($result, $confirm());
         self::assertSame($facts, $this->facts($s));
     }

@@ -72,8 +72,12 @@ transfer earlier private notices to another account.
 
 Only minimized references and operational dates/read state are stored in the new notice table.
 Lists show current course, section and term labels; a notice is not a historical transcript or
-financial statement. Acknowledgement verifies its exact accepted source. Deletion remains available
-for an owned damaged notice without repairing or deleting that source.
+financial statement. **View enrollment status** verifies and acknowledges the exact notice, then opens
+the latest verified status of that enrollment. The saved page still works after deleting the notice,
+subject to current ownership. A drop stays attached to its original enrollment even after a new attempt.
+A reinstatement updates the same enrollment. The page shows only course, section, term, status and its
+effective time. It withholds staff reasons, financial details and the restricted registration history.
+Deletion remains available for an owned damaged notice without repairing or deleting that source.
 
 ## Bounded operation
 

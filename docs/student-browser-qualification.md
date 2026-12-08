@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Course-registration notice to exact owner enrollment
+
+The connected billing journey opens the billed enrollment from a genuine notice, retries its exact read without loading the broader registration context, then follows the replacement notice after an early drop. The saved link still reports the drop after the notice is deleted and the student registers again. A separate connected withdrawal and reinstatement updates the same enrollment link without adding a charge or replacing its credit identity. Owner checks deny another account, and focused browser tests refuse mismatched notice and enrollment responses. The page passes automated WCAG 2.2 A/AA and doubled-text reflow at 320 pixels. See [course-registration notices](account-notifications.md#course-registration-notices).
+
 ## Waitlist notice to exact owner outcome
 
 The connected browser follows the notice for a genuine FIFO registration to the exact request, retries a temporarily failed read, and reopens the already-read notice. After deleting the notice and dropping the course, the saved link still shows the earlier completed request without implying that the student is currently enrolled. A separate connected removal opens the original record after the student rejoins, with no action on the replacement and no staff reason. The owner route reads no other student requests or overview data. Focused tests reject stale notice routing, mismatched request data and an active request substituted into the terminal-outcome view. See [private waitlist outcomes](registration-history.md#private-waitlist-outcome-updates).

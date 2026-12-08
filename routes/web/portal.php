@@ -190,6 +190,9 @@ return static function (Psr7Router $router): void {
     $router->post('/portal/api/advising-updates/{id}/read/', [$advisingUpdates, 'read']);
     $router->post('/portal/api/advising-updates/{id}/delete/', [$advisingUpdates, 'delete']);
     $enrollmentUpdates = \Application\Http\Controller\EnrollmentUpdatesController::class;
+    $router->get('/portal/api/students/{student}/enrollment-outcomes/{enrollment}/', [
+        $enrollmentUpdates, 'ownerOutcome',
+    ])->name('portal.enrollment.outcome');
     $router->get('/portal/api/enrollment-updates/', [$enrollmentUpdates, 'page']);
     $router->post('/portal/api/enrollment-updates/{id}/read/', [$enrollmentUpdates, 'read']);
     $router->post('/portal/api/enrollment-updates/{id}/delete/', [$enrollmentUpdates, 'delete']);
@@ -309,6 +312,8 @@ return static function (Psr7Router $router): void {
     $router->get('/portal/bookings/', [Portal::class, 'bookings'])->name('portal.bookings');
     $router->get('/portal/student/transcripts/requests/{id}/', [Portal::class, 'transcriptRequestStatus'])
         ->name('portal.transcripts.request-status');
+    $router->get('/portal/student/{student}/enrollments/{enrollment}/', [Portal::class, 'enrollmentOutcome'])
+        ->name('portal.enrollment.status');
     $router->get('/portal/student/{student}/waitlists/{entry}/', [Portal::class, 'waitlistOutcome'])
         ->name('portal.waitlists.outcome');
     $router->get('/portal/student/grades/records/{credit}/', [Portal::class, 'gradeRecord'])

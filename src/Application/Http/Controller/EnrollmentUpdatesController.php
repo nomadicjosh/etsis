@@ -18,6 +18,11 @@ final readonly class EnrollmentUpdatesController
     {
     }
 
+    public function ownerOutcome(string $student, string $enrollment): ResponseInterface
+    {
+        return new JsonResponse($this->service->ownerOutcome(new EntityId($student), new EntityId($enrollment)));
+    }
+
     public function page(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());

@@ -9,7 +9,7 @@ const notice = (n, status, at) => ({ id: id(n), revision: 1, unread: true, statu
 async function setup(page, portal = false) {
     const f = await fixture(page, { portal });
     const rows = new Map(), posts = [], denied = new Set();
-    let failSource = null, detailsDenied = false;
+    let failSource = null, detailsDenied = false, staleEnrollment = false;
     await page.route('**/portal/api/*-updates/**', async route => {
         const req = route.request(), url = new URL(req.url());
         const [, kind, ref, action] = url.pathname.match(/\/([a-z]+)-updates\/(?:([^/]+)\/)?(?:([^/]+)\/)?/) || [];
@@ -23,6 +23,10 @@ async function setup(page, portal = false) {
             expect(body).toEqual({ revision: item.revision });
             if (action === 'delete') rows.set(kind, rows.get(kind).filter(item => item.id !== ref));
             else item.unread = false;
+            if (action === 'read' && kind === 'enrollment') {
+                return route.fulfill({ json: { unread: false, notice_id: ref, revision: staleEnrollment ? item.revision + 1 : item.revision,
+                    status: item.status, student_id: id(91), enrollment_id: id(93) } });
+            }
             return route.fulfill({ json: action === 'delete' ? { deleted: true } : { unread: false } });
         }
         if (ref) {
@@ -46,7 +50,7 @@ async function setup(page, portal = false) {
         await expect(page.getByRole('button', { name: 'Refresh notifications', exact: true })).toBeEnabled();
     };
     return { ...f, rows, posts, denied, open, fail: source => { failSource = source; },
-        denyDetails: () => { detailsDenied = true; } };
+        denyDetails: () => { detailsDenied = true; }, staleEnrollment: () => { staleEnrollment = true; } };
 }
 
 for (const portal of [false, true]) test(`${portal ? 'portal' : 'workspace'} has one account feed with detail return and permanent deletion`, async ({ page }) => {
@@ -223,4 +227,39 @@ test('a repeated source continuation stops with one retry message instead of loo
     await expect(page.getByRole('button', { name: 'Older notifications', exact: true })).toHaveCount(0);
     expect(pages).toBe(2);
     expect(f.errors).toEqual([]);
+});
+
+
+test('a changed enrollment notice cannot navigate to a returned attempt', async ({ page }) => {
+    const f = await setup(page, true);
+    f.rows.set('enrollment', [notice(1, 'withdrawn')]);
+    f.staleEnrollment();
+    await f.open();
+    const before = page.url();
+    const dialog = page.locator('.workspace-notification-dialog');
+    await dialog.getByRole('button', { name: 'View enrollment status', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('This notification changed or is unavailable.');
+    expect(page.url()).toBe(before);
+    expect(f.posts).toEqual([{ kind: 'enrollment', ref: id(1), action: 'read', body: { revision: 1 } }]);
+});
+
+test('enrollment status clears a retired result when refresh returns another enrollment', async ({ page }) => {
+    await setup(page, true);
+    const student = id(91), enrollment = id(93);
+    let mismatched = false;
+    await page.route(`**/portal/api/students/${student}/enrollment-outcomes/${enrollment}/`, route =>
+        route.fulfill({ json: { student_id: student, enrollment_id: mismatched ? id(94) : enrollment,
+            course_code: 'HIST.101', section_code: '01', term_code: 'FA26', course_title: 'Fictional <b>history</b>',
+            status: 'withdrawn', effective_at: '2026-11-26T12:30:00Z' } }));
+    await page.goto(`/portal/student/${student}/enrollments/${enrollment}/`);
+    const content = page.locator('#campus-service-content');
+    const refresh = content.getByRole('button', { name: 'Refresh enrollment status', exact: true });
+    await expect(content).toContainText('Course withdrawal recorded');
+    await expect(content).toContainText('Fictional <b>history</b>');
+    await expect(content.locator('b')).toHaveCount(0);
+    mismatched = true;
+    await refresh.press('Enter');
+    await expect(content.getByRole('alert')).toHaveText('This enrollment status is unavailable to you.');
+    await expect(content).not.toContainText('Fictional');
+    await expect(refresh).toHaveCount(0);
 });
