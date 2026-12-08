@@ -115,19 +115,20 @@ for (const staff of [false, true]) test(`${staff ? 'staff resolution' : 'owner r
 test('queue refresh retains its failed later-page cursor and opens only the current accepted application', async ({ page }) => {
     const s = await fixture(page, 'request', false, true); await expect(page.getByText('Fictional Current applicant', { exact: true })).toBeVisible();
     await page.evaluate(() => { window.withdrawalState.faults.queue = 503; }); await page.getByRole('button', { name: 'Next requests', exact: true }).click();
-    await expect(page.getByRole('alert')).toContainText('Could not load requests'); await expect(page.getByRole('button', { name: 'Review application', exact: true })).toHaveCount(0);
-    await page.evaluate(() => { window.withdrawalState.faults = {}; }); await page.getByRole('button', { name: 'Refresh requests', exact: true }).click();
-    await expect(page.getByText('Fictional Older applicant', { exact: true })).toBeVisible(); expect((await calls(page, 'queue')).at(-1).url).toContain('?after=queue-next');
-    await page.getByRole('button', { name: 'Review application', exact: true }).click(); expect(await page.evaluate(() => window.withdrawalState.opened)).toEqual([{ id: 'older-application', openWithdrawal: true }]); expect(s.errors).toEqual([]);
+    await expect(page.getByRole('alert')).toContainText('The accepted page remains displayed');
+    await expect(page.getByRole('button', { name: 'Review application', exact: true })).toHaveCount(20);
+    await page.evaluate(() => { window.withdrawalState.faults = {}; }); await page.getByRole('button', { name: 'Retry queue page', exact: true }).click();
+    await expect(page.getByText('Fictional Older applicant', { exact: true })).toBeVisible(); expect((await calls(page, 'queue')).at(-1).url).toContain('?after=00000000000000000000000020');
+    await page.getByRole('button', { name: 'Review application', exact: true }).click(); expect(await page.evaluate(() => window.withdrawalState.opened)).toEqual([{ id: '00000000000000000000000121', openWithdrawal: true, openChangeRequests: false }]); expect(s.errors).toEqual([]);
 });
 for (const code of [403, 404]) test(`queue denial ${code} removes applicant names and old open controls`, async ({ page }) => {
     const s = await fixture(page, 'request', false, true); await expect(page.getByText('Fictional Current applicant', { exact: true })).toBeVisible();
     await page.evaluate(code => { window.withdrawalState.faults.queue = code; }, code); await page.getByRole('button', { name: 'Refresh requests', exact: true }).click();
-    await expect(page.getByRole('alert')).toContainText('Private workflow details have been cleared'); await expect(page.getByRole('alert')).toBeFocused();
+    await expect(page.getByRole('alert')).toContainText('Private admissions queue details and filters have been cleared'); await expect(page.getByRole('alert')).toBeFocused();
     await expect(page.getByText('Fictional Current applicant', { exact: true })).toHaveCount(0); await expect(page.getByRole('button', { name: 'Review application', exact: true })).toHaveCount(0); expect(s.errors).toEqual([]);
 });
 test('late queue replies and detached row controls cannot restore a replaced queue or open its old application', async ({ page }) => {
-    const s = await fixture(page, 'request', false, true); const old = await page.getByRole('button', { name: 'Review application', exact: true }).elementHandle();
+    const s = await fixture(page, 'request', false, true); const old = await page.getByRole('button', { name: 'Review application', exact: true }).first().elementHandle();
     await page.evaluate(() => window.withdrawalState.pause('queue')); await page.getByRole('button', { name: 'Refresh requests', exact: true }).click();
     await page.locator('#requests').evaluate(e => e.replaceChildren()); await old.evaluate(e => e.click()); await page.evaluate(() => window.withdrawalState.release.queue());
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))); await expect(page.locator('#requests')).toBeEmpty();

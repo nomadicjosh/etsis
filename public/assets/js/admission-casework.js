@@ -501,76 +501,7 @@
                 openNextSteps: async () => { if (!expanded) await showNextSteps(); toggle.focus(); } };
         }
         function queue(container, openApplication, initial = null) {
-            const state = initial || { scope: 'all', due: false, after: '', stack: [] };
-            let accepted = { ...state, stack: [...state.stack] }, nextAfter = null, busy = false, denied = false;
-            const filters = node('form', { class: 'admission-queue-filter' });
-            const fields = node('div', { class: 'admission-queue-fields' });
-            const scope = select(fields, 'casework_scope', 'Assignment', state.scope,
-                [['all', 'All open'], ['mine', 'Assigned to me'], ['unassigned', 'Unassigned']]);
-            const due = check(fields, 'casework_due', 'Due today or earlier', state.due);
-            const refresh = node('button', { type: 'submit', class: 'btn btn-primary' }, 'Refresh queue');
-            const status = node('p', { role: 'status', class: 'form-text', tabindex: '-1' });
-            const list = node('ul', { class: 'admission-followup-list', 'aria-label': 'Admissions follow-up cases' });
-            const key = value => JSON.stringify([value.scope, value.due]);
-            const criteria = () => ({ scope: scope.value, due: due.checked, after: '', stack: [] });
-            const changed = () => key(criteria()) !== key(accepted);
-            const control = (label, run) => {
-                const item = node('button', { type: 'button', class: 'btn btn-outline-primary' }, label);
-                item.addEventListener('click', () => { if (!busy && !denied && live(item)) task(run); }); return item;
-            };
-            const previous = control('Previous', () => load({ ...accepted, after: accepted.stack.at(-1), stack: accepted.stack.slice(0, -1) }, true));
-            const next = control('Next', () => load({ ...accepted, after: nextAfter, stack: [...accepted.stack, accepted.after] }, true));
-            const paging = node('nav', { class: 'inline-actions mb-3', 'aria-label': 'Follow-up queue pages' }, previous, next);
-            filters.append(node('fieldset', { class: 'record-form-section' },
-                node('legend', {}, 'Find follow-up work'), fields,
-                node('div', { class: 'inline-actions' }, refresh),
-                node('p', { class: 'form-text mb-0 mt-3' }, window.admissionChangeLabels.queue_help)));
-            filters.addEventListener('submit', event => { event.preventDefault(); if (!busy) task(() => load(criteria(), true)); });
-            function controls() {
-                refresh.disabled = busy;
-                previous.disabled = busy || changed() || !accepted.stack.length;
-                next.disabled = busy || changed() || !nextAfter;
-                list.inert = busy; list.setAttribute('aria-busy', String(busy));
-            }
-            [scope, due].forEach(input => input.addEventListener('change', () => {
-                if (changed()) status.textContent = 'Filters changed. Refresh queue to load matching results.';
-                controls();
-            }));
-            const active = () => !denied && live(list) && live(filters);
-            async function load(candidate = criteria(), focus = false) {
-                if (busy || !active()) return;
-                busy = true; controls(); status.setAttribute('role', 'status'); status.textContent = 'Loading follow-up queue…';
-                try {
-                    const query = new URLSearchParams({ scope: candidate.scope, due: candidate.due ? '1' : '0' });
-                    if (candidate.after) query.set('after', candidate.after);
-                    const data = await request(`/sis/admissions/follow-ups/?${query}`);
-                    if (!active()) return;
-                    if (key(candidate) !== key(criteria())) {
-                        status.textContent = 'Filters changed. Refresh queue to load matching results.'; return;
-                    }
-                    accepted = { ...candidate, stack: [...candidate.stack] }; nextAfter = data.next_after;
-                    list.replaceChildren(...data.items.map(item => node('li', {}, node('article', { class: 'surface admission-followup-card' },
-                        node('h3', { class: 'h6' }, `${item.given_name} ${item.family_name}`),
-                        node('p', { class: 'form-text' }, `${item.institutional_id} · ${item.office || 'Office not set'} · ${item.assignee_name || 'Unassigned'}`),
-                        node('p', {}, `${item.casework_missing ? window.admissionChangeLabels.case_missing : item.work_status === 'done' ? window.admissionChangeLabels.case_done : item.work_status === 'waiting' ? 'Waiting' : 'Open'}${item.next_due_on ? ' · Follow up: ' + item.next_due_on : ''}`),
-                        item.requests_pending ? node('p', { class: 'fw-semibold' }, `${window.admissionChangeLabels.queue_pending}: ${item.requests_pending}`) : null,
-                        button('Open application', () => !busy && active() && openApplication({ id: item.application_id, openChangeRequests: item.requests_pending > 0 }, { ...accepted, stack: [...accepted.stack] }))))));
-                    if (!data.items.length) list.append(node('li', {}, node('p', {}, 'No casework matches these filters.')));
-                    status.textContent = `${data.items.length} casework record${data.items.length === 1 ? "" : "s"} · Institution date: ${data.today}`;
-                    if (focus) status.focus({ preventScroll: true });
-                } catch (error) {
-                    if (!active()) return;
-                    if ([401, 403, 404].includes(error.status)) {
-                        denied = true;
-                        filters.hidden = true; paging.hidden = true; list.replaceChildren();
-                        status.textContent = L.queue_denied;
-                    } else status.textContent = L.queue_failed;
-                    status.setAttribute('role', 'alert'); status.focus({ preventScroll: true });
-                } finally { busy = false; if (active()) controls(); }
-            }
-            container.append(filters, status, paging, list);
-            retireOnExit(list, () => { denied = true; list.replaceChildren(); filters.hidden = true; paging.hidden = true; status.textContent = ''; });
-            task(() => load(state));
+            return window.createAdmissionOfficeQueue({ node, request, task, container, openApplication, initial });
         }
         function updates(target) {
             const text = (key, fallback) => labels[key] || fallback;

@@ -193,42 +193,8 @@
             if (initiallyOpen) { expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true'); protect(); task(() => load()); }
             return { beforeLeave: leave };
         },
-        queue(container, openApplication) {
-            const L = labels(), root = node('section'), list = node('div');
-            const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite', class: 'form-text' });
-            const refresh = node('button', { type: 'button', class: 'btn btn-outline-primary mb-3' }, L.queue_refresh);
-            root.append(refresh, status, list); container.append(root);
-            let generation = 0, cursor = null, busy = false;
-            const alive = ticket => ticket === generation && window.privateWorkflowActive(root);
-            async function load(after = null) {
-                if (!window.privateWorkflowActive(root) || busy) return;
-                const ticket = ++generation; cursor = after; busy = true; refresh.disabled = true;
-                list.replaceChildren(); status.setAttribute('role', 'status'); status.textContent = L.loading;
-                try {
-                    const data = await request('/sis/admissions/withdrawal-requests/' + (after ? `?after=${encodeURIComponent(after)}` : ''));
-                    if (!alive(ticket)) return; if (!Array.isArray(data?.items)) throw new Error();
-                    for (const item of data.items) {
-                        const open = node('button', { type: 'button', class: 'btn btn-outline-primary' }, L.open);
-                        open.addEventListener('click', () => {
-                            if (alive(ticket) && open.isConnected && !busy) task(() => openApplication({ id: item.application_id, openWithdrawal: true }));
-                        });
-                        list.append(node('article', { class: 'record-section mb-3' }, node('h3', { class: 'h5 text-break' }, `${item.given_name} ${item.family_name}`),
-                            node('p', {}, L.queue_status.replace('{status}', item.application_status)), open));
-                    }
-                    const pages = node('nav', { class: 'd-flex flex-wrap gap-2', 'aria-label': L.pages });
-                    if (after) { const first = node('button', { type: 'button', class: 'btn btn-outline-secondary' }, L.first);
-                        first.addEventListener('click', () => { if (first.isConnected && alive(ticket)) task(() => load()); }); pages.append(first); }
-                    if (data.next) { const next = node('button', { type: 'button', class: 'btn btn-outline-secondary' }, L.next);
-                        next.addEventListener('click', () => { if (next.isConnected && alive(ticket)) task(() => load(data.next)); }); pages.append(next); }
-                    list.append(pages); status.textContent = data.items.length ? L.queue_count.replace('{count}', data.items.length) : L.queue_empty;
-                } catch (error) {
-                    if (!alive(ticket)) return; list.replaceChildren();
-                    const recovery = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
-                    status.textContent = [401, 403, 404].includes(error.status) ? recovery.denied : L.queue_error;
-                    status.setAttribute('role', 'alert'); status.focus();
-                } finally { if (alive(ticket)) { busy = false; refresh.disabled = false; } }
-            }
-            refresh.addEventListener('click', () => { if (refresh.isConnected) task(() => load(cursor)); }); task(() => load());
+        queue(container, openApplication, initial = null) {
+            return window.createAdmissionOfficeQueue({ node, request, task, container, openApplication, initial, withdrawal: true });
         },
     });
 })();

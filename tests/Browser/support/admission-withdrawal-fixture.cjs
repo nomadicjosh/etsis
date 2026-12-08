@@ -11,14 +11,20 @@ async function fixture(page, action = 'request', staff = false, queue = false) {
     await page.addStyleTag({ path: path.resolve('public/assets/vendor/bootstrap.min.css') });
     await page.addScriptTag({ path: path.resolve('public/assets/vendor/bootstrap.bundle.min.js') });
     await recovery(page); await labels(page, 'admission-withdrawal-labels'); await page.addScriptTag({ path: path.resolve('public/assets/js/admission-withdrawals.js') });
+    if (queue) {
+        await labels(page, 'admission-office-queue-labels', '/admin/workspace/applications/');
+        await page.addScriptTag({ path: path.resolve('public/assets/js/admission-office-queue.js') });
+    }
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.evaluate(({ action, staff, queue }) => {
         const node = (tag, attributes = {}, ...children) => {
             const element = document.createElement(tag);
             for (const [key, value] of Object.entries(attributes)) {
-                if (typeof value === 'boolean') element[key] = value; else element.setAttribute(key, value);
+                if (value === null || value === undefined) continue;
+                if (key.startsWith('on') && typeof value === 'function') element.addEventListener(key.slice(2), value);
+                else if (typeof value === 'boolean') element[key] = value; else element.setAttribute(key, value);
             }
-            element.append(...children); return element;
+            element.append(...children.flat(Infinity).filter(value => value !== null && value !== undefined)); return element;
         };
         const pending = !['request', 'direct'].includes(action);
         const row = { id: 'original-request', reason: 'Fictional original applicant reason.', status: 'pending', requested_at: '2026-08-10T10:00:00-07:00', response: null, version: 0 };
@@ -33,8 +39,13 @@ async function fixture(page, action = 'request', staff = false, queue = false) {
                 const stage = url.includes('/withdrawal-requests/') ? 'queue' : url.endsWith('/review/') ? 'review' : url.endsWith('/commit/') ? 'commit' : 'current';
                 s.calls.push({ stage, url, data: structuredClone(data || {}) }); if (s.gates[stage]) await s.gates[stage];
                 if (s.faults[stage]) throw Object.assign(new Error('Fictional private upstream diagnostic.'), { status: s.faults[stage] });
-                if (stage === 'queue') return { items: [{ id: 'queue-request', application_id: url.includes('after=') ? 'older-application' : 'current-application',
-                    given_name: 'Fictional', family_name: url.includes('after=') ? 'Older applicant' : 'Current applicant', application_status: 'accepted' }], next: url.includes('after=') ? null : 'queue-next' };
+                if (stage === 'queue') {
+                    const id = n => String(n).padStart(26, '0'), later = url.includes('after=');
+                    return { items: Array.from({ length: later ? 1 : 20 }, (_, n) => ({ id: id(later ? 21 : n + 1),
+                        application_id: id(later ? 121 : n + 101), given_name: 'Fictional',
+                        family_name: later ? 'Older applicant' : n ? `Additional applicant ${n}` : 'Current applicant', application_status: 'accepted' })),
+                    next: later ? null : id(20) };
+                }
                 if (stage === 'review') {
                     const token = `fictional-withdrawal-proof-${++s.serial}`;
                     const current = data.request_id ? s.data.items.find(r => r.id === data.request_id) : null;

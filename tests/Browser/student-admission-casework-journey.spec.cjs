@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const { workspaceTool } = require('./support/workspace-actions.cjs');
 const staff = { 'X-Fictional-Staff': '1' };
 const work = page => page.getByRole('region', { name: 'Application checklist and follow-up', exact: true });
 const guidance = page => page.getByRole('region', { name: 'Application next steps', exact: true });
@@ -37,7 +38,7 @@ async function setup(page, presets = false) {
     await work(office).getByLabel('Next step shown to applicant', { exact: true }).fill('Fictional owner handoff before admission.');
     await work(office).getByLabel('Private staff notes', { exact: true }).fill('Fictional restricted checklist review note.');
     await work(office).getByLabel('Assignment', { exact: true }).selectOption('me');
-    return { office, application, base, errors, baseline: await facts(page) };
+    return { ids, office, application, base, errors, baseline: await facts(page) };
 }
 async function recover(office, pattern, current, label) {
     let command, result, attempts = 0, failRead = false;
@@ -65,7 +66,9 @@ async function finish(page, s) {
     await json(s.office, s.base + 'decision/commit/', { review_token: reviewed.review_token }, staff);
     const offer = await json(s.office, s.base + 'offer/review/', { action: 'issue', title: 'Fictional checklist-complete offer', message: 'Fictional reviewed initial intake.', respond_by: '', reason: 'Fictional separate required letter.' }, staff);
     await json(s.office, s.base + 'offer/commit/', { review_token: offer.review_token }, staff);
-    await page.reload(); await page.getByRole('button', { name: /^Admission offer for / }).click(); await page.getByRole('button', { name: 'Accept offer', exact: true }).click();
+    await page.reload();
+    await page.getByRole('row').filter({ has: page.getByText('Accepted', { exact: true }) }).getByRole('button', { name: /^Admission offer for / }).click();
+    await page.getByRole('button', { name: 'Accept offer', exact: true }).click();
     await page.getByRole('button', { name: 'Review', exact: true }).click(); await page.getByRole('button', { name: 'Confirm', exact: true }).click();
     await expect(page.getByText('Offer accepted', { exact: true })).toBeVisible();
     const matriculation = await json(s.office, s.base + 'matriculate/review/', { reason: 'Fictional separate initial student creation.' }, staff);
@@ -119,4 +122,76 @@ test('reusable checklist recovery preserves the separate unsaved casework before
     await work(s.office).getByRole('button', { name: 'Save casework', exact: true }).click();
     await expect(work(s.office)).toContainText('The saved checklist is ready');
     const registered = await finish(page, s); expect(await facts(page)).toEqual(registered); expect(s.errors).toEqual([]); await s.office.close();
+});
+
+test('genuine follow-up pages recover their exact cursor and selected case before readiness, admission and billed registration', async ({ page }) => {
+    test.setTimeout(240000); const s = await setup(page), office = s.office;
+    const savedRequest = office.waitForRequest(r => r.url().endsWith(s.base + 'casework/') && r.method() === 'POST');
+    await work(office).getByRole('button', { name: 'Save casework', exact: true }).click();
+    const originalSave = payload(await savedRequest);
+    await expect(work(office).getByRole('button', { name: 'Save casework', exact: true })).toBeEnabled();
+    expect((await json(office, s.base + 'casework/', undefined, staff)).case.version).toBe(1);
+    const person = (await json(page, '/portal/api/me/')).person.id;
+    for (let n = 0; n < 20; n++) {
+        const operation = await json(office, '/sis/ui/operation-id/', undefined, staff);
+        const app = await json(office, '/sis/applications/', { application_id: operation.id, person_id: person,
+            program_id: s.ids.program, entry_term_id: s.ids.term }, staff, 201);
+        await json(office, `/sis/applications/${app.id}/casework/`, { version: 0, claim: 'me', assignee_id: null,
+            values: { office: 'Fictional additional admissions work', work_status: 'open', follow_up_on: '',
+                private_notes: 'Fictional other case; excluded from queue responses.', next_step: '', items: [] } }, staff);
+    }
+    const before = await facts(page), path = '/sis/admissions/follow-ups/'; let lost = true; const reads = [];
+    await office.route('**' + path + '?**', async route => {
+        reads.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+        const response = await route.fetch(); expect(response.status()).toBe(200);
+        const result = await response.json(); expect(JSON.stringify(result)).not.toContain('excluded from queue');
+        if (lost && new URL(route.request().url()).searchParams.has('after')) { lost = false; return route.abort('failed'); }
+        return route.fulfill({ response });
+    });
+    await office.getByRole('button', { name: 'Close record', exact: true }).click();
+    await workspaceTool(office, 'Open admissions follow-up queue');
+    await expect(office.locator('[data-admission-queue-row]')).toHaveCount(20);
+    await office.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Retry queue page', exact: true })).toBeVisible();
+    await office.getByLabel('Assignment', { exact: true }).selectOption('unassigned');
+    await office.getByRole('button', { name: 'Retry queue page', exact: true }).click();
+    await expect(office.locator('[data-admission-queue-row]')).toHaveCount(1);
+    expect(reads.at(-1)).toEqual(reads.at(-2)); const accepted = reads.at(-1);
+    await office.getByRole('button', { name: 'Open application', exact: true }).click();
+    await expect(office.getByLabel('Answer version', { exact: true })).toBeEnabled();
+    await office.getByRole('button', { name: 'Back to follow-up queue', exact: true }).click();
+    await expect(office.locator('[data-admission-queue-row]')).toBeFocused(); expect(reads.at(-1)).toEqual(accepted);
+    await expect(office.getByLabel('Assignment', { exact: true })).toHaveValue('unassigned');
+    expect(await facts(page)).toEqual(before);
+    await office.getByRole('button', { name: 'Open application', exact: true }).click();
+    await expect(office.getByLabel('Answer version', { exact: true })).toBeEnabled();
+    await office.getByRole('button', { name: 'Checklist & follow-up', exact: true }).click();
+    await work(office).locator('details > summary').filter({ hasText: 'Fictional institution-reviewed requirement' }).click();
+    await work(office).getByLabel('Progress', { exact: true }).selectOption('complete');
+    await work(office).getByText('Routing & next steps', { exact: true }).click();
+    await work(office).getByLabel('Casework status', { exact: true }).selectOption('done');
+    await work(office).getByRole('button', { name: 'Save casework', exact: true }).click();
+    await expect(work(office)).toContainText('The saved checklist is ready');
+    await office.getByRole('button', { name: 'Back to follow-up queue', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('The selected work is no longer on this page');
+    await expect(office.locator('[data-admission-queue-row]')).toHaveCount(0); expect(reads.at(-1)).toEqual(accepted);
+    const registered = await finish(page, s);
+    await json(office, s.base + 'casework/', originalSave, staff, 409); expect(await facts(page)).toEqual(registered);
+    await office.unroute('**' + path + '?**');
+    await office.getByRole('button', { name: 'Close record', exact: true }).click();
+    await workspaceTool(office, 'Open admissions follow-up queue'); await expect(office.locator('[data-admission-queue-row]')).toHaveCount(20);
+    let arrive, release; const held = new Promise(resolve => { arrive = resolve; }), gate = new Promise(resolve => { release = resolve; });
+    let hold = true;
+    await office.route('**' + path + '?**', async route => {
+        if (!hold) return route.continue(); hold = false;
+        const response = await route.fetch(); expect(response.status()).toBe(200); arrive(); await gate; return route.fulfill({ response });
+    });
+    await office.getByRole('button', { name: 'Refresh accepted page', exact: true }).click(); await held;
+    await page.request.post('/fixture/admission-evidence-authority/?manage=1');
+    await office.getByRole('button', { name: 'Back to Admissions', exact: true }).click();
+    await workspaceTool(office, 'Open admissions follow-up queue');
+    await expect(office.locator('#drawer-body')).toContainText('Private admissions queue details and filters have been cleared');
+    const replied = office.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 200); release(); await replied;
+    await expect(office.locator('[data-admission-queue-row]')).toHaveCount(0);
+    expect(await facts(page)).toEqual(registered); expect(s.errors).toEqual([]);
 });

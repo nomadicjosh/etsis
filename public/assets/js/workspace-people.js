@@ -2,6 +2,7 @@
 window.createWorkspacePeople = function (ui) {
     "use strict";
     const matriculationLabels = JSON.parse(document.getElementById('matriculation-labels')?.textContent || '{}');
+    const queueLabels = JSON.parse(document.getElementById('admission-office-queue-labels').textContent);
     const {
         node,
         request,
@@ -462,9 +463,37 @@ window.createWorkspacePeople = function (ui) {
         body.append(form);
     }
     async function application(row, observed = null) {
-        const pendingView = openDrawer("Application review", "ADMISSIONS RECORD");
-        pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading application review…"));
-        const review = observed || await request(`/sis/applications/${row.id}/review/`);
+        const fromQueue = typeof row.followUpBack === 'function' || typeof row.withdrawalBack === 'function';
+        const pendingView = openDrawer(queueLabels.review_title, queueLabels.review_eyebrow, fromQueue ? { record: null } : {});
+        pendingView.append(node("p", { role: "status", class: "form-text" }, queueLabels.review_loading));
+        let review;
+        try {
+            review = observed || await request(`/sis/applications/${row.id}/review/`);
+            if (!window.privateWorkflowActive(pendingView)) return;
+            if (review?.application?.id?.value !== row.id
+                || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(review.person?.id?.value)
+                || typeof review.person.givenName !== 'string' || typeof review.person.familyName !== 'string'
+                || typeof review.person.institutionalId?.value !== 'string') {
+                throw { status: 403 };
+            }
+        } catch (error) {
+            if (!window.privateWorkflowActive(pendingView)) return;
+            const denied = [401,403,404].includes(error.status);
+            const notice = node('p', { role: 'alert', tabindex: '-1', class: 'alert alert-warning' },
+                denied ? JSON.parse(document.getElementById('workflow-recovery-labels').textContent).denied : queueLabels.review_failed);
+            pendingView.replaceChildren(notice);
+            if (!denied) {
+                const local = (label, run) => button(label, () => window.privateWorkflowActive(pendingView) && run());
+                pendingView.append(local(queueLabels.review_retry, () => application(row)));
+                if (row.followUpBack) pendingView.append(local(queueLabels.follow_back, row.followUpBack));
+                if (row.withdrawalBack) pendingView.append(local(queueLabels.withdrawal_back, row.withdrawalBack));
+            }
+            const focus = () => { if (window.privateWorkflowActive(pendingView)) notice.focus(); };
+            const surface = pendingView.closest('.offcanvas');
+            if (surface?.matches('.showing')) surface.addEventListener('shown.bs.offcanvas', focus, { once: true });
+            else focus();
+            return;
+        }
         const app = review.application;
         const person = review.person;
         if (!window.privateWorkflowActive(pendingView)) return;
@@ -515,7 +544,9 @@ window.createWorkspacePeople = function (ui) {
             if (['submitted', 'accepted', 'rejected'].includes(app.status)) {
                 extra.push(button('Withdraw application', () => mayLeave() && reviewState(row, true)));
             } else if (app.status === 'withdrawn') {
-                actions.append(button('Return to review', () => mayLeave() && reviewState(row, false), 'btn-primary'));
+                const returnToReview = button('Return to review', () => mayLeave() && reviewState(row, false), 'btn-primary');
+                returnToReview.dataset.recordAction = '';
+                actions.append(returnToReview);
             }
         }
         if (app.status === 'submitted' && can('sis:admissions:manage') && can('sis:admissions:correct'))
@@ -568,7 +599,10 @@ window.createWorkspacePeople = function (ui) {
                     ? () => { correctionReturn(); return entryTerm(row); } : null,
                 reviewAnswers: submission ? () => answerEditor?.focus() : null });
         if (typeof row.followUpBack === "function") body.prepend(
-            button("Back to follow-up queue", () => mayLeave() && row.followUpBack()),
+            button(queueLabels.follow_back, () => mayLeave() && row.followUpBack()),
+        );
+        if (typeof row.withdrawalBack === 'function') body.prepend(
+            button(queueLabels.withdrawal_back, () => mayLeave() && row.withdrawalBack()),
         );
         if (typeof row.reportBack === "function") body.prepend(
             button("Back to report", () => mayLeave() && row.reportBack()),
@@ -896,13 +930,15 @@ window.createWorkspacePeople = function (ui) {
         body.append(button('Back to Admissions', () => (editor?.beforeLeave() ?? true) && ui.closeDrawer(), 'btn-link'));
         editor = window.createAdmissionPolicy({ node, request, task, notify }).mount(body);
     }
-    function withdrawalQueue() {
-        const body = openDrawer('Withdrawal requests', 'ADMISSIONS WORKLIST');
-        window.createAdmissionWithdrawals({ node, request, task, notify }).queue(body, row => application(row));
+    function withdrawalQueue(state = null) {
+        const body = openDrawer(queueLabels.withdrawal_title, queueLabels.queue_eyebrow, { skipPrivacy: true, record: null });
+        body.append(button(queueLabels.admissions_back, ui.closeDrawer, 'btn-link'));
+        window.createAdmissionWithdrawals({ node, request, task, notify }).queue(body,
+            (row, accepted) => application({ ...row, withdrawalBack: () => withdrawalQueue(accepted) }), state);
     }
     function caseQueue(state = null) {
-        const body = openDrawer('Admissions follow-up', 'APPLICATION WORKBENCH');
-        body.append(button('Back to Admissions', ui.closeDrawer, 'btn-link'));
+        const body = openDrawer(queueLabels.follow_title, queueLabels.queue_eyebrow, { skipPrivacy: true, record: null });
+        body.append(button(queueLabels.admissions_back, ui.closeDrawer, 'btn-link'));
         window.createAdmissionCasework({ node, request, task, notify }).queue(body,
             (row, accepted) => application({ ...row, followUpBack: () => caseQueue(accepted) }), state);
     }

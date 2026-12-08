@@ -244,6 +244,7 @@ window.createWorkspaceSurfaces = function (ui) {
             const source = [...content.querySelectorAll('button[type="button"], a')].find(
                 (control) =>
                     /^(Back to |Back$|Return to )/.test(control.textContent.trim()) &&
+                    !control.hasAttribute("data-record-action") &&
                     control.getClientRects().length &&
                     !control.closest("table, .dropdown-menu, section, article, [hidden]") &&
                     (!control.closest("dialog") ||

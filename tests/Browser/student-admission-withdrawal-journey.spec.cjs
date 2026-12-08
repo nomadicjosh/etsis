@@ -64,12 +64,19 @@ async function recover(page, base) {
     await page.keyboard.press('Escape'); await expect(retry).toBeVisible(); await retry.press('Enter'); await expect(retry).toBeEnabled(); await retry.press('Enter'); await expect(retry).toHaveCount(0);
     expect(writes).toBe(3); await page.unroute(`**${base}`); await page.unroute(`**${base}commit/`); return { command, receipt };
 }
-async function returnAndRegister(page, s) {
-    await officeView(s.office); await recordAction(s.office, 'Return to review');
-    await expect(s.office.locator('#drawer-title')).toHaveText('Return to review');
-    await s.office.getByRole('textbox', { name: 'Reason for this change', exact: true }).fill('Fictional independent return for a new admissions review.');
-    await s.office.getByRole('button', { name: 'Review change', exact: true }).click(); await s.office.getByRole('button', { name: 'Confirm return to review', exact: true }).click();
-    await expect(s.office.getByRole('button', { name: 'Accept application', exact: true })).toBeVisible();
+async function returnAndRegister(page, s, apiReturn = false) {
+    if (apiReturn) {
+        const preview = await json(s.office, `/sis/applications/${s.application}/review-state/review/`, {
+            withdraw: false, reason: 'Fictional independent return for a new admissions review.',
+        }, staff);
+        await json(s.office, `/sis/applications/${s.application}/review-state/commit/`, { review_token: preview.review_token }, staff);
+    } else {
+        await officeView(s.office); await recordAction(s.office, 'Return to review');
+        await expect(s.office.locator('#drawer-title')).toHaveText('Return to review');
+        await s.office.getByRole('textbox', { name: 'Reason for this change', exact: true }).fill('Fictional independent return for a new admissions review.');
+        await s.office.getByRole('button', { name: 'Review change', exact: true }).click(); await s.office.getByRole('button', { name: 'Confirm return to review', exact: true }).click();
+        await expect(s.office.getByRole('button', { name: 'Accept application', exact: true })).toBeVisible();
+    }
     const app = `/sis/applications/${s.application}/`, decision = await json(s.office, app + 'decision/review/', { decision: 'accept', reason: 'Fictional new admissions decision after return.', documents: [] }, staff);
     await json(s.office, app + 'decision/commit/', { review_token: decision.review_token }, staff);
     const letter = await json(s.office, app + 'offer/review/', { action: 'issue', title: 'Fictional fresh offer after withdrawal', message: 'Fictional current intake and admission offer.', respond_by: '', reason: 'Fictional new required letter.' }, staff);
@@ -123,4 +130,76 @@ test('cancelled and replaced requests cannot redirect an old staff approval befo
     for (const saved of [closed, approved]) expect(await json(s.office, s.base + 'commit/', saved.command, staff)).toEqual(saved.receipt);
     expect(await facts(page)).toEqual(registered); expect((await json(page, s.owner)).items).toHaveLength(3);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0); expect(s.errors).toEqual([]);
+});
+
+test('genuine withdrawal pages return to the selected request and preserve its approval through fresh admission and registration', async ({ page }) => {
+    test.setTimeout(240000); const s = await setup(page), office = s.office;
+    const person = (await json(page, '/portal/api/me/')).person.id;
+    async function requestWithdrawal(id) {
+        const path = `/portal/api/applications/${id}/withdrawal/`;
+        const preview = await json(page, path + 'review/', { action: 'request', request_id: null,
+            reason: 'Fictional applicant request; protected wording excluded from queue responses.' });
+        const command = { review_token: preview.review_token };
+        return { command, receipt: await json(page, path + 'commit/', command) };
+    }
+    for (let n = 0; n < 20; n++) {
+        const operation = await json(office, '/sis/ui/operation-id/', undefined, staff);
+        const app = await json(office, '/sis/applications/', { application_id: operation.id, person_id: person,
+            program_id: s.ids.program, entry_term_id: s.ids.term }, staff, 201);
+        await requestWithdrawal(app.id);
+    }
+    const original = await requestWithdrawal(s.application), before = await facts(page);
+    const path = '/sis/admissions/withdrawal-requests/'; let lost = true; const reads = [];
+    await office.route('**' + path + '**', async route => {
+        const query = Object.fromEntries(new URL(route.request().url()).searchParams); reads.push(query);
+        const response = await route.fetch(); expect(response.status()).toBe(200);
+        expect(JSON.stringify(await response.json())).not.toContain('protected wording');
+        if (lost && query.after) { lost = false; return route.abort('failed'); }
+        return route.fulfill({ response });
+    });
+    await office.getByRole('button', { name: 'Close record', exact: true }).click();
+    await workspaceTool(office, 'Review applicant withdrawal requests');
+    await expect(office.locator('[data-admission-queue-row]')).toHaveCount(20);
+    await office.getByRole('button', { name: 'Next requests', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Retry queue page', exact: true })).toBeVisible();
+    await office.getByRole('button', { name: 'Retry queue page', exact: true }).click();
+    await expect(office.locator('[data-admission-queue-row]')).toHaveCount(1);
+    expect(reads.at(-1)).toEqual(reads.at(-2)); const accepted = reads.at(-1);
+    await office.getByRole('button', { name: 'Review application', exact: true }).click();
+    await expect(button(office, 'Approve withdrawal')).toBeVisible();
+    await expect(office.getByLabel('Answer version', { exact: true })).toBeEnabled();
+    await office.getByRole('button', { name: 'Back to withdrawal queue', exact: true }).click();
+    await expect(office.locator('[data-admission-queue-row]')).toBeFocused(); expect(reads.at(-1)).toEqual(accepted);
+    expect(await facts(page)).toEqual(before);
+    await office.getByRole('button', { name: 'Review application', exact: true }).click();
+    await review(office, 'Approve withdrawal', 'Fictional deliberate approval of the selected application request.', true);
+    const approved = await recover(office, s.base); expect(approved.receipt.status).toBe('approved');
+    await expect(office.getByRole('button', { name: 'Return to review', exact: true })).toBeVisible();
+    await expect(office.getByLabel('Answer version', { exact: true })).toBeEnabled();
+    await expect(office.getByRole('button', { name: 'Back to withdrawal queue', exact: true })).toBeVisible();
+    await office.getByRole('button', { name: 'Back to withdrawal queue', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('The selected work is no longer on this page');
+    await expect(office.locator('[data-admission-queue-row]')).toHaveCount(0); expect(reads.at(-1)).toEqual(accepted);
+    expect(await json(page, s.owner + 'commit/', original.command)).toEqual(original.receipt);
+    expect((await json(page, s.owner)).application_status).toBe('withdrawn');
+    const registered = await returnAndRegister(page, s, true);
+    expect(await json(office, s.base + 'commit/', approved.command, staff)).toEqual(approved.receipt);
+    expect(await json(page, s.owner + 'commit/', original.command)).toEqual(original.receipt); expect(await facts(page)).toEqual(registered);
+    await office.unroute('**' + path + '**');
+    await office.getByRole('button', { name: 'Close record', exact: true }).click();
+    await workspaceTool(office, 'Review applicant withdrawal requests');
+    await expect(office.locator('[data-admission-queue-row]')).toHaveCount(20);
+    let arrive, release; const held = new Promise(resolve => { arrive = resolve; }), gate = new Promise(resolve => { release = resolve; }); let hold = true;
+    await office.route('**' + path + '**', async route => {
+        if (!hold) return route.continue(); hold = false;
+        const response = await route.fetch(); expect(response.status()).toBe(200); arrive(); await gate; return route.fulfill({ response });
+    });
+    await office.getByRole('button', { name: 'Refresh requests', exact: true }).click(); await held;
+    await page.request.post('/fixture/admission-return-authority/?matriculation=1');
+    await office.getByRole('button', { name: 'Back to Admissions', exact: true }).click();
+    await workspaceTool(office, 'Review applicant withdrawal requests');
+    await expect(office.locator('#drawer-body')).toContainText('Private admissions queue details and filters have been cleared');
+    const replied = office.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 200); release(); await replied;
+    await expect(office.locator('[data-admission-queue-row]')).toHaveCount(0);
+    expect(await facts(page)).toEqual(registered); expect(s.errors).toEqual([]);
 });

@@ -52,9 +52,10 @@ async function fixture(page) {
             result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === "/sis/admissions/follow-ups/")
             result = {
-                items: [
+                items: Array.from({ length: url.searchParams.has('after') ? 1 : 20 }, (_, n) => (
                     {
-                        application_id: id(url.searchParams.has("after") ? 2 : 1),
+                        id: id(url.searchParams.has('after') ? 2 : 100 - n),
+                        application_id: id(url.searchParams.has("after") ? 2 : 100 - n),
                         given_name: "Fictional",
                         family_name: url.searchParams.has("after")
                             ? "Second Applicant"
@@ -64,9 +65,11 @@ async function fixture(page) {
                         assignee_name: "Fictional Reviewer",
                         work_status: "waiting",
                         next_due_on: "2026-11-22",
-                    },
-                ],
-                next_after: url.searchParams.has("after") ? null : id(1),
+                        requests_pending: 0,
+                        casework_missing: false,
+                    }
+                )),
+                next_after: url.searchParams.has("after") ? null : id(81),
                 today: "2026-11-22",
             };
         else if (path === "/sis/admission-policy/") {
@@ -152,7 +155,7 @@ test("follow-up filters share a baseline and return from an application with the
     expect(f.calls.filter((c) => c.path === "/sis/admissions/follow-ups/").at(-1).query).toEqual({
         scope: "mine",
         due: "1",
-        after: id(1),
+        after: id(81),
     });
     await reflow(page);
     await page.screenshot({ path: "/tmp/etsis-admission-followup-desktop.png" });
@@ -164,7 +167,7 @@ test("failed follow-up paging retains the accepted page and retry cursor", async
     await expect(body(page)).toContainText("First Applicant");
     f.fail = "/sis/admissions/follow-ups/";
     await button(page, "Next").click();
-    await expect(body(page)).toContainText("Could not refresh the queue. Previous results are still shown.");
+    await expect(body(page)).toContainText("The accepted page remains displayed. Retry the exact failed queue page.");
     await expect(body(page)).toContainText("First Applicant");
     await expect(button(page, "Previous")).toBeDisabled();
     await button(page, "Next").click();

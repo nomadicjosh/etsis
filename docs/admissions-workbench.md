@@ -106,12 +106,23 @@ The request envelope, messages, replies and two bounded action receipts are encr
 
 ## Work the follow-up queue
 
-The assignment filter and due-date checkbox share a bounded field group. **Refresh queue** applies those choices; paging sits above the results. Changing filters leaves previous results visible until refreshed. Failed paging retains the accepted page and cursor. Open a case and use **Back to follow-up queue** to return to its accepted assignment, due-date filter and page. **Back to Admissions** closes the queue.
-
+The assignment filter and due-date checkbox share a bounded field group. **Refresh queue** applies those choices; paging sits above the results. Changing filters leaves the accepted results visible with their submitted criteria and a reminder to apply the draft. Editing filters during a pending read leaves that response unapplied. **Back to Admissions** closes the queue.
 
 From **Admissions**, choose **Follow-up queue**. Filter **All open**, **Assigned to me** or **Unassigned**, optionally check **Due today or earlier**, then refresh. Open/waiting cases and applications with pending applicant correction requests appear in pages of twenty, ordered by application identity with exclusive cursors. Private notes, instructions and encrypted case/request payloads are not loaded into this queue.
 
 The follow-up date is the earliest of the case's explicit follow-up date and its unfinished checklist item dates. Completed or not-needed items contribute no deadline. Done cases leave the queue unless an applicant correction request is still open; their completed casework remains unchanged. Dates use the institution's configured clock; the queue displays the institution date used for the comparison. This queue tracks work; it does not send automatic messages or make admissions decisions.
+
+## Recover admissions queue pages and selected returns
+
+Both **Follow-up queue** and **Withdrawal requests** retain the accepted page when another page cannot be read. **Retry queue page** repeats the exact failed cursor and submitted filters, including when a newer filter draft is present. An initial failure has the same local retry without private upstream diagnostics. Refreshing the accepted page rereads its current position; **Find current follow-up work** or **First requests** deliberately starts again. Both queues stop after fifty pages. Withdrawal requests also have **Previous requests**.
+
+Open an application and use **Back to follow-up queue** or **Back to withdrawal queue** to reread the accepted position and restore focus to the selected row. An unsent follow-up filter draft remains separate. If completed casework, approval, reassignment or another change removes the selected work from that page, the queue explains the missing membership and keeps its position. It does not jump to a different application. These are current operational pages, not a frozen historical snapshot.
+
+After withdrawal, the formal **Return to review** command stays in **Application tasks** and does not replace the queue return in navigation.
+
+An unavailable selected-application read offers **Retry selected application read** and the queue return. Reading or retrying makes no admissions decision. Existing editors still guard unfinished drafts, unresolved writes and pending private reads before leaving. Access denial or invalid private page data clears queue details and filters; closed, replaced and retired controls cannot restore earlier responses. Reopen after authority is restored.
+
+The [connected queue qualification](student-browser-qualification.md#admissions-office-queue-and-selected-return-recovery) follows real checklist completion and a separate approved withdrawal through fresh admission, offer acceptance, matriculation and billed registration. Original protected receipts and later facts remain intact; older superseded working-case saves remain conflicts.
 
 ## Report on casework and return to the application
 
@@ -312,6 +323,8 @@ Explicit file bindings for acceptance, rejection and outcome correction now use 
 ## Applicant withdrawal requests
 
 [Applicant withdrawal](admissions-decisions.md#applicant-withdrawal) has a dedicated **Admissions → Withdrawal requests** worklist beside the ordinary follow-up queue. Opening a request expands its shared owner/staff panel on the application. Staff can approve withdrawal or close the working request under independent withdrawal authority. Institutional **Policies** default to staff approval. Pending requests pause matriculation and offers, while actual withdrawals preserve person/student capabilities and use the existing protected application history.
+
+Both worklists share [page retry and selected-return controls](#recover-admissions-queue-pages-and-selected-returns). Approving a selected request removes its pending queue membership; returning keeps the accepted cursor and explains the change.
 
 [Institutional checklist policy](admissions-decisions.md#checklist-policy-before-acceptance) can now require resolution of saved needed items before acceptance. Checklists remain advisory by default. Current working edits do not rewrite earlier outcomes; the actual decision retains the reviewed checklist evidence.
 

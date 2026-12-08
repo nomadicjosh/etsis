@@ -31579,3 +31579,167 @@ msgstr ""
 #: resources/views/backend/workspace/course-placement-read-labels.php:17
 msgid "Current work no longer reaches the earlier page. The last available page is displayed."
 msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:9
+msgid "Admissions follow-up"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:10
+msgid "Withdrawal requests"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:11
+msgid "ADMISSIONS WORKLIST"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:12
+msgid "Application review"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:14
+msgid "Loading application review…"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:15
+msgid "Admissions queue pages"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:16
+msgid "Admissions follow-up cases"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:17
+msgid "Applicant withdrawal requests"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:19
+msgid "All open"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:23
+msgid "Any follow-up date"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:24
+msgid "Find follow-up work"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:25
+msgid "Refresh queue"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:26
+msgid "Refresh accepted page"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:27
+msgid "Retry queue page"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:30
+msgid "Find current follow-up work"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:32
+msgid "Previous requests"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:34
+msgid "First requests"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:35
+msgid "{scope} · {due} · Page {page}"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:36
+msgid "Page {page}"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:37
+msgid "{count} requests on this page."
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:38
+msgid "{count} cases · Institution date: {date}"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:39
+msgid "Office not set"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:44
+msgid "Applicant correction requests: {count}"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:45
+msgid "Follow up: {date}"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:46
+msgid "Open application"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:49
+msgid "Submitted"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:51
+msgid "Rejected"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:53
+msgid "Matriculated"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:54
+msgid "Reading admissions queue…"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:55
+msgid "Opening the selected application…"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:56
+msgid "No applications match this queue page."
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:57
+msgid "Fifty queue pages reached. Start current discovery or narrow the filters."
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:58
+msgid "Filters changed. Refresh queue to load matching results."
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:60
+msgid "The selected work is no longer on this page. Its status, assignment or queue membership may have changed."
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:62
+msgid "This admissions queue page could not be read. Retry its original filters and cursor."
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:63
+msgid "The accepted page remains displayed. Retry the exact failed queue page."
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:65
+msgid "Private admissions queue details and filters have been cleared. Reopen after access is restored."
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:67
+msgid "The selected application could not be read. Retry this read."
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:68
+msgid "Retry selected application read"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:69
+msgid "Back to follow-up queue"
+msgstr ""
+
+#: resources/views/shared/admission-office-queue-labels.php:70
+msgid "Back to withdrawal queue"
+msgstr ""

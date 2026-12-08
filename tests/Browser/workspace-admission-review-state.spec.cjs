@@ -45,6 +45,8 @@ for (const withdraw of [true, false]) {
         await page.getByRole('button', { name: 'Review change', exact: true }).click();
         await page.getByRole('button', { name: confirmName, exact: true }).click();
         await expect(page.getByRole('button', { name: withdraw ? 'Return to review' : 'Accept application', exact: true })).toBeVisible();
+        if (withdraw) await expect(page.getByRole('group', { name: 'Application tasks', exact: true })
+            .getByRole('button', { name: 'Return to review', exact: true })).toBeVisible();
         expect(writes.at(-1).data).toEqual({ review_token: 'fictional-reviewed-change' });
         expect(writes.find(write => write.path.endsWith('/review-state/review/')).data).toEqual({ withdraw, reason: 'Fictional private review reason.' });
         await page.setViewportSize({ width: 390, height: 844 });
