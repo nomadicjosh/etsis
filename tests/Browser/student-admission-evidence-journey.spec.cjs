@@ -115,12 +115,77 @@ async function finish(page, office, application) {
     expect(registered).toMatchObject({ persons: 2, students: 1, credits: 1, balance_minor: 10000 }); return registered;
 }
 
+async function recoverDocumentHolds(page, office, application) {
+    const base = `/sis/applications/${application}`;
+    const holdPath = base + '/document-holds/';
+    const documents = files(office);
+    const button = name => documents.getByRole('button', { name, exact: true });
+    await office.getByRole('button', { name: 'Documents', exact: true }).click();
+    await button('Place person hold').click();
+    await documents.getByLabel('Reason for hold', { exact: true }).fill('Fictional initial person preservation.');
+    await button('Review hold change').click();
+    await button('Confirm hold').click();
+    await expect(button('Release person hold')).toBeVisible();
+
+    let release, receipt, attempts = 0, readUnavailable = false;
+    await office.route('**' + holdPath + 'confirm/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        if (++attempts === 1) {
+            release = command; receipt = await response.json();
+            return route.fulfill({ status: 503, json: {} });
+        }
+        expect(command).toEqual(release);
+        expect(await response.json()).toEqual(receipt);
+        readUnavailable = true;
+        return route.fulfill({ response });
+    });
+    await office.route('**' + base + '/documents/', route => readUnavailable
+        ? route.fulfill({ status: 409, json: {} })
+        : route.continue());
+    await button('Release person hold').click();
+    await documents.getByLabel('Reason for release', { exact: true }).fill('Fictional reviewed person release.');
+    await button('Review hold change').click();
+    await button('Confirm release').click();
+    await expect(button('Cancel hold change')).toBeDisabled();
+    await button('Retry original hold confirmation').press('Enter');
+    await expect(button('Retry reading current documents')).toBeEnabled();
+
+    const current = await json(office, holdPath, undefined, staff);
+    expect(current.scopes.person.active).toBe(false);
+    const place = await json(office, holdPath + 'review/', {
+        scope: 'case', action: 'place', revision: current.revision, reason: 'Fictional separate case hold.',
+    }, staff);
+    await json(office, holdPath + 'confirm/', place, staff);
+
+    readUnavailable = false;
+    await button('Retry reading current documents').press('Enter');
+    await expect(button('Release application hold')).toBeVisible();
+    await expect(button('Place person hold')).toBeVisible();
+    expect(attempts).toBe(2);
+    await office.unroute('**' + holdPath + 'confirm/');
+    expect(await json(office, holdPath + 'confirm/', release, staff)).toEqual(receipt);
+    await button('Hold history').click();
+    await expect(documents.getByText('Fictional reviewed person release.', { exact: true })).toBeVisible();
+    await expect(documents).toContainText('A case or person hold protects this file from removal.');
+    const inventory = await json(page, `/portal/api/applications/${application}/documents/`);
+    expect(inventory.items.map(item => item.name)).toEqual(['fictional-evidence.pdf']);
+    expect(JSON.stringify(inventory)).not.toContain('Fictional separate case hold.');
+    const path = await files(page).getByRole('link', { name: 'Download', exact: true }).getAttribute('href');
+    const response = await page.request.get(path);
+    expect(response.status()).toBe(200);
+    expect(await response.text()).toBe(PDF);
+}
+
 test('saved checklist readiness and separately scanned evidence reach admission, offer acceptance and one charged registration', async ({ page }) => {
     test.setTimeout(150000);
     const { application, office, baseline } = await setup(page), base = `/sis/applications/${application}`;
     expect((await post(office, base + '/decision/review/', { decision: 'accept', reason: 'Fictional missing checklist refusal.', documents: [] }, staff)).status()).toBe(422);
     await checklist(office);
-    await upload(page, 'fictional-evidence.pdf'); expect(await facts(page)).toEqual(baseline);
+    await upload(page, 'fictional-evidence.pdf');
+    await recoverDocumentHolds(page, office, application);
+    expect(await facts(page)).toEqual(baseline);
     expect((await post(office, base + '/decision/review/', { decision: 'accept', reason: 'Fictional received is not verified.', documents: [] }, staff)).status()).toBe(422);
     await page.getByRole('button', { name: /^Next steps for / }).click();
     await expect(page.getByRole('region', { name: /Application next steps/ })).toContainText('Fictional required record');

@@ -32833,3 +32833,55 @@ msgstr ""
 #: resources/views/shared/enrollment-agreement-labels.php:51
 msgid "Your decision was recorded. Retry reading the current agreement. This will not submit the decision again."
 msgstr ""
+
+#: resources/views/backend/workspace/document-hold-labels.php:57
+msgid "Retry original hold confirmation"
+msgstr ""
+
+#: resources/views/backend/workspace/document-hold-labels.php:58
+msgid "Retry reading current documents"
+msgstr ""
+
+#: resources/views/backend/workspace/document-hold-labels.php:59
+msgid "Confirmation is uncertain. Retry the original hold confirmation."
+msgstr ""
+
+#: resources/views/backend/workspace/document-hold-labels.php:61
+msgid "The hold decision was recorded. Retry reading current documents without resubmitting."
+msgstr ""
+
+#: resources/views/backend/workspace/document-hold-labels.php:63
+msgid "Refresh hold context"
+msgstr ""
+
+#: resources/views/backend/workspace/document-hold-labels.php:65
+msgid "The hold could not be confirmed. Refresh its context before reviewing again."
+msgstr ""
+
+#: resources/views/backend/workspace/document-hold-labels.php:67
+msgid "The hold context could not be read. Your reason is still here."
+msgstr ""
+
+#: resources/views/backend/workspace/document-hold-labels.php:69
+msgid "This hold changed. Cancel this draft and refresh documents before starting another decision."
+msgstr ""
+
+#: resources/views/backend/workspace/document-hold-labels.php:71
+msgid "Hold context refreshed. Review your reason again."
+msgstr ""
+
+#: resources/views/backend/workspace/document-hold-labels.php:72
+msgid "Retry hold history read"
+msgstr ""
+
+#: resources/views/backend/workspace/document-hold-labels.php:73
+msgid "This hold history page could not be read. Retry the same page."
+msgstr ""
+
+#: resources/views/backend/workspace/document-hold-labels.php:74
+msgid "Fifty pages reached. Close and reopen hold history to start again."
+msgstr ""
+
+#: resources/views/backend/workspace/document-hold-labels.php:74
+msgid "Application documents could not be read."
+msgstr ""

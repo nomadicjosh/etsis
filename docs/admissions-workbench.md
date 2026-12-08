@@ -249,6 +249,16 @@ These holds are operational CRUD with required atomic audit, not a second domain
 
 Migration **20261122000001** adds the empty protected hold table and portable indexes/foreign references. It grants no permissions and invents no earlier holds or academic events. Its schema compiles for MySQL, PostgreSQL, SQLite, SQL Server and Oracle; this is not live qualification of all five engines. For a focused real-router check, run the configured PHP interpreter with `tests/Support/ConsoleStatusSmoke.php check-document-holds`. It uses fictional SQLite records and checks CSRF, private/no-store responses, debug suppression, dual authority, applicant privacy, confirmation/release and exact retries.
 
+### Recover a hold decision or history read
+
+If a placement or release may have been recorded, use **Retry original hold confirmation**. The browser sends the same operation and reviewed proof. The reason, revise and cancel controls, and workspace exits stay protected during recovery. Once a receipt is verified, **Retry reading current documents** only reloads the document list. It does not submit another hold decision. The list reflects later independent holds, and loss of access clears the private draft.
+
+After a definite conflict, use **Refresh hold context**. An unavailable read keeps your exact reason. If the selected hold or scope changed, cancel the draft and refresh documents to inspect the new facts. The old release will not be redirected to a different hold.
+
+**Hold history** opens a current first page. If a history page is temporarily unavailable, **Retry hold history read** requests the same page while retaining the last successfully loaded page. Reopen history to start a fresh discovery after the fifty-page limit. History reads do not change protection, applicant visibility, or file deadlines.
+
+In the connected fictional admissions journey, a lost person-release reply and an unavailable document read recover around a later case hold. The applicant’s scanned download, original application answers and the subsequent single billed registration stay intact. Recovery does not change existing storage or preservation rules.
+
 ### Retention categories and file classification
 
 Use **Admissions → Document retention** to configure working admissions-document categories before uploading or reviewing files. This setup requires both `sis:admissions:manage` and `sis:admissions:documents:retain`, independently of the offer/checklist policy permission. Those same two capabilities protect classification and custodial history.

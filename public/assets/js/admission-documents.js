@@ -75,19 +75,25 @@
             content.id = toggle.getAttribute('aria-controls');
             if (label) toggle.setAttribute('aria-label', `Documents for ${label}`);
             let serial = 0, expanded = false, pending = false, leave = () => true;
-            const alive = ticket => ticket === serial && container.isConnected;
+            const alive = ticket => ticket === serial && (window.privateWorkflowActive?.(container) ?? container.isConnected);
             async function load() {
-                const ticket = ++serial;
+                const ticket = serial;
                 const loading = node('p', { role: 'status', class: 'form-text' }, 'Loading application documents…');
                 content.append(loading);
                 try {
                     const data = await request(base);
                     if (!alive(ticket)) return;
-                    draw(data, ticket);
+                    if (!Array.isArray(data?.items) || typeof data.enabled !== 'boolean') {
+                        throw new Error(holdLabels.documents_read_failed);
+                    }
+                    draw(data, ticket + 1);
+                    serial++;
+                    return true;
                 } catch (error) {
                     if (!alive(ticket)) return;
-                    if (alive(ticket) && [403, 404].includes(error.status)) {
+                    if ([401, 403, 404].includes(error.status)) {
                         const notice = node('p', { role: 'status', tabindex: '-1' }, 'Application documents are no longer available with your current access.');
+                        serial++;
                         content.replaceChildren(notice); leave = () => true; notice.focus();
                         return;
                     }
@@ -111,17 +117,16 @@
                     }
                     return true;
                 };
-                leave = () => holdLeave() && categoryLeave() && documentDraftsGuard();
                 async function write(run) {
                     if (pending) return;
                     pending = true; controls.disabled = true; toggle.disabled = true;
                     try { await run(); } catch (error) {
                         if (!alive(ticket)) return;
                         if (alive(ticket)) {
-                            status.textContent = [403, 404].includes(error.status)
+                            status.textContent = [401, 403, 404].includes(error.status)
                                 ? 'Application documents are no longer available with your current access.'
                                 : 'We couldn’t finish this request. Your selections are still here.';
-                            if ([403, 404].includes(error.status)) {
+                            if ([401, 403, 404].includes(error.status)) {
                                 if (fileInput) fileInput.value = '';
                                 fileInput = null; controls.replaceChildren(); holdLeave = categoryLeave = () => true;
                                 drafts.splice(0); status.setAttribute('tabindex', '-1'); status.focus();
@@ -310,6 +315,7 @@
                     if (!leave()) return;
                     task(() => write(async () => { status.textContent = 'Refreshing documents…'; await load(); }), event.currentTarget);
                 } }, 'Refresh documents');
+                leave = () => holdLeave() && categoryLeave() && documentDraftsGuard();
                 content.replaceChildren(controls, status, refresh);
                 controls.querySelector('legend')?.focus();
             }

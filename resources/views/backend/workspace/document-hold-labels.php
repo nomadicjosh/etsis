@@ -53,4 +53,23 @@ return [
     'protected_file' => trans_html(
         'A case or person hold protects this file from removal.',
     ),
+    'retry_confirmation' => trans_html('Retry original hold confirmation'),
+    'retry_documents' => trans_html('Retry reading current documents'),
+    'confirmation_unknown' => trans_html('Confirmation is uncertain. Retry the original hold confirmation.'),
+    'confirmation_recorded' => trans_html(
+        'The hold decision was recorded. Retry reading current documents without resubmitting.',
+    ),
+    'refresh_context' => trans_html('Refresh hold context'),
+    'refresh_required' => trans_html(
+        'The hold could not be confirmed. Refresh its context before reviewing again.',
+    ),
+    'refresh_failed' => trans_html('The hold context could not be read. Your reason is still here.'),
+    'scope_changed' => trans_html(
+        'This hold changed. Cancel this draft and refresh documents before starting another decision.',
+    ),
+    'context_ready' => trans_html('Hold context refreshed. Review your reason again.'),
+    'retry_history' => trans_html('Retry hold history read'),
+    'history_failed' => trans_html('This hold history page could not be read. Retry the same page.'),
+    'history_bound' => trans_html('Fifty pages reached. Close and reopen hold history to start again.'),
+    'documents_read_failed' => trans_html('Application documents could not be read.'),
 ];

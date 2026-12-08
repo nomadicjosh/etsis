@@ -4,6 +4,7 @@ const id = (n) => String(n).padStart(26, "0");
 async function fixture(page, options = {}) {
   const application = id(1),
     writes = [],
+    historyReads = [],
     errors = [];
   const scope = (active) => ({
     id: active ? id(7) : null,
@@ -66,7 +67,8 @@ async function fixture(page, options = {}) {
           term_code: "26/FA",
         },
       };
-    else if (path === `/sis/applications/${application}/documents/`)
+    else if (path === `/sis/applications/${application}/documents/`) {
+      if (confirmCount && options.currentReadStatus) return route.fulfill({status: options.currentReadStatus, json: {}});
       result = {
         enabled: false,
         can_retain: true,
@@ -90,7 +92,7 @@ async function fixture(page, options = {}) {
           },
         ],
       };
-    else if (path.endsWith('/purge-review/')) {
+    } else if (path.endsWith('/purge-review/')) {
       const body = JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
       writes.push({ path, body });
       ++purgeReviews;
@@ -123,6 +125,7 @@ async function fixture(page, options = {}) {
           };
         } else {
           confirmCount++;
+          if (options.confirmStatus) return route.fulfill({status: options.confirmStatus, json: {}});
           if (options.denied) {
             await route.fulfill({
               status: 403,
@@ -147,10 +150,13 @@ async function fixture(page, options = {}) {
             history: [{ ...scope(true), scope: body.scope }],
             next_cursor: id(25),
           };
-          result = { id: id(7), active: true };
+          result = { id: body.action === "place" ? body.operation_id : id(7), active: body.action === "place" };
         }
-      } else
-        result = new URL(request.url()).searchParams.has("before")
+      } else {
+        const before = new URL(request.url()).searchParams.get("before");
+        historyReads.push(before);
+        if (options.historyStatus) return route.fulfill({status: options.historyStatus, json: {}});
+        result = before
           ? {
               ...holds,
               history: [
@@ -163,7 +169,9 @@ async function fixture(page, options = {}) {
               ],
               next_cursor: null,
             }
-          : holds;
+          : {...holds, revision: options.currentRevision || holds.revision,
+              scopes: options.currentScopes || holds.scopes};
+      }
     }
     await route.fulfill({
       json: result,
@@ -181,7 +189,7 @@ async function fixture(page, options = {}) {
   await expect(
     page.getByRole("region", { name: "Document preservation", exact: true }),
   ).toBeVisible();
-  return { writes, errors, pending, release };
+  return { writes, errors, pending, release, historyReads };
 }
 async function review(page) {
   await page
@@ -255,9 +263,14 @@ test("an interrupted hold confirmation retries the exact proof and protects the 
   ).toBeVisible();
   await page.getByRole("button", { name: "Confirm hold", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "Confirm hold", exact: true }),
+    page.getByRole("button", { name: "Retry original hold confirmation", exact: true }),
   ).toBeEnabled();
-  await page.getByRole("button", { name: "Confirm hold", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Cancel hold change", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Revise hold change", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Close record", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#record-drawer")).toHaveClass(/show/);
+  await page.getByRole("button", { name: "Retry original hold confirmation", exact: true }).press("Enter");
   await expect(
     page.getByRole("button", { name: "Release person hold", exact: true }),
   ).toBeVisible();
@@ -430,5 +443,93 @@ test('a detached removal reply cannot restore file controls or show a new result
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(page.locator('#record-drawer')).not.toBeVisible();
   await expect(page.getByRole('button', { name: 'Permanently remove file', exact: true })).toHaveCount(0);
+  expect(f.errors).toEqual([]);
+});
+
+test("accepted placement retries only current documents after a conflict", async ({page}) => {
+  const options = {currentReadStatus:409};
+  const f = await fixture(page,options);
+  await review(page);
+  await page.getByRole("button",{name:"Confirm hold",exact:true}).click();
+  const retry = page.getByRole("button",{name:"Retry reading current documents",exact:true});
+  await expect(retry).toBeEnabled();
+  await expect(page.getByRole("button",{name:"Cancel hold change",exact:true})).toBeDisabled();
+  options.currentReadStatus = 0;
+  await retry.press("Enter");
+  await expect(page.getByRole("button",{name:"Release person hold",exact:true})).toBeVisible();
+  expect(f.writes.filter(item => item.path.endsWith("/confirm/"))).toHaveLength(1);
+  expect(f.errors).toEqual([]);
+});
+
+test("a refused confirmation retains its reason through failed context refresh", async ({page}) => {
+  const options = {confirmStatus:409};
+  const f = await fixture(page,options);
+  await review(page);
+  const reason = page.getByLabel("Reason for hold",{exact:true});
+  await page.getByRole("button",{name:"Revise hold change",exact:true}).click();
+  await reason.fill("  Fictional exact working reason.  ");
+  await page.getByRole("button",{name:"Review hold change",exact:true}).click();
+  await page.getByRole("button",{name:"Confirm hold",exact:true}).click();
+  const refresh = page.getByRole("button",{name:"Refresh hold context",exact:true});
+  options.historyStatus = 503;
+  await refresh.click();
+  await expect(reason).toHaveValue("  Fictional exact working reason.  ");
+  await expect(page.getByRole("button",{name:"Review hold change",exact:true})).toHaveCount(0);
+  delete options.historyStatus;
+  options.currentRevision = "c".repeat(64);
+  await refresh.press("Enter");
+  await expect(reason).toHaveValue("  Fictional exact working reason.  ");
+  await page.getByRole("button",{name:"Review hold change",exact:true}).click();
+  expect(f.writes.filter(item => item.path.endsWith("/review/")).at(-1).body.revision).toBe(options.currentRevision);
+  expect(f.errors).toEqual([]);
+});
+
+test("an unavailable history continuation retains the accepted page and retries its exact cursor", async ({page}) => {
+  const options = {};
+  const f = await fixture(page,options);
+  await review(page);
+  await page.getByRole("button",{name:"Confirm hold",exact:true}).click();
+  await page.getByRole("button",{name:"Hold history",exact:true}).click();
+  const earlier = page.getByRole("button",{name:"Earlier holds",exact:true});
+  await expect(earlier).toBeVisible();
+  options.historyStatus = 503;
+  await earlier.click();
+  await expect(page.getByRole("article").filter({hasText:"Fictional private preservation reason."})).toBeVisible();
+  delete options.historyStatus;
+  await page.getByRole("button",{name:"Retry hold history read",exact:true}).press("Enter");
+  await expect(page.getByText("Fictional release.",{exact:true})).toBeVisible();
+  expect(f.historyReads).toEqual([null,id(25),id(25)]);
+  expect(f.writes.filter(item => item.path.endsWith("/confirm/"))).toHaveLength(1);
+});
+
+test("refresh never redirects a refused release to a different hold", async ({page}) => {
+  const options = {};
+  const f = await fixture(page,options);
+  await review(page);
+  await page.getByRole("button",{name:"Confirm hold",exact:true}).click();
+  await page.getByRole("button",{name:"Release person hold",exact:true}).click();
+  const reason = page.getByLabel("Reason for release",{exact:true});
+  await reason.fill("Fictional reason for the original hold only.");
+  await page.getByRole("button",{name:"Review hold change",exact:true}).click();
+  options.confirmStatus = 409;
+  await page.getByRole("button",{name:"Confirm release",exact:true}).click();
+  options.currentScopes = {person:{id:id(21),sequence:2,active:true}};
+  await page.getByRole("button",{name:"Refresh hold context",exact:true}).press("Enter");
+  await expect(page.getByText("This hold changed. Cancel this draft and refresh documents before starting another decision.",{exact:true})).toBeFocused();
+  await expect(reason).toHaveValue("Fictional reason for the original hold only.");
+  await expect(page.getByRole("button",{name:"Review hold change",exact:true})).toHaveCount(0);
+  expect(f.writes.filter(item => item.path.endsWith("/confirm/"))).toHaveLength(2);
+  expect(f.errors).toEqual([]);
+});
+
+test("a denied current document read after acceptance clears the draft and releases the drawer", async ({page}) => {
+  const f = await fixture(page,{currentReadStatus:403});
+  await review(page);
+  await page.getByRole("button",{name:"Confirm hold",exact:true}).click();
+  await expect(page.getByText("Application documents are no longer available with your current access.",{exact:true})).toBeFocused();
+  await expect(page.getByRole("region",{name:"Document preservation",exact:true})).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#record-drawer")).toBeHidden();
+  expect(f.writes.filter(item => item.path.endsWith("/confirm/"))).toHaveLength(1);
   expect(f.errors).toEqual([]);
 });
