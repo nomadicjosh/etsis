@@ -585,7 +585,8 @@ final readonly class SapOutcomeService
         $summary += \Domain\Aid\ValueObject\SapAppealPresentation::summary($s, $private);
         if ($mode === 'staff') {
             $r = \Domain\Aid\ValueObject\SapAppealPresentation::staff($r, $private);
-            return $r + ['summary' => $summary, 'today' => $this->clock->now()->format('Y-m-d')];
+            return $r + ['summary' => $summary, 'today' => $this->clock->now()->format('Y-m-d'),
+                'can_review_appeals' => $private];
         }
         $history = array_map(static function (array $h): array {
             $a = $h['definition'];

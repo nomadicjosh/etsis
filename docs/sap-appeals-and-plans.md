@@ -59,6 +59,8 @@ If the reply is lost after submitting or withdrawing an appeal, requesting a pla
 
 If a confirmation is refused, **Refresh SAP appeal details** checks the actual current case before allowing another review. It preserves unsubmitted explanations when the same notice and action still apply. If the offer or notice has changed, it returns to the current outcome. Earlier consent never applies to replacement terms.
 
+Staff appeal decisions and reasoned corrections offer the same exact-request recovery. When the decision is already recorded, **Retry current SAP appeal** only reads. Refresh after a refusal retains the draft only for the same notice and applicable appeal or plan. Loss of the independent appeal-review duty clears the private statements and draft even if ordinary SAP read access remains. An approved offer still requires the student's separate agreement.
+
 ## Review progress before another period
 
 For an active plan, staff choose **Review academic plan progress**. First record a complete current SAP assessment for the case's previously covered payment period. The progress review selects that assessment and, when continuing, the following enrolled payment period. Confirm complete period coverage, record whether the agreed conditions were met, and provide the actual date, approved-system progress reference, student-facing message and private reason.

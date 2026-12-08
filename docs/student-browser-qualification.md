@@ -6,9 +6,9 @@ The December 3, 2026 student-first acceptance increment connects real portal scr
 
 A connected officer records completed external delivery, loses the reply and recovers the exact original receipt. The officer then voids the delivery record, and an interruption after acceptance recovers by reading the case without submitting the correction again. The student sees both retained facts, but not the staff reason or evidence reference. The same notice is marked as needing follow-up again without affecting enrollment or billing. A focused browser case checks that a stale attestation does not carry over to a replacement notice. See [notice delivery and acknowledgment](sap-outcomes-and-notices.md#notice-delivery-and-owner-acknowledgment).
 
-## Owner SAP appeal and plan consent recovery
+## SAP appeal, plan consent and correction recovery
 
-A connected student submits a private appeal and loses the accepted reply. The exact retry returns the original receipt. Staff review the real request and offer a finite plan without activating it. The owner explicitly agrees, then recovers an interrupted current read without submitting consent twice. Original receipts, private evidence boundaries, enrollment and billing are unchanged. Focused browser tests verify retained draft text on temporary refresh failure and that a replacement offer starts with no consent. See [student appeal decision recovery](sap-appeals-and-plans.md#recover-an-interrupted-student-decision).
+A connected student submits an appeal, recovers the exact original receipt and explicitly agrees to a plan. Staff recover an interrupted offer confirmation without activating the plan on the student's behalf. An interrupted current read after staff correction retries without writing again. The student's original agreement and both staff receipts remain intact, while the current plan shows its correction. The connected case preserves enrollment and billing and keeps private evidence out of the student view. Focused browser coverage verifies draft retention, refusal of replacement terms without new consent and private cleanup after loss of the separate appeal-review duty. See [SAP appeal decision recovery](sap-appeals-and-plans.md#recover-an-interrupted-student-decision).
 
 ## Owner SAP notice acknowledgment recovery
 

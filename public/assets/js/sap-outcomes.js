@@ -164,7 +164,10 @@ window.createSapOutcomes = function (ui) {
         const r = observed ?? await call(body, `${encodeURIComponent(id)}/`); if (!body.isConnected) return;
         body.append(summary(r.summary), card(L.instructions, text(r.summary.instructions)));
         const again = (current = null) => show(id, student, back, current);
-        body.append(appeals.mount(r, student, again));
+        body.append(appeals.mount(r, student, again, fresh =>
+            fresh?.id === id && fresh.can_review_appeals === true && fresh.state?.decision?.student_id === student
+            && Number.isInteger(fresh.version) && fresh.version >= 1 && fresh.version <= 128
+            && typeof fresh.summary?.notice_id === 'string' && Array.isArray(fresh.history)));
         const actions = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' });
         if (allowed('sis:aid:sap:decide') && !appeals.locked(r)) {
             actions.append(button(L.revise, () => edit(student, r, again, 'decision', r.today), 'pencil-square'));

@@ -24,7 +24,7 @@ async function fixture(page, phase = 'initial', staff = false) {
         const summaryValue = summary();
         return { id: id(6), version: s.version, student_id: student.id, summary: summaryValue,
             history: Array.from({ length: s.version }, (_, i) => ({ version: i + 1, kind: 'decision', outcome: summaryValue.outcome,
-                occurred_on: '2026-12-21', recorded_at: '2026-12-21', period, instructions: summaryValue.instructions })), ...(staff ? { today: s.phase === 'active' ? '2027-05-21' : '2026-12-21',
+                occurred_on: '2026-12-21', recorded_at: '2026-12-21', period, instructions: summaryValue.instructions })), ...(staff ? { can_review_appeals: !s.withdrawDuty, today: s.phase === 'active' ? '2027-05-21' : '2026-12-21',
             state: { decision: { student_id: student.id, pursuit_id: id(5), assessment: { id: id(4), definition: { term } }, period }, deliveries: [], appeal: summaryValue.appeal, plan: s.plan } } : {}) };
     }
     page.on('pageerror', e => s.errors.push(e.message));
@@ -164,5 +164,28 @@ test('refresh after a refused plan consent returns the new offer without carryin
     await expect(button('Confirm this action')).toHaveCount(0);
     expect(s.plan).toBeNull();
     expect(s.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(1);
+    expect(s.errors).toEqual([]);
+});
+
+test('a refused staff appeal approval keeps the draft but loss of appeal-review duty clears private evidence', async ({ page }) => {
+    const s = await fixture(page, 'pending', true);
+    const drawer = page.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await button('Review student appeal').click();
+    const message = drawer.getByLabel('Student-facing decision and next steps', { exact: true });
+    await message.fill('Fictional draft denial.');
+    await drawer.getByLabel('Approved review evidence reference', { exact: true }).fill('FICTIONAL.PRIVATE.REVIEW');
+    await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional private reviewed circumstances.');
+    await button('Review this action').click();
+    s.stale = true;
+    await button('Confirm this action').click();
+    await expect(button('Review this action')).toBeDisabled();
+    await expect(message).toHaveValue('Fictional draft denial.');
+    s.withdrawDuty = true;
+    await button('Refresh SAP appeal details').click();
+    await expect(drawer.getByRole('alert')).toHaveText('This appeal is no longer available to your account.');
+    await expect(message).toHaveCount(0);
+    await expect(drawer).not.toContainText('FICTIONAL.PRIVATE');
+    expect(s.phase).toBe('pending');
     expect(s.errors).toEqual([]);
 });

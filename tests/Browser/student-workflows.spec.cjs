@@ -1164,8 +1164,8 @@ test('SAP notice acknowledgment recovers the exact accepted receipt without ackn
     expect(await facts(page)).toEqual(after);
 });
 
-test('student recovers a submitted SAP appeal and agrees once to the actual offered plan', async ({ page }) => {
-    const { base, selected, outcome, decision, decide, outcomes } = await prepareSapNotice(page, true);
+test('SAP appeal submission, staff offer and correction, and student plan consent keep separate receipts', async ({ page }) => {
+    const { base, selected, outcome, outcomes } = await prepareSapNotice(page, true, true);
     const before = await facts(page);
     await page.goto('/portal/student/progress/');
     await page.getByRole('button', { name: 'Satisfactory academic progress', exact: true }).click();
@@ -1215,10 +1215,52 @@ test('student recovers a submitted SAP appeal and agrees once to the actual offe
     const pending = (await (await page.request.get(selected)).json());
     expect(pending.version).toBe(originalReceipt.version);
     const plan = 'Complete the fictional study plan each payment period.';
-    await decide(outcomes, { id: outcome.id, version: pending.version, student_id: decision.student_id,
-        kind: 'appeal_decided', appeal_id: pending.summary.appeal.id, occurred_on: '2026-12-21',
-        approved: true, recovery: 'academic_plan', feasible: true, reference: 'FICTIONAL.PRIVATE.PLAN',
-        message: 'Fictional plan offered for your review.', plan_terms: plan, finish_on: '2027-08-20', finish_kind: 'standards' });
+    const office = await page.context().newPage();
+    const staff = { 'X-Fictional-Staff': '1' };
+    await office.setExtraHTTPHeaders(staff);
+    await office.goto('/admin/workspace/students/');
+    await office.locator('#directory-search').fill('Fictional');
+    await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await recordAction(office, 'Satisfactory academic progress');
+    const drawer = office.locator('#drawer-body');
+    const staffButton = name => drawer.getByRole('button', { name, exact: true });
+    await staffButton('SAP decisions and notices').click();
+    await staffButton('View outcome and notice').click();
+    await staffButton('Review student appeal').click();
+    await drawer.getByLabel('Approve this appeal', { exact: true }).check();
+    await drawer.getByLabel('Approved recovery path', { exact: true }).selectOption('academic_plan');
+    await drawer.getByLabel('I verified that the documented recovery', { exact: false }).check();
+    await drawer.getByLabel('Agreed plan requirements', { exact: true }).fill(plan);
+    await drawer.getByLabel('Plan completion date', { exact: true }).fill('2027-08-20');
+    await drawer.getByLabel('Approved review evidence reference', { exact: true }).fill('FICTIONAL.PRIVATE.PLAN');
+    await drawer.getByLabel('Student-facing decision and next steps', { exact: true }).fill('Fictional plan offered for your review.');
+    await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional private plan review.');
+    const staffPath = outcomes + 'confirm/';
+    const staffCommands = [], staffReceipts = [];
+    await office.route('**' + staffPath, async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        staffCommands.push(command);
+        if (staffCommands.length === 2) {
+            expect(command).toEqual(staffCommands[0]);
+            return route.continue();
+        }
+        const accepted = await route.fetch();
+        expect(accepted.status()).toBe(200);
+        staffReceipts.push(await accepted.json());
+        if (staffCommands.length === 1) return route.abort('failed');
+        await office.route('**' + outcomes + outcome.id + '/',
+            read => read.fulfill({ status: 409, json: { error: 'Fictional failed read after staff correction.' } }), { times: 1 });
+        return route.fulfill({ response: accepted });
+    });
+    await staffButton('Review this action').click();
+    await staffButton('Confirm this action').click();
+    await expect(staffButton('Retry original request')).toBeEnabled();
+    await expect(drawer.getByLabel('Agreed plan requirements', { exact: true })).toBeDisabled();
+    await staffButton('Retry original request').press('Enter');
+    await expect(drawer.getByText('Awaiting student agreement', { exact: true })).toBeVisible();
+    const offered = await (await page.request.get(selected)).json();
+    expect(offered.summary.plan).toBeUndefined();
     await button('Refresh this notice view').click();
     await expect(modal.getByText('Awaiting student agreement', { exact: true })).toBeVisible();
     await button('Agree to academic plan').click();
@@ -1232,13 +1274,38 @@ test('student recovers a submitted SAP appeal and agrees once to the actual offe
     await expect(modal.getByText('Active plan', { exact: true })).toBeVisible();
     expect(commands).toHaveLength(3);
     await expect(modal).not.toContainText('FICTIONAL.PRIVATE.PLAN');
-    const final = await facts(page);
-    expect(final).toEqual({ ...before, events: before.events + 3, history_digest: final.history_digest });
     const planRead = await page.request.get(selected);
     expect(planRead.headers()['cache-control']).toContain('no-store');
     const completed = await planRead.json();
     expect(completed.summary.plan.terms).toBe(plan);
     expect(completed.history.map(item => item.kind)).toEqual(['decision', 'appeal_submitted', 'appeal_decided', 'plan_agreed']);
+
+    await staffButton('Back to SAP decisions').click();
+    await staffButton('View outcome and notice').click();
+    await staffButton('Void mistaken appeal entry').click();
+    await drawer.getByLabel('Student-facing decision and next steps', { exact: true }).fill('Fictional plan association corrected.');
+    await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional private correction evidence.');
+    await staffButton('Review this action').click();
+    await staffButton('Confirm this action').click();
+    await expect(staffButton('Retry current SAP appeal')).toBeEnabled();
+    await staffButton('Retry current SAP appeal').press('Enter');
+    await expect(drawer).toContainText('Fictional plan association corrected.');
+    expect(staffCommands).toHaveLength(3);
+    await button('Refresh this notice view').click();
+    await expect(modal).toContainText('Fictional plan association corrected.');
+    await expect(modal).not.toContainText('Fictional private correction evidence.');
+    const corrected = await (await page.request.get(selected)).json();
+    expect(corrected.summary.plan.status).toBe('voided');
+    expect(corrected.history.slice(0, 4)).toEqual(completed.history);
+    expect(corrected.history.at(-1).kind).toBe('appeal_voided');
+    const final = await facts(page);
+    expect(final).toEqual({ ...before, events: before.events + 4, history_digest: final.history_digest });
+    await office.unroute('**' + staffPath);
+    for (const [command, receipt] of [[staffCommands[0], staffReceipts[0]], [staffCommands[2], staffReceipts[1]]]) {
+        const retry = await post(office, staffPath, command, staff);
+        expect(retry.status()).toBe(200);
+        expect(await retry.json()).toEqual(receipt);
+    }
     await page.unroute('**' + confirmPath);
     for (const [command, receipt] of [[commands[0], originalReceipt], [commands[2], planReceipt]]) {
         const retry = await post(page, confirmPath, command);
