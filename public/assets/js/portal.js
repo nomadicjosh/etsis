@@ -2399,6 +2399,65 @@
         container.append(more);
     }
 
+    async function standingHistory(container) {
+        const { id, valid, periods } = window.standingPresentation;
+        const t = key => notificationLabels[key];
+        const target = config.standing_target;
+        const root = el('div');
+        const status = el('p', { role: 'status', tabindex: '-1' });
+        container.replaceChildren(el('p', {}, el('a', { href: '/portal/student/progress/' }, t('standing_open_progress'))),
+            el('p', { class: 'form-text' }, t('standing_not_eligibility')), root);
+        const current = () => !pageLeaving && root.isConnected && container.contains(root);
+        const section = (label, rows, empty) => el('section', {},
+            el('h2', { class: 'h5' }, label), rows.length ? periods(el, t, rows) : el('p', {}, empty));
+        let busy = false;
+        const load = async (focus = false) => {
+            if (busy || !current()) return;
+            busy = true;
+            const retry = el('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => void load(true) },
+                t('standing_refresh_periods'));
+            status.setAttribute('role', 'status');
+            status.textContent = t('standing_reading_periods');
+            root.replaceChildren(status);
+            if (focus) status.focus();
+            const deny = () => { throw Object.assign(new Error(), { status: 403 }); };
+            try {
+                if (!id(target?.student_id) || !id(target?.pursuit_id)) deny();
+                const data = await request(`/portal/api/students/${target.student_id}/programs/${target.pursuit_id}/standing/`, 'POST', {});
+                if (!current()) return;
+                if (!valid(data) || target.student_id !== data.student_id || target.pursuit_id !== data.pursuit_id) deny();
+                const program = el('p', { class: 'fw-semibold text-break', tabindex: '-1' },
+                    `${data.program_code} · ${data.program_title}`);
+                const groups = [];
+                if (data.pursuit_status === 'closed') {
+                    groups.push(el('p', { class: 'alert alert-info' }, t('standing_closed')),
+                        section(t('standing_periods_historical'), data.items, t('standing_no_periods')));
+                } else {
+                    const earlier = data.items.filter(row => row.ends_on !== null && row.ends_on < data.as_of);
+                    const upcoming = data.items.filter(row => row.starts_on > data.as_of);
+                    const effective = data.items.filter(row => row.starts_on <= data.as_of
+                        && (row.ends_on === null || row.ends_on >= data.as_of));
+                    groups.push(section(t('standing_periods_in_effect').replace('{date}', data.as_of),
+                        effective, t('standing_period_not_in_effect')));
+                    if (earlier.length) groups.push(section(t('standing_periods_past'), earlier));
+                    if (upcoming.length) groups.push(section(t('standing_periods_future'), upcoming));
+                }
+                root.replaceChildren(program, ...groups, retry);
+                if (focus) program.focus();
+            } catch (error) {
+                if (!current()) return;
+                const denied = [401, 403, 404].includes(error.status);
+                status.setAttribute('role', 'alert');
+                status.textContent = t(denied ? 'standing_periods_unavailable' : 'standing_periods_retry');
+                if (!denied) root.append(retry);
+                status.focus();
+            } finally {
+                busy = false;
+            }
+        };
+        await load();
+    }
+
     async function transcriptRequestStatus(container) {
         const target = config.transcript_request_target;
         const t = notificationLabels;
@@ -2453,6 +2512,10 @@
         if (!config.signedIn) {
             container.replaceChildren();
             applications(container);
+            return;
+        }
+        if (config.section === 'standinghistory') {
+            await standingHistory(container);
             return;
         }
         if (config.section === 'transcriptstatus') {

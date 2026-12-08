@@ -33237,3 +33237,47 @@ msgstr ""
 #: resources/views/shared/notification-labels.php
 msgid "The transcript request could not be loaded. Check its status again."
 msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Open this pursuit’s standing"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Refresh recorded standing"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Reading recorded standing…"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "This academic standing record is unavailable to you."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "The recorded standing could not be loaded. You can refresh this pursuit."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Period in effect on {date}"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "No recorded period covers this date. This does not mean good standing."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Earlier periods"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Upcoming periods"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Recorded periods for this closed pursuit"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Recorded standing does not determine registration or graduation eligibility."
+msgstr ""

@@ -1,5 +1,28 @@
 /* Private, account-pinned outcome notices. Loading and deletion are explicit; nothing is persisted in this browser. */
 'use strict';
+window.standingPresentation = (() => {
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const text = (value, max) => typeof value === 'string' && value.trim() !== '' && Array.from(value).length <= max;
+    const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+    const valid = data => id(data?.student_id) && id(data.pursuit_id)
+        && ['active', 'closed'].includes(data.pursuit_status) && date(data.as_of)
+        && text(data.program_code, 100) && text(data.program_title, 300)
+        && Array.isArray(data.items) && data.items.length <= 50 && data.items.every(row =>
+            row && text(row.code, 32) && text(row.title, 120) && date(row.starts_on)
+            && (row.ends_on === null || date(row.ends_on) && row.ends_on >= row.starts_on));
+    const periods = (node, t, rows) => node('ul', { class: 'list-unstyled' },
+        ...[...rows].sort((a, b) => a.starts_on.localeCompare(b.starts_on)).map(period => {
+            const dates = node('dl', { class: 'record-summary record-summary-paired' });
+            for (const [label, value] of [['standing_from', period.starts_on],
+                ['standing_through', period.ends_on || t('standing_ongoing')]]) {
+                dates.append(node('div', {}, node('dt', {}, t(label)), node('dd', {}, value)));
+            }
+            return node('li', { class: 'portal-progress-card border rounded p-3 mb-3' },
+                node('p', { class: 'fw-semibold text-break' }, `${period.code} · ${period.title}`), dates);
+        }));
+    return { id, valid, periods };
+})();
 window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'registration', notificationsOnly = false, changed = () => {}, initialItem = null, backToFeed = null }) => {
     if (!['registration', 'advising', 'academic', 'transcript', 'standing', 'graduation', 'admissions'].includes(kind)) throw new Error('Unsupported student update source.');
     const advising = kind === 'advising', academic = kind === 'academic', transcript = kind === 'transcript', standing = kind === 'standing';
@@ -186,6 +209,8 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             if (typeof item.id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(item.id)) throw new Error('Invalid standing notification.');
             const result = await request(`${endpoint}${encodeURIComponent(item.id)}/`);
             if (!active(turn)) return;
+            if (!window.standingPresentation.valid(result) || result.notice_id !== item.id
+                || result.revision !== item.revision || result.status !== item.status) throw new Error('Changed standing notice.');
             await request(`${endpoint}${encodeURIComponent(item.id)}/read/`, 'POST', { revision: item.revision });
             if (!active(turn)) return;
             const back = button('registration_back', 'arrow-left', async () => {
@@ -194,21 +219,16 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
                 if (loaded) (content.querySelector('button') || status).focus();
             });
             const title = node('h3', { class: 'h6 text-break', tabindex: '-1' }, text('standing_current'));
-            const periods = node('ul', { class: 'list-unstyled' });
-            for (const period of result.items) {
-                const dates = node('dl', { class: 'record-summary record-summary-paired' });
-                for (const [label, value] of [['standing_from', period.starts_on], ['standing_through', period.ends_on || text('standing_ongoing')]]) {
-                    dates.append(node('div', {}, node('dt', {}, text(label)), node('dd', {}, value)));
-                }
-                periods.append(node('li', { class: 'border rounded bg-white p-3 mb-3' },
-                    node('h4', { class: 'h6 text-break' }, `${period.code} · ${period.title}`), dates));
-            }
             content.replaceChildren(node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, back,
                 button('registration_delete', 'trash', () => mutate(item, 'delete'))), title,
                 node('p', { class: 'fw-semibold text-break' }, `${result.program_code} · ${result.program_title}`),
                 node('p', { class: 'form-text' }, text('standing_current_help')),
                 ...(result.pursuit_status === 'closed' ? [node('p', { class: 'alert alert-info' }, text('standing_closed'))] : []),
-                result.items.length ? periods : node('p', {}, text('standing_no_periods')));
+                result.items.length ? window.standingPresentation.periods(node, text, result.items)
+                    : node('p', {}, text('standing_no_periods')),
+                node('a', { class: 'btn btn-outline-secondary btn-sm',
+                    href: `/portal/student/${result.student_id}/programs/${result.pursuit_id}/standing/` },
+                text('standing_open_history')));
             status.textContent = ''; title.focus(); changed();
         } catch (error) { failed(turn, error); }
         finally { if (active(turn)) controls(false); }

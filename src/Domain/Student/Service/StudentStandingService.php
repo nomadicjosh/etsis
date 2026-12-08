@@ -573,7 +573,12 @@ final readonly class StudentStandingService
             ));
         }
         $rows = $latest === null ? [] : new StandingPeriods($latest->event->payload()["rows"])->rows;
+        $program = $this->students->program($p->programId);
         $result = [
+            "student_id" => $student->value,
+            "pursuit_id" => $pursuit->value,
+            "program_code" => $program["code"],
+            "program_title" => $program["title"],
             "items" => array_map(
                 static fn(array $row): array => array_intersect_key(
                     $row,

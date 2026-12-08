@@ -126,6 +126,56 @@ test('recorded load and GPA standing survive registered-credit correction while 
     await json(office, base + '/standing/commit/', standing);
     await json(office, `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${current.enrollment_id}/registered-credits/confirm/`, credits);
     expect(await facts(page)).toEqual(current);
+    const standingPath = `/portal/student/${ids.student}/programs/${state.pursuit}/standing/`;
+    const api = `/portal/api/students/${ids.student}/programs/${state.pursuit}/standing/`;
+    const shortcut = page.getByRole('link', { name: 'Open this pursuit’s standing', exact: true });
+    await expect(shortcut).toHaveAttribute('href', standingPath);
+    const paths = [];
+    page.on('request', request => paths.push(new URL(request.url()).pathname));
+    let fail = true;
+    await page.route(`**${api}`, route => {
+        if (!fail) return route.continue();
+        fail = false;
+        return route.fulfill({ status: 409, json: { error: 'Fictional temporary input failure' } });
+    });
+    await shortcut.click();
+    const content = page.locator('#campus-service-content');
+    const refresh = content.getByRole('button', { name: 'Refresh recorded standing', exact: true });
+    await expect(content.getByRole('alert')).toContainText('could not be loaded');
+    await refresh.press('Enter');
+    await expect(content).toContainText('Fictional good standing');
+    await expect(content).not.toContainText('Fictional independently reviewed GPA');
+    expect(paths.filter(path => path === api)).toHaveLength(2);
+    expect(paths).not.toContain('/portal/api/me/');
+    await page.unroute(`**${api}`);
+    await page.locator('#campus-notifications-open').click();
+    await page.getByRole('button', { name: 'View academic standing', exact: true }).click();
+    await page.locator('.workspace-notification-dialog').getByRole('button', { name: 'Delete notification', exact: true }).click();
+    await expect(shortcut).toHaveCount(0);
+    const shell = await page.goto(standingPath);
+    expect(shell.headers()['referrer-policy']).toBe('no-referrer');
+    await expect(content).toContainText('Fictional good standing');
+    expect(await facts(page)).toEqual(current);
+    expect((await post(page, api, {}, { 'X-Fictional-Outsider': '1' })).status()).toBe(403);
+    expect((await post(page, api, {}, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    const source = await json(office, base + '/standing/');
+    const clear = await json(office, base + '/standing/review/', {
+        revision: source.revision, rows: [], reason: 'Fictional reviewed correction clearing an inapplicable period.',
+    });
+    await json(office, base + '/standing/commit/', Object.fromEntries(
+        ['rows', 'revision', 'reason', 'operation_id', 'review_token', 'historical_evidence', 'proposal'].map(key => [key, clear[key] ?? null])));
+    await refresh.press('Enter');
+    await expect(content).toContainText('No recorded period covers this date. This does not mean good standing.');
+    await expect(content).not.toContainText('Fictional good standing');
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    expect((await new AxeBuilder({ page }).include('#campus-service-content')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    const corrected = await facts(page);
+    expect(preserved(corrected)).toEqual(preserved(current));
+    await json(office, base + '/standing/commit/', standing);
+    expect(await facts(page)).toEqual(corrected);
 });
 
 test('stale GPA and revoked load authority refuse standing confirmation while fresh reviewed standing preserves later facts', async ({ page }) => {

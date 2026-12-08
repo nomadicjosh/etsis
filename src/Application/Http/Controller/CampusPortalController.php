@@ -145,6 +145,22 @@ final readonly class CampusPortalController
         ])->withHeader('Referrer-Policy', 'no-referrer');
     }
 
+    public function standingHistory(string $student, string $assignment): ResponseInterface
+    {
+        if (!$this->gate->isLoggedIn()) {
+            return new RedirectResponse($this->renderer->loginUrl());
+        }
+        return $this->renderer->render('workspace', trans('Recorded academic standing'), [
+            'section' => 'standinghistory',
+            'public' => ['programs' => [], 'terms' => []],
+            'applicationPage' => false,
+            'standingTarget' => [
+                'student_id' => (new EntityId($student))->value,
+                'pursuit_id' => (new EntityId($assignment))->value,
+            ],
+        ])->withHeader('Referrer-Policy', 'no-referrer');
+    }
+
     public function graduationHistory(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
         if (!$this->gate->isLoggedIn()) {

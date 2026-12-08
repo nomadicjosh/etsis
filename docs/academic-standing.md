@@ -77,6 +77,12 @@ Notification access is strictly limited to the account linked to the canonical p
 
 Publication, standing projection, protected event and required audit share one transaction, with final owner/source/reference checks. The portable ULID table `sis_standing_updates` holds only routing, operation, version, status and timestamp references. Deletion preserves standing decisions, corrections and minimal administrative audit. No historical backfill, separate journal, external message delivery, report or background worker is introduced. See [notification controls and privacy](workspace-notifications.md#private-standing-updates).
 
+### Open standing for a specific pursuit
+
+Use **Open this pursuit’s standing** from the notice to see the exact program pursuit, not whichever program is primary today. For an active pursuit, the view separates the period in effect on the institution’s current date from earlier and upcoming periods. A closed pursuit shows its retained periods without implying a current determination. No recorded period does not mean good standing. The view does not establish registration clearance or graduation eligibility.
+
+The saved link shows the current verified record even after deleting the notice. **Refresh recorded standing** repeats the same private read without writing, acknowledging a notice or loading other student records. Another account cannot use it, and the view never includes staff evidence.
+
 ## Reporting
 
 In Report Studio, choose **Academic standing periods**. Report access requires `sis:reporting:run`, `sis:student:read` and `sis:standing:manage`. Authorized report authors can select retained standing names/codes, dates, current student names/IDs and the relevant pursuit/program. The ordinary report configuration, private sharing, live/static captures and expiry controls apply.

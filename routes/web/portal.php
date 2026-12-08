@@ -307,6 +307,8 @@ return static function (Psr7Router $router): void {
     $router->get('/portal/bookings/', [Portal::class, 'bookings'])->name('portal.bookings');
     $router->get('/portal/student/transcripts/requests/{id}/', [Portal::class, 'transcriptRequestStatus'])
         ->name('portal.transcripts.request-status');
+    $router->get('/portal/student/{student}/programs/{assignment}/standing/', [Portal::class, 'standingHistory'])
+        ->name('portal.standing.history');
     $router->get('/portal/student/{student}/programs/{assignment}/graduation/', [Portal::class, 'graduationHistory'])
         ->name('portal.graduation.history');
     $bookingUpdates = \Application\Http\Controller\PortalBookingUpdatesController::class;

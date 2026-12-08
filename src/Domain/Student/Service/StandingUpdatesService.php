@@ -130,10 +130,13 @@ final readonly class StandingUpdatesService
                 expectedVersion: (int) $row['revision'],
                 expectedOperation: new EntityId($row['operation_id']),
             );
-            $program = $this->students->program($pursuit->programId);
             $this->verify($actor, $person, $notice, $row, $pursuit);
-            return ['program_code' => $program['code'], 'program_title' => $program['title'],
-                'recorded_at' => $row['recorded_at']] + $standing;
+            return [
+                'notice_id' => $notice->value,
+                'revision' => (int) $row['revision'],
+                'status' => $row['status'],
+                'recorded_at' => $row['recorded_at'],
+            ] + $standing;
         });
     }
 

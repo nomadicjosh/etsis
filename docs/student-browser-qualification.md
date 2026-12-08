@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Standing notice to exact owner pursuit
+
+The connected registrar-to-owner journey follows a genuine standing notice, retries an interrupted exact read, and reopens the saved link after deleting the notice. A reviewed correction clears an inapplicable period. The saved view shows that no recorded period applies without inferring good standing. The original accepted retry preserves the correction, credit and charge. The private read rejects a different account and missing CSRF, never loads the student overview, and passes automated WCAG 2.2 A/AA and doubled-text reflow at 320 pixels. Focused browser checks separate earlier, effective, upcoming and closed-pursuit periods, and reject a mismatched pursuit or notice revision. See [private standing updates](academic-standing.md#open-standing-for-a-specific-pursuit).
+
 ## Transcript notice to exact owner request
 
 The connected owner journey follows a real preparation notice to the exact transcript request. It retries an interrupted read without loading the owner overview and reopens the saved status after deleting the notice. Refresh rejects a response for a different request and clears the private status. Registrar authority alone cannot use the owner lookup, and the protected original HTML/PDF stays unchanged. The status view passes automated WCAG 2.2 A/AA and reflow checks at 320 pixels. The focused integration tests also verify that a delivered request remains readable after deleting its notice. See [private transcript updates](workspace-notifications.md#private-transcript-updates).

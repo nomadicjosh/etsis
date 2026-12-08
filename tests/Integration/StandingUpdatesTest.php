@@ -45,6 +45,10 @@ final class StandingUpdatesTest extends TestCase
         $id = new EntityId($row['id']);
         $detail = $updates->detail($id);
         self::assertSame('Fictional good standing', $detail['items'][0]['title']);
+        self::assertSame($id->value, $detail['notice_id']);
+        self::assertSame(1, $detail['revision']);
+        self::assertSame($f->student->id->value, $detail['student_id']);
+        self::assertSame($f->pursuit->value, $detail['pursuit_id']);
         self::assertSame(['code', 'title', 'starts_on', 'ends_on'], array_keys($detail['items'][0]));
         self::assertStringNotContainsString('Fictional private', json_encode($detail));
         $updates->read($id, 1);
@@ -52,6 +56,7 @@ final class StandingUpdatesTest extends TestCase
         self::assertCount(1, $updates->page(false)['items']);
         $updates->delete($id, 1);
         self::assertSame(['deleted' => true], $updates->delete($id, 1));
+        self::assertSame($detail['items'], $f->service->read($f->student->id, $f->pursuit)['items']);
         self::assertSame([], $f->sis->sql->rows('sis_standing_updates'));
         self::assertSame($facts, array_map($f->sis->sql->rows(...), $factTables));
         $f->staff();
