@@ -27,6 +27,7 @@ use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
+use Domain\Shared\Service\ReviewProof;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentRecordRepository;
 use InvalidArgumentException;
@@ -107,6 +108,8 @@ final readonly class StudentRequirementsService
             return [
                 "student_id" => $student->value,
                 "assignment_id" => $assignment->value,
+                "person_id" => $this->admissions->student($student)->personId->value,
+                "version" => $state->playhead(),
                 "scope" => $scope,
                 "selection" =>
                     $selected === null ? null : array_diff_key($selected, ["previous_decision_id" => true]),
@@ -199,8 +202,12 @@ final readonly class StudentRequirementsService
         if ($start->value > $this->clock->now()->format("Y-m-d")) {
             throw new InvalidArgumentException("The pursuit start date cannot be in the future.");
         }
-        if (mb_strlen($reason) > 1000) {
-            throw new InvalidArgumentException("Use a reason of at most 1000 characters.");
+        $reason = trim($reason);
+        if (
+            $reason === '' || mb_strlen($reason) > 1000 || !mb_check_encoding($reason, 'UTF-8') ||
+            preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $reason)
+        ) {
+            throw new InvalidArgumentException("Enter a reason of up to 1000 characters.");
         }
         return $this->transactions->run(function () use (
             $student,
@@ -212,11 +219,12 @@ final readonly class StudentRequirementsService
             $actor,
         ): array {
             $this->records->lock($student);
-            $scope = $this->scope($student, $assignment);
+            $budget = new HistoryReadBudget();
+            $scope = $this->scope($student, $assignment, $budget);
             $this->assertAssignable($scope);
-            $requirements = $this->published->version($template, $version);
+            $requirements = $this->published->version($template, $version, $budget);
             $this->assertRequirements($scope, $requirements);
-            $state = $this->state($assignment);
+            $state = $this->state($assignment, $budget);
             $old = $state->selection();
             if ($old !== null) {
                 $this->assertStudentScope($scope, $old);
@@ -245,7 +253,21 @@ final readonly class StudentRequirementsService
                 "effective_at" => $context->describe()["effective_at"],
                 "reason" => $reason,
             ];
+            $data['confirmation_proof'] = new ReviewProof($this->cipher, $this->clock)->issue(
+                'student-requirements',
+                'assign',
+                $assignment,
+                $actor,
+                $op,
+                $this->proofRevision($data)
+            );
+            $person = $this->admissions->student($student)->personId->value;
+            $this->authorizeActor($actor);
             return [
+                'student_id' => $student->value, 'assignment_id' => $assignment->value,
+                'person_id' => $person, 'operation_id' => $op->value,
+                'version' => $state->playhead(), 'scope' => $scope,
+                'before' => $old === null ? null : array_diff_key($old, ['previous_decision_id' => true]),
                 "selection" => array_diff_key($p, ["previous_decision_id" => true]),
                 "requirements" => $requirements,
                 "anticipated_completion_on" => $start->anticipatedCompletion(
@@ -263,7 +285,7 @@ final readonly class StudentRequirementsService
         #[\SensitiveParameter] string $token,
     ): array {
         $actor = $this->authorizeWrite();
-        $this->scope($student, $assignment);
+        $this->authorizeRead($student, $assignment);
         try {
             if (strlen($token) > 32768) {
                 throw new InvalidArgumentException();
@@ -285,8 +307,9 @@ final readonly class StudentRequirementsService
         }
         return $this->transactions->run(function () use ($student, $assignment, $data, $actor): array {
             $this->records->lock($student);
-            $scope = $this->scope($student, $assignment);
-            $state = $this->state($assignment);
+            $budget = new HistoryReadBudget();
+            $scope = $this->scope($student, $assignment, $budget);
+            $state = $this->state($assignment, $budget);
             if ($state->selection() !== null) {
                 $this->assertStudentScope($scope, $state->selection());
             }
@@ -307,7 +330,9 @@ final readonly class StudentRequirementsService
                 ),
                 [$event],
             );
-            if ($receipt["event_ids"] === [(string) $event->eventId()]) {
+            $new = $receipt["event_ids"] === [(string) $event->eventId()];
+            if ($new) {
+                $this->validateProof($data, $assignment, $actor, $op);
                 $this->assertAssignable($scope);
                 if ($scope !== $data["scope"]) {
                     throw new ConcurrentModificationException(
@@ -319,13 +344,51 @@ final readonly class StudentRequirementsService
                     $this->published->version(
                         new EntityId($p["template_id"]),
                         new EntityId($p["requirements_version_id"]),
+                        $budget,
                     ),
                 );
                 $this->selections->project($assignment, $p, $receipt["last_version"]);
                 $this->audit->record($actor, "degree_audit.student_requirements_assigned", $assignment);
             }
-            return $receipt;
+            $person = $this->admissions->student($student)->personId->value;
+            if ($new) {
+                if ($this->scope($student, $assignment, $budget) !== $data['scope']) {
+                    throw new ConcurrentModificationException("The student program or cohort changed.");
+                }
+            }
+            $this->authorizeActor($actor);
+            if ($new) {
+                $this->validateProof($data, $assignment, $actor, $op);
+            }
+            return $receipt + ['student_id' => $student->value, 'assignment_id' => $assignment->value,
+                'person_id' => $person];
         });
+    }
+    private function authorizeActor(EntityId $actor): void
+    {
+        if ($this->authorizeWrite()->value !== $actor->value) {
+            throw new AccessDeniedException('The assignment reviewer changed.');
+        }
+    }
+    /** @param array<string,mixed> $data */
+    private function proofRevision(array $data): string
+    {
+        return hash('sha256', json_encode([
+            $data['scope'], $data['payload'], $data['expected_version'], $data['effective_at'], $data['reason'],
+        ], JSON_THROW_ON_ERROR));
+    }
+    /** @param array<string,mixed> $data */
+    private function validateProof(array $data, EntityId $assignment, EntityId $actor, EntityId $operation): void
+    {
+        new ReviewProof($this->cipher, $this->clock)->validate(
+            $data['confirmation_proof'] ?? '',
+            'student-requirements',
+            'assign',
+            $assignment,
+            $actor,
+            $operation,
+            $this->proofRevision($data)
+        );
     }
     /** Curated decision references. Protected reasons and actors are deliberately absent.
      * @return array<string, mixed>

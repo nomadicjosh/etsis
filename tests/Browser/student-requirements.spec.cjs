@@ -84,7 +84,7 @@ test("missing publications and rejected reviews remain clear and preserve entere
     await page.getByLabel("Reason for requirement assignment", { exact: true }).fill("Fictional reason");
     await page.getByRole("button", { name: "Review requirement assignment", exact: true }).click();
     await expect(page.locator("dialog.degree-audit-studio").getByRole("alert")).toContainText(
-        "cohort changed",
+        "review was refused",
     );
     await expect(page.getByLabel("Reason for requirement assignment", { exact: true })).toHaveValue(
         "Fictional reason",

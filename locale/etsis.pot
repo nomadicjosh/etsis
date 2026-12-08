@@ -31139,3 +31139,167 @@ msgstr ""
 #: resources/views/backend/workspace/specialization-requirement-labels.php:81
 msgid "Specialization progress could not be verified. Retry this read; no earlier or partial totals are displayed."
 msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:8
+msgid "REGISTRAR REVIEW"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:9
+msgid "Retry degree assignment source"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:10
+msgid "Reading the current degree assignment…"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:11
+msgid "Resume degree assignment draft"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:12
+msgid "Back to selected requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:14
+msgid "The current assignment could not be read. Retry this read; the publication, pursuit date and reason are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:17
+msgid "Retry degree publication page"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:18
+msgid "Refresh degree publication page"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:19
+msgid "First degree publication page"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:20
+msgid "Refresh degree assignment source"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:21
+msgid "Review requirement assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:22
+msgid "Selected version {version}: {name}."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:24
+msgid "Choose a specific published version for the current matriculation cohort. Record the actual pursuit start date; it is not inferred from the entry term. This replaces only the selected program’s requirement reference."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:26
+msgid "Refresh degree assignment source before another review. Your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:27
+msgid "Program pursuit start date"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:28
+msgid "Reason for requirement assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:29
+msgid "Reading degree publications…"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:30
+msgid "Version {version} · {name} · {academic_year_code}"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:32
+msgid "This requirement version belongs to a different program catalog revision or needs an updated reusable-group composition."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:34
+msgid "No published requirements for this matriculation cohort. Catalog staff must publish the degree composition first."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:36
+msgid "Fifty publication pages have been reached. Start from the first page to continue browsing."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:37
+msgid "Degree publications on this page: {count}."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:39
+msgid "The publication page could not be read. Retry the same page; your draft and accepted position are retained."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:41
+msgid "Choose a published version, the actual pursuit start date, and a reason of up to 1000 characters."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:43
+msgid "The assignment source changed. Refresh current source before reviewing the retained draft."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:45
+msgid "The review was refused. Refresh degree assignment source before another review; your draft is retained."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:47
+msgid "The assignment review could not be read. Retry review with the same draft."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:50
+msgid "{year} · Version {version}. Pursuit began {started}. Anticipated completion: {completion}."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:51
+msgid "Not specified"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:54
+msgid "Previously selected pursuit start: {started}. Requirement reference: {reference}."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:55
+msgid "No earlier degree requirement assignment."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:56
+msgid "Assign reviewed requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:57
+msgid "Accepted degree requirement assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:58
+msgid "Original accepted assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:59
+msgid "{name} · Version {version}"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:60
+msgid "Pursuit began {started}."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:62
+msgid "This is the original accepted assignment. Current selection is read separately and may reflect a later decision."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:63
+msgid "Current degree requirement assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:64
+msgid "Retry current degree assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:66
+msgid "No published requirements have been assigned."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-assignment-labels.php:68
+msgid "The accepted assignment is retained. Current source is unavailable; retry only this read."
+msgstr ""

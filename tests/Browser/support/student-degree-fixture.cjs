@@ -25,7 +25,14 @@ async function fixture(page, options = {}) {
     const base = `/sis/students/${student}/programs/${assignment}/degree-requirements/`,
         calls = [],
         errors = [];
+    const degreeScope = { student_id: student, program_id: program, entry_term_id: id(9),
+        status: "active", academic_year_id: id(10), cohort_catalog_id: id(20), cohort_binding_revision: 1 };
+    let degreeVersion = options.assigned ? 1 : 0;
+    const degreeSelection = (start, reference = version) => ({ student_id: student, program_id: program,
+        decision_id: id(12), template_id: template, requirements_version_id: reference,
+        academic_year_id: id(10), cohort_catalog_id: id(20), cohort_binding_revision: 1, pursuit_started_on: start });
     const requirements = {
+        program_id: program, academic_year_id: id(10), specialization_id: null,
         program_publication: options.programPublication || null,
         template_id: template,
         version_id: version,
@@ -88,6 +95,7 @@ async function fixture(page, options = {}) {
     let selection = options.assigned
         ? { pursuit_started_on: "2026-08-01", requirements_version_id: version }
         : null;
+    if (selection) selection = { ...degreeSelection(selection.pursuit_started_on), ...selection };
     const adjustmentBase = base.replace("degree-requirements/", "degree-adjustments/");
     let activeAdjustments = options.activeWaiver
             ? [{ adjustment_id: id(20), definition: { kind: "waiver", course_id: course }, applicable: true }]
@@ -588,7 +596,8 @@ async function fixture(page, options = {}) {
             response = {
                 student_id: student,
                 assignment_id: assignment,
-                scope: { status: "active" },
+                person_id: id(30), version: degreeVersion,
+                scope: degreeScope,
                 selection,
                 requirements: selection ? requirements : null,
                 anticipated_completion_on: selection ? "2030-08-01" : null,
@@ -1067,18 +1076,19 @@ async function fixture(page, options = {}) {
                     json: { error: "The cohort changed. Review the selection again." },
                 });
             response = {
-                selection: {
-                    pursuit_started_on: body.pursuit_started_on,
-                    requirements_version_id: body.requirements_version_id,
-                },
+                student_id: student, assignment_id: assignment, person_id: id(30),
+                operation_id: id(12), version: degreeVersion, scope: degreeScope, before: selection,
+                selection: degreeSelection(body.pursuit_started_on, body.requirements_version_id),
                 requirements,
                 anticipated_completion_on: "2030-08-01",
                 reason: body.reason,
                 review_token: "fictional-assignment-review",
             };
         } else if (path === `${base}assign/`) {
-            selection = { pursuit_started_on: "2026-08-01", requirements_version_id: version };
-            response = { operation_id: id(12), last_version: 1 };
+            selection = degreeSelection("2026-08-01");
+            degreeVersion++;
+            response = { student_id: student, assignment_id: assignment, person_id: id(30),
+                operation_id: id(12), first_version: degreeVersion, last_version: degreeVersion, event_ids: [id(31)] };
         } else if (path === `${base}history/`)
             response = {
                 items: selection
@@ -1252,6 +1262,7 @@ async function fixture(page, options = {}) {
     await page.getByRole("button", { name: "Alex Example", exact: true }).click();
     await page.getByRole("button", { name: "Degree requirements", exact: true }).click();
     return {
+        requirements,
         adjustmentBase,
         calls,
         errors,

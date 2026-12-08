@@ -15,7 +15,7 @@ use SisFixture;
 /** Reference publications only; every student assignment is made by the native HTTP journey. */
 final class StudentSpecializationRequirementJourneySetup
 {
-    public static function create(SisFixture $sis): array
+    public static function create(SisFixture $sis, bool $degree = false): array
     {
         require_once __DIR__ . '/StudentSpecializationJourneySetup.php';
         $result = StudentSpecializationJourneySetup::create($sis);
@@ -75,7 +75,7 @@ final class StudentSpecializationRequirementJourneySetup
         $draft = $degrees->open(
             $sis->program,
             new EntityId($catalog['year_id']),
-            new EntityId($result['specialization_a'])
+            $degree ? null : new EntityId($result['specialization_a'])
         );
         $id = new EntityId($draft['id']);
         $definition = AuditRequirementsV3::blank('Fictional ART requirements')->definition;
@@ -84,16 +84,20 @@ final class StudentSpecializationRequirementJourneySetup
         $definition['policies']['transfer_overall_gpa'] = 'exclude';
         $definition['groups'] = [['group_id' => $group->value, 'version_id' => $groupVersion]];
         $definition['min_credits_milli'] = 6000;
+        if ($degree) {
+            $definition['length_months'] = 48;
+        }
         $definition['min_resident_milli'] = 0;
+        $prefix = $degree ? 'degree' : 'specialization';
         for ($n = 1; $n <= 12; $n++) {
-            $definition['name'] = 'Fictional ART requirements ' . $n;
+            $definition['name'] = ($degree ? 'Fictional degree requirements ' : 'Fictional ART requirements ') . $n;
             $draft = $degrees->save($id, $draft['revision'], new AuditRequirementsV3($definition));
             $review = $degrees->review($id, 'Fictional reference approval.');
             $receipt = $degrees->publish($id, $review['review_token']);
             if ($n <= 2) {
-                $result['specialization_requirements_' . $n] = $receipt['operation_id'];
+                $result[$prefix . '_requirements_' . $n] = $receipt['operation_id'];
             }
         }
-        return $result + ['specialization_template' => $id->value];
+        return $result + [$prefix . '_template' => $id->value];
     }
 }
