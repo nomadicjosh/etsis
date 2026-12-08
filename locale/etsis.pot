@@ -33705,3 +33705,31 @@ msgstr ""
 #: resources/views/shared/sap-labels.php
 msgid "Retry loading review choices"
 msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Current SAP decision details could not be verified."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Current SAP decision details loaded. Review the action again before confirming."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Refresh SAP decision details"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Retry loading SAP decision choices"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "The assessment changed. Refresh SAP decision details and select the current revision."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Retry current SAP decision"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "The SAP decision was recorded. Retry reading the current outcome."
+msgstr ""

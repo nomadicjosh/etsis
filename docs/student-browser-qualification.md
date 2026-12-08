@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## First SAP outcome, replacement and void recovery
+
+A connected officer records a one-period warning, recovers the original receipt after loss of the accepted reply, then records a replacement and a reasoned void. An interrupted read after the void recovers without writing again. The student sees the earlier warning and current void without private staff evidence. The originals, enrollment and billing remain intact. Focused browser checks verify assessment reselection and private cleanup when staff decision authority is lost. See [SAP outcomes and notices](sap-outcomes-and-notices.md).
+
 ## SAP plan progress and documented completion recovery
 
 A connected officer closes an agreed plan after recording a genuine completed-period assessment. An interrupted accepted confirmation recovers its original receipt, and a failed current read subsequently recovers without another write. The student sees the completion and retained covered term without a fabricated later term. Original offer and consent history, opportunity to read the notice, enrollment and billing stay intact. Focused tests verify that changed assessments must be reselected and a lost decision duty clears the draft. See [academic plan progress](sap-appeals-and-plans.md#review-progress-before-another-period).

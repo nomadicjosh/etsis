@@ -676,7 +676,10 @@ final readonly class SapOutcomeService
             }
             return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null,
                 'today' => $this->clock->now()->format('Y-m-d'),
-                ...($mode === 'owner' ? ['student_id' => $student->value, 'after' => $after?->value] : [])];
+                'student_id' => $student->value, 'after' => $after?->value,
+                ...($mode === 'staff' ? [
+                    'can_record_outcomes' => $this->roles->allows($actor->value, self::DECIDE),
+                ] : [])];
         });
     }
 }

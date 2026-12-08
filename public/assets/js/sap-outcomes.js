@@ -325,87 +325,220 @@ window.createSapOutcomes = function (ui) {
         });
     }
     async function edit(student, old, back, kind, today) {
-        const body = ui.open(L[kind]); body.append(button(old ? L.back_record : L.back_list, back, 'arrow-left'), text(kind === 'void' ? L.void_help : L.help));
-        if (old && kind !== 'decision') body.append(summary(old.summary), card(L.instructions, text(old.summary.instructions)));
+        const body = ui.open(L[kind]);
+        const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
+        body.append(button(old ? L.back_record : L.back_list, () => back(), 'arrow-left'), status,
+            text(kind === 'void' ? L.void_help : L.help));
+        if (old && kind === 'void') body.append(summary(old.summary), card(L.instructions, text(old.summary.instructions)));
         const form = node('form', { class: 'card card-body bg-white border', autocomplete: 'off' });
-        const previous = old?.state.decision, selections = new Map(); let assessment, period, prior, reference, warning, coverage;
+        const previous = old?.state.decision, selections = new Map();
+        const recovery = window.createPrivateDecisionControls({ node, task, root: body, status, deniedMessage: L.denied,
+            onDenied: () => body.removeAttribute('data-private-confirmation-pending') });
+        const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+        const denied = () => Object.assign(new Error(L.denied), { status: 403 });
+        async function guard(run) {
+            try { return await recovery.guard(run); }
+            catch (error) {
+                if (![401, 403, 404].includes(error.status)) throw error;
+                return null;
+            }
+        }
+        const active = () => window.privateWorkflowActive(body) && form.isConnected;
+        const message = (value, error = false) => {
+            if (!active()) return;
+            status.setAttribute('role', error ? 'alert' : 'status');
+            status.textContent = value;
+            status.focus();
+        };
+        let current = old, reviewedTarget = null, sync = () => {};
+        let assessment, period, prior, reference, warning, coverage, loadChoices;
+        const eligible = item => id(item?.id) && Number.isInteger(item.version) && item.definition?.student_id === student
+            && !item.definition.voided && !!item.definition.policy?.definition?.outcomes
+            && (!previous || item.definition.pursuit_id === previous.pursuit_id);
+        const choice = item => node('option', { value: item.id },
+            `${item.definition.program.code} · ${item.definition.term.code} · ${item.definition.name} · ${item.version}`);
         if (kind === 'decision') {
             assessment = select(form, L.assessment, []);
-            const selected = previous?.assessment.id;
-            async function loadSources(after = null) {
-                const r = await call(body, `?student_id=${encodeURIComponent(student)}${after ? `&after=${encodeURIComponent(after)}` : ''}`, 'GET', undefined, true);
-                if (!body.isConnected) return;
-                for (const item of r.items) {
-                    const d = item.definition;
-                    if (d.voided || !d.policy.definition.outcomes || (previous && d.pursuit_id !== previous.pursuit_id)) continue;
-                    selections.set(item.id, item);
-                    assessment.append(node('option', { value: item.id }, `${d.program.code} · ${d.term.code} · ${d.name} · ${item.version}`));
-                }
-                if (selected && selections.has(selected) && !assessment.value) assessment.value = selected;
-                if (r.next_after) { const more = button(L.next, async () => { await loadSources(r.next_after); more.remove(); }); form.append(more); }
-            }
-            await loadSources();
+            const sourceControls = node('div', { class: 'mb-2' });
+            form.append(sourceControls);
             period = select(form, L.period, previous ? [{ value: previous.period.id, label: previous.period.code }] : [], previous?.period.id || '');
-            async function loadTerms(after = null) {
-                const r = await call(body, `choices/?kind=terms${after ? `&after=${encodeURIComponent(after)}` : ''}`, 'GET', undefined, true);
-                if (!body.isConnected) return;
-                for (const t of r.items) if (!previous || t.id !== previous.period.id) period.append(node('option', { value: t.id }, t.code));
-                if (r.next_after) { const more = button(L.next, async () => { await loadTerms(r.next_after); more.remove(); }); form.append(more); }
+            const periodControls = node('div', { class: 'mb-2' });
+            form.append(periodControls);
+            const sourcePath = `/sis/sap-assessments/?student_id=${encodeURIComponent(student)}`;
+            const periodPath = '/sis/sap-assessments/choices/?kind=terms';
+            const query = (path, after) => after ? `${path}&after=${encodeURIComponent(after)}` : path;
+            async function load(loadPage, controls, after = null) {
+                try {
+                    await guard(async () => {
+                        const next = await loadPage(after);
+                        if (!active()) return;
+                        if (next !== null && !id(next)) throw denied();
+                        controls.replaceChildren(...(next ? [button(L.next, () => load(loadPage, controls, next))] : []));
+                    });
+                } catch {
+                    if (!active()) return;
+                    controls.replaceChildren(button(L.decision_retry_choices, () => load(loadPage, controls, after)));
+                    message(L.decision_read_failed, true);
+                }
             }
-            await loadTerms();
+            async function sources(after) {
+                const r = await request(query(sourcePath, after));
+                if (!active()) return null;
+                if (!Array.isArray(r?.items) || r.items.length > 20) throw denied();
+                for (const item of r.items) {
+                    if (!eligible(item) || selections.has(item.id)) continue;
+                    selections.set(item.id, item);
+                    assessment.append(choice(item));
+                }
+                if (!after && previous && selections.has(previous.assessment.id) && !assessment.value) assessment.value = previous.assessment.id;
+                sync();
+                return r.next_after;
+            }
+            async function periods(after) {
+                const r = await request(query(periodPath, after));
+                if (!active()) return null;
+                if (!Array.isArray(r?.items) || r.items.length > 20) throw denied();
+                for (const t of r.items) if (id(t.id) && ![...period.options].some(o => o.value === t.id)) {
+                    period.append(node('option', { value: t.id }, t.code));
+                }
+                return r.next_after;
+            }
+            loadChoices = async () => {
+                await load(sources, sourceControls);
+                if (active()) await load(periods, periodControls);
+            };
             prior = select(form, L.prior_status, [{ value: 'unknown', label: L.unknown }, { value: 'first_evaluation', label: L.first_evaluation },
                 { value: 'satisfactory', label: L.prior_satisfactory }], previous?.baseline.status || 'unknown');
             reference = field(form, L.prior_reference, previous?.baseline.reference || '', 'text', false);
-            const priorInfo = text(L.baseline_help); form.append(priorInfo);
-            function sync() {
+            const priorInfo = text(L.baseline_help);
+            form.append(priorInfo);
+            sync = () => {
                 const s = selections.get(assessment.value)?.definition;
                 const same = previous && s?.term.id === previous.assessment.definition.term.id;
                 const recorded = previous && (!same || previous.baseline.decision_version !== null);
-                prior.disabled = !!recorded; reference.disabled = !!recorded; priorInfo.textContent = recorded ? L.prior_recorded : L.baseline_help;
+                prior.disabled = !!recorded;
+                reference.disabled = !!recorded;
+                priorInfo.textContent = recorded ? L.prior_recorded : L.baseline_help;
                 reference.required = !recorded && prior.value !== 'unknown';
-                period.disabled = !!(same && !old.state.voided);
+                period.disabled = !!(same && !current.state.voided);
                 if (same) period.value = previous.period.id;
-            }
-            assessment.addEventListener('change', sync); prior.addEventListener('change', sync); sync();
-            warning = checkbox(form, L.grant_warning); coverage = checkbox(form, L.coverage, true);
+            };
+            assessment.addEventListener('change', sync);
+            prior.addEventListener('change', sync);
+            warning = checkbox(form, L.grant_warning);
+            coverage = checkbox(form, L.coverage, true);
+            sync();
         }
         const date = field(form, kind === 'decision' ? L.decided_on : L.occurred_on, today || '', 'date');
         if (today) date.max = today;
         const reason = field(form, L.reason, '', 'textarea');
-        const review = node('div', { 'aria-live': 'polite' }), submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.review);
-        form.append(submit); let generation = 0;
-        function invalidate() { ++generation; review.replaceChildren(); }
-        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
         function values() {
             const draft = { kind, occurred_on: date.value };
             if (kind === 'decision') Object.assign(draft, { assessment_id: assessment.value, period_id: period.value, warning: warning.checked,
-                prior_status: prior.disabled ? null : prior.value, prior_reference: reference.disabled || prior.value === 'unknown' ? null : reference.value,
+                prior_status: prior.disabled ? null : prior.value, prior_reference: reference.disabled || prior.value === 'unknown' ? null : reference.value.trim(),
                 periods_reviewed: coverage.checked });
             else draft.notice_id = old.summary.notice_id;
-            return { ...draft, id: old?.id || null, version: old?.version || 0, student_id: student, reason: reason.value };
+            return { ...draft, id: old?.id ?? null, version: current?.version ?? 0, student_id: student, reason: reason.value };
         }
-        form.addEventListener('submit', e => {
-            e.preventDefault(); if (!form.reportValidity()) return;
-            task(async () => {
-                const data = values(), n = ++generation; review.replaceChildren();
-                const r = await call(body, 'review/', 'POST', data);
-                if (!body.isConnected || n !== generation) return;
+        const readCase = async (key, absent = false) => {
+            let fresh;
+            try { fresh = await request(base + `${key}/`); }
+            catch (error) {
+                if (absent && error.status === 404) return null;
+                throw error;
+            }
+            if (fresh?.id !== key || fresh.state?.decision?.student_id !== student || fresh.can_record_outcomes !== true
+                || !Number.isInteger(fresh.version) || !id(fresh.summary?.notice_id) || !Array.isArray(fresh.history)) throw denied();
+            return fresh;
+        };
+        const resume = fresh => old ? back(fresh) : show(fresh.id, student, back, fresh);
+        window.mountPrivateReviewForm({
+            node, task, button, root: body, form, controls: recovery,
+            labels: { review: L.review, confirm: L.confirm, refresh: L.decision_refresh },
+            send: () => guard(async () => {
+                const data = values(), chosen = selections.get(data.assessment_id);
+                const r = await request(base + 'review/', 'POST', data);
+                const p = r?.proposal, d = p?.definition;
+                if (!id(p?.id) || (data.id && p.id !== data.id) || p.version !== data.version || d?.kind !== kind
+                    || !id(r.operation_id) || typeof r.review_token !== 'string' || !r.review_token.length
+                    || r.review_token.length > 131072) throw denied();
+                if (kind === 'void') {
+                    if (d.notice_id !== data.notice_id || d.occurred_on !== data.occurred_on) throw denied();
+                } else {
+                    if (!chosen || d.student_id !== student || d.pursuit_id !== chosen.definition.pursuit_id
+                        || d.assessment?.id !== data.assessment_id || d.period?.id !== data.period_id || d.decided_on !== data.occurred_on
+                        || d.periods_reviewed !== data.periods_reviewed || d.notice_id !== r.operation_id
+                        || !['satisfactory', 'warning', 'ineligible'].includes(d.outcome) || (data.warning && d.outcome !== 'warning')) throw denied();
+                    if (d.assessment.version !== chosen.version) throw new Error(L.decision_source_changed);
+                }
+                reviewedTarget = p.id;
+                return { ...r, review_token: { ...data, id: p.id, operation_id: r.operation_id, review_token: r.review_token } };
+            }),
+            comparison: r => {
                 const a = r.proposal.definition;
-                const content = a.kind === 'decision' ? card(L[a.outcome], text(`${L.program}: ${a.assessment.definition.program.code}`),
-                    text(`${L.review_period}: ${a.assessment.definition.term.code}`),
-                    text(`${L.source_revision}: ${a.assessment.version}`), text(`${L.prior_status}: ${L[a.baseline.status]}`),
-                    text(`${L.decided_on}: ${a.decided_on}`), text(`${L.period}: ${a.period.code} · ${a.period.starts_on} – ${a.period.ends_on}`),
-                    text(a.assessment.definition.policy.definition.outcomes.student_instructions)) : card(L[a.kind], text(a.occurred_on), ...(a.channel ? [text(L[a.channel]), text(a.reference)] : []));
-                review.replaceChildren(content, text(reason.value), button(L.confirm, async () => {
-                    if (n !== generation) return;
-                    try {
-                        const saved = await call(body, 'confirm/', 'POST', { ...data, id: r.proposal.id, operation_id: r.operation_id, review_token: r.review_token });
-                        if (body.isConnected) { if (old) await back(); else await show(saved.id, student, back); }
-                    } catch (error) { invalidate(); throw error; }
-                }, 'check2-circle'));
-            }, submit);
+                return [a.kind === 'decision' ? card(L[a.outcome], text(`${L.program}: ${a.assessment.definition.program.code}`),
+                    text(`${L.review_period}: ${a.assessment.definition.term.code}`), text(`${L.source_revision}: ${a.assessment.version}`),
+                    text(`${L.prior_status}: ${L[a.baseline.status]}`), text(`${L.decided_on}: ${a.decided_on}`),
+                    text(`${L.period}: ${a.period.code} · ${a.period.starts_on} – ${a.period.ends_on}`),
+                    text(a.assessment.definition.policy.definition.outcomes.student_instructions)) : card(L[a.kind], text(a.occurred_on)),
+                    text(r.proposal.reason ?? reason.value)];
+            },
+            commit: async input => {
+                const r = await request(base + 'confirm/', 'POST', input);
+                if (r?.id !== input.id || r.version !== input.version + 1) throw new Error(L.decision_read_failed);
+                return r;
+            },
+            readRecovery: { label: L.decision_retry_current, message: L.decision_current_failed },
+            current: async receipt => {
+                const fresh = await readCase(receipt.id);
+                if (fresh.version < receipt.version) throw new Error(L.decision_read_failed);
+                return fresh;
+            },
+            saved: resume,
+            capture: () => null,
+            refresh: async () => {
+                try {
+                    return await guard(async () => {
+                        const listing = old ? null : await request(base + `?student_id=${encodeURIComponent(student)}`);
+                        if (listing && (listing.student_id !== student || listing.can_record_outcomes !== true)) throw denied();
+                        const key = old?.id ?? reviewedTarget;
+                        const fresh = key ? await readCase(key, !old) : null;
+                        if (!active()) return;
+                        if (fresh && (!old || fresh.summary.notice_id !== old.summary.notice_id || appeals.locked(fresh)
+                            || (kind === 'void' && (fresh.summary.outcome === 'voided' || fresh.summary.appeal?.status === 'approved')))) {
+                            return resume(fresh);
+                        }
+                        if (fresh && fresh.version < current.version) throw new Error(L.decision_read_failed);
+                        if (assessment?.value) {
+                            const selected = assessment.value;
+                            const latest = await request(`/sis/sap-assessments/${selected}/`);
+                            if (!active()) return;
+                            if (latest?.id !== selected || latest.definition?.student_id !== student) throw denied();
+                            if (!eligible(latest) || latest.version !== selections.get(selected)?.version) {
+                                const previousOption = [...assessment.options].find(o => o.value === selected);
+                                if (eligible(latest)) {
+                                    selections.set(selected, latest);
+                                    previousOption.replaceWith(choice(latest));
+                                } else {
+                                    selections.delete(selected);
+                                    previousOption.remove();
+                                }
+                                assessment.value = '';
+                                coverage.checked = false;
+                                sync();
+                            }
+                        }
+                        current = fresh ?? old;
+                        date.max = fresh?.today ?? listing?.today ?? today;
+                        message(L.decision_refreshed);
+                    });
+                } catch {
+                    message(L.decision_read_failed, true);
+                    return false;
+                }
+            },
         });
-        if (body.isConnected) body.append(form, review);
+        await loadChoices?.();
     }
     return { list, show };
 };

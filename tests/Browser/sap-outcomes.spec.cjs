@@ -14,7 +14,7 @@ async function fixture(page, owner = false) {
     const assessment = { id: id(4), version: 2, definition: { kind: 'student', name: policy.name, program, student_id: student.id, pursuit_id: id(5), term,
         measures: { evaluated_on: '2026-12-21', gpa_milli: 1900, attempted_milli: 30000, completed_milli: 20000, remaining_milli: 100000 },
         result: { status: 'standards_not_met', gpa_met: false, pace_met: true, timeframe_met: true }, policy: { id: id(8), version: 2, definition: policy }, voided: false } };
-    const s = { calls: [], errors: [], record: null, denied: false, stale: false, late: false };
+    const s = { assessment, calls: [], errors: [], record: null, denied: false, stale: false, late: false };
     function summary(r) {
         const d = r.state.decision;
         return { outcome: r.state.voided ? 'voided' : d.outcome, program, assessment_period: term, period: d.period, decided_on: d.decided_on,
@@ -35,11 +35,11 @@ async function fixture(page, owner = false) {
         if (data.kind !== 'decision') return { ...data, occurred_on: '2026-12-21' };
         return { kind: 'decision', student_id: student.id, pursuit_id: id(5), assessment,
             period, baseline: { status: data.prior_status, reference: data.prior_reference, decision_version: null },
-            outcome: data.warning ? 'warning' : 'ineligible', notice_id: id(9), decided_on: data.occurred_on };
+            outcome: data.warning ? 'warning' : 'ineligible', notice_id: id(11), periods_reviewed: data.periods_reviewed, decided_on: data.occurred_on };
     }
     function visible(r) {
         const out = { ...r, summary: summary(r) };
-        if (!owner) return out;
+        if (!owner) return { ...out, can_record_outcomes: !s.withdrawDecisionDuty };
         return { id: r.id, student_id: s.wrongStudent ? id(99) : student.id, version: r.version, summary: out.summary,
             history: r.history.map(h => ({ version: h.version, recorded_at: h.recorded_at, kind: h.definition.kind,
                 occurred_on: '2026-12-21', ...(h.definition.kind === 'decision' ? { outcome: h.definition.outcome, period,
@@ -58,6 +58,7 @@ async function fixture(page, owner = false) {
         if (path === '/portal/api/me/') result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
         if (path.includes('/sap-assessments/')) {
             if (path.endsWith('/choices/')) result.items = [term, period];
+            else if (path.endsWith(`/${assessment.id}/`)) result = assessment;
             else {
                 result.items = owner ? [] : [assessment];
                 if (owner) Object.assign(result, { student_id: student.id, after: u.searchParams.get('after') });
@@ -76,9 +77,13 @@ async function fixture(page, owner = false) {
                 s.record = record(s.proposal); result = { id: id(6), version: s.record.version };
             } else if (owner && s.paged && path !== '/portal/api/sap-outcomes/') {
                 result = { ...visible(s.record), id: path.split('/').at(-2) };
-            } else if (path.endsWith(`/${id(6)}/`)) result = visible(s.record);
+            } else if (path.endsWith(`/${id(6)}/`)) {
+                if (!s.record) return route.fulfill({ status: 404, json: { error: 'Fictional new case.' } });
+                result = visible(s.record);
+            }
             else {
-                result = { items: s.record ? [visible(s.record)] : [], next_after: null, today: '2026-12-21' };
+                result = { items: s.record ? [visible(s.record)] : [], next_after: null, today: '2026-12-21',
+                    student_id: student.id, can_record_outcomes: !s.withdrawDecisionDuty };
                 if (owner) {
                     result.student_id = student.id;
                     result.after = u.searchParams.get('after');
@@ -145,6 +150,9 @@ test('form changes invalidate proof, stale confirmation preserves input and acce
     await page.getByRole('button', { name: 'Review outcome action', exact: true }).click(); s.stale = true;
     await page.getByRole('button', { name: 'Confirm outcome action', exact: true }).click();
     await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveValue('Fictional updated reason.');
+    await expect(page.getByRole('button', { name: 'Review outcome action', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Refresh SAP decision details', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Review outcome action', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: 'Review outcome action', exact: true }).click(); s.denied = true;
     await page.getByRole('button', { name: 'Confirm outcome action', exact: true }).click();
     await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveCount(0);
@@ -224,5 +232,34 @@ test('a refused delivery review cannot carry an attestation onto a replacement n
     await expect(button('Confirm outcome action')).toHaveCount(0);
     expect(s.calls.filter(c => c.path.endsWith('/confirm/') && c.data.kind === 'delivery')).toHaveLength(1);
     expect(s.record.state.deliveries).toEqual([]);
+    expect(s.errors).toEqual([]);
+});
+
+test('a changed assessment must be reselected before recording an outcome, and losing decision authority clears the draft', async ({ page }) => {
+    const s = await fixture(page);
+    await decision(page);
+    const drawer = page.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    s.assessment.version++;
+    await button('Review outcome action').click();
+    await expect(page.getByText('The assessment changed. Refresh SAP decision details', { exact: false })).toBeVisible();
+    await expect(button('Confirm outcome action')).toHaveCount(0);
+    await button('Refresh SAP decision details').click();
+    const source = drawer.getByLabel('Current SAP assessment', { exact: true });
+    await expect(source).toHaveValue('');
+    await expect(drawer.getByLabel('Private staff reason', { exact: true })).toHaveValue('Fictional actual outcome.');
+    await source.selectOption(s.assessment.id);
+    await drawer.getByLabel('I verified the policy applies', { exact: false }).check();
+    await button('Review outcome action').click();
+    await expect(button('Confirm outcome action')).toBeEnabled();
+    s.stale = true;
+    await button('Confirm outcome action').click();
+    await expect(button('Review outcome action')).toBeDisabled();
+    s.withdrawDecisionDuty = true;
+    await button('Refresh SAP decision details').click();
+    await expect(drawer.getByRole('alert').filter({ hasText: 'This SAP outcome is no longer available' })).toBeVisible();
+    await expect(source).toHaveCount(0);
+    await expect(drawer).not.toContainText('FICTIONAL.PRIOR');
+    expect(s.record).toBeNull();
     expect(s.errors).toEqual([]);
 });

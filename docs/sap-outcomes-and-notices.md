@@ -46,6 +46,8 @@ Once the case advances, the service uses its genuine previous outcome and decisi
 
 The FSA handbook describes warning as temporary and distinguishes it from probation following a successful appeal. Academic plans require their own conditions and follow-up; neither is an extension of warning. See the official [2026–27 FSA Handbook, Volume 1, chapter 1](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol1/ch1-school-determined-requirements). Actual appeals, plan agreements, probation and plan monitoring are available through the [connected workflow](sap-appeals-and-plans.md).
 
+If a first or replacement outcome or a void may already have been recorded, **Retry original request** recovers the exact reviewed decision. Once accepted, **Retry current SAP decision** only reads the case. A refused review can be refreshed against the actual case and chosen assessment. If the assessment revision changed, staff must reselect it and recheck period coverage. A different current notice replaces the stale draft rather than carrying the earlier decision forward. Loss of decision authority clears the draft.
+
 ## Notice delivery and owner acknowledgment
 
 Each genuine outcome decision creates a new retained notice identity with its exact outcome, covered period, actual decision date and original published instructions. The case shows **Notice follow-up required** until an actual delivery record or an owner's explicit acknowledgment exists. Merely opening a case or reading the portal does not create an acknowledgment event.

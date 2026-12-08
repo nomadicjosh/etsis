@@ -383,6 +383,17 @@ return [
         ),
         'instructions' => trans('Student notice and next steps'),
         'history' => trans('Retained outcome and notice history'),
+        'decision_read_failed' => trans('Current SAP decision details could not be verified.'),
+        'decision_refreshed' => trans(
+            'Current SAP decision details loaded. Review the action again before confirming.',
+        ),
+        'decision_refresh' => trans('Refresh SAP decision details'),
+        'decision_retry_choices' => trans('Retry loading SAP decision choices'),
+        'decision_source_changed' => trans(
+            'The assessment changed. Refresh SAP decision details and select the current revision.',
+        ),
+        'decision_retry_current' => trans('Retry current SAP decision'),
+        'decision_current_failed' => trans('The SAP decision was recorded. Retry reading the current outcome.'),
         'source_revision' => trans('Retained assessment revision'),
         'assessment' => trans('Current SAP assessment'),
         'choose' => trans('Choose an option'),
