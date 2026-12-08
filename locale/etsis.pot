@@ -33677,3 +33677,23 @@ msgstr ""
 #: resources/views/shared/sap-labels.php
 msgid "Retry current SAP appeal"
 msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Refresh SAP delivery details"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Current notice loaded. Review the delivery action again."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "The current delivery details could not be verified."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "The delivery action was recorded. Retry reading the current notice."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Retry current SAP delivery"
+msgstr ""

@@ -198,3 +198,31 @@ test('owner notice paging retries the same continuation and clears a record for 
     await expect(control('Back to SAP decisions')).toHaveCount(0);
     expect(s.errors).toEqual([]);
 });
+
+test('a refused delivery review cannot carry an attestation onto a replacement notice', async ({ page }) => {
+    const s = await fixture(page);
+    await decision(page);
+    await accept(page);
+    const drawer = page.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await button('Record completed notice delivery').click();
+    await drawer.getByLabel('Delivery method', { exact: true }).selectOption('email');
+    const evidence = drawer.getByLabel('Delivery evidence reference', { exact: true });
+    await evidence.fill('FICTIONAL.PRIVATE.OBSOLETE');
+    await drawer.getByLabel('The completed delivery matches this exact outcome', { exact: false }).check();
+    await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional old notice evidence.');
+    await button('Review outcome action').click();
+    s.stale = true;
+    await button('Confirm outcome action').click();
+    await expect(button('Review outcome action')).toBeDisabled();
+    await expect(evidence).toHaveValue('FICTIONAL.PRIVATE.OBSOLETE');
+    s.record.state.decision = { ...s.record.state.decision, notice_id: id(79) };
+    s.record.version++;
+    await button('Refresh SAP delivery details').click();
+    await expect(button('Record completed notice delivery')).toBeVisible();
+    await expect(evidence).toHaveCount(0);
+    await expect(button('Confirm outcome action')).toHaveCount(0);
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/') && c.data.kind === 'delivery')).toHaveLength(1);
+    expect(s.record.state.deliveries).toEqual([]);
+    expect(s.errors).toEqual([]);
+});

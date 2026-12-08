@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 
 const { start, facts, post, register, admit } = require('./student-workflows-helpers.cjs');
+const { recordAction } = require('./support/workspace-actions.cjs');
 const fs = require('node:fs/promises');
 
 async function timetableStudent(page) {
@@ -1059,8 +1060,8 @@ test('student compares real SAP assessment corrections and a void against retain
     expect(await facts(page)).toEqual(afterStaff);
 });
 
-async function prepareSapNotice(page, appeals = false) {
-    const ids = await start(page, '?sap_outcome=1');
+async function prepareSapNotice(page, appeals = false, office = false) {
+    const ids = await start(page, office ? '?sap_outcome=1&sap_delivery=1' : '?sap_outcome=1');
     await register(page);
     const staff = { 'X-Fictional-Staff': '1' };
     const assessments = '/sis/sap-assessments/', outcomes = '/sis/sap-outcomes/';
@@ -1247,4 +1248,88 @@ test('student recovers a submitted SAP appeal and agrees once to the actual offe
     const outsider = await page.request.get(selected, { headers: { 'X-Fictional-Outsider': '1' } });
     expect(outsider.status()).toBe(403);
     expect(await facts(page)).toEqual(final);
+});
+
+test('staff SAP delivery and correction recover original receipts while the student sees the retained notice history', async ({ page }) => {
+    const { selected, outcome, outcomes } = await prepareSapNotice(page, false, true);
+    const before = await facts(page);
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders({ 'X-Fictional-Staff': '1' });
+    await office.goto('/admin/workspace/students/');
+    await office.locator('#directory-search').fill('Fictional');
+    await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await recordAction(office, 'Satisfactory academic progress');
+    const drawer = office.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await button('SAP decisions and notices').click();
+    await button('View outcome and notice').click();
+    const confirmPath = outcomes + 'confirm/';
+    const currentPath = outcomes + outcome.id + '/';
+    const commands = [], receipts = [];
+    await office.route('**' + confirmPath, async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        commands.push(command);
+        if (commands.length === 2) {
+            expect(command).toEqual(commands[0]);
+            return route.continue();
+        }
+        const accepted = await route.fetch();
+        expect(accepted.status()).toBe(200);
+        receipts.push(await accepted.json());
+        if (commands.length === 1) return route.abort('failed');
+        await office.route('**' + currentPath,
+            read => read.fulfill({ status: 409, json: { error: 'Fictional temporary case conflict.' } }), { times: 1 });
+        return route.fulfill({ response: accepted });
+    });
+    const privateReference = 'FICTIONAL.PRIVATE.DELIVERY';
+    await button('Record completed notice delivery').click();
+    await drawer.getByLabel('Delivery method', { exact: true }).selectOption('email');
+    await drawer.getByLabel('Delivery evidence reference', { exact: true }).fill(privateReference);
+    await drawer.getByLabel('The completed delivery matches this exact outcome', { exact: false }).check();
+    await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional private delivery evidence.');
+    await button('Review outcome action').click();
+    await button('Confirm outcome action').click();
+    await expect(button('Retry original request')).toBeEnabled();
+    await expect(drawer.getByLabel('Delivery evidence reference')).toBeDisabled();
+    await office.keyboard.press('Escape');
+    await expect(button('Retry original request')).toBeVisible();
+    await button('Retry original request').press('Enter');
+    await expect(drawer).toContainText('Notice delivery or acknowledgment recorded');
+
+    await button(`Void mistaken delivery record · ${receipts[0].version}`).click();
+    await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional private receipt correction.');
+    await button('Review outcome action').click();
+    await button('Confirm outcome action').click();
+    await expect(button('Retry current SAP delivery')).toBeEnabled();
+    await expect(button('Refresh SAP delivery details')).toBeDisabled();
+    await button('Retry current SAP delivery').press('Enter');
+    await expect(drawer).toContainText('Notice follow-up required');
+    expect(commands).toHaveLength(3);
+
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: 'Satisfactory academic progress', exact: true }).click();
+    const modal = page.getByRole('dialog');
+    await modal.getByRole('button', { name: 'SAP decisions and notices', exact: true }).click();
+    await modal.getByRole('button', { name: 'View outcome and notice', exact: true }).click();
+    await modal.getByText('Retained outcome and notice history', { exact: true }).press('Enter');
+    await expect(modal.getByRole('heading', { name: 'Completed notice delivery', exact: true })).toBeVisible();
+    await expect(modal.getByRole('heading', { name: 'Voided delivery record', exact: true })).toBeVisible();
+    await expect(modal).not.toContainText(/FICTIONAL\.PRIVATE|private delivery evidence|private receipt correction/);
+    const read = await page.request.get(selected);
+    expect(read.headers()['cache-control']).toContain('no-store');
+    expect(read.headers()['phpdebugbar-id']).toBeUndefined();
+    const record = await read.json();
+    expect(record.history.map(item => item.kind)).toEqual(['decision', 'delivery', 'delivery_voided']);
+    expect(record.summary.notice_pending).toBe(true);
+    expect(record.summary.acknowledged).toBe(false);
+    const after = await facts(page);
+    expect(after).toEqual({ ...before, events: before.events + 2, history_digest: after.history_digest });
+    await office.unroute('**' + confirmPath);
+    for (const [command, receipt] of [[commands[0], receipts[0]], [commands[2], receipts[1]]]) {
+        const retry = await post(office, confirmPath, command, { 'X-Fictional-Staff': '1' });
+        expect(retry.status()).toBe(200);
+        expect(await retry.json()).toEqual(receipt);
+    }
+    expect(await facts(page)).toEqual(after);
 });

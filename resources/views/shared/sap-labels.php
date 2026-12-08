@@ -414,6 +414,11 @@ return [
             'Record only a notice already delivered through the institution’s approved ' .
             'process. Saving this receipt does not send a message.'
         ),
+        'delivery_refresh' => trans('Refresh SAP delivery details'),
+        'delivery_refreshed' => trans('Current notice loaded. Review the delivery action again.'),
+        'delivery_read_failed' => trans('The current delivery details could not be verified.'),
+        'delivery_current_failed' => trans('The delivery action was recorded. Retry reading the current notice.'),
+        'delivery_retry_current' => trans('Retry current SAP delivery'),
         'matches_notice' => trans(
             'The completed delivery matches this exact outcome, covered period and ' .
             'notice instructions.'

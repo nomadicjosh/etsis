@@ -606,6 +606,18 @@ try {
                 'sis:student:read',
             ]);
         }
+        if (($_GET['sap_delivery'] ?? '') === '1') {
+            $officer = $sis->registrationService()->register(
+                EntityId::generate(),
+                'Fictional',
+                'SAP Notice Officer',
+                'sap_notice_officer@example.invalid',
+                'sap_notice_officer',
+                Codefy\Framework\Support\Password::hash('Fictional notice officer password only.')
+            );
+            $sis->access->actor = $officer->ownerUserId;
+            $academic['checked_authority'] = true;
+        }
         if (($_GET['sap_assessment'] ?? '') === '1' || ($_GET['sap_outcome'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             Tests\Support\StudentJourneyStaffSetup::grant($sis, [
@@ -614,6 +626,7 @@ try {
                 'sis:aid:sap:evaluate',
                 'sis:aid:sap:decide',
                 'sis:aid:sap:appeal',
+                ...($_GET['sap_delivery'] ?? '') === '1' ? ['admin:dashboard', 'sis:aid:sap:notify'] : [],
                 'sis:student:read',
             ]);
         }

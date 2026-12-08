@@ -159,21 +159,21 @@ window.createSapOutcomes = function (ui) {
         for (const item of r.items) body.append(summary(item.summary), button(L.view, () => show(item.id, student, again), 'eye'));
         if (r.next_after) body.append(button(L.next, () => list(student, back, r.next_after), 'chevron-right'));
     }
-    async function show(id, student, back) {
+    async function show(id, student, back, observed = null) {
         const body = ui.open(L.title); body.append(button(L.back_list, back, 'arrow-left'), text(ui.staff ? L.help : L.owner_help));
-        const r = await call(body, `${encodeURIComponent(id)}/`); if (!body.isConnected) return;
+        const r = observed ?? await call(body, `${encodeURIComponent(id)}/`); if (!body.isConnected) return;
         body.append(summary(r.summary), card(L.instructions, text(r.summary.instructions)));
-        const again = () => show(id, student, back);
+        const again = (current = null) => show(id, student, back, current);
         body.append(appeals.mount(r, student, again));
         const actions = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' });
         if (allowed('sis:aid:sap:decide') && !appeals.locked(r)) {
             actions.append(button(L.revise, () => edit(student, r, again, 'decision', r.today), 'pencil-square'));
             if (r.summary.outcome !== 'voided' && r.summary.appeal?.status !== 'approved') actions.append(button(L.void, () => edit(student, r, again, 'void', r.today), 'x-circle'));
         }
-        if (allowed('sis:aid:sap:notify') && r.summary.outcome !== 'voided') actions.append(button(L.record_delivery, () => edit(student, r, again, 'delivery', r.today), 'envelope-check'));
+        if (allowed('sis:aid:sap:notify') && r.summary.outcome !== 'voided') actions.append(button(L.record_delivery, () => delivery(student, r, again), 'envelope-check'));
         if (allowed('sis:aid:sap:notify') && r.summary.outcome !== 'voided') {
             for (const receipt of r.state.deliveries) if (!receipt.voided) actions.append(button(
-                `${L.correct_delivery} · ${receipt.version}`, () => edit(student, r, again, 'delivery_voided', r.today, receipt.version), 'pencil-square'));
+                `${L.correct_delivery} · ${receipt.version}`, () => delivery(student, r, again, receipt.version), 'pencil-square'));
         }
         body.append(actions, historyPanel(r));
     }
@@ -214,11 +214,117 @@ window.createSapOutcomes = function (ui) {
         const id = `sap-outcome-${++serial}`, c = node('input', { id, type: 'checkbox', class: 'form-check-input', required });
         form.append(node('div', { class: 'form-check mb-3' }, c, node('label', { for: id, class: 'form-check-label' }, label))); return c;
     }
-    async function edit(student, old, back, kind, today, receiptVersion = null) {
-        const body = ui.open(L[kind]); body.append(button(old ? L.back_record : L.back_list, back, 'arrow-left'), text(kind === 'delivery' ? L.delivery_help : kind === 'void' ? L.void_help : L.help));
+    function delivery(student, original, back, receiptVersion = null) {
+        const kind = receiptVersion === null ? 'delivery' : 'delivery_voided';
+        const body = ui.open(receiptVersion === null ? L.record_delivery : L.correct_delivery);
+        const form = node('form', { class: 'card card-body bg-white border', autocomplete: 'off' });
+        const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
+        let current = original;
+        body.append(button(L.back_record, () => back(), 'arrow-left'), status, summary(original.summary),
+            card(L.instructions, text(original.summary.instructions)));
+        const date = field(form, L.occurred_on, original.today, 'date');
+        date.max = original.today;
+        let channel, reference, matches;
+        if (receiptVersion === null) {
+            form.append(text(L.delivery_help));
+            channel = select(form, L.channel, ['email', 'postal', 'in_person', 'approved_system'].map(value => ({ value, label: L[value] })));
+            reference = field(form, L.reference);
+            matches = checkbox(form, L.matches_notice, true);
+        } else {
+            const r = original.state.deliveries.find(item => item.version === receiptVersion).receipt;
+            form.append(card(L.correct_delivery, text(L[r.channel]), text(r.occurred_on), text(r.reference)));
+        }
+        const reason = field(form, L.reason, '', 'textarea');
+        const recovery = window.createPrivateDecisionControls({ node, task, root: body, status, deniedMessage: L.denied,
+            onDenied: () => body.removeAttribute('data-private-confirmation-pending') });
+        const denied = () => Object.assign(new Error(L.denied), { status: 403 });
+        const handle = async run => {
+            try { return await recovery.guard(run); }
+            catch (error) {
+                if (![401, 403, 404].includes(error.status)) throw error;
+                return null;
+            }
+        };
+        async function read() {
+            let fresh;
+            try { fresh = await request(base + `${original.id}/`); }
+            catch (error) {
+                if ([401, 403, 404].includes(error.status)) throw denied();
+                throw new Error(L.delivery_read_failed);
+            }
+            if (fresh?.id !== original.id || fresh.state?.decision?.student_id !== student
+                || !Array.isArray(fresh.state.deliveries) || !fresh.summary?.notice_id || !Array.isArray(fresh.history)) throw denied();
+            if (!Number.isInteger(fresh.version) || fresh.version < current.version) throw new Error(L.delivery_read_failed);
+            return fresh;
+        }
+        window.mountPrivateReviewForm({
+            node, task, button, root: body, form, controls: recovery,
+            labels: { review: L.review, confirm: L.confirm, refresh: L.delivery_refresh },
+            send: () => handle(async () => {
+                const input = { id: original.id, version: current.version, student_id: student,
+                    kind, notice_id: original.summary.notice_id, occurred_on: date.value, reason: reason.value,
+                    ...(receiptVersion === null ? { channel: channel.value, reference: reference.value.trim(), matches_notice: matches.checked }
+                        : { receipt_version: receiptVersion }) };
+                const r = await request(base + 'review/', 'POST', input);
+                const d = r?.proposal?.definition;
+                if (r?.proposal?.id !== input.id || r.proposal.version !== input.version || d?.kind !== kind
+                    || d.notice_id !== input.notice_id || d.occurred_on !== input.occurred_on
+                    || (receiptVersion === null ? d.channel !== input.channel || d.reference !== input.reference || d.matches_notice !== true
+                        : d.receipt_version !== receiptVersion)
+                    || typeof r.operation_id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(r.operation_id)
+                    || typeof r.review_token !== 'string' || !r.review_token.length || r.review_token.length > 131072) throw denied();
+                return { ...r, review_token: { ...input, operation_id: r.operation_id, review_token: r.review_token } };
+            }),
+            comparison: r => {
+                const d = r.proposal.definition;
+                return [card(L[kind], text(d.occurred_on),
+                    ...(d.channel ? [text(L[d.channel]), text(d.reference)] : [text(`${L.receipt_version}: ${receiptVersion}`)])),
+                    text(r.proposal.reason ?? reason.value)];
+            },
+            commit: async command => {
+                const receipt = await request(base + 'confirm/', 'POST', command);
+                if (receipt?.id !== original.id || receipt.version !== command.version + 1) throw new Error(L.delivery_read_failed);
+                return receipt;
+            },
+            readRecovery: { label: L.delivery_retry_current, message: L.delivery_current_failed },
+            current: async receipt => {
+                const fresh = await read();
+                if (fresh.version < receipt.version) throw new Error(L.delivery_read_failed);
+                return fresh;
+            },
+            saved: fresh => back(fresh),
+            capture: () => null,
+            refresh: async () => {
+                try {
+                    return await handle(async () => {
+                        const fresh = await read();
+                        if (!window.privateWorkflowActive(body) || !form.isConnected) return;
+                        if (fresh.summary.notice_id !== original.summary.notice_id || fresh.summary.outcome === 'voided'
+                            || (receiptVersion !== null && !fresh.state.deliveries.some(r => r.version === receiptVersion && !r.voided))) {
+                            return back(fresh);
+                        }
+                        current = fresh;
+                        date.max = fresh.today;
+                        status.setAttribute('role', 'status');
+                        status.textContent = L.delivery_refreshed;
+                        status.focus();
+                    });
+                } catch {
+                    if (window.privateWorkflowActive(body) && form.isConnected) {
+                        status.setAttribute('role', 'alert');
+                        status.textContent = L.delivery_read_failed;
+                        status.focus();
+                    }
+                    return false;
+                }
+            },
+        });
+    }
+    async function edit(student, old, back, kind, today) {
+        const body = ui.open(L[kind]); body.append(button(old ? L.back_record : L.back_list, back, 'arrow-left'), text(kind === 'void' ? L.void_help : L.help));
         if (old && kind !== 'decision') body.append(summary(old.summary), card(L.instructions, text(old.summary.instructions)));
         const form = node('form', { class: 'card card-body bg-white border', autocomplete: 'off' });
-        const previous = old?.state.decision, selections = new Map(); let assessment, period, prior, reference, warning, coverage, channel, matches;
+        const previous = old?.state.decision, selections = new Map(); let assessment, period, prior, reference, warning, coverage;
         if (kind === 'decision') {
             assessment = select(form, L.assessment, []);
             const selected = previous?.assessment.id;
@@ -258,15 +364,9 @@ window.createSapOutcomes = function (ui) {
             }
             assessment.addEventListener('change', sync); prior.addEventListener('change', sync); sync();
             warning = checkbox(form, L.grant_warning); coverage = checkbox(form, L.coverage, true);
-        } else if (kind === 'delivery') channel = select(form, L.channel, ['email', 'postal', 'in_person', 'approved_system'].map(value => ({ value, label: L[value] })));
+        }
         const date = field(form, kind === 'decision' ? L.decided_on : L.occurred_on, today || '', 'date');
         if (today) date.max = today;
-        const receipt = kind === 'delivery' ? field(form, L.reference) : null;
-        if (kind === 'delivery') matches = checkbox(form, L.matches_notice, true);
-        if (kind === 'delivery_voided') {
-            const original = old.state.deliveries.find(r => r.version === receiptVersion).receipt;
-            form.append(card(L.correct_delivery, text(L[original.channel]), text(original.occurred_on), text(original.reference)));
-        }
         const reason = field(form, L.reason, '', 'textarea');
         const review = node('div', { 'aria-live': 'polite' }), submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.review);
         form.append(submit); let generation = 0;
@@ -277,8 +377,7 @@ window.createSapOutcomes = function (ui) {
             if (kind === 'decision') Object.assign(draft, { assessment_id: assessment.value, period_id: period.value, warning: warning.checked,
                 prior_status: prior.disabled ? null : prior.value, prior_reference: reference.disabled || prior.value === 'unknown' ? null : reference.value,
                 periods_reviewed: coverage.checked });
-            else { draft.notice_id = old.summary.notice_id; if (kind === 'delivery') Object.assign(draft, { channel: channel.value, reference: receipt.value, matches_notice: matches.checked }); }
-            if (kind === 'delivery_voided') draft.receipt_version = receiptVersion;
+            else draft.notice_id = old.summary.notice_id;
             return { ...draft, id: old?.id || null, version: old?.version || 0, student_id: student, reason: reason.value };
         }
         form.addEventListener('submit', e => {

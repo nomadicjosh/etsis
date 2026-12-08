@@ -58,6 +58,8 @@ If an outcome page or notice cannot load, **Retry SAP notice read** rereads that
 
 If the acknowledgment response is lost, **Retry original request** resends the unchanged reviewed command for the same notice. When the server confirms acceptance but the current notice cannot load, **Retry current SAP notice** performs only a read. The dialog retains the pending acknowledgment until its result is known. If staff have issued a replacement in the meantime, the student sees that the earlier acknowledgment was recorded and does not apply to the replacement.
 
+For staff delivery records and delivery corrections, **Retry original request** recovers the same reviewed receipt after an interrupted confirmation. Once acceptance is known, **Retry current SAP delivery** only reads the case. If a confirmation is refused, **Refresh SAP delivery details** checks the exact notice and receipt before allowing a new review. If the notice has been replaced or the target receipt already corrected, the form returns to the current case instead of carrying the old attestation forward.
+
 This workflow supports documented external delivery and actual portal acknowledgment. Institutions must use their approved notification process and determine its suitability for required notices. It does not add a bulk sender, new bell category, silent email claim or automatic federal reporting.
 
 ## Correct mistakes and preserve earlier facts
