@@ -88,7 +88,11 @@ final readonly class SisAcademicWorkController
                 409,
             );
         }
-        return new JsonResponse($result);
+        return new JsonResponse($result + [
+            'student_id' => $student,
+            'assignment_id' => $assignment,
+            'read_mode' => 'course_group_placement',
+        ]);
     }
     public function calculations(
         ServerRequest $request,

@@ -353,6 +353,7 @@ async function fixture(page, options = {}) {
             input_status: options.allocationHistoryGaps ? "history_gaps" : "verified",
             current_record_count: 21,
             context: {
+                requirements_version_id: version,
                 name: requirements.definition.name,
                 academic_year_code: "2026-2027",
                 version: 1,
@@ -530,6 +531,7 @@ async function fixture(page, options = {}) {
         }
         if (options.competitionLimited)
             result.competition = {...result.competition || {conflicts: [], more_conflicts: false}, analysis_limited: true};
+        if (outcome !== 'feasible') result.groups.forEach(group => { group.placements = []; });
         return result;
     }
     await page.route("**/sis/**", async (route) => {
@@ -1258,7 +1260,8 @@ async function fixture(page, options = {}) {
             const kind = path.slice((base + 'academic-work/').length);
             Object.assign(response, { student_id: student, assignment_id: assignment,
                 read_mode: kind === 'matches/' ? 'requirement_matches' : kind === 'verify/' ? 'academic_verification'
-                    : kind === 'calculations/' ? 'academic_calculations' : 'academic_work' });
+                    : kind === 'calculations/' ? 'academic_calculations'
+                        : kind === 'allocation/' ? 'course_group_placement' : 'academic_work' });
             if (kind === 'calculations/' && response.context) response.context.requirements_version_id = version;
         }
         if (response === undefined) throw new Error(`Unexpected fixture request: ${path}`);
@@ -1272,6 +1275,7 @@ async function fixture(page, options = {}) {
     await page.getByRole("button", { name: "Degree requirements", exact: true }).click();
     return {
         requirements,
+        allocationReview,
         adjustmentBase,
         calls,
         errors,

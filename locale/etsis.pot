@@ -31555,3 +31555,27 @@ msgstr ""
 #: resources/views/shared/transcript-worklist-labels.php:39
 msgid "Search with up to eighty characters and no control characters."
 msgstr ""
+
+#: resources/views/backend/workspace/course-placement-read-labels.php:8
+msgid "Course-group placement"
+msgstr ""
+
+#: resources/views/backend/workspace/course-placement-read-labels.php:9
+msgid "RETAINED REQUIREMENTS & APPROVALS"
+msgstr ""
+
+#: resources/views/backend/workspace/course-placement-read-labels.php:10
+msgid "Reading current course placement…"
+msgstr ""
+
+#: resources/views/backend/workspace/course-placement-read-labels.php:12
+msgid "Course placement could not be verified. Retry this read or return; no earlier or partial result is displayed."
+msgstr ""
+
+#: resources/views/backend/workspace/course-placement-read-labels.php:14
+msgid "Retry course placement read"
+msgstr ""
+
+#: resources/views/backend/workspace/course-placement-read-labels.php:17
+msgid "Current work no longer reaches the earlier page. The last available page is displayed."
+msgstr ""

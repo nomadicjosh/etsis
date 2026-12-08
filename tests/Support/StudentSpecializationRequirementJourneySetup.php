@@ -98,6 +98,10 @@ final class StudentSpecializationRequirementJourneySetup
                 $result[$prefix . '_requirements_' . $n] = $receipt['operation_id'];
             }
         }
-        return $result + [$prefix . '_template' => $id->value];
+        return $result + [
+            $prefix . '_template' => $id->value,
+            $prefix . '_course' => $course->value,
+            $prefix . '_course_version' => $version->value,
+        ];
     }
 }

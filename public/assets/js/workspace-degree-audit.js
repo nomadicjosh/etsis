@@ -3935,14 +3935,22 @@ window.createWorkspaceDegreeAudit = function (ui) {
         repeat_not_selected: "Another eligible repeat supplies the credit contribution",
         placement_work_not_selected: "The placement exception selects different supporting coursework",
     };
-    async function groupAllocation(base, back) {
-        const data = await post(`${base}academic-work/allocation/`, {});
-        renderGroupAllocation(base, back, data);
+    let placementReads = null;
+    function placementButton(label, run, style = "btn-outline-primary") {
+        const surface = dialog, context = studentContext;
+        return button(label, () => surface === dialog && context === studentContext && !context?.denied
+            ? run() : undefined, style);
     }
-    function renderGroupAllocation(base, back, data, offset = 0) {
+    function groupAllocation(base, back, offset = 0) {
+        placementReads ??= window.createStudentCoursePlacement({ node, screen, post, button: placementButton,
+            active: workActive, deny: () => denyStudentContext(dialog), render: renderGroupAllocation });
+        return placementReads.open(base, back, offset);
+    }
+    function renderGroupAllocation(base, back, data, offset = 0, target = null) {
+        const button = placementButton;
         const combined = data.context?.mode === "combined_component";
         const component = data.context?.mode === "assigned_specialization";
-        const body = screen(
+        const body = target || screen(
             combined
                 ? "Combined component course-group placement"
                 : component
@@ -3974,7 +3982,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
             actions(
                 data.context?.mode === "runtime_test" || component || combined
                     ? null
-                    : button("Refresh course placement", () => groupAllocation(base, back)),
+                    : button("Refresh course placement", () => groupAllocation(base, back, offset)),
                 button(back.returnLabel || "Back to previous screen", back),
             ),
         );
@@ -4147,6 +4155,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         body.append(pages);
     }
     function groupCompetition(data, inspect) {
+        const button = placementButton;
         if (
             data.outcome !== "infeasible" ||
             data.context.group_reuse !== "one_group" ||
@@ -4228,7 +4237,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
     }
     const groupGapSummary = (group, outcome) => window.degreeGroupSupportSummary(group, outcome);
     function groupGapDetails(group, outcome) {
-        return window.createDegreeGroupSupport({ node, button, milli: text }, group, outcome, { cards: false });
+        return window.createDegreeGroupSupport({ node, button: placementButton, milli: text }, group, outcome, { cards: false });
     }
     function ruleCoverageSummary(coverage) {
         if (coverage.mode === "pool")
@@ -4238,6 +4247,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         return `Met in proposed plan · ${coverage.covered_courses} of ${coverage.required_courses} required courses covered.${coverage.waived_courses ? ` ${coverage.waived_courses} course requirement${coverage.waived_courses === 1 ? "" : "s"} waived; no credit created.` : ""}`;
     }
     function groupPlacementDetails(data, group, back, offset = 0, ruleOffset = 0) {
+        const button = placementButton;
         const body = screen(group.name, "PROPOSED COURSE-GROUP PLACEMENT");
         body.append(node("p", {}, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")));
         body.append(

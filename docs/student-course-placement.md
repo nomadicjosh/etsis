@@ -16,6 +16,18 @@ A proposed placement shows the actual course, the required-course target, any ap
 
 Named courses and courses matched by retained saved rules can use the same reviewed group preference. The [rule-course picker](student-degree-exceptions.md#prefer-a-group-for-a-course-found-by-saved-rules) lets staff choose a matching group without adding a named curriculum course. Approved substitute courses can also have their own [reviewed group preference](student-degree-exceptions.md#course-placement-preferences), selected through the existing substitution approval. The restriction follows the actual course identity across named and saved-rule matches. It does not approve a substitute or restore a revoked approval; passing-grade, publication and repeat gates remain independent. Revocation of the substitution preserves the separate placement decision and its retained labels.
 
+## Recover a course-placement read
+
+The placement screen opens before the current review is read. A temporary or inconsistent read displays a local **Retry course placement read** action and a return action. No earlier result, count or partial placement remains visible. Retrying repeats only the read for that student and pursuit; it does not assign work, record an exception or repeat a registration or financial instruction. Missing requirements and work/search limits retain their separate guidance.
+
+**Refresh course placement** reads current academic and policy sources again and retains the current work-page position. If the result has fewer records, it opens the last available page and explains that change. A retry after failure preserves that same requested position. Returning to requirements or Academic work uses that screen's existing fresh-read recovery, including its accepted work cursor and matching mode.
+
+Group inspection, requirement cards, supporting awards and work/placement paging continue to use one captured result. Later genuine grades, corrected sources or registrations do not silently replace it. Return to the course groups or refresh deliberately to compare current facts. Evidence alternatives remain separate; an unrelated graded course cannot satisfy a named requirement.
+
+The private response binds the student, pursuit and read mode. Bounded collection/reference checks refuse mismatched or malformed work, groups and supporting references before showing a partial result. Access loss clears the selected private student context and its named privacy notice. Late responses and controls from retired placement screens cannot restore it, reopen a closed review or start a new read. No captured result enters browser storage.
+
+Keyboard retry, modal focus, local inspection, narrow-screen reflow and doubled text are covered by the [connected recovery qualification](student-browser-qualification.md#course-placement-read-and-captured-inspection-recovery). Institutional academic policy, broader native histories/recovery and independent assistive-technology acceptance remain separate.
+
 ## Supporting coursework
 
 Open **Inspect group … → a proposed placement → Supporting coursework** to see the accepted academic records behind that placement. The table shows actual course labels, the retained local posting term when known, institutional/transfer origin, recorded grade code and per-course grade points, recorded earned credits and the actual completion date when known. Missing grade evidence is **unavailable**, while a verified ungraded institutional attempt is **awaiting a final grade**. A grade with zero recorded points remains a known zero. No current grading default, course title, term label or completion date supplies missing historical evidence.

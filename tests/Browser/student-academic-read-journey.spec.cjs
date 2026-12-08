@@ -55,10 +55,10 @@ async function register(page, section, assignment = null) {
     await expect(page.getByRole('dialog')).toBeHidden();
     return { command, receipt: await response.json() };
 }
-async function setup(page) {
+async function setup(page, placement = false) {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    const ids = await start(page, '?hiatus=1&academic_read_recovery=1'),
+    const ids = await start(page, '?hiatus=1&academic_read_recovery=1' + (placement ? '&course_placement_recovery=1' : '')),
         registration = await register(page, ids.section),
         office = await page.context().newPage();
     office.on('pageerror', (error) => errors.push(error.message));
@@ -75,8 +75,8 @@ async function setup(page) {
 }
 
 const raw = '  Fictional protected selection reason. <img src=x>\n';
-async function prepare(page) {
-    const state = await setup(page),
+async function prepare(page, placement = false) {
+    const state = await setup(page, placement),
         { office, ids } = state;
     const programs = await json(
         office,
@@ -127,8 +127,8 @@ function stable(value) {
     const { events, history_digest, ...rest } = value;
     return rest;
 }
-async function ready(page) {
-    const state = await prepare(page);
+async function ready(page, placement = false) {
+    const state = await prepare(page, placement);
     state.degree = `/sis/students/${state.ids.student}/programs/${state.assignment}/degree-requirements/`;
     return state;
 }
@@ -164,8 +164,8 @@ async function openRequirements(state) {
 }
 const decision = (page, n) =>
     page.getByRole('heading', { name: `Decision ${n}`, exact: true });
-async function startWork(page) {
-    const state = await ready(page);
+async function startWork(page, placement = false) {
+    const state = await ready(page, placement);
     state.assigned = await assign(
         state,
         state.ids.degree_requirements_1,
@@ -179,9 +179,9 @@ async function openWork(state) {
     await b(state.office, 'Academic work').click();
     await expect(b(state.office, 'Refresh academic work')).toBeEnabled();
 }
-async function initialGrade(state) {
+async function initialGrade(state, section = state.ids.section) {
     const { office, ids } = state,
-        base = `/sis/sections/${ids.section}/`,
+        base = `/sis/sections/${section}/`,
         choices = await json(
             office,
             base + `students/${ids.student}/grade-choices/`,
@@ -408,4 +408,86 @@ test('actual read-duty loss clears academic comparisons and retires an earlier s
     });
     expect(await facts(page)).toEqual(before);
     expect(state.errors).toEqual([]);
+});
+
+test('course placement recovers a lost verified read and keeps local group returns separate from later grades and billed work', async ({ page }) => {
+    test.setTimeout(240000);
+    const state = await startWork(page, true), { office, ids, work } = state;
+    for (const section of ids.academic_read_sections) await register(page, section);
+    const before = await facts(page), path = work + 'allocation/';
+    const original = await json(office, path, {});
+    expect(original).toMatchObject({ student_id: ids.student, assignment_id: state.assignment,
+        read_mode: 'course_group_placement', status: 'review', outcome: 'infeasible', current_record_count: 21 });
+    await openRequirements(state);
+    const reads = []; let lost = true;
+    await office.route('**' + path, async route => {
+        reads.push(payload(route.request()));
+        const response = await route.fetch(); expect(response.status()).toBe(200);
+        if (lost) { lost = false; return route.abort('failed'); }
+        return route.fulfill({ response });
+    });
+    await b(office, 'Review course placement').click();
+    await expect(b(office, 'Retry course placement read')).toBeVisible();
+    await expect(office.getByRole('dialog').getByRole('article')).toHaveCount(0);
+    await b(office, 'Retry course placement read').click();
+    await expect(office.getByRole('dialog')).toContainText('21 current academic records checked');
+    await b(office, 'Next work records').click();
+    await expect(office.getByRole('dialog')).toContainText('Showing 21–21 of 21 records.');
+    const group = original.groups[0].name;
+    await b(office, 'Inspect group ' + group).click();
+    const grade = await initialGrade(state, ids.placement_section);
+    await register(page, ids.next_section);
+    const later = await facts(page);
+    expect(later).toMatchObject({ persons: 2, students: 1, credits: 22, balance_minor: 17500 });
+    await b(office, 'Back to course groups').click();
+    await expect(office.getByRole('dialog')).toContainText('Showing 21–21 of 21 records.');
+    await expect(office.getByRole('dialog')).toContainText('No complete group placement found');
+    expect(reads).toEqual([{}, {}]);
+    await b(office, 'Refresh course placement').click();
+    await expect(office.getByRole('dialog')).toContainText('Showing 21–22 of 22 records.');
+    await expect(office.getByRole('dialog')).toContainText('A complete group placement was found');
+    await b(office, 'Inspect group ' + group).click();
+    await office.getByRole('dialog').getByText('Supporting coursework', { exact: true }).click();
+    await expect(office.getByRole('table', {
+        name: 'Retained course records supporting this proposed placement', exact: true,
+    })).toContainText('Recorded grade: A · 4 grade points');
+    expect(reads).toEqual([{}, {}, {}]); expect(await facts(page)).toEqual(later);
+    const accepted = await json(office, grade.base + 'final-grades/commit/', grade.command);
+    expect(accepted).toEqual(grade.receipt);
+    expect(await json(page, '/portal/api/register/', state.registration.command, {})).toEqual(state.registration.receipt);
+    expect(await facts(page)).toEqual(later);
+    await json(office, path, {}, { 'X-Fictional-Outsider': '1' }, 403);
+    const csrf = await office.request.post(path, { form: { _workspace_json: '{}' }, headers: staff });
+    expect(csrf.status()).toBe(403);
+    expect(original.outcome).toBe('infeasible'); expect(original.current_record_count).toBe(21);
+    expect(before.credit_id).toBe(later.credit_id); expect(state.errors).toEqual([]);
+});
+
+test('real placement read-duty loss clears the selected pursuit and rejects an older successful placement response', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await startWork(page, true), { office, ids, work } = state;
+    await register(page, ids.placement_section);
+    await initialGrade(state, ids.placement_section); await openRequirements(state);
+    const before = await facts(page), path = work + 'allocation/';
+    let release, arrive;
+    const held = new Promise(resolve => { arrive = resolve; }), gate = new Promise(resolve => { release = resolve; });
+    await office.route('**' + path, async route => {
+        const response = await route.fetch(); expect(response.status()).toBe(200);
+        const result = await response.json(); expect(result.read_mode).toBe('course_group_placement');
+        arrive(); await gate; return route.fulfill({ response });
+    });
+    await b(office, 'Review course placement').click(); await held;
+    await expect(office.getByRole('dialog')).toContainText('Reading current course placement…');
+    await office.request.post('/fixture/specialization-authority/?read=1');
+    await b(office, 'Back to previous screen').click();
+    await expect(office.getByRole('dialog')).toContainText('Private workflow details have been cleared');
+    const returned = office.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 200);
+    release(); await returned;
+    await expect(office.getByRole('dialog').getByRole('article')).toHaveCount(0);
+    await expect(office.getByRole('dialog')).not.toContainText('FICTIONAL-1');
+    await json(office, path, {}, staff, 403);
+    const owner = await json(page, path, {}, {});
+    expect(owner).toMatchObject({ student_id: ids.student, assignment_id: state.assignment,
+        read_mode: 'course_group_placement', outcome: 'feasible' });
+    expect(await facts(page)).toEqual(before); expect(state.errors).toEqual([]);
 });

@@ -16,7 +16,7 @@ use SisFixture;
 /** Published reference sections only; native owner HTTP creates every enrollment and academic result. */
 final class StudentAcademicReadJourneySetup
 {
-    public static function create(SisFixture $sis): array
+    public static function create(SisFixture $sis, bool $placement = false): array
     {
         require_once __DIR__ . '/StudentSpecializationRequirementJourneySetup.php';
         $sis->gradeScale([
@@ -51,8 +51,24 @@ final class StudentAcademicReadJourneySetup
         );
         $sections = [];
         for ($n = 0; $n < 20; $n++) {
-            $section = $sis->section(fee: 0);
-            $version = $sis->publishCourse($section->courseId);
+            if ($placement && $n === 0) {
+                $section = new \Domain\Registration\Section(
+                    EntityId::generate(),
+                    new EntityId($result['degree_course']),
+                    $sis->term,
+                    null,
+                    'FICTIONAL-PLACEMENT-01',
+                    20,
+                    true,
+                    true,
+                    new \Domain\Finance\ValueObject\Money(0, 'USD'),
+                );
+                $sis->registration->addSection($section);
+                $version = new EntityId($result['degree_course_version']);
+            } else {
+                $section = $sis->section(fee: 0);
+                $version = $sis->publishCourse($section->courseId);
+            }
             $review = $bindings->review($section->id, $version, 'Fictional academic-read offering.');
             $bindings->commit($section->id, $review['review_token']);
             $sections[] = $section->id->value;
@@ -64,6 +80,6 @@ final class StudentAcademicReadJourneySetup
             new EntityId($permission['id']),
             true
         );
-        return $result + ['academic_read_sections' => $sections];
+        return $result + ['academic_read_sections' => $sections, 'placement_section' => $sections[0]];
     }
 }

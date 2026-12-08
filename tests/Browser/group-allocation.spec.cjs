@@ -152,13 +152,16 @@ for (const status of ["needs_selection", "limited"]) {
     });
 }
 
-test("inconsistent placement preserves current work and announces a safe error", async ({ page }) => {
+test("inconsistent placement clears the unavailable comparison and offers a safe read-only return", async ({ page }) => {
     const f = await fixture(page, { assigned: true, rejectAllocation: true });
     await page.getByRole("button", { name: "Academic work", exact: true }).click();
     await page.getByRole("button", { name: "Review course placement", exact: true }).click();
     const studio = page.locator("dialog.degree-audit-studio");
+    await expect(studio.getByRole("heading", { name: "Course-group placement", exact: true })).toBeVisible();
+    await expect(studio.getByRole("alert")).toContainText("Course placement could not be verified");
+    await expect(studio).not.toContainText("MATH.101");
+    await page.getByRole('button', { name: 'Back to previous screen', exact: true }).click();
     await expect(studio.getByRole("heading", { name: "Academic work", exact: true })).toBeVisible();
-    await expect(studio.getByRole("alert")).toContainText("Ask a registrar to review this record");
     await expect(studio).toContainText("MATH.101");
     await accessible(page);
     expect(f.errors).toEqual([]);
