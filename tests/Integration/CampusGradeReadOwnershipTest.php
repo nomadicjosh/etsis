@@ -70,6 +70,66 @@ final class CampusGradeReadOwnershipTest extends TestCase
         self::assertSame($student->id->value, $fixture->repository->ownedStudent($owner, $student->id)['id']);
     }
 
+    public function testSectionCourseworkReturnsOnlyCuratedScoresAndRefusesAFormerEnrollment(): void
+    {
+        require_once dirname(__DIR__) . '/Support/CampusFixture.php';
+
+        $f = new CampusFixture();
+        $sis = $f->sis;
+        $student = $sis->student();
+        $section = $sis->section(faculty: $sis->access->actor);
+        $sis->service->register($student->id, $section->id);
+        $gradebook = $sis->gradebook();
+        $assignment = new \Domain\Gradebook\Assignment(
+            EntityId::generate(),
+            $section->id,
+            'Fictional exercise',
+            1000,
+            $sis->clock->now(),
+        );
+        $gradebook->addAssignment($assignment);
+        $gradebook->score($assignment->id, $student->id, 800, 0);
+        $before = EventStoreFixture::historyDigest($sis->sql);
+        $actual = $f->service->sectionCoursework($section->id);
+        self::assertSame($section->id->value, $actual['section_id']);
+        self::assertSame(800, $actual['items'][0]['earned_hundredths']);
+        self::assertSame(8000, $actual['summary']['percent_hundredths']);
+        foreach (['institutional_id', 'assignment_id', 'student_id', 'version'] as $private) {
+            self::assertArrayNotHasKey($private, $actual['items'][0]);
+        }
+        self::assertSame($before, EventStoreFixture::historyDigest($sis->sql));
+        $sis->drops->drop($student->id, $section->id);
+        $this->expectException(AccessDeniedException::class);
+        $f->service->sectionCoursework($section->id);
+    }
+
+    public function testSectionCourseworkChecksTheSameEnrollmentBeforeReturningScores(): void
+    {
+        require_once dirname(__DIR__) . '/Support/CampusFixture.php';
+
+        $sis = new SisFixture();
+        $factory = function (CampusRepository $base): CampusRepository {
+            $proxy = $this->createStub(CampusRepository::class);
+            $calls = 0;
+            $proxy->method('ownedCourseworkSection')->willReturnCallback(
+                static function (EntityId $user, EntityId $section) use ($base, &$calls): array {
+                    $data = $base->ownedCourseworkSection($user, $section);
+                    if (++$calls > 1) {
+                        $data['enrollment_id'] = EntityId::generate()->value;
+                    }
+                    return $data;
+                },
+            );
+            return $proxy;
+        };
+        $f = new CampusFixture($sis, $factory);
+        $student = $sis->student();
+        $section = $sis->section();
+        $sis->service->register($student->id, $section->id);
+        $this->expectException(AccessDeniedException::class);
+        $f->service->sectionCoursework($section->id);
+    }
+
     public static function readDrifts(): array
     {
         return [

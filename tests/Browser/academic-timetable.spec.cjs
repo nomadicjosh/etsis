@@ -17,6 +17,11 @@ test(`personal timetable pages accessible hybrid meetings in ${theme} without ov
     await expect(page.getByRole('region', { name: 'Schedule overlap review', exact: true }))
         .toContainText('No overlaps between different sections');
     await expect(page.getByRole('button', { name: 'Review possible overlaps', exact: true })).toHaveCount(0);
+    await expect(content.getByRole('link', { name: 'Assignment scores for MATH.101.26FA.A', exact: true }))
+        .toHaveAttribute('href', `/portal/student/coursework/${id(4)}/`);
+    await expect(content.getByRole('link', { name: 'Assignment scores for Fictional asynchronous class', exact: true }))
+        .toHaveAttribute('href', `/portal/student/coursework/${id(5)}/`);
+    await expect(content.getByRole('link', { name: 'Assignment scores for Fictional unannounced class', exact: true })).toHaveCount(0);
     await expect(content.locator('img')).toHaveCount(0);
     await page.getByRole('button', { name: 'Next meetings', exact: true }).click();
     await expect(content.locator('tbody tr')).toHaveCount(1);

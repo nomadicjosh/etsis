@@ -118,6 +118,7 @@ return [
     'previous_meetings' => trans('Previous meetings'),
     'next_meetings' => trans('Next meetings'),
     'daily_count' => trans('Meetings {from}–{through} of {count}'),
+    'assignment_scores' => trans('Assignment scores for {section}'),
     'my_classes' => trans('My classes in this term'),
     'classes_title' => trans('Your classes this term'),
     'not_published' => trans('Meeting times have not been published yet'),

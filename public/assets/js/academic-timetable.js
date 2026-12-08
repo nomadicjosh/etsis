@@ -400,7 +400,11 @@ window.createAcademicTimetable = function (ui) {
                 node('strong', {}, item.code), node('span', {}, ` · ${item.title || item.course_code || t.course_missing}`),
                 node('p', { class: 'small mb-0' }, `${role(item)} · ${item.schedule_status === 'unpublished'
                     ? t.not_published : item.schedule_status === 'unscheduled'
-                        ? t.unscheduled : t.published}`))));
+                        ? t.unscheduled : t.published}`),
+                item.learning && ui.courseworkLinks ? node('a', { class: 'btn btn-sm campus-button-outline mt-2 text-wrap',
+                    href: `/portal/student/coursework/${item.id}/`,
+                    onclick: event => { if (!live() || !event.currentTarget.isConnected) event.preventDefault(); },
+                }, t.assignment_scores.replace('{section}', item.code)) : null)));
             classes.append(list);
             output.replaceChildren(title, node('p', { class: 'campus-muted' },
                 t.period_total.replace('{count}', current.totals.published).replace('{period}', current.view === 'month' ? t.month_period : t.week_period).replace('{timezone}', current.timezone)),

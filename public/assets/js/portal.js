@@ -2607,6 +2607,13 @@
             applications(container);
             return;
         }
+        if (config.section === 'coursework') {
+            await window.mountStudentSectionCoursework({ node: el, request, table, active: () => !pageLeaving,
+                labels: JSON.parse(one('#student-grades-labels').textContent),
+                calculation: window.createGradebookCalculation({ node: el, labels: config.coursework_category_labels }),
+            }, container, config.coursework_target);
+            return;
+        }
         if (config.section === 'enrollmentoutcome') {
             await enrollmentOutcome(container);
             return;
@@ -2705,7 +2712,7 @@
                 function classes() {
                     if (pageLeaving || !academic.isConnected) return;
                     academic.replaceChildren();
-                    window.createAcademicTimetable({ node: el, request, task, table, active: () => !pageLeaving,
+                    window.createAcademicTimetable({ node: el, request, task, table, active: () => !pageLeaving, courseworkLinks: true,
                         labels: config.timetable_export_labels }).mount(academic);
                 }
                 async function calendar() {

@@ -1085,3 +1085,22 @@ test('registration does not broaden an invalid course URL or render a result fro
     await expect(planRegion(page)).toBeVisible();
     expect(reads).toBe(1);
 });
+
+
+test('a section coursework refresh clears private results if a response names another section', async ({ page }) => {
+    await mockServices(page);
+    let mismatch = false;
+    await page.route(`**/portal/api/coursework/${section}/`, route => route.fulfill({ json: {
+        section_id: mismatch ? id(91) : section, section_code: '01', course_code: 'MATH.101',
+        items: [{ title: 'Fictional private exercise', earned_hundredths: 800, possible_hundredths: 1000 }],
+        summary: { mode: 'points', pending: 0, percent_hundredths: 8000, coverage_hundredths: 10000 },
+    } }));
+    await page.goto(`/portal/student/coursework/${section}/`);
+    const content = page.locator('#campus-service-content');
+    await expect(content.getByRole('table', { name: 'Your assignment scores', exact: true })).toContainText('Fictional private exercise');
+    mismatch = true;
+    await content.getByRole('button', { name: 'Refresh assignment scores', exact: true }).press('Enter');
+    await expect(content.getByRole('alert')).toHaveText('Assignment scores are unavailable for this enrollment.');
+    await expect(content).not.toContainText('Fictional private exercise');
+    await expect(content.getByRole('button', { name: 'Refresh assignment scores', exact: true })).toHaveCount(0);
+});

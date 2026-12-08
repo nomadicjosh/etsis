@@ -274,6 +274,51 @@ final readonly class CampusService
         });
     }
 
+    /** Current working scores for the signed-in learner, not final grade or credit evidence. */
+    public function sectionCoursework(EntityId $section): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        return $this->transactions->run(function () use ($actor, $section): array {
+            $scope = $this->repository->ownedCourseworkSection($actor, $section);
+            try {
+                $result = $this->grades->scoreOverview(new EntityId($scope['student_id']), $section);
+            } catch (DomainException | RecordNotFoundException) {
+                throw new AccessDeniedException();
+            }
+            if (
+                $scope !== $this->repository->ownedCourseworkSection($actor, $section) ||
+                $this->access->authenticatedUserId()->value !== $actor->value
+            ) {
+                throw new AccessDeniedException();
+            }
+            $fields = array_flip(['title', 'earned_hundredths', 'possible_hundredths', 'bonus_hundredths',
+                'excused', 'drop_protected', 'weight_hundredths', 'excluded', 'dropped', 'category_title',
+                'category_weight_hundredths', 'category_drop_lowest']);
+            $summary = $result['summary'];
+            foreach (['excused_assignments', 'dropped_assignments', 'categories'] as $key) {
+                if (isset($summary[$key])) {
+                    $summary[$key] = array_map(
+                        static fn (array $item): array => array_diff_key($item, array_flip([
+                            'assignment_id', 'category_id', 'student_id', 'id',
+                        ])),
+                        $summary[$key],
+                    );
+                }
+            }
+            unset($summary['grade_policy_context']);
+            return [
+                'section_id' => $section->value,
+                'section_code' => $scope['section_code'],
+                'course_code' => $scope['course_code'],
+                'items' => array_map(
+                    static fn (array $row): array => array_intersect_key($row, $fields),
+                    $result['items'],
+                ),
+                'summary' => $summary,
+            ];
+        });
+    }
+
     /** @return array<string, mixed> */
     /** @return array<string, mixed> */
     public function accountOverview(): array

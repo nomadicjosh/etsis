@@ -311,6 +311,14 @@ if ($path === '/' || str_starts_with($path, '/portal/') || in_array($path, ['/lo
             'publicRegistrationEnabled' => ($_GET['registration'] ?? '') !== 'closed',
             'applicationSelection' => \Application\Http\Security\ApplicationContinuation::selection($_GET),
             'url' => $path === '/login/' ? '/auth/' : '/create/'];
+    } elseif (preg_match('~^/portal/student/coursework/([^/]+)/$~D', $path, $courseworkMatch)) {
+        $template = 'workspace';
+        $data += [
+            'section' => 'coursework',
+            'public' => ['programs' => [], 'terms' => []],
+            'applicationPage' => false,
+            'courseworkTarget' => $courseworkMatch[1],
+        ];
     } elseif (preg_match('~^/portal/student/([^/]+)/enrollments/([^/]+)/$~D', $path, $enrollmentMatch)) {
         $template = 'workspace';
         $data += [

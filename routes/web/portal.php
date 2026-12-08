@@ -312,6 +312,10 @@ return static function (Psr7Router $router): void {
     $router->get('/portal/bookings/', [Portal::class, 'bookings'])->name('portal.bookings');
     $router->get('/portal/student/transcripts/requests/{id}/', [Portal::class, 'transcriptRequestStatus'])
         ->name('portal.transcripts.request-status');
+    $router->get('/portal/student/coursework/{section}/', [Portal::class, 'courseworkPage'])
+        ->name('portal.coursework.section');
+    $router->get('/portal/api/coursework/{section}/', [Portal::class, 'sectionCoursework'])
+        ->name('portal.coursework.read');
     $router->get('/portal/student/{student}/enrollments/{enrollment}/', [Portal::class, 'enrollmentOutcome'])
         ->name('portal.enrollment.status');
     $router->get('/portal/student/{student}/waitlists/{entry}/', [Portal::class, 'waitlistOutcome'])

@@ -33373,3 +33373,19 @@ msgstr ""
 #: resources/views/shared/registration-discovery-labels.php
 msgid "Try another term or clear the course selection to see other courses."
 msgstr ""
+
+#: resources/views/shared/student-grades-labels.php
+msgid "Back to My timetable"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php
+msgid "Refresh assignment scores"
+msgstr ""
+
+#: resources/views/shared/student-grades-labels.php
+msgid "Assignment scores are unavailable for this enrollment."
+msgstr ""
+
+#: resources/views/shared/academic-timetable-labels.php
+msgid "Assignment scores for {section}"
+msgstr ""

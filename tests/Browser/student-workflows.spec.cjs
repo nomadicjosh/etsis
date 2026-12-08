@@ -46,6 +46,75 @@ test('timetable recovery connects a billed registration, exact read retries, a p
     expect(await fs.readFile(await downloaded.path(), 'utf8')).toBe(file);
 });
 
+test('My timetable opens only the selected coursework and refuses the saved link after a real drop', async ({ page }) => {
+    const { ids } = await timetableStudent(page);
+    const headers = { 'X-Fictional-Staff': '1' };
+    const registered = await facts(page);
+    const created = await post(page, `/sis/sections/${ids.section}/assignments/`, {
+        title: 'Fictional timetable exercise', possible_hundredths: 1000, due_on: ids.timetable_date,
+    }, headers);
+    expect(created.status()).toBe(201);
+    const assignment = (await created.json()).id;
+    const definition = await page.request.get(`/sis/assignments/${assignment}/`, { headers });
+    expect(definition.status()).toBe(200);
+    const revision = (await definition.json()).revision;
+    expect((await post(page, `/sis/assignments/${assignment}/scores/`, {
+        student_id: ids.student, earned_hundredths: 800, version: 0,
+        assignment_revision: revision, enrollment_id: registered.enrollment_id,
+    }, headers)).status()).toBe(200);
+
+    const before = await facts(page);
+    const saved = `/portal/student/coursework/${ids.section}/`;
+    const api = `/portal/api/coursework/${ids.section}/`;
+    await page.goto('/portal/timetable/');
+    const course = page.getByRole('link', { name: /^Assignment scores for / });
+    await expect(course).toHaveAttribute('href', saved);
+    expect(saved).not.toContain(ids.student);
+    const reads = [];
+    page.on('request', request => reads.push(new URL(request.url()).pathname));
+    await page.route('**' + api, route => route.fulfill({ status: 409, json: { error: 'Fictional coursework failure' } }), { times: 1 });
+    await course.click();
+    const content = page.locator('#campus-service-content');
+    await expect(content.getByRole('alert')).toContainText('Assignment scores could not be read');
+    await content.getByRole('button', { name: 'Retry assignment scores', exact: true }).press('Enter');
+    const scores = content.getByRole('table', { name: 'Your assignment scores', exact: true });
+    await expect(scores).toContainText('Fictional timetable exercise');
+    await expect(scores.getByRole('cell', { name: '8', exact: true })).toBeVisible();
+    await expect(content).toContainText('official final grade is recorded separately');
+    expect(reads.filter(path => path === api)).toHaveLength(2);
+    expect(reads).not.toContain('/portal/api/me/');
+    expect(reads.some(path => path.endsWith('/transcript/'))).toBe(false);
+    const response = await page.request.get(api, { headers: { Accept: 'application/json' } });
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    const payload = await response.json();
+    expect(JSON.stringify(payload)).not.toMatch(/institutional_id|person_id|student_id|enrollment_id|assignment_id/);
+    expect((await page.request.get(api, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
+    expect(await facts(page)).toEqual(before);
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    expect((await new AxeBuilder({ page }).include('#campus-service-content')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+
+    const other = await page.context().newPage();
+    await other.goto('/portal/student/registration/');
+    await other.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
+    await other.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
+    await expect(other.getByRole('dialog')).toBeHidden();
+    const dropped = await facts(other);
+    expect(dropped).toMatchObject({ credits: 0, balance_minor: 0 });
+    await content.getByRole('button', { name: 'Refresh assignment scores', exact: true }).press('Enter');
+    await expect(content.getByRole('alert')).toHaveText('Assignment scores are unavailable for this enrollment.');
+    await expect(scores).toHaveCount(0);
+    await page.goto(saved);
+    await expect(content.getByRole('alert')).toBeVisible();
+    await page.goto('/portal/timetable/');
+    await expect(course).toHaveCount(0);
+    expect(await facts(page)).toEqual(dropped);
+    await other.close();
+});
+
 test('timetable recovery rejects an older accepted period after a genuine later drop removes current class access', async ({ page, context }) => {
     const work = await timetableStudent(page); await page.goto('/portal/timetable/');
     const academic = page.locator('.academic-timetable'); await expect(academic).toContainText('JOURNEY.101');

@@ -615,3 +615,8 @@ Access refusal or malformed private source data clears the academic records, enr
 Both portal score service methods use the same transaction and recheck the signed-in account and canonical student owner after calculation before returning. This adds a private read boundary; assignment calculations, authoritative writers, event/receipt formats and schema are unchanged. The focused ownership tests simulate an owner or actor change at the final check, refuse both reader results and verify rollback of the coupled projection change with the original persons, credits and protected journal retained.
 
 The [connected Grades completion evidence](student-browser-qualification.md#student-grades-and-coursework-read-recovery-completion-bundle) covers genuine assignment scoring, final posting, independent combined grade/credit correction, current owner reads, original accepted retries and a refused non-owner read. Broader institutional grading policy, retention and independent acceptance remain open.
+
+
+### Open coursework from My timetable
+
+Choose **Assignment scores for …** from a class you are taking. The saved link contains only the section reference. Each visit and refresh verifies the signed-in owner’s active enrollment before and after reading just that section’s working scores. A drop or withdrawal removes access. Teaching duties alone do not grant this owner view. A failed read offers **Retry assignment scores** for the same section; a denied or mismatched read clears earlier results rather than showing another class. The page uses the same coursework calculation explanations as Grades and coursework. It does not calculate, modify or certify an official final grade or expose a student identifier, gradebook revision or staff evidence.

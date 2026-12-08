@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## My timetable to selected class coursework
+
+The connected student registers and is charged, then an authorized instructor records a fictional score through the real gradebook API. From **My timetable**, the student follows the class link, retries the exact coursework read and sees the score without loading a transcript or broader profile. Another account is refused. An actual drop reverses the charge, and refreshing the saved link clears prior score detail without changing the resulting academic or financial facts. Automated WCAG 2.2 A/AA and doubled-text reflow at 320 pixels cover the standalone reader. See [coursework from My timetable](academic-credit-history.md#open-coursework-from-my-timetable).
+
 ## Named degree requirement to registration planning
 
 The connected student opens an unmet named course from the non-primary degree pursuit and retries an interrupted exact course search. A similarly coded course is excluded. The student explicitly selects the pursuit before the reviewed single-section registration, which posts one charge and leaves the primary program unchanged. The schedule continuation adds that exact course, deliberately broadens the search without losing the selection, then reviews and confirms the two-section plan for the same non-primary pursuit. Its discarded accepted reply recovers the original command without another charge. Focused checks bind exact course, term, search and cursor through retries and reject malformed links and cross-course section responses. See [missing named-course discovery](student-degree-progress.md#find-sections-for-a-missing-named-course).

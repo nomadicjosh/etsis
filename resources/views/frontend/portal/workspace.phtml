@@ -8,6 +8,7 @@ $sections = [
     'admissionsupdates' => ['Admissions updates', 'inboxes'],
     'profile' => ['Personal information', 'person'],
     'graderecord' => [Codefy\Framework\Helpers\trans('Current academic record'), 'mortarboard'],
+    'coursework' => [Codefy\Framework\Helpers\trans('Assignment scores'), 'mortarboard'],
     'grades' => ['Grades & academic status', 'mortarboard'],
     'progress' => ['Degree progress', 'signpost-split'],
     'standinghistory' => [Codefy\Framework\Helpers\trans('Recorded academic standing'), 'mortarboard'],
@@ -62,6 +63,7 @@ $client = [
     'service_fee_labels' => require dirname(__DIR__, 2) . '/shared/service-fee-labels.php',
     'graduation_labels' => require dirname(__DIR__, 2) . '/shared/graduation-labels.php',
     'transcript_request_target' => $transcriptRequestTarget ?? null,
+    'coursework_target' => $courseworkTarget ?? null,
     'grade_credit_target' => $gradeCreditTarget ?? null,
     'standing_target' => $standingTarget ?? null,
     'graduation_target' => $graduationTarget ?? null,
@@ -87,7 +89,7 @@ $client = [
             <nav aria-label="Campus services">
                 <?php foreach ($sections as $key => [$label, $icon]) : ?>
                     <?php
-                    if (in_array($key, ['graduation', 'transcriptstatus', 'standinghistory', 'graderecord', 'waitlistoutcome', 'enrollmentoutcome'], true)) {
+                    if (in_array($key, ['graduation', 'transcriptstatus', 'standinghistory', 'graderecord', 'waitlistoutcome', 'enrollmentoutcome', 'coursework'], true)) {
                         continue;
                     }
                     $serviceUrl = match ($key) {

@@ -1,6 +1,69 @@
 /* Owned academic facts and working scores recover independently; private results stay in memory. */
 (() => {
     'use strict';
+    const text = value => typeof value === 'string' && value.length <= 2000;
+    const quantity = value => value === null || Number.isSafeInteger(value) && value >= 0;
+    function validScores(data) {
+        return data && Array.isArray(data.items) && data.items.length <= 500 && data.summary && ['points', 'weighted', 'category'].includes(data.summary.mode)
+            && quantity(data.summary.percent_hundredths) && quantity(data.summary.coverage_hundredths) && Number.isSafeInteger(data.summary.pending) && data.summary.pending >= 0
+            && (data.summary.categories === undefined || Array.isArray(data.summary.categories) && data.summary.categories.length <= 100
+                && data.summary.categories.every(item => item && text(item.title) && quantity(item.percent_hundredths)
+                    && quantity(item.coverage_hundredths) && quantity(item.weight_hundredths)
+                    && Number.isSafeInteger(item.graded) && item.graded >= 0 && Number.isSafeInteger(item.assignments) && item.assignments >= 0))
+            && data.items.every(item => item && text(item.title) && quantity(item.earned_hundredths) && Number.isSafeInteger(item.possible_hundredths) && item.possible_hundredths >= 0);
+    }
+    function scoreContent({ node, labels: t, table, calculation }, data) {
+        const assignments = data.items.length ? table(
+            [t.assignment, t.earned, t.possible, t.calculation],
+            data.items.map(item => [item.title, item.earned_hundredths === null ? t.not_graded : item.earned_hundredths / 100,
+                item.possible_hundredths === 0 ? t.bonus_only : item.possible_hundredths / 100, calculation.assignmentLabel(item)]),
+            t.scores_table,
+        ) : node('div', {}, node('h3', {}, t.scores_empty), node('p', {}, t.scores_empty_help));
+        return [calculation.panel(data.summary, 3), assignments];
+    }
+
+    window.mountStudentSectionCoursework = async function (ui, container, section) {
+        const { node, labels: t, request, active } = ui;
+        const output = node('div');
+        const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite', class: 'form-text' });
+        const current = () => active() && output.isConnected && container.contains(output) && window.privateWorkflowActive(output);
+        const actions = node('div', { class: 'd-flex flex-wrap gap-3' },
+            node('a', { href: '/portal/timetable/' }, t.scores_back_timetable),
+            node('a', { href: '/portal/student/grades/' }, t.scores_open_grades));
+        container.replaceChildren(actions, output);
+        let busy = false;
+        async function load(focus = false) {
+            if (!current() || busy) return;
+            busy = true;
+            status.setAttribute('role', 'status');
+            status.textContent = t.scores_loading;
+            output.replaceChildren(status);
+            if (focus) status.focus();
+            const button = label => node('button', { class: 'btn campus-button-outline', type: 'button',
+                onclick: () => void load(true) }, label);
+            const deny = () => { throw Object.assign(new Error(), { status: 403 }); };
+            try {
+                if (typeof section !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(section)) deny();
+                const result = await request(`/portal/api/coursework/${section}/`);
+                if (!current()) return;
+                if (result?.section_id !== section || !text(result.course_code) || !text(result.section_code)
+                    || !result.course_code || !result.section_code || !validScores(result)
+                    || result.summary.mode === 'category' && !Array.isArray(result.summary.categories)) deny();
+                const title = node('h2', { class: 'h5 text-break mt-3', tabindex: '-1' },
+                    `${result.course_code} · ${result.section_code}`);
+                output.replaceChildren(title, ...scoreContent(ui, result), button(t.scores_refresh_section));
+                if (focus) title.focus();
+            } catch (error) {
+                if (!current()) return;
+                const denied = [401, 403, 404].includes(error.status);
+                status.setAttribute('role', 'alert');
+                status.textContent = denied ? t.scores_section_denied : t.scores_failed;
+                if (!denied) output.append(button(t.retry_scores));
+                status.focus();
+            } finally { busy = false; }
+        }
+        await load();
+    };
     window.createStudentGradesWorkspace = ({ node, request, labels: t, table, calculation, describe, openDialog, neutralDialog,
         refreshContext, active = () => true }) => ({
         mount(container, initial) {
@@ -20,8 +83,6 @@
             const refresh = button(t.refresh, reload), retryContext = button(t.retry_context, reload); retryContext.hidden = true;
             root.append(refresh, message, retryContext, body); container.append(root);
             const id = value => typeof value === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/i.test(value);
-            const text = value => typeof value === 'string' && value.length <= 2000;
-            const quantity = value => value === null || Number.isSafeInteger(value) && value >= 0;
             const key = owner => owner.student.id;
             function focusResult(output, loading) {
                 if (document.activeElement !== loading) return;
@@ -39,15 +100,6 @@
             function validRecord(data) {
                 return data && Array.isArray(data.items) && data.items.length <= 1000 && data.items.every(item => item && text(item.course_code) && text(item.course_title)
                     && quantity(item.attempted_milli) && quantity(item.completed_milli) && (item.grade_code === null || text(item.grade_code)));
-            }
-            function validScores(data) {
-                return data && Array.isArray(data.items) && data.items.length <= 500 && data.summary && ['points', 'weighted', 'category'].includes(data.summary.mode)
-                    && quantity(data.summary.percent_hundredths) && quantity(data.summary.coverage_hundredths) && Number.isSafeInteger(data.summary.pending) && data.summary.pending >= 0
-                    && (data.summary.categories === undefined || Array.isArray(data.summary.categories) && data.summary.categories.length <= 100
-                        && data.summary.categories.every(item => item && text(item.title) && quantity(item.percent_hundredths)
-                            && quantity(item.coverage_hundredths) && quantity(item.weight_hundredths)
-                            && Number.isSafeInteger(item.graded) && item.graded >= 0 && Number.isSafeInteger(item.assignments) && item.assignments >= 0))
-                    && data.items.every(item => item && text(item.title) && quantity(item.earned_hundredths) && Number.isSafeInteger(item.possible_hundredths) && item.possible_hundredths >= 0);
             }
             function discardOwners() { generation++; for (const owner of owners) owner.job = null; owners = []; body.replaceChildren(); }
             function closeScores(context = scores, clear = true) {
@@ -163,10 +215,7 @@
                     const data = await request(`/portal/api/students/${key(context.owner)}/sections/${context.item.section_id}/scores/`);
                     if (!scoreCurrent(context) || context.job !== job) return;
                     if (!validScores(data)) { deny(context); return; }
-                    context.output.replaceChildren(calculation.panel(data.summary, 3), data.items.length ? table([t.assignment, t.earned, t.possible, t.calculation], data.items.map(item => [
-                        item.title, item.earned_hundredths === null ? t.not_graded : item.earned_hundredths / 100,
-                        item.possible_hundredths === 0 ? t.bonus_only : item.possible_hundredths / 100, calculation.assignmentLabel(item),
-                    ]), t.scores_table) : node('div', {}, node('h3', {}, t.scores_empty), node('p', {}, t.scores_empty_help))); say(context.status, ''); focusResult(context.output, context.status);
+                    context.output.replaceChildren(...scoreContent({ node, labels: t, table, calculation }, data)); say(context.status, ''); focusResult(context.output, context.status);
                 } catch (error) {
                     if (!scoreCurrent(context) || context.job !== job) return;
                     if ([401, 403, 404].includes(error.status)) deny(context); else { context.retry.hidden = false; say(context.status, t.scores_failed, true); }

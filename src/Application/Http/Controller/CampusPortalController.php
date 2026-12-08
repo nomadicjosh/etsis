@@ -132,6 +132,24 @@ final readonly class CampusPortalController
         return $this->standalone('bookings', 'Booking updates');
     }
 
+    public function courseworkPage(string $section): ResponseInterface
+    {
+        if (!$this->gate->isLoggedIn()) {
+            return new RedirectResponse($this->renderer->loginUrl());
+        }
+        return $this->renderer->render('workspace', trans('Assignment scores'), [
+            'section' => 'coursework',
+            'public' => ['programs' => [], 'terms' => []],
+            'applicationPage' => false,
+            'courseworkTarget' => (new EntityId($section))->value,
+        ])->withHeader('Referrer-Policy', 'no-referrer');
+    }
+
+    public function sectionCoursework(string $section): ResponseInterface
+    {
+        return new JsonResponse($this->service->sectionCoursework(new EntityId($section)));
+    }
+
     public function enrollmentOutcome(string $student, string $enrollment): ResponseInterface
     {
         if (!$this->gate->isLoggedIn()) {

@@ -463,6 +463,33 @@ final readonly class SqlCampusRepository implements CampusRepository
         return $record;
     }
 
+    public function ownedCourseworkSection(EntityId $user, EntityId $section): array
+    {
+        $q = $this->sql->quote(...);
+        $course = new \Infrastructure\Persistence\SectionCourseSql($this->sql);
+        $rows = $this->sql->fetch(
+            'SELECT e.' . $q('id') . ' AS ' . $q('enrollment_id') . ', e.' . $q('student_id') .
+            ', st.' . $q('person_id') . ', e.' . $q('status') . ', e.' . $q('version') .
+            ', s.' . $q('code') . ' AS ' . $q('section_code') .
+            ', ' . $course->value('code', 'c.' . $q('code')) . ' AS ' . $q('course_code') .
+            ' FROM ' . $q('sis_enrollments') . ' e JOIN ' . $q('sis_students') .
+            ' st ON st.' . $q('id') . ' = e.' . $q('student_id') .
+            ' JOIN ' . $q('sis_persons') . ' p ON p.' . $q('id') . ' = st.' . $q('person_id') .
+            ' JOIN ' . $q('sis_sections') . ' s ON s.' . $q('id') . ' = e.' . $q('section_id') .
+            ' AND s.' . $q('term_id') . ' = e.' . $q('term_id') .
+            ' JOIN ' . $q('sis_courses') . ' c ON c.' . $q('id') . ' = s.' . $q('course_id') .
+            $course->joins('s') .
+            ' WHERE p.' . $q('owner_user_id') . ' = ? AND e.' . $q('section_id') . ' = ? AND e.' .
+            $q('status') . ' IN (?, ?) ORDER BY e.' . $q('id'),
+            [$user->value, $section->value, 'A', 'N'],
+            2,
+        );
+        if (count($rows) !== 1) {
+            throw new AccessDeniedException();
+        }
+        return $rows[0];
+    }
+
     public function enrollments(EntityId $student): array
     {
         $q = $this->sql->quote(...);

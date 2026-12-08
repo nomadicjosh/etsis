@@ -37,6 +37,8 @@ interface CampusRepository
     public function applications(EntityId $user): array;
     /** @return array<string, mixed> */
     public function ownedStudent(EntityId $user, EntityId $student): array;
+    /** @return array<string, mixed> */
+    public function ownedCourseworkSection(EntityId $user, EntityId $section): array;
     /** @return list<array<string, mixed>> */
     public function enrollments(EntityId $student): array;
     /** @param array<string, scalar> $data */

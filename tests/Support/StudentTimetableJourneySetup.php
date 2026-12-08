@@ -26,7 +26,7 @@ final class StudentTimetableJourneySetup
 {
     public static function create(SisFixture $sis, array $academic): array
     {
-        StudentJourneyStaffSetup::grant($sis, ['sis:scheduling:manage', 'sis:catalog:manage']);
+        StudentJourneyStaffSetup::grant($sis, ['sis:scheduling:manage', 'sis:catalog:manage', 'sis:gradebook:manage']);
         $sis->clock->time = new DateTimeImmutable('2027-08-16T10:00:00-07:00')
             ->setTimezone(new DateTimeZone('America/Los_Angeles'));
         $section = new EntityId($academic['section']);
