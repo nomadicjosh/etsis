@@ -12,7 +12,7 @@ test('applicants upload privately in a full-width panel while status refresh pre
         if (/^\/portal\/api\/(admissions|academic|transcript|standing|registration|advising|enrollment|graduation)-updates\/$/.test(path)
             || ['/portal/api/announcements/', '/portal/api/registration-open/'].includes(path)) json = { items: [], unread_count: 0 };
         else if (path === '/portal/api/notification-preferences/') json = { preferences: { sound: false, sound_id: 'none', keep_visible: false } };
-        else if (path === '/portal/api/service-fees/page/') json = { items: [], next: null };
+        else if (path === '/portal/api/service-fees/page/') json = { items: [], next_after: null, person_id: person, after: null };
         else if (path === '/portal/api/applications/') {
             statusReads++;
             json = { person_id: person, items: [{ id: application, person_id: person, status: 'submitted',

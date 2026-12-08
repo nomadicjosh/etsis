@@ -22,7 +22,7 @@ async function fixture(page, options = {}) {
         if (stage === 'me') result = { person: { id: person, given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
             students: [{ id: student, primary_program_id: '01K00000000000000000000001' }], applications: [], contact: {}, restrictions: [], accounts: [], news: [],
             request_id: id(100 + ++s.reads), transcript_requests: s.requests.map(({ recipient, ...row }) => row) };
-        else if (path.endsWith('/service-fees/page/')) result = { items: s.paid ? [fee()] : [], next_after: null };
+        else if (path.endsWith('/service-fees/page/')) result = { items: s.paid ? [fee()] : [], next_after: null, person_id: person, after: data.after ?? null };
         else if (stage === 'prepare') result = s.paid ? fee() : { required: false, fee_id: null };
         else if (stage === 'fee') result = fee();
         else if (stage === 'request') {

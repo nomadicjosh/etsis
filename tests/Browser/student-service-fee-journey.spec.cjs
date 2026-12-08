@@ -131,7 +131,38 @@ test('partial receipts and completed refunds gate official requests while later 
     expect((await post(office, base + 'confirm/', refunded.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
     expect((await page.request.get(`/portal/api/service-fees/${fee}/`, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
     expect(await facts(page)).toEqual(after);
-    await page.reload(); await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
+    const listPath = '/portal/api/service-fees/page/';
+    const timelinePath = `/portal/api/service-fees/${fee}/history/`;
+    const reads = [];
+    page.on('request', request => {
+        if ([listPath, timelinePath].includes(new URL(request.url()).pathname)) {
+            reads.push({ path: new URL(request.url()).pathname, input: payload(request) });
+        }
+    });
+    for (const path of [listPath, timelinePath]) {
+        await page.route('**' + path, route => route.fulfill({ status: 409, json: { error: 'Fictional temporary fee read.' } }), { times: 1 });
+    }
+    await page.reload();
+    const feeLink = page.getByRole('button', { name: 'Fee decision history', exact: true });
+    const retry = page.getByRole('button', { name: 'Retry fee read', exact: true });
+    await retry.press('Enter');
+    await feeLink.click();
+    await retry.press('Enter');
+    await expect(page.getByText(/^Record completed refund ·/).first()).toBeVisible();
+    await expect(page.locator('#campus-service-content')).not.toContainText(reason);
+    await expect(page.locator('#campus-service-content')).not.toContainText(reference);
+    await page.getByRole('button', { name: 'Back to fee list', exact: true }).press('Enter');
+    await expect(feeLink).toBeFocused();
+    expect(reads).toEqual([
+        { path: listPath, input: { after: null } }, { path: listPath, input: { after: null } },
+        { path: timelinePath, input: { before: 201 } }, { path: timelinePath, input: { before: 201 } },
+        { path: listPath, input: { after: null } },
+    ]);
+    const deniedHistory = await post(page, timelinePath, { before: 201 }, { 'X-Fictional-Outsider': '1' });
+    expect(deniedHistory.status()).toBe(403);
+    expect(deniedHistory.headers()['cache-control']).toContain('no-store');
+    expect(await facts(page)).toEqual(after);
+    await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Payment required', exact: true })).toContainText('$25.00');
     const fees = await json(page, '/portal/api/service-fees/page/', {}, {});
     expect(fees.items).toHaveLength(2); expect(fees.items.find(row => row.fee_id !== fee).cleared).toBe(false);

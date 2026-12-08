@@ -65,6 +65,8 @@ A refund before submission can make an unwaived fee payable again. A refund afte
 
 Staff can review bounded decision history and recorded reasons. Owners receive their own assessments, payment/refund amounts and curated status/history; private staff reasons, receipt references and provider session identifiers are withheld. Relinking a person’s sign-in account does not expose the earlier payer’s assessments to the new account.
 
+In the portal, **Fee decision history** opens the selected assessment's dated record. A temporary failure can be retried without restarting the application or transcript request. The last loaded page stays visible if a continuation fails, and **Back to fee list** rereads the same page and restores focus to the selected fee when it is still there. Mismatched or denied reads clear the private fee view. Browsing the list or timeline does not verify payments, change clearance or resubmit an accepted request.
+
 ## Payment setup and recovery
 
 [ACH fee payments](ach-service-fees.md) now support USD application/transcript purposes, alone or beside cards. Full pending reservations, delayed verified posting, original-session resumes and source-linked bank returns share the existing fee history. Pending money never clears the fee; a later return preserves accepted applications/requests and original receipts.

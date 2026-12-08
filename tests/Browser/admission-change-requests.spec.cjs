@@ -27,7 +27,7 @@ async function fixture(page, { staff = false, items = [], retry = false, denied 
                 if (retry && ++attempts === 1) return route.fulfill({ status: 503, json: { message: 'Fictional lost response.' } });
                 json = { id: body.request_id, status: saved[0].status, version: saved[0].version };
             }
-        } else if (path === '/portal/api/service-fees/page/') json = { items: [], next_after: null };
+        } else if (path === '/portal/api/service-fees/page/') json = { items: [], next_after: null, person_id: id(2), after: null };
         else if (path === '/sis/ui/metrics/') json = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path.startsWith('/sis/ui/data/')) json = { items: path.includes('/applications/')
             ? [{ id: id(1), given_name: 'Fictional', family_name: 'Applicant', status: 'submitted' }] : [], next_after: null };

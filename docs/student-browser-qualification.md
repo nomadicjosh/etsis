@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Owner service fee read recovery
+
+A connected student opens the official transcript fee after an accepted request and a later refund. Exact list and timeline reads recover from interruption, show the recorded refund without staff reasons or receipt references, and return keyboard focus to the original fee. An unrelated owner is refused. The accepted request, original transcript artifacts, fee receipts and financial history remain unchanged. Focused browser coverage also verifies separate fee-list and timeline paging, including exact continuation retry and rejection of a mismatched response. See [application and transcript fees](service-fees.md).
+
 ## Owner institutional grant browsing
 
 A student with a real term charge and institutional offer retries interrupted account-list and selected-package reads. Returning restores focus to the package and an unrelated account is refused. Subsequent acceptance, disbursement and return remain separate decisions. The package shows the retained actual accounting dates without private staff details. Focused browser coverage verifies exact cursor retry and return, preservation of the previously loaded page, and clearing of a mismatched package. See [student grant read recovery](institutional-financial-aid.md#recover-a-student-grant-read).

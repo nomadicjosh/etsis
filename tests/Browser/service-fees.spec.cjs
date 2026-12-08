@@ -233,3 +233,53 @@ test('a paid quote resumes the selected application after returning to the page'
     expect(state.calls.filter(c => c.path.endsWith('/checkout/'))).toHaveLength(0);
     expect(state.errors).toEqual([]);
 });
+
+test('owner fee paging and history retry exact reads and restore the selected fee', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const s = await fixture(page);
+    s.feePages = true;
+    s.historyPages = true;
+    await page.goto('/portal/apply/');
+    const scope = page.getByRole('region', { name: 'Application and transcript fees', exact: true });
+    const control = name => scope.getByRole('button', { name, exact: true });
+    const history = control('Fee decision history');
+    // Each fee summary has its own region, so scope directory controls to the outer application section.
+    const list = page.locator('#campus-service-content section').filter({
+        has: page.getByRole('heading', { name: 'Application and transcript fees', exact: true }),
+    }).last();
+    const inList = name => list.getByRole('button', { name, exact: true });
+    await expect(history).toHaveCount(10);
+    s.faults.ownerPage = 503;
+    await inList('Load more fees').click();
+    await expect(inList('Keep the last loaded fee view')).toBeVisible();
+    await expect(history.first()).toBeDisabled();
+    await inList('Keep the last loaded fee view').click();
+    await expect(history.first()).toBeEnabled();
+    await inList('Load more fees').click();
+    await expect(inList('Retry fee read')).toBeVisible();
+    s.faults.ownerPage = 0;
+    await inList('Retry fee read').click();
+    await expect(history).toHaveCount(1);
+    await history.click();
+    await expect(page.getByRole('heading', { name: 'Fee decision history', exact: true })).toBeVisible();
+    await expect(page.locator('#campus-service-content')).not.toContainText('Fictional private amount evidence');
+    s.faults.ownerHistory = 409;
+    await page.getByRole('button', { name: 'Earlier decisions', exact: true }).click();
+    const retry = page.getByRole('button', { name: 'Retry fee read', exact: true });
+    await expect(retry).toBeVisible();
+    s.faults.ownerHistory = 0;
+    await retry.press('Enter');
+    await expect(page.getByText('Fee assessed · 2026-08-10', { exact: true })).toBeVisible();
+    await accessible(page);
+    expect(s.calls.filter(c => c.path === `/portal/api/service-fees/${feeId}/history/`).map(c => c.data.before)).toEqual([201, 2, 2]);
+    await page.getByRole('button', { name: 'Back to fee list', exact: true }).press('Enter');
+    await expect(history).toBeFocused();
+    expect(s.calls.filter(c => c.path === '/portal/api/service-fees/page/' && c.data.after).map(c => c.data.after)).toEqual(Array(4).fill(id(11)));
+    s.wrongHistory = true;
+    await history.click();
+    await expect(page.getByRole('alert')).toContainText('Private workflow details have been cleared');
+    await expect(page.getByRole('button', { name: 'Back to fee list', exact: true })).toHaveCount(0);
+    await expect(page.getByText('Fictional <b>program</b>', { exact: false })).toHaveCount(0);
+    expect(s.calls.filter(c => c.path.startsWith('/portal/api/service-fees/')).every(c => c.csrf)).toBe(true);
+    expect(s.errors).toEqual([]);
+});

@@ -288,6 +288,7 @@ final readonly class ServiceFeeService
         return [
             "items" => $items,
             "next_after" => count($rows) > 10 ? $rows[9]["id"] : null,
+            ...($channel === "owner" ? ["person_id" => $person->value, "after" => $after?->value] : []),
         ];
     }
     public function timeline(
@@ -323,6 +324,7 @@ final readonly class ServiceFeeService
         return [
             "items" => array_slice($items, 0, 20),
             "next_before" => count($items) > 20 ? $items[19]["version"] : null,
+            ...($channel === "owner" ? ["fee_id" => $fee->value, "before" => $before] : []),
         ];
     }
     public function review(

@@ -33537,3 +33537,43 @@ msgstr ""
 #: resources/views/shared/aid-labels.php
 msgid "Returned on"
 msgstr ""
+
+#: resources/views/shared/service-fee-labels.php
+msgid "Reading service fee records…"
+msgstr ""
+
+#: resources/views/shared/service-fee-labels.php
+msgid "Service fee records loaded."
+msgstr ""
+
+#: resources/views/shared/service-fee-labels.php
+msgid "The fee records could not be read. Retry the same request."
+msgstr ""
+
+#: resources/views/shared/service-fee-labels.php
+msgid "Retry fee read"
+msgstr ""
+
+#: resources/views/shared/service-fee-labels.php
+msgid "Keep the last loaded fee view"
+msgstr ""
+
+#: resources/views/shared/service-fee-labels.php
+msgid "Refresh this fee view"
+msgstr ""
+
+#: resources/views/shared/service-fee-labels.php
+msgid "That fee is no longer on this page."
+msgstr ""
+
+#: resources/views/shared/service-fee-labels.php
+msgid "Back to fee list"
+msgstr ""
+
+#: resources/views/shared/service-fee-labels.php
+msgid "No fee decisions on this page."
+msgstr ""
+
+#: resources/views/shared/service-fee-labels.php
+msgid "No fees for this service on this page. You can still browse available pages."
+msgstr ""

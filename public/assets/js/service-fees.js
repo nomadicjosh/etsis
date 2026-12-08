@@ -116,35 +116,78 @@ window.createServiceFees = function (ui) {
         });
         host.append(form, preview, refresh);
     }
-    async function ownerList(host, purpose, resume, after = null) {
-        const page = await request('/portal/api/service-fees/page/', 'POST', { after });
-        if (!host.isConnected) return;
-        if (!after) host.replaceChildren(node('h2', { class: 'h4' }, l.title));
-        for (const data of page.items.filter(item => item.purpose === purpose)) {
-            const box = summary(data);
-            if (ui.activity) box.append(button(l.payment_activity, () => ui.activity('fee', data.fee_id), 'credit-card'));
-            if (!data.applied_to && resume) box.append(button(l.resume, () => resume(data), 'arrow-right'));
-            box.append(button(l.history, () => history(box, data, 'owner'), 'clock-history'));
-            host.append(box);
+    function ownerList(host, purpose, resume, person) {
+        const { view, navigation, focusRow, page, first, id } = window.createOwnerBillingReader({
+            node, request, task, labels: l, prefix: '/portal/api/service-fees/',
+        });
+        const nonnegative = value => Number.isSafeInteger(value) && value >= 0;
+        const label = value => typeof value === 'string' && value.length <= 500;
+        const row = item => {
+            const d = item.data;
+            return id(item.id) && d.required === true && label(d.labels?.title) && label(d.labels?.term ?? '')
+                && typeof d.cleared === 'boolean' && typeof d.waived === 'boolean' && (d.applied_to === null || id(d.applied_to))
+                && typeof d.policy?.currency === 'string' && /^[A-Z]{3}$/.test(d.policy.currency)
+                && nonnegative(d.policy.minor) && nonnegative(d.net_minor)
+                && (d.bank_returns === undefined || Array.isArray(d.bank_returns))
+                && (d.purpose === 'application' ? id(d.target?.program_id) && id(d.target?.term_id)
+                    : d.purpose === 'transcript' && id(d.target?.student_id));
+        };
+        const decision = (item, before) => Number.isInteger(item?.version) && item.version >= 1 && item.version < before
+            && ['assess', 'payment', 'waive', 'refund', 'apply', 'capture_progress', 'bank_return'].includes(item.action)
+            && typeof item.recorded_at === 'string' && item.recorded_at.length <= 40 && Number.isFinite(Date.parse(item.recorded_at));
+        const listView = (source = first(), selected = null) => {
+            const v = view(host);
+            const load = (target = source, focus = null) => v.run('page/',
+                r => r?.person_id === person && r.after === target.after && Array.isArray(r.items) && r.items.length <= 10
+                    && page(r.items.map(data => ({ id: data?.fee_id, data })), r.next_after, target, row, false, 10),
+                r => {
+                    const items = r.items.filter(item => item.purpose === purpose);
+                    v.content.replaceChildren(node('h2', { class: 'h4' }, l.title), ...items.map(data => {
+                        const box = summary(data);
+                        box.append(node('div', { class: 'd-flex flex-wrap gap-2 mt-2' },
+                            ...(ui.activity ? [v.button(l.payment_activity, () => ui.activity('fee', data.fee_id))] : []),
+                            ...(!data.applied_to && resume ? [v.button(l.resume, () => resume(data))] : []),
+                            v.button(l.history, () => timeline(data, target), false, { 'data-owner-billing-row': data.fee_id })));
+                        return box;
+                    }), ...(items.length ? [] : [node('p', {}, r.next_after || target.after ? l.owner_empty_page : l.empty)]));
+                    navigation(v, target, r.next_after, load);
+                    focusRow(v, focus, l.owner_missing);
+                }, () => load(target, focus), { after: target.after });
+            v.start(() => load(source, selected));
+        };
+        function timeline(data, source) {
+            const fee = data.fee_id;
+            const v = view(host, () => listView(source, fee), l.owner_back, l.history);
+            const load = (target = { after: 201, previous: [] }) => v.run(`${fee}/history/`, r => r?.fee_id === fee
+                && r.before === target.after && Array.isArray(r.items) && r.items.length <= 20
+                && r.items.every((item, i) => decision(item, i === 0 ? target.after : r.items[i - 1].version))
+                && (r.next_before === null || r.items.length === 20 && r.next_before === r.items.at(-1).version && r.next_before > 1),
+                r => {
+                    v.content.replaceChildren(node('h2', { class: 'h4' }, l.history), node('h3', { class: 'h5 text-break' }, heading(data)),
+                        ...(r.items.length ? [node('ol', { class: 'list-group list-group-flush' }, ...r.items.map(item =>
+                            node('li', { class: 'list-group-item text-break' }, `${l[item.action]} · ${item.recorded_at.slice(0, 10)}`)))]
+                            : [node('p', {}, l.owner_no_history)]));
+                    navigation(v, target, r.next_before, load, l.more_history);
+                    v.say(l.owner_loaded);
+                    v.status.focus();
+                }, () => load(target), { before: target.after });
+            v.start(load);
         }
-        if (page.next_after) {
-            const more = button(l.more, async () => { await ownerList(host, purpose, resume, page.next_after); more.remove(); }, 'chevron-down');
-            host.append(more);
-        }
+        if (id(person)) listView();
+        else view(host).deny(false);
     }
-    async function history(host, data, channel, before = null, list = null) {
+    async function history(host, data, before = null, list = null) {
         if (!list) {
             host.querySelector('[data-fee-history]')?.remove();
             list = node('section', { 'data-fee-history': '', class: 'mt-3', 'aria-label': l.history });
             list.append(node('h4', { class: 'h6' }, l.history)); host.append(list);
         }
-        const read = () => request(`${channel === 'owner' ? '/portal/api' : '/sis'}/service-fees/${data.fee_id}/history/`, 'POST', { before });
-        const page = channel === 'staff' ? await staffControls(host).guard(read) : await read();
-        if (!host.isConnected || (channel === 'staff' && !active(host)) || !list.isConnected) return;
+        const page = await staffControls(host).guard(() => request(`/sis/service-fees/${data.fee_id}/history/`, 'POST', { before }));
+        if (!active(host) || !list.isConnected) return;
         for (const item of page.items) list.append(node('p', { class: 'border-top pt-2' },
             `${l[item.action]} · ${item.recorded_at.slice(0, 10)}${item.reason ? ` · ${item.reason}` : ''}`));
         if (page.next_before) {
-            const more = button(l.more_history, async () => { await history(host, data, channel, page.next_before, list); more.remove(); }, 'chevron-down');
+            const more = button(l.more_history, async () => { await history(host, data, page.next_before, list); more.remove(); }, 'chevron-down');
             list.append(more);
         }
     }
@@ -225,7 +268,7 @@ window.createServiceFees = function (ui) {
             for (const item of data[key]) section.append(node('p', {}, `${money(item.minor, data.policy.currency)}${item.method ? ` · ${l[item.method] || item.method}` : ''}${item.reference ? ` · ${item.reference}` : ''}`));
             host.append(section);
         }
-        await history(host, data, 'staff');
+        await history(host, data);
     }
     async function decision(data, action, back, draft = {}, recordBack = null, backLabel = l.back_fees) {
         const host = ui.openDrawer(l[action]); host.classList.add('service-fee-workbench'); host.append(button(l.edit, () => detail(data.fee_id, back, recordBack, backLabel), 'arrow-left'), summary(data));

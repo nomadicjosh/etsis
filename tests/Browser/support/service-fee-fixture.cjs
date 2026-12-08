@@ -19,6 +19,12 @@ async function fixture(page, purpose = 'application') {
             if (state.faults[stage]) return route.fulfill({ status: state.faults[stage],
                 json: { error: 'Fictional unavailable private fee source.' }, headers: { 'Cache-Control': 'private, no-store' } });
         }
+        if (path.startsWith('/portal/api/service-fees/')) {
+            const stage = path.endsWith('/history/') ? 'ownerHistory' : path.endsWith('/page/') ? 'ownerPage' : '';
+            if (state.gates[stage]) await state.gates[stage];
+            if (state.faults[stage]) return route.fulfill({ status: state.faults[stage],
+                json: { error: 'Fictional unavailable private fee source.' } });
+        }
         if (state.denied && path.startsWith(`/portal/api/service-fees/${feeId}/`)) {
             return route.fulfill({ status: 403, json: { error: 'Fictional fee access changed.' } });
         }
@@ -31,7 +37,16 @@ async function fixture(page, purpose = 'application') {
         } else if (path === `/sis/ui/people/${person}/`) result = { person: { id: { value: person }, givenName: 'Fictional', familyName: 'Applicant', institutionalId: { value: 'S-FICTIONAL' }, ownerUserId: { value: id(9) } } };
         else if (path === '/sis/service-fees/policies/') result = { application: policy, transcript: policy };
         else if (/^\/sis\/service-fees\/policies\//.test(path)) result = { ...policy, ...data, revision: 2 };
-        else if (path.endsWith('/service-fees/page/')) result = { items: [fee()], next_after: null };
+        else if (path.endsWith('/service-fees/page/')) {
+            result = { items: [fee()], next_after: null };
+            if (path.startsWith('/portal/')) {
+                Object.assign(result, { person_id: person, after: data.after ?? null });
+                if (state.feePages && !data.after) {
+                    result.items = Array.from({ length: 10 }, (_, i) => ({ ...fee(), fee_id: id(20 - i) }));
+                    result.next_after = id(11);
+                }
+            }
+        }
         else if (path.includes('/payment-activity/')) result = { items: [{ id: id(15), currency: 'USD',
             authorized_minor: 2500, capture_minor: 2500, received_minor: state.cleared ? 2500 : null,
             state: state.cleared ? 'paid' : 'reserved', can_retry: !state.cleared, collection: 'card', origin: 'owner', receipts: [] }],
@@ -39,7 +54,18 @@ async function fixture(page, purpose = 'application') {
             held_minor: state.cleared ? 0 : 2500, next_after: null };
         else if (path.endsWith('/service-fees/prepare/')) result = fee();
         else if (path.endsWith(`/service-fees/${feeId}/`)) result = fee();
-        else if (path.endsWith(`/service-fees/${feeId}/history/`)) result = { items: [{ action: 'assess', recorded_at: '2026-08-10T10:00:00Z', reason: path.startsWith('/sis/') ? 'Fictional assessment.' : null }], next_before: null };
+        else if (path.endsWith('/history/')) {
+            result = { items: [{ version: 1, action: 'assess', recorded_at: '2026-08-10T10:00:00Z',
+                reason: path.startsWith('/sis/') ? 'Fictional assessment.' : null }], next_before: null };
+            if (path.startsWith('/portal/')) {
+                Object.assign(result, { fee_id: state.wrongHistory ? id(99) : path.split('/').at(-3), before: data.before ?? 201 });
+                if (state.historyPages && data.before === 201) {
+                    result.items = Array.from({ length: 20 }, (_, i) => ({ version: 21 - i, action: 'payment',
+                        recorded_at: '2026-08-11T10:00:00Z', reason: 'Fictional private amount evidence' }));
+                    result.next_before = 2;
+                }
+            }
+        }
         else if (path.endsWith(`/service-fees/${feeId}/review/`)) result = { fee_id: feeId, operation_id: id(20 + ++state.reviews), action: data.action, details: data.details,
             reason: data.reason, revision: 'a'.repeat(64), review_token: `fictional-fee-review-${state.reviews}`, summary: fee() };
         else if (path.endsWith(`/service-fees/${feeId}/confirm/`)) {

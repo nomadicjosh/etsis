@@ -995,7 +995,7 @@
                 }
                 program.value = fee.target.program_id; term.value = fee.target.term_id;
                 form.requestSubmit();
-            })); });
+            }, me.person.id)); });
         }
         const next = el('div', { class: 'mt-4' });
         const finder = programFinder(program, next);
@@ -2261,7 +2261,7 @@
         form.append(feeHost);
         container.append(surface('Request an official transcript', form));
         const feeHistory = el('section', { class: 'mt-4' }); container.append(feeHistory);
-        requestAnimationFrame(() => { if (feeHistory.isConnected) void task(() => serviceFees.ownerList(feeHistory, 'transcript')); });
+        requestAnimationFrame(() => { if (feeHistory.isConnected) void task(() => serviceFees.ownerList(feeHistory, 'transcript', null, me.person.id)); });
         if (me.transcript_requests.length)
             container.append(
                 surface(

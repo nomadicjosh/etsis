@@ -5,12 +5,12 @@ window.createOwnerBillingReader = function ({ node, request, task, labels: L, on
     const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
     const first = () => ({ after: null, previous: [] });
 
-    function page(items, next, source, row, ascending = false) {
+    function page(items, next, source, row, ascending = false, limit = 20) {
         const follows = (value, before) => ascending ? value > before : value < before;
-        return Array.isArray(items) && items.length <= 20 && items.every(row)
+        return Array.isArray(items) && items.length <= limit && items.every(row)
             && items.every((item, index) => index ? follows(item.id, items[index - 1].id)
                 : !source.after || follows(item.id, source.after))
-            && (next === null || id(next) && items.length === 20 && next === items.at(-1).id);
+            && (next === null || id(next) && items.length === limit && next === items.at(-1).id);
     }
 
     function view(body, back = null, backLabel = L.back, title = L.title) {
@@ -74,7 +74,7 @@ window.createOwnerBillingReader = function ({ node, request, task, labels: L, on
             if (modal) onDenied?.();
         }
 
-        async function run(url, verify, render, retry) {
+        async function run(url, verify, render, retry, data = undefined) {
             if (!active() || busy) return;
             busy = true;
             const focused = body.contains(document.activeElement);
@@ -83,11 +83,11 @@ window.createOwnerBillingReader = function ({ node, request, task, labels: L, on
             say(L.owner_loading);
             if (focused) status.focus();
             try {
-                const data = await request(prefix + url);
+                const response = data === undefined ? await request(prefix + url) : await request(prefix + url, 'POST', data);
                 if (!active()) return;
-                if (!verify(data)) { deny(); return; }
-                render(data);
-                lastRender = () => render(data);
+                if (!verify(response)) { deny(); return; }
+                render(response);
+                lastRender = () => render(response);
             } catch (error) {
                 if (!active()) return;
                 if ([401, 403, 404].includes(error.status)) deny();
@@ -105,12 +105,12 @@ window.createOwnerBillingReader = function ({ node, request, task, labels: L, on
         return api;
     }
 
-    function navigation(v, source, next, open) {
+    function navigation(v, source, next, open, moreLabel = L.more) {
         const previous = source.previous;
         v.controls.replaceChildren(
             ...(previous.length ? [v.button(L.owner_previous,
                 () => open({ after: previous.at(-1), previous: previous.slice(0, -1) }))] : []),
-            ...(next && previous.length < 49 ? [v.button(L.more,
+            ...(next && previous.length < 49 ? [v.button(moreLabel,
                 () => open({ after: next, previous: [...previous, source.after] }))] : []),
             v.button(L.owner_refresh, () => open(source)),
             ...(next && previous.length >= 49 ? [node('p', { class: 'form-text' }, L.owner_limit)] : []),
