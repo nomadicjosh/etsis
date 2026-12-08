@@ -195,9 +195,12 @@ final readonly class AdmissionDecisionService
     {
         $actor = $this->access->requirePermission("sis:admissions:manage");
         $route = $this->admissions->application($application);
-        return $this->transactions->run(
-            fn(): array => $this->ledger->timeline($this->lock($route, $actor), $cursor),
-        );
+        return $this->transactions->run(function () use ($route, $actor, $cursor): array {
+            $application = $this->lock($route, $actor);
+            $result = $this->ledger->timeline($application, $cursor);
+            $this->authorize($actor);
+            return $result;
+        });
     }
     private function lock(AdmissionApplication $route, EntityId $actor): AdmissionApplication
     {

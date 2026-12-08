@@ -84,6 +84,7 @@ for (const known of [true, false]) {
                 result = { status };
             } else if (path.endsWith("/decision/history/"))
                 result = {
+                    application_id: app, current_version: 11, through_version: 11,
                     history_recorded: true,
                     earlier_history_unknown: !known,
                     current_status: status,
@@ -92,16 +93,11 @@ for (const known of [true, false]) {
                     decision: { status: target },
                     next_cursor: "fictional-history-cursor",
                     items: [
+                        ...Array.from({ length: 9 }, (_, n) => ({ position: n + 1, kind: known ? 'decision' : 'observation',
+                            status: initial, source, effective_at: known ? '2026-08-01T12:00:00-07:00' : null,
+                            recorded_at: '2026-08-10T10:00:00-07:00', checklist: null, evidence: null })),
                         {
-                            kind: known ? "decision" : "observation",
-                            status: initial,
-                            source,
-                            effective_at: known
-                                ? "2026-08-01T12:00:00-07:00"
-                                : null,
-                            recorded_at: "2026-08-10T10:00:00-07:00",
-                        },
-                        {
+                            position: 10, checklist: null, evidence: null,
                             kind: "correction",
                             previous_status: initial,
                             status: target,
@@ -113,13 +109,15 @@ for (const known of [true, false]) {
                 };
             else if (path.endsWith("/decision/history/page/"))
                 result = {
-                    history_recorded: true,
+                    application_id: app, current_version: 11, through_version: 11,
+                    history_recorded: true, submission: null,
                     current_status: status,
                     earlier_history_unknown: !known,
                     source,
                     next_cursor: null,
                     items: [
                         {
+                            position: 11, checklist: null, evidence: null,
                             kind: "correction",
                             previous_status: target,
                             status: initial,
@@ -197,7 +195,7 @@ for (const known of [true, false]) {
         await recordAction(page, 'Application history');
         await expect(
             page.getByRole("heading", {
-                name: `Decision corrected: ${initial} → ${target}`,
+                name: `Decision corrected: ${initial[0].toUpperCase() + initial.slice(1)} → ${target[0].toUpperCase() + target.slice(1)}`,
                 exact: true,
             }),
         ).toBeVisible();
@@ -206,7 +204,7 @@ for (const known of [true, false]) {
                 page.getByRole("heading", {
                     name: "Application accepted",
                     exact: true,
-                }),
+                }).first(),
             ).toBeVisible();
         else
             await expect(page.locator("#drawer-body")).toContainText(
@@ -223,7 +221,7 @@ for (const known of [true, false]) {
             .click();
         await expect(
             page.getByRole("heading", {
-                name: `Decision corrected: ${target} → ${initial}`,
+                name: `Decision corrected: ${target[0].toUpperCase() + target.slice(1)} → ${initial[0].toUpperCase() + initial.slice(1)}`,
                 exact: true,
             }),
         ).toBeVisible();
@@ -239,7 +237,7 @@ for (const known of [true, false]) {
             .click();
         await expect(
             page.getByRole("heading", {
-                name: `Decision corrected: ${initial} → ${target}`,
+                name: `Decision corrected: ${initial[0].toUpperCase() + initial.slice(1)} → ${target[0].toUpperCase() + target.slice(1)}`,
                 exact: true,
             }),
         ).toBeVisible();

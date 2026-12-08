@@ -49,8 +49,8 @@ async function fixture(page, options = {}) {
             answers_pending: !!options.pending, withdrawal_pending: false,
         };
         else if (path.endsWith('/decision/history/')) result = {
-            history_recorded: true, earlier_history_unknown: false, current_status: 'submitted', source: null, submission: null,
-            items: [{ kind: 'entry_correct', status: 'submitted', entry: { before: original, after: target }, effective_at: '2026-11-23T10:00:00Z', recorded_at: '2026-11-23T10:00:00Z', source: null }], next_cursor: null,
+            application_id: id(1), current_version: 1, through_version: 1, history_recorded: true, earlier_history_unknown: false, current_status: 'submitted', source: null, submission: null,
+            items: [{ position: 1, checklist: null, evidence: null, kind: 'entry_correct', status: 'submitted', entry: { before: original, after: target }, effective_at: '2026-11-23T10:00:00Z', recorded_at: '2026-11-23T10:00:00Z', source: null }], next_cursor: null,
         };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });

@@ -93,6 +93,12 @@ for (const accept of [true, false]) {
                 result = { status };
             } else if (path.endsWith("/decision/history/"))
                 result = {
+                    application_id: app, current_version: 1, through_version: 2,
+                    items: [{ position: 1, kind: 'observation', status: 'submitted', source: null,
+                        effective_at: null, recorded_at: '2026-08-10T10:00:00-07:00', checklist: null, evidence: null },
+                    { position: 2, kind: 'decision', status: outcome, source,
+                        effective_at: '2026-08-10T10:00:00-07:00', recorded_at: '2026-08-10T10:00:00-07:00', checklist: null, evidence: null }],
+                    next_cursor: null, submission: null,
                     history_recorded: true,
                     earlier_history_unknown: true,
                     current_status: status,

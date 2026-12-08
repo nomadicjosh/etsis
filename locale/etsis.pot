@@ -31743,3 +31743,195 @@ msgstr ""
 #: resources/views/shared/admission-office-queue-labels.php:70
 msgid "Back to withdrawal queue"
 msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:8
+msgid "Application history"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:11
+msgid "Reading application history…"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:12
+msgid "This application history page could not be read. Retry this page or start fresh history."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:13
+msgid "The accepted history page remains displayed. Retry the exact failed page."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:14
+msgid "Retry application history page"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:15
+msgid "Refresh accepted history page"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:16
+msgid "Read fresh application history"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:17
+msgid "Previous application history page"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:18
+msgid "Next application history page"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:19
+msgid "Application history pages"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:20
+msgid "History page {page} · Entries through {through}"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:21
+msgid "{count} recorded entries on this page."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:22
+msgid "Fifty history pages reached. Start fresh history to check current records."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:23
+msgid "Private application history has been cleared. Reopen after access is restored."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:24
+msgid "No entries were recorded in this application history."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:25
+msgid "No acceptance or rejection has been recorded yet."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:26
+msgid "Earlier decisions are unknown. The original submission time is unknown."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:27
+msgid "Current application status: {status} · Version {version}"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:28
+msgid "Entries use the displayed recording cutoff. Read fresh history to include later decisions."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:29
+msgid "Application submitted"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:30
+msgid "{program} · {title} · {term}"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:32
+msgid "Direct application entry; no form answers were attached."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:33
+msgid "Submitted: {effective}. Recorded: {recorded}."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:34
+msgid "Submitted by the applicant’s account."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:35
+msgid "Entered by authorized admissions staff for the applicant."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:36
+msgid "Planned program corrected"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:37
+msgid "Application answers resubmitted"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:42
+msgid "Admission offer: {status}"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:43
+msgid "Observed current application"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:45
+msgid "Applicant withdrew application"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:46
+msgid "Returned to review"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:47
+msgid "Decision corrected: {before} → {after}"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:48
+msgid "Application accepted"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:49
+msgid "Application rejected"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:50
+msgid "Status seen: {status}. Earlier decision timing is unknown. Observed: {recorded}."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:51
+msgid "Effective: {effective}. Recorded: {recorded}."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:52
+msgid "{before_code} · {before_title} → {after_code} · {after_title}"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:53
+msgid "{before} → {after} · {year}"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:55
+msgid "The checklist used for this earlier decision was not recorded."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:57
+msgid "Checklist at this decision: {policy} · {readiness} · {complete} complete · {not_needed} not needed · {needed} needed items total."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:60
+msgid "required"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:61
+msgid "advisory"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:62
+msgid "ready"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:63
+msgid "not ready"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:64
+msgid "Decision evidence"
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:65
+msgid "Earlier document evidence was not recorded."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:66
+msgid "No uploaded files were selected for this decision."
+msgstr ""
+
+#: resources/views/shared/admission-history-labels.php:68
+msgid "Decisions are listed in recording order. Original outcomes stay in history. Protected reasons, actor details, submission fingerprints and answers are excluded."
+msgstr ""

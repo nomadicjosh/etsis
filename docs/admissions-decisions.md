@@ -80,6 +80,18 @@ Resending the same completed confirmation returns its original outcome and versi
 
 Existing accepted/rejected applications remain earlier records with unknown decision history. Reads, previews and matriculation do not invent earlier acceptance/rejection events. Matriculation now verifies any recorded acceptance and identifies whether that preceding decision is known. Its earlier immutable creation events are unchanged.
 
+## Recover application history pages
+
+Open **Admissions → an application → More → Application history**. The private task opens before its read finishes. It shows ten curated entries per page, their recording cutoff, and the application status/version checked with that page. The original submission, retained labels, checklist counts and selected evidence remain separate from current catalog definitions. Earlier unknown facts stay explicitly unknown.
+
+If the first read or a continuation fails, **Retry application history page** repeats the exact failed request. A continuation failure keeps the accepted page visible. **Previous application history page** returns to an accepted page already held in memory, preserving its cutoff; further forward reads use its protected continuation. **Refresh accepted history page** rereads the displayed position. A continuation still uses its original cutoff even when the returned current application status/version has advanced. **Read fresh application history** deliberately starts at the current head and includes later decisions. The initial-page refresh also captures the current head. Browsing is bounded to fifty ten-entry pages under the existing five-hundred-event verification allowance.
+
+An expired or unavailable continuation is never silently replaced with a fresh history. Retry it or deliberately start fresh. Reading, refreshing and changing pages make no admissions decision, create no student and change no academic or account facts. **Back to application** obtains the current authorized application; Back and closure remain available during these read-only requests, and late replies cannot restore the retired task.
+
+Access denial or invalid private page data clears the entire timeline and its actions. A lost sign-in follows the workspace login redirect. Reopen after access is restored. The source rechecks the same actor and current admissions-management duty after verified history reading. Responses bind the application, current version, recording cutoff and consecutive curated entry positions without exposing protected reasons, actor identities, submission fingerprints, answers or raw envelopes. No history is reconstructed from current rows.
+
+The [connected qualification](student-browser-qualification.md#office-application-history-recovery) verifies genuine withdrawal/return decisions, a lost successful continuation, later offer acceptance, matriculation and billed registration. Original accepted receipts preserve the later outcome. Existing matriculation-history recovery remains a separate adjacent reader.
+
 ## Authorization, consistency and storage
 
 Review, confirmation and curated history require **`sis:admissions:manage`**. Person ownership, student-read authority and registrar permissions alone do not grant these admissions actions. Permission and actor identity are rechecked after waiting for locks. Browser writes retain CSRF protection; responses remain private/no-store with debug collectors suppressed.

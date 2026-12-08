@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const { recordAction } = require('./support/workspace-actions.cjs');
 const staff = { 'X-Fictional-Staff': '1' };
 const offer = page => page.getByRole('region', { name: 'Admission offer', exact: true });
 const withdrawal = page => page.getByRole('region', { name: 'Application withdrawal', exact: true });
@@ -186,4 +187,80 @@ test('cancellation and independent authority checks refuse stale approvals and m
     await json(page, `/portal/api/applications/${application}/withdrawal/commit/`, requested.command);
     await json(page, `/portal/api/applications/${application}/withdrawal/commit/`, cancelled.command);
     expect(await facts(page)).toEqual(registered);
+});
+
+async function recordedTimeline(page) {
+    const s = await setup(page), base = `/sis/applications/${s.application}/`;
+    for (let n = 0; n < 5; n++) for (const withdraw of [true, false]) {
+        const preview = await json(s.office, base + 'review-state/review/', { withdraw,
+            reason: `Fictional deliberate ${withdraw ? 'withdrawal' : 'fresh review'} ${n + 1}; retained privately.` }, staff);
+        await json(s.office, base + 'review-state/commit/', { review_token: preview.review_token }, staff);
+    }
+    const preview = await json(s.office, base + 'decision/review/', { decision: 'accept',
+        reason: 'Fictional separate admission after reviewed returns.', documents: [] }, staff);
+    const command = { review_token: preview.review_token }, receipt = await json(s.office, base + 'decision/commit/', command, staff);
+    await officeView(s.office); await expect(s.office.getByLabel('Answer version', { exact: true })).toBeEnabled();
+    return { ...s, base, command, receipt };
+}
+
+test('real frozen application pages recover exactly and preserve later offer matriculation and billed registration', async ({ page }) => {
+    test.setTimeout(180000); const errors = []; page.on('pageerror', e => errors.push(e.message));
+    const s = await recordedTimeline(page), office = s.office; office.on('pageerror', e => errors.push(e.message));
+    const history = s.base + 'decision/history/', reads = []; let lose = true;
+    await office.route('**' + history + '**', async route => {
+        const request = route.request(), data = request.postData() ? JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')) : null;
+        reads.push({ path: new URL(request.url()).pathname, data }); const response = await route.fetch(); expect(response.status()).toBe(200);
+        expect(JSON.stringify(await response.json())).not.toContain('retained privately');
+        if (lose && data?.cursor) { lose = false; return route.abort('failed'); }
+        return route.fulfill({ response });
+    });
+    const before = await facts(page); await recordAction(office, 'Application history');
+    await expect(office.locator('#drawer-body')).toContainText('History page 1 · Entries through 12');
+    await office.getByRole('button', { name: 'Next application history page', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Retry application history page', exact: true })).toBeVisible();
+    await expect(office.locator('#drawer-body')).toContainText('History page 1');
+    await office.getByRole('button', { name: 'Retry application history page', exact: true }).press('Enter');
+    await expect(office.locator('#drawer-body')).toContainText('History page 2 · Entries through 12');
+    expect(reads.at(-1)).toEqual(reads.at(-2)); const frozen = reads.at(-1); expect(await facts(page)).toEqual(before);
+    await office.getByRole('button', { name: 'Back to application', exact: true }).click();
+    await expect(office.getByLabel('Answer version', { exact: true })).toBeEnabled();
+    await issue(office, 'Fictional later current offer'); await respond(page);
+    const registered = await matriculate(page, office, s.application);
+    expect(await json(office, s.base + 'decision/commit/', s.command, staff)).toEqual(s.receipt);
+    const oldPage = await json(office, history + 'page/', frozen.data, staff);
+    expect(oldPage).toMatchObject({ through_version: 12, current_status: 'matriculated' }); expect(oldPage.items).toHaveLength(2);
+    await officeView(office); await expect(office.getByLabel('Answer version', { exact: true })).toBeEnabled();
+    await recordAction(office, 'Application history'); await expect(office.locator('#drawer-body')).toContainText('Entries through 14');
+    await office.getByRole('button', { name: 'Next application history page', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Fictional later current offer');
+    await office.getByRole('button', { name: 'Back to application', exact: true }).click();
+    await expect(office.getByLabel('Answer version', { exact: true })).toBeEnabled();
+    await recordAction(office, 'Matriculation history'); await expect(office.locator('#drawer-body')).toContainText('Initial matriculation');
+    expect((await post(office, history + 'page/', frozen.data, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await page.request.get(history, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
+    expect(await facts(page)).toEqual(registered); expect(errors).toEqual([]);
+});
+
+test('real history duty loss clears a new read and retires an earlier accepted page without changing the student journey', async ({ page }) => {
+    test.setTimeout(180000); const s = await recordedTimeline(page), office = s.office, history = s.base + 'decision/history/';
+    const errors = []; office.on('pageerror', e => errors.push(e.message));
+    await issue(office, 'Fictional approved offer before private history loss'); await respond(page);
+    const registered = await matriculate(page, office, s.application); await officeView(office);
+    await expect(office.getByLabel('Answer version', { exact: true })).toBeEnabled(); await recordAction(office,'Application history');
+    await expect(office.getByRole('button', { name: 'Refresh accepted history page', exact: true })).toBeVisible();
+    let arrive, release; const held = new Promise(resolve => { arrive = resolve; }), gate = new Promise(resolve => { release = resolve; }); let hold = true;
+    await office.route('**' + history, async route => {
+        if (!hold) return route.continue(); hold = false; const response = await route.fetch(); expect(response.status()).toBe(200);
+        arrive(); await gate; return route.fulfill({ response });
+    });
+    await office.getByRole('button', { name: 'Refresh accepted history page', exact: true }).click(); await held;
+    await page.request.post('/fixture/admission-return-authority/?matriculation=1');
+    await office.getByRole('button', { name: 'Back to application', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    const refused = await office.request.get(history, { headers: { Accept: 'application/json', ...staff } }); expect(refused.status()).toBe(403);
+    const complete = office.waitForResponse(r => new URL(r.url()).pathname === history && r.status() === 200); release(); await complete;
+    await expect(office.locator('#drawer-body')).not.toContainText('Fictional approved offer');
+    await expect(office.locator('[data-admission-history]')).toHaveCount(0);
+    const owner = await json(page, `/portal/api/applications/${s.application}/history/`); expect(owner.current.status).toBe('matriculated');
+    expect(await facts(page)).toEqual(registered); expect(errors).toEqual([]);
 });

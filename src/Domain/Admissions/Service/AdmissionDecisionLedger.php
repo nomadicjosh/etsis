@@ -598,6 +598,7 @@ final readonly class AdmissionDecisionLedger
                 default => $p['status'] ?? $p['application']['status'],
             };
             $items[] = [
+                'position' => $e->playhead(),
                 'kind' => $kind,
                 'status' => $status,
                 "checklist" => array_key_exists('admission_checklist', $e->metadata())
@@ -617,6 +618,9 @@ final readonly class AdmissionDecisionLedger
             ];
         }
         $base = [
+            'application_id' => $a->id->value,
+            'current_version' => $a->version,
+            'through_version' => $page->throughVersion,
             "items" => $items,
             "next_cursor" => $page->nextCursor,
             "history_recorded" => $r["at"] !== null,

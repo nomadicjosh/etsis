@@ -68,7 +68,7 @@ for (const [title, endpoint] of [
             await recordAction(page, title);
         }
         await pending;
-        await expect(page.locator('#drawer-body [role="status"]').last()).toContainText("Loading");
+        await expect(page.locator('#drawer-body [role="status"]').last()).toContainText(/Loading|Reading/);
         await page.getByRole("button", { name: "Close record", exact: true }).click();
         await expect(page.locator("#record-drawer")).toBeHidden();
         const finished = page.waitForResponse(
