@@ -101,7 +101,7 @@ test('credential correction and revocation show the selected award and preserve 
     await expect(page.locator('#drawer-body')).toContainText('Bachelor of Arts in English');
     await expect(page.locator('#drawer-body')).toContainText('This does not reopen the pursuit');
     await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
-    await expect(page.locator('#drawer-body')).toContainText('No credential has been conferred');
+    await expect(page.locator('#drawer-body')).toContainText('No current credential');
     expect(state.calls.filter(c => c.path.endsWith('/graduation/confirm/')).map(c => c.data.action)).toEqual(['correct', 'revoke']);
     await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
     await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
@@ -204,7 +204,7 @@ for (const channel of ['staff', 'owner']) test(`${channel} denied evaluation cle
     }
     await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
     await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
-    const notice = page.getByRole('alert').filter({ hasText: 'This graduation record is no longer available to you.' });
+    const notice = page.getByRole('alert').filter({ hasText: channel === 'staff' ? 'This graduation record is no longer available to you.' : 'Your pursuit choices and selected private details have been cleared.' });
     await expect(notice).toBeFocused();
     const scope = page.locator(channel === 'staff' ? '#drawer-body' : '.campus-student-main');
     await expect(scope).not.toContainText(proposal.title);

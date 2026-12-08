@@ -1282,13 +1282,13 @@
     }
     function progress(container) {
         const labels = JSON.parse(document.getElementById('student-progress-labels').textContent);
-        const scopedRequest = (guard, message) => async (...args) => {
+        const scopedRequest = (guard, message, localRecovery = false) => async (...args) => {
             if (!guard.active()) throw Object.assign(new Error(message), { status: 409 });
             try { return await request(...args); }
             catch (error) {
                 if (guard.active()) {
                     if ([401, 403, 404].includes(error.status)) guard.denied();
-                    else guard.failed?.();
+                    else if (!localRecovery) guard.failed?.();
                 }
                 throw Object.assign(new Error(message), { status: error.status });
             }
@@ -1307,7 +1307,7 @@
             },
             views: {
                 graduation: (host, student, pursuit, guard) => window.createGraduation({ node: el,
-                    request: scopedRequest(guard, labels.view_failed), labels: config.graduation_labels,
+                    request: scopedRequest(guard, labels.view_failed, true), labels: config.graduation_labels,
                     invalidate: guard.denied, task: run => run().catch(() => { if (guard.active()) guard.failed(); }), buttonClass: 'btn campus-button-outline' })
                     .owner(host, `/portal/api/students/${student}/programs/${pursuit}/graduation/`),
                 records: (host, student, pursuit, guard) => {

@@ -63,7 +63,7 @@ test('owner history access loss clears retained credentials and local controls',
     const s = await fixture(page, { awarded: true }); await page.goto('/portal/student/progress/');
     await page.getByRole('button', { name: 'Graduation & credentials', exact: true }).click();
     s.faults.history = 403; await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
-    await expect(page.locator('main')).toContainText('This graduation record is no longer available to you.');
+    await expect(page.locator('main')).toContainText('Your pursuit choices and selected private details have been cleared.');
     await expect(page.locator('main')).not.toContainText('Bachelor of Arts'); expect(s.errors).toEqual([]);
 });
 test('changing selected candidates invalidates a pending group review', async ({ page }) => {

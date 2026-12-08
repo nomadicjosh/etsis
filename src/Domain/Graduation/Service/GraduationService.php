@@ -80,6 +80,9 @@ final readonly class GraduationService
             $state = $root->state();
             $eligibility = $state["eligibility"];
             $result = [
+                'student_id' => $student->value,
+                'pursuit_id' => $pursuit->value,
+                'channel' => $channel,
                 "identity" => ['name' => trim($person->givenName . ' ' . $person->familyName),
                     'institutional_id' => $person->institutionalId->value],
                 "version" => $root->playhead(),
@@ -138,6 +141,7 @@ final readonly class GraduationService
             foreach ($page->events as $stored) {
                 $p = $stored->event->payload();
                 $items[] = [
+                    'position' => $stored->event->playhead(),
                     "action" => $p["action"],
                     "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
                     "credential" => $p["details"]["credential"] ?? null,
@@ -148,7 +152,15 @@ final readonly class GraduationService
             }
             $this->audit->record($actor, "graduation.history_read", $pursuit);
             $this->authorize($student, $pursuit, $channel, $actor);
-            return ["items" => $items, "next_cursor" => $page->nextCursor];
+            return [
+                'student_id' => $student->value,
+                'pursuit_id' => $pursuit->value,
+                'channel' => $channel,
+                'current_version' => $root->playhead(),
+                'through_version' => $page->throughVersion,
+                'items' => $items,
+                'next_cursor' => $page->nextCursor,
+            ];
         });
     }
 

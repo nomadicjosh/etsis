@@ -5,6 +5,27 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'retry_current' => trans('Retry graduation record'),
+    'refresh_current' => trans('Refresh graduation record'),
+    'current_failed' => trans('This graduation record could not be read. Retry before starting another decision.'),
+    'history_loading' => trans('Reading credential decision history…'),
+    'retry_history' => trans('Retry credential history page'),
+    'refresh_history' => trans('Refresh accepted credential history page'),
+    'fresh_history' => trans('Read fresh credential history'),
+    'previous_history' => trans('Previous credential history page'),
+    'close_history' => trans('Close credential history'),
+    'history_pages' => trans('Credential history pages'),
+    'history_failed' => trans('This credential history page could not be read. Retry its original cursor.'),
+    'history_retained' => trans('The accepted credential history page remains displayed. Retry the exact failed page.'),
+    'history_position' => trans('History page {page} · Entries through {through} · Current record version {current}'),
+    'history_ready' => trans('{count} credential decisions on this page.'),
+    'history_cutoff' => trans('Entries retain this recording cutoff. Read fresh history to include later decisions.'),
+    'history_limit' => trans('Two hundred credential history pages reached. Start fresh discovery or seek review.'),
+    'no_current_credential' => trans('No current credential'),
+    'former_credential' => trans(
+        'There is no current credential. A previous award remains in credential decision history.'
+    ),
+    'last_eligibility' => trans('Last reviewed eligibility: {title} · {date}'),
     'check_current' => trans('Check current graduation record'),
     'retry_original' => trans('Retry original graduation decision'),
     'review_stale' => trans(
@@ -60,7 +81,7 @@ return [
     "back" => trans("Back to record"),
     "back_queue" => trans("Back to conferral queue"),
     "loading" => trans("Loading graduation record…"),
-    "empty" => trans("No credential has been conferred for this pursuit."),
+    "empty" => trans("No credential is recorded for this pursuit."),
     "help" => trans(
         "Eligibility records the reviewed academic evidence and institutional clearance. Conferral "
         . "is a separate authorized decision and closes only this pursuit."

@@ -169,3 +169,88 @@ test('one changed candidate and revoked conferral authority refuse the whole gro
     expect(await json(office, '/sis/graduation-conferral/confirm/', accepted.command)).toEqual(accepted.receipt);
     expect(await facts(page)).toEqual(final);
 });
+
+async function recordedEligibilityPages(s) {
+    const c = s.candidates[0];
+    for (let n = 0; n < 11; n++) {
+        const reviewed = await json(s.office,c.base + 'review/',{action:'eligibility',request:{
+            ...c.eligibility.request,proposal:{...c.eligibility.request.proposal,honors:`Fictional independently verified review ${n + 1}`}},reason});
+        await json(s.office,c.base + 'confirm/',reviewed);
+    }
+}
+async function prepareOriginal(s,page) {
+    await page.goto('/portal/student/transcripts/'); await page.getByRole('button',{name:'Request official transcript',exact:true}).click();
+    await expect(page.getByRole('table',{name:'Your transcript requests'})).toContainText('pending');
+    const id = (await json(page,'/portal/api/me/',undefined,{})).transcript_requests[0].id, path = `/sis/transcript-requests/${id}/`;
+    const reviewed = await json(s.office,path + 'review/',{}), command = {operation_id:reviewed.operation_id,revision:reviewed.revision,
+        review_token:reviewed.review_token,layout_code:reviewed.layout.code,release_reviewed:true};
+    const document = await json(s.office,path + 'prepare/',command,staff,201), base = path + `documents/${document.id}/`;
+    return {base,bytes:await artifacts(s,base)};
+}
+
+test('real credential pages recover locally and preserve original eligibility and transcript bytes after correction and revocation',async ({page}) => {
+    test.setTimeout(240000); const s = await setup(page), c = s.candidates[0], office = s.office, errors = [];
+    for (const p of [page,office,s.other]) p.on('pageerror',e => errors.push(e.message));
+    await recordedEligibilityPages(s); const before = await facts(page);
+    await office.route('**' + c.base,route => route.fulfill({status:503,json:{error:'Fictional interrupted graduation source.'}}),{times:1});
+    await record(s); await expect(button(office,'Retry graduation record')).toBeVisible();
+    await button(office,'Retry graduation record').click(); await expect(button(office,'Review conferral')).toBeVisible();
+    const path = c.base + 'history/', reads = []; let lose = true;
+    await office.route('**' + path,async route => {
+        const command = payload(route.request()); reads.push(command); const response = await route.fetch(); expect(response.status()).toBe(200);
+        expect(JSON.stringify(await response.json())).not.toContain('confidential verified');
+        if (lose && command.cursor) {lose = false;return route.abort('failed');}
+        return route.fulfill({response});
+    });
+    await button(office,'Credential decision history').click(); await expect(body(office)).toContainText('History page 1 · Entries through 12');
+    await button(office,'More decisions').click(); await expect(button(office,'Retry credential history page')).toBeVisible();
+    await expect(body(office)).toContainText('History page 1'); await button(office,'Retry credential history page').press('Enter');
+    await expect(body(office)).toContainText('History page 2'); expect(reads.at(-1)).toEqual(reads.at(-2)); const frozen = reads.at(-1);
+    expect(await facts(page)).toEqual(before); await button(office,'Close credential history').click();
+    await button(office,'Review conferral').click(); await body(office).getByLabel('Reason and supporting evidence',{exact:false}).fill(reason);
+    await button(office,'Review decision').click(); const conferred = await recover(s,c.base + 'confirm/','Confirm decision',c.base,true);
+    const original = await prepareOriginal(s,page); expect(original.bytes.html.toString()).toContain(c.title);
+    for (const [action,request] of [['correct',{title:'Fictional corrected certificate after frozen history',honors:'Fictional distinction'}],['revoke',{}]]) {
+        const reviewed = await json(office,c.base + 'review/',{action,request,reason}); await json(office,c.base + 'confirm/',reviewed);
+    }
+    const final = await facts(page), old = await json(office,path,frozen);
+    expect(old).toMatchObject({through_version:12,current_version:15}); expect(old.items.every(row => row.action === 'eligibility')).toBe(true);
+    expect(await json(office,c.base + 'confirm/',conferred.command)).toEqual(conferred.receipt);
+    expect((await json(office,c.base)).credential).toBeNull(); await unchanged(s,page); expect(await artifacts(s,original.base)).toEqual(original.bytes);
+    await page.goto('/portal/student/progress/'); const ownerPath = c.base.replace('/sis/','/portal/api/');
+    await page.route('**' + ownerPath,route => route.fulfill({status:503,json:{error:'Fictional interrupted owner credential read.'}}),{times:1});
+    await page.getByRole('button',{name:'Graduation & credentials',exact:true}).click(); await expect(page.getByRole('button',{name:'Retry graduation record',exact:true})).toBeEnabled();
+    await page.getByRole('button',{name:'Retry graduation record',exact:true}).press('Enter'); await expect(page.locator('main')).toContainText('No current credential');
+    await expect(page.locator('main')).toContainText('A previous award remains in credential decision history');
+    await page.getByRole('button',{name:'Credential decision history',exact:true}).click(); await page.getByRole('button',{name:'More decisions',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Credential revoked',exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Previous credential history page',exact:true}).click();
+    await page.getByRole('button',{name:'View recorded evaluation',exact:true}).first().click();
+    await expect(page.getByRole('heading',{name:'Recorded graduation evaluation',exact:true})).toBeVisible();
+    await expect(page.locator('main')).toContainText(`Credential title: ${c.title}`); await expect(page.locator('main')).not.toContainText('confidential verified');
+    expect((await s.other.request.get(ownerPath,{headers:{Accept:'application/json',...peer}})).status()).toBe(403);
+    expect((await post(office,path,frozen,{...staff,'X-CSRF-Token':''})).status()).toBe(403);
+    expect(await facts(page)).toEqual(final); expect(errors).toEqual([]);
+});
+
+test('real student-read duty loss retires an accepted credential page while its owner retains the recorded award',async ({page}) => {
+    test.setTimeout(180000); const s = await setup(page), c = s.candidates[0], office = s.office, errors = [];
+    office.on('pageerror',e => errors.push(e.message));
+    const reviewed = await json(office,c.base + 'review/',{action:'confer',request:{},reason}); await json(office,c.base + 'confirm/',reviewed);
+    const before = await facts(page); await record(s); await button(office,'Credential decision history').click();
+    await expect(button(office,'Refresh accepted credential history page')).toBeVisible();
+    let arrive, release; const held = new Promise(resolve => {arrive = resolve;}), gate = new Promise(resolve => {release = resolve;});
+    await office.route('**' + c.base + 'history/',async route => {
+        const response = await route.fetch(); expect(response.status()).toBe(200); arrive(); await gate; return route.fulfill({response});
+    });
+    await button(office,'Refresh accepted credential history page').click(); await held;
+    await page.request.post('/fixture/specialization-authority/?read=1');
+    await button(office,'Refresh graduation record').click(); await expect(body(office)).toContainText('Private workflow details have been cleared');
+    const replied = office.waitForResponse(r => r.url().endsWith(c.base + 'history/') && r.status() === 200); release(); await replied;
+    await expect(office.locator('[data-graduation-current], [data-graduation-history]')).toHaveCount(0);
+    await expect(body(office)).not.toContainText(c.title);
+    await json(office,c.base,undefined,staff,403); await json(office,c.base + 'history/',{cursor:null},staff,403);
+    const current = await json(page,c.base.replace('/sis/','/portal/api/'),undefined,{}); expect(current.credential.proposal.title).toBe(c.title);
+    const history = await json(page,c.base.replace('/sis/','/portal/api/') + 'history/',{cursor:null},{}); expect(history.items.at(-1).action).toBe('confer');
+    expect(await facts(page)).toEqual(before); expect(errors).toEqual([]);
+});

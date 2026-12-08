@@ -5,22 +5,27 @@ window.createGraduation = function (ui) {
     const icons = new Map([[t.queue, 'people'], [t.confer, 'award'], [t.review_eligibility, 'clipboard-check'],
         [t.correct, 'pencil-square'], [t.revoke, 'slash-circle'], [t.history, 'clock-history'],
         [t.review_group, 'list-check'], [t.confirm_group, 'award']]);
-    const btn = (label, run, primary = false) => node('button', { type: 'button',
-        class: ui.buttonClass || `btn ${primary ? 'btn-primary' : 'btn-outline-primary'}`,
-        onclick: () => task(run) },
+    const btn = (label, run, primary = false) => {
+        const control = node('button', { type: 'button',
+            class: ui.buttonClass || `btn ${primary ? 'btn-primary' : 'btn-outline-primary'}`,
+            onclick: () => { if (control.isConnected && !control.disabled && active(control)) return task(async () => run()); } },
         icons.has(label) ? node('i', { class: `bi bi-${icons.get(label)}`, 'aria-hidden': 'true' }) : null,
         node('span', {}, label));
+        return control;
+    };
     const card = (...children) => node('section', { class: 'record-section bg-white border rounded p-3 mb-3 text-break' }, ...children);
     const text = value => node('p', { class: 'mb-2 text-break' }, value);
     const base = (student, pursuit) => `/sis/students/${student}/programs/${pursuit}/graduation/`;
-    const credential = c => card(node('h3', { class: 'h5' }, c.proposal.title),
+    const credential = (c, heading = 'h3') => card(node(heading, { class: 'h5' }, c.proposal.title),
         text(`${t.awarded_on}: ${c.proposal.awarded_on} · ${t.term}: ${c.term.code}`),
         text(`${t.program}: ${c.program.code} · ${c.program.title}`),
         c.proposal.honors ? text(`${t.honors}: ${c.proposal.honors}`) : null,
         node('ul', { class: 'mb-0' }, ...c.components.map(item => node('li', {}, `${item.code} · ${item.title}`))));
     const status = data => data.credential ? credential(data.credential) : card(
-        node('h3', { class: 'h6' }, data.eligibility?.eligible ? t.eligible : data.eligibility ? t.deferred : t.current),
-        text(t.empty), data.eligibility ? text(`${data.eligibility.proposal.title} · ${data.eligibility.proposal.awarded_on}`) : null);
+        node('h3', { class: 'h6' }, data.ever_awarded ? t.no_current_credential
+            : data.eligibility?.eligible ? t.eligible : data.eligibility ? t.deferred : t.current),
+        text(data.ever_awarded ? t.former_credential : t.empty), data.eligibility ? text(t.last_eligibility
+            .replace('{title}',data.eligibility.proposal.title).replace('{date}',data.eligibility.proposal.awarded_on)) : null);
 
     function denied(error, scope, anchor) {
         if (![401, 403, 404].includes(error.status) || !window.privateWorkflowActive(scope) || !scope.contains(anchor)) return false;
@@ -32,6 +37,51 @@ window.createGraduation = function (ui) {
     }
 
     const active = host => window.privateWorkflowActive(host);
+    const integer = value => Number.isSafeInteger(value) && value >= 0;
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const label = (value, maximum, empty = false) => typeof value === 'string' && (empty || value.length > 0)
+        && value.length <= maximum * 2 && Array.from(value).length <= maximum;
+    const date = value => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value)
+        && Number.isFinite(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0,10) === value;
+    const proposal = value => value && label(value.title,200) && label(value.honors,200,true)
+        && date(value.awarded_on) && id(value.term_id);
+    const validCredential = value => value && id(value.id) && proposal(value.proposal)
+        && id(value.program?.id) && label(value.program.code,100) && label(value.program.title,300)
+        && value.term?.id === value.proposal.term_id && label(value.term.code,100)
+        && Array.isArray(value.components) && value.components.length <= 25
+        && value.components.every(item => item && ['degree','specialization'].includes(item.kind)
+            && label(item.code,100) && label(item.title,300));
+    const bound = (data, path) => {
+        const match = path.match(/^\/(sis|portal\/api)\/students\/([^/]+)\/programs\/([^/]+)\/graduation\/$/);
+        return match && data?.student_id === match[2] && data?.pursuit_id === match[3]
+            && data.channel === (match[1] === 'sis' ? 'staff' : 'owner');
+    };
+    const validCurrent = (data, path) => bound(data,path) && integer(data.version) && data.version <= 2000
+        && label(data.identity?.name,500) && label(data.identity?.institutional_id,200)
+        && typeof data.ever_awarded === 'boolean' && typeof data.can_review === 'boolean' && typeof data.can_confer === 'boolean'
+        && (data.channel !== 'owner' || !data.can_review && !data.can_confer)
+        && (data.credential === null || data.ever_awarded && validCredential(data.credential))
+        && (data.eligibility === null || typeof data.eligibility?.eligible === 'boolean'
+            && proposal(data.eligibility.proposal) && date(data.eligibility.as_of_date));
+    const invalid = () => { throw Object.assign(new Error(), { status: 403 }); };
+    const format = (key, values) => t[key].replace(/\{([a-z_]+)\}/g, (_, key) => String(values[key] ?? ''));
+    function focusRead(target) {
+        const apply = () => { if (target.isConnected && active(target)) target.focus({ preventScroll: true }); };
+        const surface = target.closest('.offcanvas');
+        if (surface?.matches('.showing')) surface.addEventListener('shown.bs.offcanvas',apply,{ once:true });
+        else apply();
+    }
+    function lifecycle(root, scope, clear) {
+        let retired = false;
+        const stop = () => {
+            if (retired) return;
+            retired = true; clear(); root.replaceChildren(); observer.disconnect(); window.removeEventListener('pagehide',stop);
+        };
+        const live = () => !retired && active(scope) && scope.contains(root) && !root.closest('[hidden]');
+        const observer = new MutationObserver(() => { if (!root.isConnected || !scope.isConnected) stop(); });
+        observer.observe(document.body,{ childList:true,subtree:true }); window.addEventListener('pagehide',stop);
+        return { live, stop };
+    }
     const staffViews = new WeakMap();
     function controls(host) {
         if (!staffViews.has(host)) staffViews.set(host, window.createPrivateDecisionControls({ node, task, root: host,
@@ -41,7 +91,42 @@ window.createGraduation = function (ui) {
         return staffViews.get(host);
     }
     async function currentRecord(host, student, pursuit) {
-        return controls(host).guard(() => request(base(student, pursuit), 'GET'));
+        const path = base(student,pursuit);
+        return controls(host).guard(async () => {
+            const data = await request(path,'GET');
+            if (active(host) && !validCurrent(data,path)) invalid();
+            return data;
+        });
+    }
+    async function currentView(scope, path, read, render, observed = null) {
+        const root = node('div', { 'data-graduation-current': '' }); scope.append(root);
+        const notice = node('p', { role:'status',tabindex:'-1','aria-live':'polite',class:'form-text' });
+        let busy = false, generation = 0;
+        const life = lifecycle(root,scope,() => { generation++; observed = null; });
+        function local(label, action) {
+            const ticket = generation;
+            const control = btn(label,() => life.live() && ticket === generation && !busy && action());
+            control.disabled = busy; return control;
+        }
+        async function load(initial = null) {
+            if (!life.live() || busy) return;
+            busy = true; generation++; notice.setAttribute('role','status'); notice.textContent = t.loading;
+            root.replaceChildren(notice); root.setAttribute('aria-busy','true');
+            try {
+                const data = initial ?? await read();
+                if (!life.live()) return;
+                if (!validCurrent(data,path)) invalid();
+                busy = false; notice.textContent = '';
+                root.replaceChildren(notice,local(t.refresh_current,() => load()));
+                const ticket = generation;
+                render(data,root,() => life.live() && !busy && ticket === generation);
+            } catch (error) {
+                if (!life.live() || denied(error,scope,root)) return;
+                busy = false; notice.textContent = t.current_failed; notice.setAttribute('role','alert');
+                root.replaceChildren(notice,local(t.retry_current,() => load())); focusRead(notice);
+            } finally { busy = false; if (life.live()) root.setAttribute('aria-busy','false'); }
+        }
+        await load(observed); observed = null;
     }
     function confirmation(host, path, reviewed, content, options) {
         const recovery = controls(host), payload = JSON.stringify(reviewed);
@@ -87,6 +172,7 @@ window.createGraduation = function (ui) {
             launch.focus();
         }
         async function load() {
+            if (!active(scope) || !scope.contains(panel) || !launch.isConnected) return;
             const current = ++generation;
             const notice = node('p', { role: 'status', 'aria-live': 'polite', tabindex: -1 }, t.loading_evaluation);
             const dismiss = btn(t.close_evaluation, close);
@@ -96,6 +182,8 @@ window.createGraduation = function (ui) {
             try {
                 const data = await request(path + 'evaluation/', 'POST', { version: item.evaluation_version });
                 if (!valid()) return;
+                if (data?.version !== item.evaluation_version || typeof data.eligible !== 'boolean' || !proposal(data.proposal)
+                    || path.startsWith('/portal/') && data.institutional_review !== undefined) invalid();
                 const heading = node('h4', { class: 'h5', tabindex: -1 }, t.recorded_evaluation);
                 const result = card(heading, text(`${t.recorded}: ${data.recorded_at}`),
                     text(`${t.credential_title}: ${data.proposal.title}`), text(`${t.awarded_on}: ${data.proposal.awarded_on}`),
@@ -116,70 +204,133 @@ window.createGraduation = function (ui) {
         return node('div', {}, launch, panel);
     }
 
-    async function history(host, path, cursor = null, scope = host) {
-        const read = () => request(path + 'history/', 'POST', { cursor });
-        let page;
-        try { page = path.startsWith('/sis/') ? await controls(scope).guard(read) : await read(); }
-        catch (error) { if (!active(scope) || !scope.contains(host) || denied(error, scope, host)) return; throw error; }
-        if (!active(scope) || !host.isConnected) return;
-        const names = { eligibility: t.eligibility, confer: t.conferred, correct: t.corrected, revoke: t.revoked };
-        const list = card(node('h3', { class: 'h5' }, t.history), text(t.history_note));
-        if (!page.items.length) list.append(text(t.history_empty));
-        page.items.forEach(item => list.append(card(
-            node('h4', { class: 'h6' }, names[item.action]), text(`${t.recorded}: ${item.recorded_at}`),
-            item.credential ? credential(item.credential) : null,
-            item.eligible === null ? null : text(item.eligible ? t.eligible : t.deferred),
-            item.evaluation_version ? evaluation(item, path, scope) : null)));
-        if (page.next_cursor) {
-            const more = btn(t.more, async () => { more.disabled = true;
-                try { await history(host, path, page.next_cursor, scope); more.remove(); }
-                finally { more.disabled = false; } });
-            list.append(more);
+    function history(host, path, scope, onClose) {
+        const root = node('section', { 'data-graduation-history': '' }); host.replaceChildren(root);
+        const notice = node('p', { role:'status',tabindex:'-1','aria-live':'polite',class:'form-text' });
+        const navigation = node('nav', { class:'inline-actions mb-3','aria-label':t.history_pages }), content = node('div');
+        root.append(notice,navigation,content);
+        let accepted = null, failed = null, busy = false, generation = 0;
+        const life = lifecycle(root,scope,() => { accepted = null; failed = null; generation++; });
+        const fresh = () => ({ cursor:null,after:0,through:null,stack:[] });
+        function valid(page, query) {
+            if (!bound(page,path) || !integer(page.current_version) || page.current_version > 2000
+                || !integer(page.through_version) || page.through_version > page.current_version
+                || !Array.isArray(page.items) || page.items.length > 10
+                || !(page.next_cursor === null || label(page.next_cursor,4096))
+                || query.cursor !== null && page.through_version !== query.through
+                || page.next_cursor !== null && (page.items.length !== 10 || page.next_cursor === query.cursor
+                    || query.stack.some(prior => prior.query.cursor === page.next_cursor))) return false;
+            for (const [index,item] of page.items.entries()) {
+                if (!item || item.position !== query.after + index + 1 || !['eligibility','confer','correct','revoke'].includes(item.action)
+                    || typeof item.recorded_at !== 'string' || !/^\d{4}-\d\d-\d\dT/.test(item.recorded_at)
+                    || !Number.isFinite(Date.parse(item.recorded_at))) return false;
+                if (item.action === 'eligibility') {
+                    if (typeof item.eligible !== 'boolean' || item.credential !== null
+                        || !(item.evaluation_version === null || item.evaluation_version === item.position)) return false;
+                } else if (item.eligible !== null || item.evaluation_version !== null
+                    || (item.action === 'revoke' ? item.credential !== null : !validCredential(item.credential))) return false;
+            }
+            const end = query.after + page.items.length;
+            return page.next_cursor === null ? end === page.through_version : end < page.through_version;
         }
-        host.append(list);
+        function local(label, action, canClose = false) {
+            const ticket = generation;
+            const control = btn(label,() => life.live() && ticket === generation && (!busy || canClose) && action());
+            control.disabled = busy && !canClose; return control;
+        }
+        function close() { life.stop(); root.remove(); onClose(); }
+        function paint(message, alert = false, focus = false) {
+            generation++; notice.textContent = message; notice.setAttribute('role',alert ? 'alert' : 'status');
+            root.setAttribute('aria-busy',String(busy)); navigation.replaceChildren(); content.replaceChildren();
+            navigation.append(local(t.close_history,close,true));
+            if (failed) navigation.append(local(t.retry_history,() => load(failed,true)));
+            if (accepted) {
+                const { query,data } = accepted;
+                navigation.append(local(t.refresh_history,() => load(query,true)));
+                if (query.stack.length) navigation.append(local(t.previous_history,() => {
+                    accepted = query.stack.at(-1); failed = null; paint(format('history_ready',{count:accepted.data.items.length}),false,true);
+                }));
+                if (data.next_cursor && query.stack.length < 199) navigation.append(local(t.more,() => load({
+                    cursor:data.next_cursor,after:query.after + data.items.length,through:data.through_version,
+                    stack:[...query.stack,{query,data}],
+                },true)));
+                if (data.next_cursor && query.stack.length >= 199) navigation.append(text(t.history_limit));
+                const names = { eligibility:t.eligibility,confer:t.conferred,correct:t.corrected,revoke:t.revoked };
+                const list = node('section',{'aria-label':t.history},node('h3', {class:'h5'},t.history),text(t.history_note),
+                    text(format('history_position',{page:query.stack.length + 1,through:data.through_version,current:data.current_version})),text(t.history_cutoff));
+                if (!data.items.length) list.append(text(t.history_empty));
+                data.items.forEach(item => {
+                    const entry = card(node('h4',{class:'h6'},names[item.action]),text(`${t.recorded}: ${item.recorded_at}`));
+                    if (item.credential) entry.append(...credential(item.credential,'h5').childNodes);
+                    if (item.eligible !== null) entry.append(text(item.eligible ? t.eligible : t.deferred));
+                    if (item.evaluation_version) entry.append(evaluation(item,path,scope));
+                    list.append(entry);
+                });
+                content.append(list);
+            }
+            navigation.append(local(t.fresh_history,() => load(fresh(),true)));
+            if (focus) focusRead(notice);
+        }
+        async function load(query, focus = false) {
+            if (!life.live() || busy) return;
+            busy = true; failed = null; paint(t.history_loading);
+            try {
+                const read = async () => {
+                    const data = await request(path + 'history/','POST',{cursor:query.cursor});
+                    if (life.live() && !valid(data,query)) invalid();
+                    return data;
+                };
+                const data = path.startsWith('/sis/') ? await controls(scope).guard(read) : await read();
+                if (!life.live()) return;
+                accepted = {query,data}; busy = false; paint(format('history_ready',{count:data.items.length}),false,focus);
+            } catch (error) {
+                if (!life.live() || denied(error,scope,root)) return;
+                busy = false; failed = query; paint(accepted ? t.history_retained : t.history_failed,true,true);
+            }
+        }
+        void load(fresh()); return { close };
+    }
+
+    function historyAction(host,path,scope,isCurrent) {
+        let view = null;
+        const launch = btn(t.history,() => {
+            if (!isCurrent()) return;
+            if (view) view.close();
+            else { launch.setAttribute('aria-expanded','true'); view = history(host,path,scope,() => {
+                view = null; launch.setAttribute('aria-expanded','false'); if (launch.isConnected) launch.focus();
+            }); }
+        });
+        launch.setAttribute('aria-expanded','false'); return launch;
     }
 
     async function owner(host, path) {
-        const pending = text(t.loading);
-        host.replaceChildren(pending);
-        let data;
-        try { data = await request(path, 'GET'); }
-        catch (error) { if (!active(host) || !host.contains(pending) || denied(error, host, pending)) return; throw error; }
-        if (!active(host) || !host.contains(pending)) return;
-        const historyHost = node('div');
-        const launch = btn(t.history, async () => {
-            launch.disabled = true;
-            try { await history(historyHost, path, null, host); launch.remove(); }
-            finally { launch.disabled = false; }
+        host.replaceChildren();
+        await currentView(host,path,() => request(path,'GET'),(data,root,isCurrent) => {
+            const historyHost = node('div');
+            root.append(node('h2',{class:'h4'},t.title),status(data),historyAction(historyHost,path,host,isCurrent),historyHost);
         });
-        host.replaceChildren(node('h2', { class: 'h4' }, t.title), status(data), launch, historyHost);
     }
 
     async function open(student, pursuit, back, returnLabel = t.back, observed = null) {
-        const body = ui.openDrawer(t.title, t.details);
-        body.append(btn(returnLabel, back), text(t.loading));
-        const data = observed ?? await currentRecord(body, student, pursuit);
-        if (!active(body)) return;
-        body.replaceChildren(btn(returnLabel, back),
-            card(node('h3', { class: 'h5' }, data.identity.name), text(data.identity.institutional_id)),
-            text(t.help), status(data));
-        const actions = node('div', { class: 'inline-actions mb-3' });
-        if (data.can_review && !data.credential)
-            actions.append(btn(t.review_eligibility, () => edit(student, pursuit, data, 'eligibility', back, null, returnLabel)));
-        if (data.can_confer) {
-            if (data.eligibility?.eligible) actions.append(btn(t.confer, () => edit(student, pursuit, data, 'confer', back, null, returnLabel), true));
-            if (data.credential) actions.append(btn(t.correct, () => edit(student, pursuit, data, 'correct', back, null, returnLabel)),
-                btn(t.revoke, () => edit(student, pursuit, data, 'revoke', back, null, returnLabel)));
-            actions.append(btn(t.queue, () => queue(() => open(student, pursuit, back, returnLabel))));
-        }
-        const historyHost = node('div');
-        const viewHistory = btn(t.history, async () => {
-            viewHistory.disabled = true;
-            try { historyHost.replaceChildren(); await history(historyHost, base(student, pursuit), null, body); }
-            finally { viewHistory.disabled = false; }
-        });
-        actions.append(viewHistory);
-        body.append(actions, historyHost);
+        const body = ui.openDrawer(t.title,t.details,{ record:null,studentId:student,pendingPrivacy:true });
+        const returnControl = btn(returnLabel,() => active(body)
+            && returnControl.closest('.offcanvas') === body.closest('.offcanvas') && back()); body.append(returnControl);
+        await currentView(body,base(student,pursuit),() => currentRecord(body,student,pursuit),(data,root,isCurrent) => {
+            const guarded = action => () => isCurrent() && action();
+            ui.bindPrivacy?.(body,student);
+            root.append(card(node('h3',{class:'h5'},data.identity.name),text(data.identity.institutional_id)),text(t.help),status(data));
+            const actions = node('div',{class:'inline-actions mb-3'});
+            if (data.can_review && !data.credential)
+                actions.append(btn(t.review_eligibility,guarded(() => edit(student,pursuit,data,'eligibility',back,null,returnLabel))));
+            if (data.can_confer) {
+                if (data.eligibility?.eligible) actions.append(btn(t.confer,guarded(() => edit(student,pursuit,data,'confer',back,null,returnLabel)),true));
+                if (data.credential) actions.append(btn(t.correct,guarded(() => edit(student,pursuit,data,'correct',back,null,returnLabel))),
+                    btn(t.revoke,guarded(() => edit(student,pursuit,data,'revoke',back,null,returnLabel))));
+                actions.append(btn(t.queue,guarded(() => queue(() => open(student,pursuit,back,returnLabel)))));
+            }
+            const historyHost = node('div'); actions.append(historyAction(historyHost,base(student,pursuit),body,isCurrent));
+            root.append(actions,historyHost);
+        },observed);
     }
 
     function summary(review) {

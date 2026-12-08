@@ -31935,3 +31935,204 @@ msgstr ""
 #: resources/views/shared/admission-history-labels.php:68
 msgid "Decisions are listed in recording order. Original outcomes stay in history. Protected reasons, actor details, submission fingerprints and answers are excluded."
 msgstr ""
+
+#: resources/views/shared/graduation-labels.php:8
+msgid "Retry graduation record"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:9
+msgid "Refresh graduation record"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:10
+msgid "This graduation record could not be read. Retry before starting another decision."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:11
+msgid "Reading credential decision history…"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:12
+msgid "Retry credential history page"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:13
+msgid "Refresh accepted credential history page"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:14
+msgid "Read fresh credential history"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:15
+msgid "Previous credential history page"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:16
+msgid "Close credential history"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:17
+msgid "Credential history pages"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:18
+msgid "This credential history page could not be read. Retry its original cursor."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:19
+msgid "The accepted credential history page remains displayed. Retry the exact failed page."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:20
+msgid "History page {page} · Entries through {through} · Current record version {current}"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:21
+msgid "{count} credential decisions on this page."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:22
+msgid "Entries retain this recording cutoff. Read fresh history to include later decisions."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:23
+msgid "Two hundred credential history pages reached. Start fresh discovery or seek review."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:24
+msgid "No current credential"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:26
+msgid "There is no current credential. A previous award remains in credential decision history."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:28
+msgid "Last reviewed eligibility: {title} · {date}"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:29
+msgid "Check current graduation record"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:30
+msgid "Retry original graduation decision"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:32
+msgid "Graduation information changed or this review expired. Review the decision again before confirming."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:35
+msgid "The result could not be confirmed. Retry the original decision or check the current record before starting another review."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:38
+msgid "View recorded evaluation"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:39
+msgid "Recorded graduation evaluation"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:40
+msgid "Loading the recorded evaluation…"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:41
+msgid "Close recorded evaluation"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:42
+msgid "Retry recorded evaluation"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:44
+msgid "This graduation record is no longer available to you. Reopen it from your authorized records."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:46
+msgid "The recorded evaluation could not be loaded. You can retry or close this view."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:47
+msgid "Confirmed"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:48
+msgid "Not confirmed"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:50
+msgid "Retained academic evaluation"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:51
+msgid "Evaluation date: {date}. {count} academic records checked."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:52
+msgid "A complete course-group placement was found."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:53
+msgid "A complete course-group placement was not found."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:55
+msgid "This is the original eligibility evidence, separate from the current credential and current degree progress. Individual historical coursework and protected staff reasons are withheld."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:60
+msgid "Minimum"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:62
+msgid "Institutional credits"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:64
+msgid "Overall GPA"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:65
+msgid "{name}: required {required}; observed {actual}. {status}."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:66
+msgid "Earlier history was unknown for some work at this review."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:67
+msgid "Cumulative GPA: {cumulative}. Overall GPA: {overall}."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:68
+msgid "{count} required courses"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:69
+msgid "{count} required credits"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:70
+msgid "{courses} courses / {credits} credits in the recorded placement."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:71
+msgid "Placement not established."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:73
+msgid "Satisfied"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:74
+msgid "Below minimum"
+msgstr ""
+
+
+#: resources/views/shared/graduation-labels.php:84
+msgid "No credential is recorded for this pursuit."
+msgstr ""

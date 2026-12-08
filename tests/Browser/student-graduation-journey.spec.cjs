@@ -100,7 +100,7 @@ test('registrar graduation survives a lost response and owners retain original e
     await page.getByLabel('Reason and supporting evidence', { exact: false }).fill('Fictional reasoned institutional revocation.');
     await page.getByRole('button', { name: 'Review decision', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
-    await expect(page.locator('#drawer-body')).toContainText('No credential has been conferred');
+    await expect(page.locator('#drawer-body')).toContainText('No current credential');
     const revoked = await facts(page);
     const retryAccepted = await post(page, `${base}confirm/`, reviewed, staff);
     expect(retryAccepted.status()).toBe(200);
@@ -114,7 +114,7 @@ test('registrar graduation survives a lost response and owners retain original e
     await page.setExtraHTTPHeaders({});
     await page.goto('/portal/student/progress/');
     await page.getByRole('button', { name: 'Graduation & credentials', exact: true }).click();
-    await expect(page.locator('main')).toContainText('No credential has been conferred');
+    await expect(page.locator('main')).toContainText('No current credential');
     await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Credential revoked', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();

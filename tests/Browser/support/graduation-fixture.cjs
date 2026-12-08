@@ -43,9 +43,13 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
             primary_program_status: state.awarded ? 'closed' : 'active', revision: 'fictional-student' };
         else if (path === `/sis/students/${student}/programs/`) result = { items: [{ id: pursuit, program_id: program,
             program_code: 'ARTS.UG', program_title: 'Fictional arts', term_code: '26/FA', status: state.awarded ? 'closed' : 'active', is_primary: true }], next_after: null };
-        else if (path.endsWith('/graduation/')) result = { identity: { name: 'Fictional Learner', institutional_id: 'S-FICTIONAL' },
+        else if (path.endsWith('/graduation/')) result = { student_id: path.split('/')[3 + (path.startsWith('/portal/') ? 1 : 0)],
+            pursuit_id: path.split('/')[5 + (path.startsWith('/portal/') ? 1 : 0)], channel: path.startsWith('/sis/') ? 'staff' : 'owner',
+            version: state.awarded || state.revoked ? 2 : state.eligible ? 1 : 0, ever_awarded: state.awarded || !!state.revoked,
+            identity: { name: 'Fictional Learner', institutional_id: 'S-FICTIONAL' },
             credential: state.awarded ? state.credential : null,
-            eligibility: state.eligible && !state.awarded ? { eligible: true, proposal } : null, can_review: true, can_confer: true };
+            eligibility: state.eligible && !state.awarded ? { eligible: true, proposal, as_of_date: proposal.awarded_on } : null,
+            can_review: path.startsWith('/sis/'), can_confer: path.startsWith('/sis/') };
         else if (path.endsWith('/graduation/review/')) result = review();
         else if (path.endsWith('/graduation/confirm/')) {
             if (state.confirmGate) await state.confirmGate;
@@ -55,10 +59,19 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
             else if (data.action === 'revoke') { state.awarded = false; state.eligible = false; state.revoked = true; }
             else { state.awarded = true; if (data.action === 'correct') Object.assign(state.credential.proposal, data.request); }
             result = { status: 'recorded' };
-        } else if (path.endsWith('/graduation/history/')) result = { items: state.eligible || state.awarded || state.revoked
-            ? [{ action: 'eligibility', recorded_at: '2026-08-10T11:00:00Z', credential: null, eligible: true, evaluation_version: 1 },
-                ...(state.awarded || state.revoked ? [{ action: 'confer', recorded_at: '2026-08-10T12:00:00Z', credential, eligible: null }] : [])]
-            : [], next_cursor: null };
+        } else if (path.endsWith('/graduation/history/')) {
+            const rows = state.timeline || (state.eligible || state.awarded || state.revoked
+                ? [{ action: 'eligibility', recorded_at: '2026-08-10T11:00:00Z', credential: null, eligible: true, evaluation_version: 1 },
+                    ...(state.awarded || state.revoked ? [{ action: 'confer', recorded_at: '2026-08-10T12:00:00Z', credential, eligible: null, evaluation_version: null }] : [])]
+                : []);
+            const [after,through] = data.cursor ? data.cursor.split(':').map(Number) : [0,rows.length];
+            result = { student_id: path.split('/')[3 + (path.startsWith('/portal/') ? 1 : 0)],
+                pursuit_id: path.split('/')[5 + (path.startsWith('/portal/') ? 1 : 0)], channel: path.startsWith('/sis/') ? 'staff' : 'owner',
+                current_version: rows.length, through_version: through,
+                items: rows.slice(after,Math.min(after + 10,through)).map((item,n) => ({ ...item,position:after + n + 1 })),
+                next_cursor: after + 10 < through ? `${after + 10}:${through}` : null };
+            if (state.alterHistory) state.alterHistory(result);
+        }
         else if (path.endsWith('/graduation/evaluation/')) {
             if (state.evaluationGate) await state.evaluationGate;
             if (state.evaluationStatus) return route.fulfill({ status: state.evaluationStatus, json: { error: 'Fictional unavailable evaluation.' } });
@@ -79,6 +92,8 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
         } else if (path === '/portal/api/me/') result = { person: { id: id(5), given_name: 'Fictional', family_name: 'Learner' },
             students: [{ id: student, primary_program_id: program }], applications: [], accounts: [], news: [], restrictions: [], transcript_requests: [] };
         else if (path.endsWith('/degree-programs/')) result = { items: [{ id: pursuit, program_code: 'ARTS.UG', program_title: 'Fictional arts', term_code: '26/FA', status: 'closed' }], next_after: null };
+        if (path.endsWith('/graduation/') && state.alterCurrent) state.alterCurrent(result);
+        if (path.endsWith('/evaluation/') && state.alterEvaluation) state.alterEvaluation(result);
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     return state;
