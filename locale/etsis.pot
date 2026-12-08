@@ -33697,3 +33697,11 @@ msgstr ""
 #: resources/views/shared/sap-labels.php
 msgid "Retry current SAP delivery"
 msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "The selected assessment changed. Refresh SAP appeal details and select the current assessment again."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Retry loading review choices"
+msgstr ""

@@ -77,6 +77,8 @@ The plan's credit unit must match the new assessment. A pending amendment must b
 
 A successful appeal without a plan supports only its one probation period. Review the actual next assessment through the ordinary outcome workflow. A continuing failure cannot become another warning or silently continue probation.
 
+The reviewed comparison identifies the exact completed-period assessment revision. If it changes after selection, **Refresh SAP appeal details** reloads the options. Staff reselect the assessment and review again. A failed confirmation reply can be recovered with **Retry original request**. Once acceptance is known, **Retry current SAP appeal** only rereads the case. Loss of outcome-decision authority clears the draft and comparison even when ordinary SAP reads are still allowed.
+
 ## Amend or correct a plan
 
 An owner with an active plan chooses **Request an academic plan change** and submits a new explanation. The original plan stays in effect while the request is pending. Staff review the actual request and offer complete revised terms when approved. Revised terms take effect only after a fresh owner agreement. A denial, withdrawal or decline preserves the original plan, its conditions and deadline. An amendment does not restart probation or move the current covered period.

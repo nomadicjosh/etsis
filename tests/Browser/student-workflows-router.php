@@ -729,6 +729,7 @@ try {
         $state['now'] = match ($phase) {
             'withdrawal' => '2026-08-20T10:00:00-07:00',
             'sap_outcome' => '2026-12-21T10:00:00-08:00',
+            'sap_progress' => '2027-05-21T10:00:00-07:00',
             'receipt_activity' => ($state['payment_receipts'] ?? false)
             ? (new DateTimeImmutable($state['now']))->modify('+2 hours')->format(DATE_ATOM) : $state['now'],
             default => '2027-12-20T10:00:00-08:00',

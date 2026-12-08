@@ -221,12 +221,22 @@ final class SapAppealTest extends TestCase
         );
         $restricted = $f->show();
         self::assertFalse($restricted['can_review_appeals']);
+        self::assertTrue($restricted['can_record_outcomes']);
+        $decisionDuty = $s->sql->one('sis_access_permissions', ['name' => 'sis:aid:sap:decide']);
+        $f->outcomes->sap->aid->g->roles->assign(
+            \Domain\Access\Enum\GrantKind::UserPermission,
+            $s->access->actor,
+            new \Domain\Shared\ValueObject\EntityId($decisionDuty['id']),
+            false
+        );
+        self::assertFalse($f->show()['can_record_outcomes']);
         $encoded = json_encode($restricted, JSON_THROW_ON_ERROR);
         self::assertStringNotContainsString('PRIVATE.STATEMENT', $encoded);
         self::assertStringNotContainsString('PRIVATE.CHANGE', $encoded);
         $f->outcomes->sap->aid->asOwner();
         $r = $f->show('owner');
         self::assertArrayNotHasKey('can_review_appeals', $r);
+        self::assertArrayNotHasKey('can_record_outcomes', $r);
         $s->access->actor = $s->user();
         $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
         $f->outcomes->service->review(

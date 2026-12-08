@@ -24,7 +24,7 @@ async function fixture(page, phase = 'initial', staff = false) {
         const summaryValue = summary();
         return { id: id(6), version: s.version, student_id: student.id, summary: summaryValue,
             history: Array.from({ length: s.version }, (_, i) => ({ version: i + 1, kind: 'decision', outcome: summaryValue.outcome,
-                occurred_on: '2026-12-21', recorded_at: '2026-12-21', period, instructions: summaryValue.instructions })), ...(staff ? { can_review_appeals: !s.withdrawDuty, today: s.phase === 'active' ? '2027-05-21' : '2026-12-21',
+                occurred_on: '2026-12-21', recorded_at: '2026-12-21', period, instructions: summaryValue.instructions })), ...(staff ? { can_review_appeals: !s.withdrawDuty, can_record_outcomes: !s.withdrawOutcomeDuty, today: s.phase === 'active' ? '2027-05-21' : '2026-12-21',
             state: { decision: { student_id: student.id, pursuit_id: id(5), assessment: { id: id(4), definition: { term } }, period }, deliveries: [], appeal: summaryValue.appeal, plan: s.plan } } : {}) };
     }
     page.on('pageerror', e => s.errors.push(e.message));
@@ -39,16 +39,19 @@ async function fixture(page, phase = 'initial', staff = false) {
         if (path === '/portal/api/me/') result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
         if (path.includes('/sap-assessments/')) {
             if (path.endsWith('/choices/')) result.items = [term, period, summer];
-            else result.items = staff ? [{ id: id(12), version: 1, definition: { kind: 'student', voided: false, term: period, program, name: 'Fictional current assessment', pursuit_id: id(5),
+            else result.items = staff ? [{ id: id(12), version: s.assessmentVersion ?? 1, definition: { kind: 'student', student_id: student.id, voided: false, term: period, program, name: 'Fictional current assessment', pursuit_id: id(5),
                 policy: { definition: { outcomes: {} } }, measures: {}, result: {} } }] : [];
             if (!staff) Object.assign(result, { student_id: student.id, after: u.searchParams.get('after') });
         }
         if (path.includes('/sap-outcomes/')) {
             if (s.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access loss.' } });
             if (path.endsWith('/review/')) {
-                let action = { ...d, occurred_on: '2026-12-21' };
+                let action = { ...d, occurred_on: d.occurred_on ?? '2026-12-21' };
                 if (d.kind === 'appeal_decided') action.plan = d.recovery === 'academic_plan' ? { terms: d.plan_terms, finish_on: d.finish_on, finish_kind: d.finish_kind } : null;
-                if (d.kind === 'plan_reviewed') action.decision = { period: summer };
+                if (d.kind === 'plan_reviewed') action.decision = {
+                    period: d.complete ? period : summer, periods_reviewed: d.periods_reviewed,
+                    assessment: { id: d.assessment_id, version: s.assessmentVersion ?? 1, definition: { term: period } },
+                };
                 s.action = action; result = { proposal: { id: id(6), version: d.version, definition: action }, operation_id: id(22), review_token: 'fictional-appeal-proof' };
             } else if (path.endsWith('/confirm/')) {
                 if (s.stale) { s.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional stale review.' } }); }
@@ -187,5 +190,40 @@ test('a refused staff appeal approval keeps the draft but loss of appeal-review 
     await expect(message).toHaveCount(0);
     await expect(drawer).not.toContainText('FICTIONAL.PRIVATE');
     expect(s.phase).toBe('pending');
+    expect(s.errors).toEqual([]);
+});
+
+test('a changed plan assessment requires explicit reselection before the draft can be confirmed', async ({ page }) => {
+    const s = await fixture(page, 'active', true);
+    const drawer = page.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await button('Review academic plan progress').click();
+    const choice = drawer.getByLabel('Completed-period SAP assessment', { exact: true });
+    await choice.selectOption(id(12));
+    await drawer.getByLabel('Following enrolled payment period', { exact: true }).selectOption(id(15));
+    await drawer.getByLabel('The student met the agreed plan requirements', { exact: false }).check();
+    await drawer.getByLabel('I reviewed all applicable periods', { exact: false }).check();
+    await drawer.getByLabel('Approved review evidence reference', { exact: true }).fill('FICTIONAL.PROGRESS');
+    await drawer.getByLabel('Student-facing decision and next steps', { exact: true }).fill('Fictional progress draft.');
+    const reason = drawer.getByLabel('Private staff reason', { exact: true });
+    await reason.fill('Fictional draft evidence.');
+    s.assessmentVersion = 2;
+    await button('Review this action').click();
+    await expect(page.getByText('The selected assessment changed.', { exact: false })).toBeVisible();
+    await expect(button('Confirm this action')).toHaveCount(0);
+    await button('Refresh SAP appeal details').click();
+    await expect(choice).toHaveValue('');
+    await expect(reason).toHaveValue('Fictional draft evidence.');
+    await choice.selectOption(id(12));
+    await button('Review this action').click();
+    await expect(button('Confirm this action')).toBeEnabled();
+    s.stale = true;
+    await button('Confirm this action').click();
+    await expect(button('Review this action')).toBeDisabled();
+    s.withdrawOutcomeDuty = true;
+    await button('Refresh SAP appeal details').click();
+    await expect(drawer.getByRole('alert')).toHaveText('This appeal is no longer available to your account.');
+    await expect(reason).toHaveCount(0);
+    expect(s.plan.status).toBe('active');
     expect(s.errors).toEqual([]);
 });

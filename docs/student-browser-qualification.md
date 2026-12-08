@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## SAP plan progress and documented completion recovery
+
+A connected officer closes an agreed plan after recording a genuine completed-period assessment. An interrupted accepted confirmation recovers its original receipt, and a failed current read subsequently recovers without another write. The student sees the completion and retained covered term without a fabricated later term. Original offer and consent history, opportunity to read the notice, enrollment and billing stay intact. Focused tests verify that changed assessments must be reselected and a lost decision duty clears the draft. See [academic plan progress](sap-appeals-and-plans.md#review-progress-before-another-period).
+
 ## Staff SAP delivery and correction recovery
 
 A connected officer records completed external delivery, loses the reply and recovers the exact original receipt. The officer then voids the delivery record, and an interruption after acceptance recovers by reading the case without submitting the correction again. The student sees both retained facts, but not the staff reason or evidence reference. The same notice is marked as needing follow-up again without affecting enrollment or billing. A focused browser case checks that a stale attestation does not carry over to a replacement notice. See [notice delivery and acknowledgment](sap-outcomes-and-notices.md#notice-delivery-and-owner-acknowledgment).

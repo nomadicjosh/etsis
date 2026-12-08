@@ -1094,7 +1094,7 @@ async function prepareSapNotice(page, appeals = false, office = false) {
         occurred_on: '2026-12-21' };
     const outcome = await decide(outcomes, { ...decision, version: 0 });
     const base = '/portal/api/sap-outcomes/', selected = base + outcome.id + '/';
-    return { base, selected, outcome, decision, decide, outcomes };
+    return { base, selected, outcome, decision, decide, outcomes, ids, policy, pursuit, assessments };
 }
 
 test('SAP notice acknowledgment recovers the exact accepted receipt without acknowledging a replacement notice', async ({ page }) => {
@@ -1399,4 +1399,105 @@ test('staff SAP delivery and correction recover original receipts while the stud
         expect(await retry.json()).toEqual(receipt);
     }
     expect(await facts(page)).toEqual(after);
+});
+
+test('staff recovers documented SAP plan completion and the student sees the completed period', async ({ page }) => {
+    const { base, selected, outcome, decision, decide, outcomes, ids, policy, pursuit, assessments } = await prepareSapNotice(page, true, true);
+    const owner = async input => {
+        const reviewed = await post(page, base + 'review/', { ...input, id: outcome.id, student_id: ids.student, reason: 'Fictional owner decision.' });
+        expect(reviewed.status()).toBe(200);
+        const { operation_id, review_token } = await reviewed.json();
+        const accepted = await post(page, base + 'confirm/', { ...input, id: outcome.id, student_id: ids.student,
+            reason: 'Fictional owner decision.', operation_id, review_token });
+        expect(accepted.status()).toBe(200);
+    };
+    const readCurrent = async () => (await (await page.request.get(selected)).json());
+    const initial = await readCurrent();
+    await owner({ version: initial.version, kind: 'appeal_submitted', notice_id: initial.summary.notice_id,
+        purpose: 'reconsideration', why_failed: 'Fictional prior difficulty.', what_changed: 'Fictional changed study plan.' });
+    const pending = await readCurrent();
+    await decide(outcomes, { id: outcome.id, version: pending.version, student_id: decision.student_id,
+        kind: 'appeal_decided', appeal_id: pending.summary.appeal.id, occurred_on: '2026-12-21',
+        approved: true, recovery: 'academic_plan', feasible: true, reference: 'FICTIONAL.PRIVATE.PLAN',
+        message: 'Fictional plan offer.', plan_terms: 'Complete the agreed fictional work.',
+        finish_on: '2027-08-20', finish_kind: 'standards' });
+    const offer = await readCurrent();
+    await owner({ version: offer.version, kind: 'plan_agreed', notice_id: offer.summary.notice_id, appeal_id: offer.summary.appeal.id, accept: true });
+    await expect.poll(async () => (await readCurrent()).summary.plan.status).toBe('active');
+    expect((await page.request.post('/fixture/advance/?phase=sap_progress')).status()).toBe(200);
+    const assessment = await decide(assessments, { version: 0, student_id: ids.student, pursuit_id: pursuit,
+        term_id: ids.target_term, policy_id: policy.id, policy_version: 1, attempted_milli: 36000, completed_milli: 30000,
+        remaining_milli: 0, gpa_milli: 3000, evaluated_on: '2027-05-21', complete_review: true,
+        evidence_reference: 'FICTIONAL.PRIVATE.PROGRESS.SOURCE', voided: false });
+    const before = await facts(page), prior = await readCurrent();
+    const office = await page.context().newPage();
+    const staff = { 'X-Fictional-Staff': '1' };
+    await office.setExtraHTTPHeaders(staff);
+    await office.goto('/admin/workspace/students/');
+    await office.locator('#directory-search').fill('Fictional');
+    await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await recordAction(office, 'Satisfactory academic progress');
+    const drawer = office.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await button('SAP decisions and notices').click();
+    await button('View outcome and notice').click();
+    await button('Review academic plan progress').click();
+    await drawer.getByLabel('Completed-period SAP assessment', { exact: true }).selectOption(assessment.id);
+    await drawer.getByLabel('Close this plan after successful documented completion', { exact: false }).check();
+    await expect(drawer.getByLabel('Following enrolled payment period', { exact: true })).toBeDisabled();
+    await drawer.getByLabel('The student met the agreed plan requirements', { exact: false }).check();
+    await drawer.getByLabel('I reviewed all applicable periods', { exact: false }).check();
+    await drawer.getByLabel('Approved review evidence reference', { exact: true }).fill('FICTIONAL.PRIVATE.PROGRESS');
+    await drawer.getByLabel('Student-facing decision and next steps', { exact: true }).fill('Fictional progress review completed.');
+    await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional private completion reason.');
+    await button('Review this action').click();
+    await expect(drawer).toContainText('Completed-period SAP assessment · FICT.SPRING · 1');
+
+    const confirmPath = outcomes + 'confirm/';
+    const commands = [];
+    let receipt;
+    await office.route('**' + confirmPath, async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        commands.push(command);
+        if (commands.length === 1) {
+            const accepted = await route.fetch();
+            expect(accepted.status()).toBe(200);
+            receipt = await accepted.json();
+            return route.abort('failed');
+        }
+        expect(command).toEqual(commands[0]);
+        return route.continue();
+    });
+    await button('Confirm this action').click();
+    await expect(button('Retry original request')).toBeEnabled();
+    await expect(button('Refresh SAP appeal details')).toBeDisabled();
+    await office.route('**' + outcomes + outcome.id + '/',
+        route => route.fulfill({ status: 409, json: { error: 'Fictional current plan read interrupted.' } }), { times: 1 });
+    await button('Retry original request').press('Enter');
+    await expect(button('Retry current SAP appeal')).toBeEnabled();
+    await button('Retry current SAP appeal').press('Enter');
+    await expect(drawer.getByRole('heading', { name: 'Academic plan completed', exact: true })).toBeVisible();
+    expect(commands).toHaveLength(2);
+    expect(commands[0]).toMatchObject({ complete: true, period_id: null, assessment_id: assessment.id });
+
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: 'Satisfactory academic progress', exact: true }).click();
+    const modal = page.getByRole('dialog');
+    await modal.getByRole('button', { name: 'SAP decisions and notices', exact: true }).click();
+    await modal.getByRole('button', { name: 'View outcome and notice', exact: true }).click();
+    await expect(modal.getByRole('heading', { name: 'Academic plan completed', exact: true })).toBeVisible();
+    await expect(modal).toContainText('Fictional progress review completed.');
+    await expect(modal).not.toContainText(/FICTIONAL\.PRIVATE|private completion reason/);
+    const record = await readCurrent();
+    expect(record.summary.period.id).toBe(ids.target_term);
+    expect(record.summary.plan.status).toBe('completed');
+    expect(record.history.slice(0, -1)).toEqual(prior.history);
+    expect(record.history.at(-1)).toMatchObject({ kind: 'plan_reviewed', complete: true });
+    const final = await facts(page);
+    expect(final).toEqual({ ...before, events: before.events + 1, history_digest: final.history_digest });
+    await office.unroute('**' + confirmPath);
+    const retry = await post(office, confirmPath, commands[0], staff);
+    expect(await retry.json()).toEqual(receipt);
+    expect(await facts(page)).toEqual(final);
 });

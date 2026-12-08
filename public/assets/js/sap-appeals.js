@@ -81,6 +81,8 @@ window.createSapAppeals = function (ui) {
         const body = ui.open(L[kind]); body.append(button(L.back, () => back(), 'arrow-left'));
         const f = node('form', { class: 'card card-body bg-white border', autocomplete: 'off' });
         let why, changed, approve, recovery, feasible, terms, finish, goal, message, reference, date, assessment, period, complete, conditions, coverage;
+        const versions = new Map();
+        let reloadSources = null, loadChoices = null;
         if (kind === 'appeal_submitted') {
             f.append(text(L.privacy)); why = field(f, L.why, '', 'textarea'); changed = field(f, L.changed, '', 'textarea');
         } else if (kind === 'appeal_withdrawn') f.append(text(L.withdraw_help));
@@ -100,21 +102,59 @@ window.createSapAppeals = function (ui) {
                 approve.addEventListener('change', sync); recovery.addEventListener('change', sync); sync();
             } else if (kind === 'plan_reviewed') {
                 f.append(plan(p)); assessment = select(f, L.assessment, []);
-                async function sources(after = null) {
-                    const result = await call(body, `/sis/sap-assessments/?student_id=${encodeURIComponent(student)}${after ? `&after=${encodeURIComponent(after)}` : ''}`, undefined, true);
-                    if (!body.isConnected) return;
-                    for (const item of result.items) if (!item.definition.voided && item.definition.term.id === old.summary.period.id && item.definition.pursuit_id === old.state.decision.pursuit_id) assessment.append(
-                        node('option', { value: item.id }, `${item.definition.term.code} · ${item.definition.name} · ${item.version}`));
-                    if (result.next_after) { const more = button(L.next, async () => { await sources(result.next_after); more.remove(); }); f.append(more); }
+                const sourcesNavigation = node('div', { class: 'mb-2' });
+                const periodsNavigation = node('div', { class: 'mb-2' });
+                f.append(sourcesNavigation);
+                period = select(f, L.period, []);
+                f.append(periodsNavigation);
+                const assessmentPath = `/sis/sap-assessments/?student_id=${encodeURIComponent(student)}`;
+                const periodPath = '/sis/sap-assessments/choices/?kind=terms';
+                const option = (select, value, label) => {
+                    if (![...select.options].some(item => item.value === value)) select.append(node('option', { value }, label));
+                };
+                const url = (path, after) => after ? `${path}&after=${encodeURIComponent(after)}` : path;
+                let sourceTurn = 0;
+                async function sources(after = null, reset = false) {
+                    const turn = ++sourceTurn;
+                    const result = await call(body, url(assessmentPath, after), undefined, true);
+                    if (!body.isConnected || turn !== sourceTurn) return;
+                    const previousId = assessment.value, previousVersion = versions.get(previousId);
+                    if (reset) {
+                        versions.clear();
+                        assessment.replaceChildren(node('option', { value: '' }, L.choose));
+                    }
+                    for (const item of result.items) {
+                        const d = item.definition;
+                        if (d.voided || d.student_id !== student || d.term.id !== old.summary.period.id
+                            || d.pursuit_id !== old.state.decision.pursuit_id) continue;
+                        if (versions.has(item.id)) continue;
+                        versions.set(item.id, item.version);
+                        option(assessment, item.id, `${d.term.code} · ${d.name} · ${item.version}`);
+                    }
+                    if (reset && previousVersion !== undefined && previousVersion === versions.get(previousId)) assessment.value = previousId;
+                    sourcesNavigation.replaceChildren(...(result.next_after ? [button(L.next, () => sources(result.next_after))] : []));
                 }
-                await sources(); period = select(f, L.period, []);
+                reloadSources = () => sources(null, true);
                 async function periods(after = null) {
-                    const result = await call(body, `/sis/sap-assessments/choices/?kind=terms${after ? `&after=${encodeURIComponent(after)}` : ''}`, undefined, true);
+                    const result = await call(body, url(periodPath, after), undefined, true);
                     if (!body.isConnected) return;
-                    for (const t of result.items) period.append(node('option', { value: t.id }, t.code));
-                    if (result.next_after) { const more = button(L.next, async () => { await periods(result.next_after); more.remove(); }); f.append(more); }
+                    for (const t of result.items) option(period, t.id, t.code);
+                    periodsNavigation.replaceChildren(...(result.next_after ? [button(L.next, () => periods(result.next_after))] : []));
                 }
-                await periods(); complete = check(f, L.complete); conditions = check(f, L.conditions); coverage = check(f, L.coverage, true);
+                async function initial(load, navigation) {
+                    try { await load(); }
+                    catch (error) {
+                        if (body.isConnected && ![401, 403, 404].includes(error.status)) {
+                            navigation.replaceChildren(node('p', { role: 'alert' }, L.owner_read_failed),
+                                button(L.progress_retry_choices, () => initial(load, navigation)));
+                        }
+                    }
+                }
+                loadChoices = async () => {
+                    await initial(sources, sourcesNavigation);
+                    if (f.isConnected) await initial(periods, periodsNavigation);
+                };
+                complete = check(f, L.complete); conditions = check(f, L.conditions); coverage = check(f, L.coverage, true);
                 complete.addEventListener('change', () => { period.disabled = complete.checked; period.required = !complete.checked; conditions.required = complete.checked; });
             } else f.append(text(L.void_help));
             date = field(f, L.date, old.today, 'date'); date.max = old.today;
@@ -138,7 +178,7 @@ window.createSapAppeals = function (ui) {
             return { ...d, id: old.id, version: current.version, student_id: student,
                 reason: reason ? reason.value : kind === 'appeal_submitted' ? L.submit_reason : kind === 'appeal_withdrawn' ? L.withdraw_reason : L.agree_reason };
         }
-        if (verify && (!ui.staff || ['appeal_decided', 'appeal_voided'].includes(kind))) {
+        if (verify && (!ui.staff || ['appeal_decided', 'appeal_voided', 'plan_reviewed'].includes(kind))) {
             const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
             body.append(status);
             const controls = window.createPrivateDecisionControls({
@@ -161,12 +201,16 @@ window.createSapAppeals = function (ui) {
                     if ([401, 403, 404].includes(error.status)) throw denied();
                     throw new Error(L.owner_read_failed);
                 }
-                if (!verify(fresh)) throw denied();
+                if (!verify(fresh, kind)) throw denied();
                 if (fresh.version < current.version) throw new Error(L.owner_read_failed);
                 return fresh;
             };
             const stillAvailable = s => {
                 if (s.notice_id !== old.summary.notice_id || s.outcome === 'voided') return false;
+                if (kind === 'plan_reviewed') {
+                    return s.plan?.id === p.id && s.plan.accepted_version === p.accepted_version && s.plan.status === 'active'
+                        && s.source_current && s.period.id === old.summary.period.id && !['pending', 'offered'].includes(s.appeal?.status);
+                }
                 if (kind === 'appeal_decided') {
                     return s.appeal?.id === a.id && s.appeal.status === 'pending' && s.source_current && !s.period_elapsed;
                 }
@@ -184,7 +228,7 @@ window.createSapAppeals = function (ui) {
                 return kind === 'appeal_withdrawn' ? s.appeal.status === 'pending'
                     : s.appeal.status === 'offered' && (!preset.accept || s.source_current && !s.period_elapsed);
             };
-            function bindsDecision(d, input) {
+            function bindsDecision(d, input, sourceVersion) {
                 if (d?.kind !== kind) return false;
                 if (!ui.staff && d.notice_id !== input.notice_id) return false;
                 if (kind === 'appeal_submitted') {
@@ -195,6 +239,15 @@ window.createSapAppeals = function (ui) {
                 if (!ui.staff) return true;
                 if (d.occurred_on !== input.occurred_on || d.message !== input.message) return false;
                 if (kind === 'appeal_voided') return true;
+                if (kind === 'plan_reviewed') {
+                    return d.plan_version === input.plan_version && d.conditions_met === input.conditions_met
+                        && d.complete === input.complete && d.reference === input.reference
+                        && d.decision?.assessment?.id === input.assessment_id
+                        && d.decision.assessment.version === sourceVersion
+                        && d.decision.assessment.definition?.term?.id === old.summary.period.id
+                        && d.decision.period?.id === (input.complete ? old.summary.period.id : input.period_id)
+                        && d.decision.periods_reviewed === input.periods_reviewed;
+                }
                 return d.approved === input.approved && d.recovery === input.recovery && d.feasible === input.feasible
                     && d.reference === input.reference && (input.recovery === 'academic_plan'
                         ? d.plan?.terms === input.plan_terms && d.plan.finish_on === input.finish_on && d.plan.finish_kind === input.finish_kind
@@ -205,14 +258,22 @@ window.createSapAppeals = function (ui) {
                 labels: { review: L.review_action, refresh: L.owner_refresh, confirm: L.confirm },
                 send: () => handled(async () => {
                     const data = values();
+                    const sourceVersion = versions.get(data.assessment_id);
                     const result = await request(base + 'review/', 'POST', data);
                     const proposal = result?.proposal, d = proposal?.definition;
                     if (!id(result?.operation_id) || typeof result.review_token !== 'string'
                         || !result.review_token.length || result.review_token.length > 131072
-                        || proposal?.id !== data.id || proposal.version !== data.version || !bindsDecision(d, data)) throw denied();
+                        || proposal?.id !== data.id || proposal.version !== data.version) throw denied();
+                    if (kind === 'plan_reviewed' && d?.decision?.assessment?.id === data.assessment_id
+                        && d.decision.assessment.version !== sourceVersion) {
+                        throw new Error(L.progress_source_changed);
+                    }
+                    if (!bindsDecision(d, data, sourceVersion)) throw denied();
                     return { ...result, review_token: { ...data, operation_id: result.operation_id, review_token: result.review_token } };
                 }),
                 comparison: result => [actionDetails(result.proposal.definition),
+                    ...(kind === 'plan_reviewed' && ui.staff ? [text(
+                        `${L.assessment} · ${result.proposal.definition.decision.assessment.definition.term.code} · ${result.proposal.definition.decision.assessment.version}`)] : []),
                     ...(ui.staff ? [text(result.proposal.reason ?? reason.value)] : [])],
                 commit: async command => {
                     const receipt = await request(base + 'confirm/', 'POST', command);
@@ -233,6 +294,8 @@ window.createSapAppeals = function (ui) {
                             const fresh = await read();
                             if (!window.privateWorkflowActive(body) || !f.isConnected) return;
                             if (!stillAvailable(fresh.summary)) return back(fresh);
+                            if (reloadSources) await reloadSources();
+                            if (!window.privateWorkflowActive(body) || !f.isConnected) return;
                             current = fresh;
                             if (date) date.max = fresh.today;
                             status.setAttribute('role', 'status');
@@ -248,6 +311,7 @@ window.createSapAppeals = function (ui) {
                     }
                 },
             });
+            await loadChoices?.();
             return;
         }
         const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.review_action);

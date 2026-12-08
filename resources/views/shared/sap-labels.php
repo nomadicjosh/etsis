@@ -529,6 +529,10 @@ return [
             'choose' => trans('Choose an option'),
             'next' => trans('More'),
             'deadline' => trans('Published appeal deadline'),
+            'progress_source_changed' => trans(
+                'The selected assessment changed. Refresh SAP appeal details and select the current assessment again.',
+            ),
+            'progress_retry_choices' => trans('Retry loading review choices'),
             'owner_refresh' => trans('Refresh SAP appeal details'),
             'owner_refreshed' => trans('Current appeal details loaded. Review the action again before confirming.'),
             'owner_read_failed' => trans('Current appeal information could not be verified.'),
