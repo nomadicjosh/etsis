@@ -19,7 +19,7 @@
     let personTabsObserver = null;
     let drawerPrivacyScope = null;
     const directoryRequests = window.createReceivedDirectoryPrivacy({
-        node, request, labels: config.directory_privacy_labels,
+        node, request, task, invalidate: invalidateStudentPrivacy, labels: config.directory_privacy_labels,
         open: (title, student) => openDrawer(title, 'STUDENT PRIVACY', { studentId: student }),
     });
     const directoryPrivacy = window.createStudentDirectoryPrivacyNotice({

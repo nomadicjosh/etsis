@@ -105,3 +105,116 @@ test('an owner restriction follows independent registrar grade approval, uncerta
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(errors).toEqual([]);
 });
+
+async function privacyRpc(page,path,data,headers = staff,expected = 200) {
+    const response = data === undefined ? await page.request.get(path,{headers}) : await post(page,path,data,headers);
+    expect(response.status(),path).toBe(expected);expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();return response.json();
+}
+function onlineFields(view,action) {
+    return Object.fromEntries(['person_id','student_id','operation_id','identity_version','version','legacy_revision']
+        .map(key => [key,view[key]]).concat([['action',action],['confirmed',true]]));
+}
+async function onlineDecision(page,action) {
+    const view = await privacyRpc(page,'/portal/api/directory-privacy/',undefined,{}), command = onlineFields(view,action);
+    return {command,receipt:await privacyRpc(page,'/portal/api/directory-privacy/',command,{})};
+}
+async function receivedDecision(page,base,action) {
+    const context = await privacyRpc(page,base);
+    const command = Object.fromEntries(['person_id','student_id','identity_version','version','operation_id','revision'].map(key => [key,context[key]]));
+    Object.assign(command,{action,received_on:action === 'voided' ? null : context.today,
+        target_operation_id:action === 'voided' ? context.external.operation_id : null,method:'paper',
+        evidence_reference:'Fictional private retained privacy evidence.',policy_reference:'Fictional institutional directory policy.',
+        reason:'Fictional separately verified received privacy decision.',verified:true});
+    const review = await privacyRpc(page,base + 'review/',command), instruction = {...review.command,review_token:review.review_token};
+    return {command:instruction,receipt:await privacyRpc(page,base + 'confirm/',instruction)};
+}
+async function privacyOffice(page) {
+    const office = await page.context().newPage();await office.setExtraHTTPHeaders(staff);
+    await office.goto('/admin/workspace/students/');await office.locator('#directory-search').fill('Fictional');await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button',{name:'Fictional Browser Student',exact:true}).click();
+    const loaded = office.waitForResponse(r => new URL(r.url()).pathname.endsWith('/directory-privacy/received/'));
+    await office.getByRole('button',{name:'Received directory requests',exact:true}).click();const response = await loaded;
+    expect(response.status()).toBe(200);
+    await expect(office.locator('#record-drawer').getByRole('combobox',{name:'Receipt action',exact:true})).toBeVisible();return office;
+}
+async function receivedReview(page,action) {
+    const panel = page.locator('#record-drawer');await panel.getByRole('combobox',{name:'Receipt action',exact:true}).selectOption(action);
+    await panel.getByLabel('Private evidence reference',{exact:true}).fill('Fictional retained browser evidence.');
+    await panel.getByLabel('Institutional policy reference',{exact:true}).fill('Fictional browser privacy policy.');
+    await panel.getByLabel('Reason for recording or correcting this receipt',{exact:true}).fill('Fictional verified browser privacy decision.');
+    await panel.getByRole('checkbox').check();await panel.getByRole('button',{name:'Review received record',exact:true}).click();
+    await expect(panel.getByRole('button',{name:'Confirm received record',exact:true})).toBeVisible();
+}
+function unchangedAcademicAndAccount(after,before) {
+    expect(after).toMatchObject({enrollment_id:before.enrollment_id,credit_id:before.credit_id,
+        financial_digest:before.financial_digest,balance_minor:before.balance_minor,student_credits:before.student_credits});
+}
+test('owner privacy recovery retains an original request after a later real rescission and separate received restriction',async ({page}) => {
+    test.setTimeout(120000);const errors = [];page.on('pageerror',e => errors.push(e.message));
+    const ids = await start(page,'?grade_correction=1');await page.goto('/portal/student/profile/');
+    const base = `/sis/students/${ids.student}/directory-privacy/received/`, before = await facts(page);
+    const external = await receivedDecision(page,base,'requested');await page.reload();
+    await expect(choice(page)).toContainText('recorded a request received outside this portal');
+    await choice(page).getByRole('button',{name:'Request directory restriction',exact:true}).click();await choice(page).getByRole('checkbox').check();
+    let command,receipt,later,interrupted = false,attempts = 0;
+    await page.route('**/portal/api/directory-privacy/',async route => {
+        if (route.request().method() === 'POST') {
+            const data = commandData(route.request());if (++attempts === 1) {
+                command = data;const response = await route.fetch();expect(response.status()).toBe(200);receipt = await response.json();
+                later = await onlineDecision(page,'rescinded');interrupted = true;return route.fulfill({response});
+            }
+            expect(data).toEqual(command);return route.continue();
+        }
+        if (interrupted) {interrupted = false;return route.fulfill({status:409,json:{error:'Fictional current-read interruption.'}});}
+        return route.continue();
+    });
+    await choice(page).getByRole('button',{name:'Confirm directory restriction',exact:true}).click();const retry = choice(page).getByRole('button',{name:'Retry original request',exact:true});
+    await expect(retry).toBeEnabled();await expect(choice(page).getByRole('button',{name:'Refresh privacy status',exact:true})).toBeDisabled();
+    const url = page.url();await page.getByRole('navigation',{name:'Campus services'}).getByRole('link',{name:'Applications',exact:true}).click();expect(page.url()).toBe(url);
+    const recorded = await facts(page);await retry.press('Enter');await expect(choice(page)).toContainText('You rescinded your online');
+    await expect(choice(page)).toContainText('recorded a request received outside this portal');expect(attempts).toBe(2);expect(await facts(page)).toEqual(recorded);
+    expect(await privacyRpc(page,'/portal/api/directory-privacy/',command,{})).toEqual(receipt);
+    expect(await privacyRpc(page,'/portal/api/directory-privacy/',later.command,{})).toEqual(later.receipt);
+    expect((await privacyRpc(page,base)).external.operation_id).toBe(external.receipt.operation_id);
+    expect((await privacyRpc(page,`/sis/students/${ids.student}/directory-privacy/`)).status).toBe('restricted');
+    await privacyRpc(page,'/portal/api/directory-privacy/',command,{'X-CSRF-Token':''},403);
+    await privacyRpc(page,'/portal/api/directory-privacy/',undefined,{'X-Fictional-Outsider':'1'},403);
+    unchangedAcademicAndAccount(await facts(page),before);await page.goto('/portal/student/transcripts/');
+    await page.getByRole('button',{name:/^View unofficial record ·/}).click();await expect(page.getByRole('dialog').getByRole('cell',{name:'B',exact:true})).toBeVisible();expect(errors).toEqual([]);
+});
+test('received rescission recovery preserves a later actual void, then clears revoked duty after a separate accepted correction',async ({page}) => {
+    test.setTimeout(150000);const errors = [];page.on('pageerror',e => errors.push(e.message));
+    const ids = await start(page,'?grade_correction=1');await page.goto('/portal/student/profile/');const before = await facts(page);
+    const base = `/sis/students/${ids.student}/directory-privacy/received/`, requested = await receivedDecision(page,base,'requested');await onlineDecision(page,'requested');
+    const office = await privacyOffice(page);office.on('pageerror',e => errors.push(e.message));await receivedReview(office,'rescinded');
+    let original,receipt,voided,interrupt = false,attempts = 0;
+    await office.route(`**${base}confirm/`,async route => {
+        const data = commandData(route.request());if (++attempts === 1) {
+            original = data;const response = await route.fetch();expect(response.status()).toBe(200);receipt = await response.json();
+            voided = await receivedDecision(office,base,'voided');await onlineDecision(page,'rescinded');interrupt = true;return route.fulfill({response});
+        }
+        expect(data).toEqual(original);return route.continue();
+    });
+    await office.route(`**${base}`,async route => {
+        if (interrupt) {interrupt = false;return route.fulfill({status:409,json:{error:'Fictional received-current-read interruption.'}});}
+        return route.continue();
+    });
+    await office.getByRole('button',{name:'Confirm received record',exact:true}).click();const retry = office.getByRole('button',{name:'Retry original request',exact:true});await expect(retry).toBeEnabled();
+    await office.keyboard.press('Escape');await office.getByRole('button',{name:'Close record',exact:true}).click();await expect(office.locator('#record-drawer')).toBeVisible();
+    const recorded = await facts(page);await retry.press('Enter');await expect(office.locator('#drawer-body')).toContainText('Received directory restriction is recorded.');expect(attempts).toBe(2);
+    expect(await privacyRpc(office,base + 'confirm/',original)).toEqual(receipt);expect(await privacyRpc(office,base + 'confirm/',voided.command)).toEqual(voided.receipt);
+    expect((await privacyRpc(office,base)).external.operation_id).toBe(requested.receipt.operation_id);expect(await facts(page)).toEqual(recorded);
+    await office.unroute(`**${base}confirm/`);await receivedReview(office,'voided');let finalCommand,finalReceipt;
+    await office.route(`**${base}confirm/`,async route => {
+        finalCommand = commandData(route.request());const response = await route.fetch();expect(response.status()).toBe(200);finalReceipt = await response.json();
+        expect((await office.request.post('/fixture/profile-authority/')).status()).toBe(200);return route.fulfill({response});
+    });
+    await office.getByRole('button',{name:'Confirm received record',exact:true}).click();await expect(office.locator('#record-drawer')).toContainText('no longer available');
+    await expect(office.getByLabel('Private evidence reference',{exact:true})).toHaveCount(0);await expect(notice(office)).not.toContainText('Fictional Browser Student');
+    const final = await facts(page);unchangedAcademicAndAccount(final,before);
+    const owner = await privacyRpc(page,'/portal/api/directory-privacy/',undefined,{});expect(owner).toMatchObject({choice:'rescinded',external_status:'none_recorded'});
+    await privacyRpc(office,base + 'confirm/',finalCommand,staff,403);expect(await facts(page)).toEqual(final);
+    expect((await office.request.post('/fixture/profile-authority/?restore=1')).status()).toBe(200);
+    expect(await privacyRpc(office,base + 'confirm/',finalCommand)).toEqual(finalReceipt);expect(await facts(page)).toEqual(final);expect(errors).toEqual([]);
+});

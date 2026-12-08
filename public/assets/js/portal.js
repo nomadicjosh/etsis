@@ -706,7 +706,7 @@
             container.append(surface(config.directory_privacy_labels.owner_title, privacy));
             requestAnimationFrame(() => {
                 if (pageLeaving || !privacy.isConnected) return;
-                window.createOwnerDirectoryPrivacy({ node: el, request, labels: config.directory_privacy_labels })
+                window.createOwnerDirectoryPrivacy({ node: el, request, active: () => !pageLeaving, labels: config.directory_privacy_labels })
                     .mount(privacy, me.person.id, me.students.map(student => student.id));
             });
         }

@@ -37,7 +37,7 @@ An online rescission removes only the online election. It does not release or re
 
 The portal also shows whether a request received outside the portal is current or rescinded. Your online choice does not remove that separate received record. It shows no private evidence reference, policy reference or staff reason; contact the registrar about that request.
 
-A temporary submission failure keeps **Retry the same choice**, with the original command unchanged. Refreshing obtains current status before another choice. Changed/stale records require a new read and explicit confirmation. Access denial removes the local choice and confirmation; closed or replaced views cannot be restored by delayed responses.
+An interrupted submission or required current-status read keeps **Retry original request**, with the original command unchanged. Refresh and cancellation remain unavailable while acceptance is uncertain. Changed/stale records require a new read and explicit confirmation. See [confirmation recovery](#recover-a-privacy-choice-or-received-record).
 
 ## Record an externally received request
 
@@ -53,7 +53,21 @@ Staff need current `sis:student:read` and `sis:person:manage` duties. Existing c
 
 For an erroneous current received record, choose **Void the current received record**, provide correction evidence/policy references and a reason, and review/confirm explicitly. Void targets the current surviving external decision, preserves it in protected history and restores its previous external state. Voiding a rescission can restore the preceding restriction. Void is not a claim that the student rescinded a request. It changes no online choice or legacy hold; older/superseded received decisions cannot be targeted out of order.
 
-An uncertain confirmation locks the reviewed draft and offers **Retry the same choice** with the exact original proof/input. Stale/invalid confirmation removes the old proof and retains the draft; refresh and review current sources before a new confirmation. Denial clears private received details. Closing or replacing the drawer invalidates pending responses. Drafts and reviews stay only in page memory.
+An uncertain confirmation locks the reviewed draft and offers **Retry original request** with the exact original proof/input, including when acceptance succeeded but its required current-context read failed. A definite refusal retains working fields and requires **Refresh received-record context** before another review. See [confirmation recovery](#recover-a-privacy-choice-or-received-record).
+
+## Recover a privacy choice or received record
+
+Owner requests/rescissions and staff received requests/rescissions/voids retain one original command until both its accepted receipt and a verified current read are available. **Retry original request** repeats that operation, complete input and, for a received record, original review proof. A later independent request, rescission or void remains current; recovering an earlier receipt never reapplies its outcome. A current read may show a newer decision, but cannot establish completion using a version older than the accepted receipt.
+
+During an unknown submission or accepted-command/current-read failure, fields, review, refresh and cancellation stay locked. Staff drawer close/Escape and task exits remain guarded. Owner page links stay on the profile and return focus to the recovery message; opening another modal cannot replace the pending work. Retrying is a deliberate keyboard-accessible action. These controls do not persist commands or private evidence in browser storage.
+
+After a definite owner refusal, **Refresh privacy status** obtains fresh context before another explicit choice. For staff, **Refresh received-record context** is distinct from the header's read-only **Refresh privacy status** notice. It rereads the received record while retaining the exact raw evidence/policy/reason fields, date, method and attestation. An unavailable refresh retains the draft and keeps a fresh review disabled. A successful refresh against the same surviving external record permits a new review with current identity/version/operation references.
+
+If the surviving external record changed, a correction draft cannot silently target the newer record. The screen retains the draft, explains the changed source and offers **Discard draft and read current received record**. That explicit action starts from current evidence; choose and review the intended receipt action again. It does not transfer a reviewed void or reason to a different request automatically.
+
+Denied owner/staff reads clear private choices, references and confirmation controls. Received-task denial also clears the named parent privacy notice. An unavailable initial read offers a local retry; detached or closed responses and controls cannot restore earlier context. Staff and owner authority, framework CSRF, private/no-store responses, mandatory audit and the existing protected source checks still govern every server request.
+
+The [connected recovery qualification](student-browser-qualification.md#privacy-choice-and-received-record-recovery) includes actual later online rescission, separate received restriction, received rescission followed by a reasoned void, a separately accepted correction and real revocation of person-management authority. Original receipts preserve later privacy, grade, enrollment/credit and account facts. This completes the selected confirmation/recovery workflow; broader FERPA disclosure coverage, legacy reconciliation, institutional policy/retention and independent acceptance remain open.
 
 ## Privacy in student degree workspaces
 

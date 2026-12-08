@@ -26,9 +26,13 @@ async function fixture(page, options = {}) {
                 if (state.hold) await state.hold;
                 if (state.failure) return route.fulfill({ status: state.failure,
                     json: { error: 'Fictional private upstream detail <script>must not appear</script>' } });
+                state.accepted ||= new Map();
+                if (state.accepted.has(command.operation_id)) return route.fulfill({json:state.accepted.get(command.operation_id)});
                 state.choice = command.action; state.version = command.version + 1;
                 data = { person_id: state.receiptMismatch ? id(99) : person, student_id: student, operation_id: command.operation_id,
                     action: command.action, version: command.version + 1, effective_at: '2026-12-02T12:00:00-08:00' };
+                if (!state.receiptMismatch) state.accepted.set(command.operation_id,data);
+                await state.afterCommit?.(command);
             } else {
                 state.reads++;
                 if (state.readHold) await state.readHold;
@@ -67,7 +71,7 @@ test('the actual profile supports deliberate request and rescission with private
     await region(page).getByRole('checkbox').check();
     await region(page).getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
     await expect(region(page)).toContainText('Your online directory-information restriction is recorded.');
-    await expect(region(page).getByRole('status')).toBeFocused();
+    await expect(region(page).locator('[role=status],[role=alert]').first()).toBeFocused();
     await (await choose(page, true)).click();
     await expect(region(page)).toContainText('You rescinded your online');
     expect(state.writes.map(value => value.action)).toEqual(['requested', 'rescinded']);
@@ -113,10 +117,10 @@ test('received-request status stays separate from online choices and exposes no 
 test('uncertain submissions retain the exact command for an explicit retry', async ({ page }) => {
     const state = await fixture(page); state.failure = 503;
     await (await choose(page)).click();
-    await expect(region(page)).toContainText('result could not be confirmed');
+    await expect(region(page)).toContainText('result is uncertain');
     await expect(region(page).getByRole('checkbox')).toBeDisabled();
     const original = state.writes[0]; state.failure = null;
-    await region(page).getByRole('button', { name: 'Retry the same choice', exact: true }).click();
+    await region(page).getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(region(page)).toContainText('restriction is recorded');
     expect(state.writes).toEqual([original, original]);
     await expect(region(page)).not.toContainText('upstream detail');
@@ -127,7 +131,7 @@ for (const status of [409, 422, 403, 404]) test(`choice failure ${status} clears
     await (await choose(page)).click();
     await expect(region(page)).toContainText(status < 409 ? 'unavailable to this account' : 'Privacy records changed');
     await expect(region(page).getByRole('checkbox')).toHaveCount(0);
-    await expect(region(page).getByRole('status')).toBeFocused();
+    await expect(region(page).locator('[role=status],[role=alert]').first()).toBeFocused();
     await expect(region(page)).not.toContainText('upstream detail');
     if (status >= 409) {
         state.failure = null;
@@ -145,7 +149,7 @@ test('refresh denial removes previously shown choice and mismatched owner respon
     await expect(region(page)).not.toContainText('no recorded online');
     state.readFailure = null; state.mismatch = true;
     await region(page).getByRole('button', { name: 'Refresh privacy status', exact: true }).click();
-    await expect(region(page)).toContainText('status is unavailable');
+    await expect(region(page)).toContainText('unavailable to this account');
     await expect(region(page).getByRole('button', { name: 'Request directory restriction', exact: true })).toHaveCount(0);
 });
 
@@ -187,10 +191,49 @@ test('both confirmation screens reflow at 320 pixels and doubled text with keybo
 test('a mismatched accepted receipt remains uncertain and never confirms another person choice', async ({ page }) => {
     const state = await fixture(page); state.receiptMismatch = true;
     await (await choose(page)).click();
-    await expect(region(page)).toContainText('result could not be confirmed');
+    await expect(region(page)).toContainText('result is uncertain');
     await expect(region(page)).not.toContainText('Your online directory-information restriction is recorded.');
     const original = state.writes[0]; state.receiptMismatch = false;
-    await region(page).getByRole('button', { name: 'Retry the same choice', exact: true }).click();
+    await region(page).getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(region(page)).toContainText('restriction is recorded');
     expect(state.writes).toEqual([original, original]);
+});
+
+async function recoveryChoice(page,rescind) {
+    const state = await fixture(page);
+    if (rescind) {await (await choose(page)).click();await expect(region(page)).toContainText('restriction is recorded');}
+    return {state,confirm:await choose(page,rescind)};
+}
+for (const rescind of [false,true]) {
+    for (const accepted of [false,true]) test(`${rescind ? 'rescission' : 'request'} protects its original command through ${accepted ? 'later choice and failed current read' : 'unknown submission'}`,async ({page}) => {
+        const {state,confirm} = await recoveryChoice(page,rescind);
+        if (accepted) state.afterCommit = () => {state.readFailure = 409;state.choice = rescind ? 'requested' : 'rescinded';state.version++;};
+        else state.failure = 503;
+        const writes = state.writes.length;await confirm.click();const retry = region(page).getByRole('button',{name:'Retry original request',exact:true});
+        await expect(retry).toBeEnabled();await expect(region(page).getByRole('checkbox')).toBeDisabled();
+        await expect(region(page).getByRole('button',{name:'Refresh privacy status',exact:true})).toBeDisabled();
+        await expect(region(page).getByRole('button',{name:'Cancel this choice',exact:true})).toBeDisabled();
+        const url = page.url();await page.getByRole('navigation',{name:'Campus services'}).getByRole('link',{name:'Applications',exact:true}).click();expect(page.url()).toBe(url);
+        await expect(region(page).getByRole('alert')).toBeFocused();state.failure = null;state.readFailure = null;
+        await retry.press('Enter');await expect(retry).toHaveCount(0);
+        await expect(region(page)).toContainText(accepted ? rescind ? 'restriction is recorded' : 'You rescinded your online' : rescind ? 'You rescinded your online' : 'restriction is recorded');
+        expect(state.writes.slice(writes)).toHaveLength(2);expect(state.writes.at(-1)).toEqual(state.writes.at(-2));
+        expect(state.errors).toEqual([]);
+    });
+    for (const denied of [403,404]) test(`${rescind ? 'rescission' : 'request'} clears private choices on required current-read ${denied}`,async ({page}) => {
+        const {state,confirm} = await recoveryChoice(page,rescind);state.afterCommit = () => {state.readFailure = denied;};await confirm.click();
+        await expect(region(page)).toContainText('unavailable to this account');await expect(region(page).locator('input')).toHaveCount(0);
+        await expect(region(page).getByRole('button',{name:'Retry original request',exact:true})).toHaveCount(0);
+        await expect(region(page).locator('[role=alert]')).toBeFocused();expect(state.errors).toEqual([]);
+    });
+}
+test('privacy recovery remains keyboard accessible at 320px and measured doubled text',async ({page}) => {
+    const {state,confirm} = await recoveryChoice(page,false);state.failure = 503;await confirm.click();
+    const retry = region(page).getByRole('button',{name:'Retry original request',exact:true});const size = await retry.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    await page.setViewportSize({width:320,height:1000});await page.locator('html').evaluate(el => el.style.setProperty('font-size','200%','important'));
+    await expect.poll(() => retry.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(size * 2);
+    expect((await new AxeBuilder({page}).include('main').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);await retry.scrollIntoViewIfNeeded();
+    await page.screenshot({path:'/tmp/etsis-owner-privacy-recovery-phone.png'});state.failure = null;await retry.press('Enter');await expect(retry).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);expect(state.errors).toEqual([]);
 });

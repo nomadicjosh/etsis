@@ -32560,3 +32560,272 @@ msgstr ""
 #: src/Infrastructure/Documents/EnrollmentAgreementRenderer.php:28
 msgid "Signing deadline"
 msgstr ""
+
+
+#: resources/views/shared/directory-privacy-labels.php:8
+msgid "Student directory privacy"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:9
+msgid "Checking the current FERPA directory restriction…"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:10
+msgid "FERPA directory restriction recorded"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:11
+msgid "FERPA-coded restriction needs history review"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:12
+msgid "FERPA-coded restriction is not active today"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:13
+msgid "No current FERPA directory restriction is recorded"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:14
+msgid "The separate person-directory privacy setting is restricted."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:16
+msgid "Before directory disclosure, verify the current restriction and institutional policy. Education records remain private; this notice does not grant disclosure permission."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:19
+msgid "Privacy status is unavailable. Verify with the registrar before directory disclosure."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:20
+msgid "Student privacy status is no longer available to this account."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:21
+msgid "Refresh privacy status"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:22
+msgid "Status date"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:23
+msgid "Your directory-information choice"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:25
+msgid "You can ask the institution to restrict disclosure of its designated directory information. Read the institution’s FERPA notice or contact the registrar about its scope. This choice does not change registration, account access or ordinary authorized staff access."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:29
+msgid "You have no recorded online directory-information choice."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:30
+msgid "Your online directory-information restriction is recorded."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:31
+msgid "You rescinded your online directory-information restriction."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:33
+msgid "A separate FERPA-coded record also exists. Your online choice does not remove that record. Contact the registrar to review any remaining restriction."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:36
+msgid "The separate person-directory setting is not evidence of a student request."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:37
+msgid "Request directory restriction"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:38
+msgid "Rescind my online request"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:40
+msgid "I ask the institution to restrict disclosure of my designated directory information. This request continues until I explicitly rescind it; leaving the institution does not cancel it."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:44
+msgid "I rescind my recorded online directory-information restriction. Other recorded restrictions and institutional disclosure rules still apply. This does not authorize release of other education records."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:48
+msgid "I have read the explanation and confirm this choice."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:49
+msgid "Confirm directory restriction"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:50
+msgid "Confirm rescission of my online request"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:51
+msgid "Cancel this choice"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:52
+msgid "Your current directory-privacy status is ready."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:53
+msgid "Your choice was recorded. The current status is shown below."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:54
+msgid "Privacy records changed. Refresh your status before making another choice."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:55
+msgid "Your directory-privacy record is unavailable to this account."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:56
+msgid "Your directory-privacy status is unavailable. Refresh or contact the registrar."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:58
+msgid "The institution has also recorded a request received outside this portal. Your online choice does not remove it. Contact the registrar to review that request."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:62
+msgid "The most recent request received outside this portal is recorded as rescinded."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:64
+msgid "Received directory requests"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:66
+msgid "Record an actual student request received outside the portal. Keep the original evidence in approved private institutional custody and enter its reference here. Records take effect here when recorded; the received date does not invent earlier enforcement. Other requests and legacy restrictions stay separate."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:70
+msgid "No received directory request is currently recorded."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:71
+msgid "Received directory restriction is recorded."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:72
+msgid "Received directory restriction is recorded as rescinded."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:73
+msgid "Online student choice"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:74
+msgid "Existing FERPA-coded record"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:75
+msgid "Receipt action"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:76
+msgid "Record received request"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:77
+msgid "Record received rescission"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:78
+msgid "Void the current received record"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:80
+msgid "Void corrects a recorded receipt and restores the previous received-record state. It does not claim that the student rescinded a request. Enter correction evidence and a reason."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:83
+msgid "Date received"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:85
+msgid "Evidence source"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:86
+msgid "Paper request"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:87
+msgid "Secure institutional message"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:88
+msgid "Verified institutional email receipt"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:89
+msgid "Retained institutional record"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:90
+msgid "Private evidence reference"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:91
+msgid "Institutional policy reference"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:92
+msgid "Reason for recording or correcting this receipt"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:94
+msgid "I verified the student’s actual request or correction evidence and the applicable policy."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:96
+msgid "Review received record"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:97
+msgid "Confirm received record"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:98
+msgid "Review the received record before confirmation."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:99
+msgid "The current received-record context is ready."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:100
+msgid "The receipt was recorded. The current context is shown below."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:101
+msgid "The current received-record context is unavailable. Refresh or contact the registrar."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:102
+msgid "Refresh received-record context"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:103
+msgid "Discard draft and read current received record"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:105
+msgid "The current received record changed. Your draft is retained. Discard this draft and read the current record before choosing a different receipt."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:108
+msgid "Current privacy sources refreshed. Your working fields are retained."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:109
+msgid "The review could not be completed. Your draft is retained; review again."
+msgstr ""

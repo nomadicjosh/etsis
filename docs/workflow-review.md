@@ -6,6 +6,11 @@ The legacy system is the feature inventory, not a requirement to reproduce its s
 
 “Working” below describes a workflow available in the current code. “Partial” means useful pieces work but the broader recommendation still needs implementation. “Proposed” is a design recommendation, not completed functionality.
 
+## Privacy choice and received-record recovery (December 7, 2026)
+
+**Working.** [Private privacy confirmations](student-directory-privacy.md#recover-a-privacy-choice-or-received-record) now retain exact owner commands and staff proofs through accepted-command/current-read loss, protect uncertain native exits and preserve raw drafts through refused-source refresh. Changed received-record identities require an explicit new discovery instead of redirecting a void. Three connected journeys qualify later online rescission, separate received restrictions, subsequent voids and genuinely revoked staff authority, preserving academic/account facts and original receipts. Broader FERPA disclosure coverage, reconciliation and institutional/native/independent acceptance remain separate.
+
+
 ## Enrollment agreements (December 7, 2026)
 
 **Working.** [Enrollment agreements](enrollment-agreements.md) now connect independent publication/assignment duties to actual owner consent, typed-name signing or decline, retained original HTML/PDF, reasoned withdrawal and explicit unsigned replacement. Exact-proof recovery preserves later decisions and copies; current owner/source/authority checks, atomic audit, encrypted storage and the sole protected journal preserve original facts. Connected journeys continue through charged registration without creating a registration gate or charge from signing. Institution-approved wording/retention, native concurrency/recovery and independent acceptance remain separate.

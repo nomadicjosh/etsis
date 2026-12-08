@@ -52,10 +52,6 @@ return [
     'owner_loaded' => trans('Your current directory-privacy status is ready.'),
     'owner_saved' => trans('Your choice was recorded. The current status is shown below.'),
     'owner_changed' => trans('Privacy records changed. Refresh your status before making another choice.'),
-    'owner_uncertain' => trans(
-        'The result could not be confirmed. Retry the same choice, or refresh your status before making another choice.'
-    ),
-    'owner_retry' => trans('Retry the same choice'),
     'owner_denied' => trans('Your directory-privacy record is unavailable to this account.'),
     'owner_unavailable' => trans('Your directory-privacy status is unavailable. Refresh or contact the registrar.'),
     'owner_external_requested' => trans(
@@ -99,10 +95,16 @@ return [
     ),
     'staff_review' => trans('Review received record'),
     'staff_confirm' => trans('Confirm received record'),
-    'staff_edit' => trans('Edit received record'),
     'staff_reviewed' => trans('Review the received record before confirmation.'),
     'staff_loaded' => trans('The current received-record context is ready.'),
     'staff_saved' => trans('The receipt was recorded. The current context is shown below.'),
     'staff_failed' => trans('The current received-record context is unavailable. Refresh or contact the registrar.'),
+    'staff_refresh' => trans('Refresh received-record context'),
+    'staff_restart' => trans('Discard draft and read current received record'),
+    'staff_source_changed' => trans(
+        'The current received record changed. Your draft is retained. '
+        . 'Discard this draft and read the current record before choosing a different receipt.'
+    ),
+    'staff_draft_refreshed' => trans('Current privacy sources refreshed. Your working fields are retained.'),
     'staff_review_failed' => trans('The review could not be completed. Your draft is retained; review again.'),
 ];

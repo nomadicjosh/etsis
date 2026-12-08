@@ -3,21 +3,22 @@ window.createPrivateDecisionControls = function (options) {
     'use strict';
     const { node, task, root, status, onDenied = () => {} } = options;
     const labels = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
+    const deniedMessage = options.deniedMessage || labels.denied;
     let pending = false;
     const decisions = window.createAcademicDecisionControls({ node, task, active: window.privateWorkflowActive,
-        labels: { decision_denied: labels.denied, decision_saving: labels.confirmation_saving,
+        labels: { decision_denied: deniedMessage, decision_saving: labels.confirmation_saving,
             decision_changed: labels.review_changed, decision_uncertain: labels.uncertain, decision_retry: labels.retry },
         onDenied: () => {
             pending = false; root.replaceChildren(); onDenied();
             if (!status.isConnected) root.append(status);
-            status.textContent = labels.denied; status.setAttribute('role', 'alert'); status.tabIndex = -1; status.focus();
+            status.textContent = deniedMessage; status.setAttribute('role', 'alert'); status.tabIndex = -1; status.focus();
         },
     });
     return {
         labels,
         get pending() { return pending; },
         guard: run => decisions.guard(root, run),
-        protect(leave = () => !pending) {
+        protect(leave = () => !pending, { navigation = false } = {}) {
             const surface = root.closest?.('.offcanvas, .modal');
             const eventName = surface?.classList.contains('modal') ? 'hide.bs.modal' : 'hide.bs.offcanvas';
             const cleanup = () => {
@@ -32,6 +33,7 @@ window.createPrivateDecisionControls = function (options) {
                 if (!root.isConnected) { cleanup(); return; }
                 if (window.privateWorkflowActive(root) && !leave() && event.target.closest?.('a[href]')) {
                     event.preventDefault(); event.stopImmediatePropagation();
+                    (root.querySelector('[role="alert"]') || root.querySelector('[role="status"]'))?.focus();
                 }
             };
             const unloading = event => {
@@ -39,7 +41,7 @@ window.createPrivateDecisionControls = function (options) {
                 if (window.privateWorkflowActive(root) && !leave()) { event.preventDefault(); event.returnValue = ''; }
             };
             surface?.addEventListener(eventName, leaving);
-            if (surface?.classList.contains('modal')) {
+            if (navigation || surface?.classList.contains('modal')) {
                 document.addEventListener('click', navigating, true); window.addEventListener('beforeunload', unloading);
             }
         },
@@ -59,7 +61,7 @@ window.createPrivateDecisionControls = function (options) {
     };
 };
 
-/* Reviewed forms share locking, exact-proof recovery and source refresh across Finance workflows. */
+/* Reviewed forms share locking, exact-proof recovery and source refresh for private decisions. */
 window.mountPrivateReviewForm = function (ui) {
     "use strict";
     const { node, task, button, root: body, form, controls: recovery, labels: L, send, comparison, commit, saved: done, ...options } = ui;
