@@ -6,9 +6,19 @@ Students submit and recover their own official requests through [Transcripts and
 
 ## Find the office work
 
-**Assigned work** offers **All**, **My work** and **Unassigned**. **Request status** starts with **Active requests** (pending or prepared); choose **Pending**, **Prepared**, **Finished requests** or **All** when needed. Finished includes delivered and cancelled requests. The ordinary search matches request references, delivery methods and status. Filters apply before the twenty-row page limit; **Load more** keeps the accepted filters.
+**Assigned work** offers **All**, **My work** and **Unassigned**. **Request status** starts with **Active requests** (pending or prepared); choose **Pending**, **Prepared**, **Finished requests** or **All** when needed. Finished includes delivered and cancelled requests. The ordinary search matches request references, delivery methods and status. Filters apply before the twenty-row page limit; the page controls keep the accepted filters.
 
 **Assigned to** displays the current colleague name. A missing row means unassigned. Names are current labels, not the identity printed on an earlier issued transcript. If the account is disabled, loses a required duty or changes its person link, it displays **Assigned account unavailable**. The recorded assignment remains; it does not become Unassigned or transfer to a replacement person. Office staff can inspect it under All and explicitly clear or reroute active work.
+
+## Recover request discovery and returns
+
+The office list displays one twenty-request page, its submitted filters and its page number. **Next transcript page** and **Previous transcript page** use those submitted filters even when the search box contains a newer unsent draft. Browsing stops after fifty pages. **Find current transcript requests** deliberately rereads the first page under the accepted filters; submitting a search or changing a filter starts new discovery.
+
+An unavailable read offers **Retry transcript page** locally. A failed continuation keeps the accepted page visible and retries the exact failed cursor and filters. **Refresh transcript page** rereads the accepted position. These actions only read; they never repeat assignment, preparation, delivery or fee instructions.
+
+Closing a request rereads its accepted page and restores focus to its row. If separate assignment, preparation, delivery or cancellation moves the request outside that page or filter, the list explains its absence. It does not jump to the first page or substitute the newer search draft. A genuine access refusal or malformed private result clears the list, filters, search text and open request. Superseded reads, closed tasks, exited workspaces and retired controls cannot restore that private context.
+
+Keyboard retry, associated search errors, literal labels, narrow-screen reflow and doubled text are covered by the [connected qualification](student-browser-qualification.md#transcript-request-discovery-and-return-recovery). Institutional retention, broader native histories and independent assistive-technology acceptance remain separate.
 
 ## Claim, delegate or clear
 

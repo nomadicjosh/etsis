@@ -405,7 +405,17 @@
     const photoImports = window.createPhotoImports({ node, request, labels: config.photo_labels, openDrawer, task, jobs: importJobs });
     const importStudio = window.createWorkspaceImports({ photoImports, jobs: importJobs, labels: config.import_labels, node, table, request, notify, number, task, can, recordSummary, subjects: () => catalogStudio.subjects(), classifications: kind => classificationStudio.library(kind) });
     const transcriptWorklist = window.createTranscriptWorklist({ node, request, labels: config.transcript_worklist_labels,
-        changed: () => current === 'transcripts' ? task(() => loadDirectory()) : Promise.resolve() });
+        changed: () => current === 'transcripts' ? transcriptDirectory.refresh() : Promise.resolve() });
+    const transcriptDirectory = window.createTranscriptRequestDirectory({ node, request, table, badge,
+        labels: config.transcript_worklist_labels, host: $one('#directory-results'), count: $one('#record-count'),
+        search: $one('#directory-search'), active: () => current === 'transcripts', run: task,
+        open: row => openRecord('transcripts', row), deny: () => {
+            if (current === 'transcripts') {
+                transcriptWorklist.reset();
+                directoryPrivacy.clear(); drawerPrivacyScope = null;
+                $one('#drawer-body').replaceChildren(); drawer.hide();
+            }
+        } });
     const transcriptCalculations = window.createTranscriptCalculationPolicies({ node, request, task, openDrawer, notify, labels: config.transcript_calculation_labels });
     const transcriptDesigner = window.createTranscriptDesigner({ node, request, task, openDrawer, labels: config.transcript_design_labels });
     const transcriptStudio = window.createWorkspaceTranscripts({ gpaLabels: config.transcript_gpa_labels,
@@ -414,7 +424,8 @@
         studentPrivacy: { bind: setStudentPrivacy, active: studentPrivacyActive, invalidate: invalidateStudentPrivacy,
             unavailable: content => setStudentPrivacy(content, null) },
         node, request, requestHtml, requestFile, task, can, recordSummary, table, badge, buildForm, formData, openDrawer,
-        refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
+        refreshDirectory: () => current === 'transcripts' ? transcriptDirectory.refresh()
+            : datasets[current] ? loadDirectory() : Promise.resolve() });
     const financeReviewStudio = window.createWorkspaceFinanceReviews({ node, request, task, table, badge, money, recordSummary, actionMenu,
         buildForm, formData, openDrawer, account: (id, back, label) => operations.openAccount(id, back, label) });
     const hiatusStudio = window.createWorkspaceHiatus({ academicWorkLabels: config.academic_work_labels, recoveryLabels: config.hiatus_recovery_labels, invalidate: invalidateStudentPrivacy, refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money, node, request, task, table, badge, buildForm, formData, openDrawer, financeReviews: () => financeReviewStudio, flow: operations.flow, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
@@ -617,7 +628,7 @@
         for (const item of data.queue || []) queue.append(node('a', { class: 'queue-row', href: `/admin/workspace/${item.destination}/`, 'data-workspace': item.destination }, node('div', {}, node('span', { class: 'queue-count' }, number(item.value)), node('span', {}, item.label, node('small', { class: 'queue-caption' }, Number(item.value) ? 'Waiting for review' : 'All caught up. A little breathing room.'))), icon('arrow-right')));
     }
 
-    async function records(dataset, search = '', after = '') { return dataset === 'transcripts' && can('sis:student:read') ? transcriptWorklist.page(search, after) : dataset === 'academic_years' ? request('/sis/academic-years/', 'POST', { ...(search ? { search } : {}), ...(after ? { after } : {}) }) : request(`/sis/ui/data/${dataset}/`, 'POST', { search, after }); }
+    async function records(dataset, search = '', after = '') { return dataset === 'academic_years' ? request('/sis/academic-years/', 'POST', { ...(search ? { search } : {}), ...(after ? { after } : {}) }) : request(`/sis/ui/data/${dataset}/`, 'POST', { search, after }); }
     function recordOption(item, dataset = '') {
         return { value: dataset === 'faculty' ? item.owner_user_id : item.id, label: dataset === 'rooms' ? [item.code, item.name, item.building_name].filter(Boolean).join(' · ') : item.term_code ? [item.code, item.course_code, item.term_code].filter(Boolean).join(' · ') : item.institutional_id ? `${item.given_name} ${item.family_name} · ${item.institutional_id}` : [item.code, item.title || item.name || item.job_title].filter(Boolean).join(' · ') || item.id };
     }
@@ -802,6 +813,11 @@
         tabs.hidden = visibleRelated.length === 0;
         tools.hidden = tools.childElementCount === 0;
         $one('#directory-navigation').hidden = tabs.hidden && tools.hidden;
+        if (section === 'transcripts' && can('sis:student:read')) {
+            $one('#directory-more').hidden = true;
+            $one('#directory-search-form').hidden = false;
+            return transcriptDirectory.discover(query, transcriptWorklist.criteria());
+        }
         if (!append) { listRows = []; nextAfter = null; $one('#directory-results').replaceChildren(node('div', { class: 'loading-card' }, 'Loading records…')); }
         $one('#directory-search-form').hidden = section === 'calendar';
         if (section === 'calendar') {
@@ -982,6 +998,7 @@
         if (drawerOpener?.isConnected && !drawerOpener.disabled) drawerOpener.focus();
         else $one('#workspace-main').focus({ preventScroll: true });
         drawerOpener = null;
+        if (current === 'transcripts' && can('sis:student:read')) void transcriptDirectory.refresh();
     });
     async function createRecord(section, preset = {}, {
         back = null, backLabel = 'Back to public event', explanation = '', afterSave = null,

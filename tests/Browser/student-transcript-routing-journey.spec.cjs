@@ -98,5 +98,77 @@ test('unavailable colleagues, competing assignments and lost operator duty requi
     await page.goto('/portal/student/transcripts/'); await page.getByRole('button', { name: 'Cancel request', exact: true }).click(); await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('cancelled');
     await button(p, 'Save assignment').click(); await expect(button(p, 'Save assignment')).toBeDisabled(); await button(p, 'Reload assignment').click(); await expect(body(p)).toContainText('Finished requests retain their assignment');
     const ended = await json(p, s.base + 'assignment/', undefined, staff); expect(ended.assignee_id).toBe(assigned.assignee_id); expect(ended.version).toBe(assigned.version); expect(await facts(page)).toEqual(s.before);
-    await p.goto('/admin/workspace/transcripts/'); await p.getByLabel('Request status', { exact: true }).selectOption('finished'); await expect(p.locator('#directory-results')).toContainText('cancelled');
+    await p.goto('/admin/workspace/transcripts/'); await p.getByLabel('Request status', { exact: true }).selectOption('finished'); await expect(p.locator('#directory-results')).toContainText('Cancelled');
+});
+
+test('genuine owner requests retain exact office continuation recovery and return position after separate assignment', async ({ page }) => {
+    test.setTimeout(150000); const s = await setup(page), p = s.office;
+    for (let n = 0; n < 20; n++) {
+        const operation = await json(p, '/sis/ui/operation-id/', undefined, staff);
+        await json(page, '/portal/api/transcripts/', { request_id: operation.id, student_id: s.ids.student,
+            delivery: 'pickup', recipient: '' }, {}, 201);
+    }
+    const before = await facts(page), reads = [];
+    await p.route('**/sis/transcript-worklist/?**', async route => {
+        reads.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+        return route.continue();
+    });
+    await p.goto('/admin/workspace/transcripts/');
+    await p.getByLabel('Assigned work', { exact: true }).selectOption('unassigned');
+    await expect(p.locator('#directory-results tbody tr')).toHaveCount(20);
+    let lost = true;
+    await p.route('**/sis/transcript-worklist/?**', async route => {
+        if (lost && new URL(route.request().url()).searchParams.get('after')) {
+            lost = false; reads.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+            const result = await route.fetch(); expect(result.status()).toBe(200);
+            expect((await result.json()).items).toHaveLength(1); return route.abort('failed');
+        }
+        return route.fallback();
+    });
+    await p.getByRole('button', { name: 'Next transcript page', exact: true }).click();
+    await expect(p.getByRole('button', { name: 'Retry transcript page', exact: true })).toBeVisible();
+    await expect(p.locator('#directory-results tbody tr')).toHaveCount(20);
+    await p.locator('#directory-search').fill('unsent private search');
+    await p.getByRole('button', { name: 'Retry transcript page', exact: true }).click();
+    await expect(p.locator('#directory-results tbody tr')).toHaveCount(1);
+    expect(reads.at(-1)).toEqual(reads.at(-2)); expect(reads.at(-1).search).toBe('');
+    const cursor = reads.at(-1).after;
+    await p.getByRole('button', { name: `Open Record ${s.request.slice(-6)}`, exact: true }).click();
+    await expect(button(p, 'Save assignment')).toBeVisible(); await p.getByRole('button', { name: 'Close record', exact: true }).click();
+    await expect(p.locator(`[data-transcript-request="${s.request}"]`)).toBeFocused(); expect(reads.at(-1).after).toBe(cursor);
+    await p.getByRole('button', { name: `Open Record ${s.request.slice(-6)}`, exact: true }).click();
+    await button(p, 'Assign to me').click(); await button(p, 'Save assignment').click();
+    await expect(body(p)).toContainText('Transcript assignment saved.'); await p.getByRole('button', { name: 'Close record', exact: true }).click();
+    await expect(p.locator('#directory-results')).toContainText('The selected request is no longer on this page');
+    await expect(p.locator('#directory-results tbody tr')).toHaveCount(0);
+    expect(reads.at(-1).after).toBe(cursor); expect(await facts(page)).toEqual(before);
+    await p.getByRole('button', { name: 'Find current transcript requests', exact: true }).click();
+    await expect(p.locator('#directory-results tbody tr')).toHaveCount(20);
+    expect(reads.at(-1).after).toBe('');
+    const state = await json(p, s.base + 'assignment/', undefined, staff);
+    expect(state.assignee_id).toBe(state.actor_id);
+    expect((await page.request.get('/sis/transcript-worklist/')).status()).toBe(403);
+    expect(await facts(page)).toEqual(before);
+});
+
+test('actual transcript-duty loss clears current results and an earlier accepted page cannot restore them', async ({ page }) => {
+    test.setTimeout(150000); const s = await setup(page), p = s.office;
+    await p.goto('/admin/workspace/transcripts/');
+    let arrive, release; const received = new Promise(resolve => { arrive = resolve; });
+    const gate = new Promise(resolve => { release = resolve; }); let held = true;
+    await p.route('**/sis/transcript-worklist/?**', async route => {
+        if (!held) return route.continue(); held = false;
+        const response = await route.fetch(); expect(response.status()).toBe(200); arrive(); await gate;
+        return route.fulfill({ response });
+    });
+    await p.getByRole('button', { name: 'Refresh transcript page', exact: true }).click(); await received;
+    await page.request.post('/fixture/transcript-routing-authority/');
+    await p.locator('#directory-search').fill('pickup');
+    await p.locator('#directory-search-form').evaluate(form => form.requestSubmit());
+    await expect(p.locator('#directory-results')).toContainText('Private transcript results and filters have been cleared');
+    const finished = p.waitForResponse(r => r.url().includes('/sis/transcript-worklist/') && r.status() === 200);
+    release(); await finished;
+    await expect(p.locator('#directory-results tbody tr')).toHaveCount(0);
+    await expect(p.locator('#directory-tools')).toBeEmpty(); await expect(p.locator('#directory-search')).toHaveValue('');
+    expect(await facts(page)).toEqual(s.before);
 });

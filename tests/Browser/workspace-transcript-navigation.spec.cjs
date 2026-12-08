@@ -22,7 +22,12 @@ async function fixture(page, { status = 'ready', limited = false, check = 'verif
         calls.push({ path, data, method: request.method() });
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if ((path === '/sis/ui/data/transcripts/' || path === '/sis/transcript-worklist/')) result.items = [{ id: id(1), status, delivery: 'pickup', version: 7 }];
+        else if ((path === '/sis/ui/data/transcripts/' || path === '/sis/transcript-worklist/')) {
+            const filter = new URL(request.url()).searchParams.get('status');
+            result.items = filter === 'active' && ['fulfilled', 'cancelled'].includes(status) ? []
+                : [{ id: id(1), student_id: id(2), status, delivery: 'pickup', version: 7,
+                    requested_at: '2026-11-20T12:00:00Z', assignee_name: 'Unassigned' }];
+        }
         else if (path === `/portal/api/transcripts/${id(1)}/`) result = { id: id(1), student_id: id(2), status, recipient: '', delivery: 'pickup' };
         else if (path.endsWith('/assignment/')) result = { request_id: id(1), version: 0, request_version: 7, status, can_assign: ['pending', 'ready'].includes(status), assignee_id: null, assignee_person_id: null, assignee_name: 'Unassigned', actor_id: id(90), actor_person_id: id(91) };
         else if (path.endsWith('/fulfillment/')) {
@@ -47,6 +52,7 @@ async function fixture(page, { status = 'ready', limited = false, check = 'verif
     await page.route('**/portal/api/transcripts/**', handler);
     await page.goto(limited ? '/admin/transcript-office-fixture/' : '/admin/');
     await page.locator('.workspace-nav-link[data-workspace="transcripts"]').click();
+    if (!limited && ['fulfilled', 'cancelled'].includes(status)) await page.getByLabel('Request status', { exact: true }).selectOption('finished');
     await page.locator('#directory-results tbody button').first().click();
     return { calls, errors, release };
 }

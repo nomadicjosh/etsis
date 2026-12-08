@@ -6,6 +6,10 @@ The legacy system is the feature inventory, not a requirement to reproduce its s
 
 “Working” below describes a workflow available in the current code. “Partial” means useful pieces work but the broader recommendation still needs implementation. “Proposed” is a design recommendation, not completed functionality.
 
+## Transcript office discovery and return recovery (December 7, 2026)
+
+The [existing transcript worklist](transcript-worklists.md#recover-request-discovery-and-returns) now completes local search/page recovery, submitted-filter explanations, bounded previous/next navigation, deliberate current discovery and exact accepted-position returns with row focus. Changed assignment/status explains absence; denied or malformed results clear private context, and pending/retired controls or superseded replies cannot restore it. Read retries repeat no business instruction. Four connected actual-provider journeys, 94 distinct UI checks and 54 PHP tests/370 assertions qualify genuine owner request paging, real duty loss, existing routing and independent preparation/delivery while preserving original HTML/PDF and academic/financial facts. Keyboard, automated accessibility, phone/doubled-text reflow and translation/standards checks pass. Institutional policies, native scale/recovery and independent acceptance remain separate.
+
 ## Student-first acceptance work (December 3, 2026)
 
 Student workflows other than Pell now lead development and beta/release-candidate testing. Complete connected application/admission/matriculation, registration and course changes, authoritative academic records, degree progress, graduation/transcripts and student-account journeys, together with the catalog, teaching, finance, privacy and recovery controls they require. Optional office/resource extensions wait.

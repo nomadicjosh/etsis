@@ -56,9 +56,11 @@ for (const stage of ['current', 'search', 'save']) test(`late assignment ${stage
     if (stage === 'current') await f.open(false);
     else { f.state.gates[stage] = g.promise; if (stage === 'save') await f.save(); else { await body(page).getByLabel('Search eligible colleagues', { exact: true }).fill('Registrar'); await button(page, 'Search colleagues').click(); } }
     await expect.poll(() => count(f.state, stage)).toBeGreaterThan(0); const queue = f.queries.length;
-    await page.getByRole('button', { name: 'Close record', exact: true }).click(); const response = page.waitForResponse(r => stage === 'search' ? r.url().includes('/assignees/') : r.url().endsWith('/assignment/'));
+    await page.getByRole('button', { name: 'Close record', exact: true }).click();
+    await expect.poll(() => f.queries.length).toBe(queue + 1);
+    const response = page.waitForResponse(r => stage === 'search' ? r.url().includes('/assignees/') : r.url().endsWith('/assignment/'));
     g.release(); await response; await page.waitForLoadState('networkidle'); await expect(page.locator('#record-drawer')).not.toBeVisible(); await expect(body(page).getByRole('textbox')).toHaveCount(0);
-    expect(f.queries.length).toBe(queue); expect(f.errors).toEqual([]);
+    expect(f.queries.length).toBe(queue + 1); expect(f.errors).toEqual([]);
 });
 for (const deny of [false, true]) test(`an older colleague ${deny ? 'denial' : 'result'} cannot replace a newer successful search`, async ({ page }) => {
     const f = await setup(page, 'claim'), g = gate(); let first = true;

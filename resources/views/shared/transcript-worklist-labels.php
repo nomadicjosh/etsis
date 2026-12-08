@@ -5,6 +5,38 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    "queue_table" => trans_html("Transcript requests records"),
+    "queue_request" => trans_html("Request"),
+    "queue_delivery" => trans_html("Delivery"),
+    "queue_requested" => trans_html("Requested"),
+    "queue_actions" => trans_html("Actions"),
+    "queue_open" => trans_html("Open Record {reference}"),
+    "delivered" => trans_html("Delivered"),
+    "cancelled" => trans_html("Cancelled"),
+    "delivery_pickup" => trans_html("Pickup"),
+    "delivery_electronic" => trans_html("Electronic"),
+    "queue_empty" => trans_html("No transcript requests match the submitted filters."),
+    "queue_count" => trans_html("{count} requests · Page {page}"),
+    "queue_filters" => trans_html("{scope} · {status} · Submitted search: {search}"),
+    "queue_no_search" => trans_html("No search text"),
+    "queue_loading" => trans_html("Reading transcript requests…"),
+    "queue_retry" => trans_html("Retry transcript page"),
+    "queue_refresh" => trans_html("Refresh transcript page"),
+    "queue_previous" => trans_html("Previous transcript page"),
+    "queue_next" => trans_html("Next transcript page"),
+    "queue_first" => trans_html("Find current transcript requests"),
+    "queue_limit" => trans_html("Fifty pages reached. Submit narrower filters to continue."),
+    "queue_moved" => trans_html(
+        "The selected request is no longer on this page. Its status or assignment may have changed."
+    ),
+    "queue_failed" => trans_html("Transcript requests could not be read. Retry the submitted page."),
+    "queue_retained" => trans_html(
+        "The accepted page remains displayed. Retry the exact requested transcript page."
+    ),
+    "queue_denied" => trans_html(
+        "Private transcript results and filters have been cleared. Reopen after access is restored."
+    ),
+    "queue_search_error" => trans_html("Search with up to eighty characters and no control characters."),
     "denied" => trans_html(
         "Transcript assignment access changed. Reopen the request after your office access is restored."
     ),

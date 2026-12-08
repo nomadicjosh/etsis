@@ -2,6 +2,20 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { fixture, id, actor, actorPerson } = require('./support/transcript-worklist-fixture.cjs');
+test('failed transcript discovery offers a local read-only retry with the submitted search', async ({ page }) => {
+    const f = await fixture(page);
+    f.state.faults.page = 503;
+    await page.locator('#directory-search').fill('pickup');
+    await page.locator('#directory-search-form').evaluate(form => form.requestSubmit());
+    await expect(page.getByRole('button', { name: 'Retry transcript page', exact: true })).toBeVisible();
+    await expect(page.locator('#workspace-alert')).toBeHidden();
+    await page.locator('#directory-search').fill('unsubmitted draft');
+    delete f.state.faults.page;
+    await page.getByRole('button', { name: 'Retry transcript page', exact: true }).click();
+    await expect(page.locator('#directory-results')).toContainText('Pickup');
+    expect(f.state.calls.filter(c => c.path === '/sis/transcript-worklist/').at(-1).query.search).toBe('pickup');
+    await expect(page.locator('#directory-search')).toHaveValue('unsubmitted draft');
+});
 test('the existing transcript directory filters assigned work and saves an explicit claim and clear', async ({ page }) => {
     const f = await fixture(page); await f.open();
     await page.getByRole('button', { name: 'Assign to me', exact: true }).click(); expect(f.posts).toHaveLength(0);

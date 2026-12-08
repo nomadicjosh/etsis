@@ -110,6 +110,8 @@ for (const [academicCheck, dates, gpaMode] of [["verified", true], ["history_gap
                                   delivery: "pickup",
                                   status,
                                   version: saved ? 1 : 0,
+                                  requested_at: "2026-11-07T12:00:00Z",
+                                  assignee_name: "Unassigned",
                               },
                           ]
                         : [],
@@ -165,6 +167,8 @@ for (const [academicCheck, dates, gpaMode] of [["verified", true], ["history_gap
                     academic_changed: academicCheck === "unavailable" ? null : false,
                     delivery: evidence,
                 };
+            if (path === '/sis/transcript-worklist/' && new URL(route.request().url()).searchParams.get('status') === 'active'
+                && ['fulfilled', 'cancelled'].includes(status)) result.items = [];
             await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
         };
         await page.route("**/sis/**", handler);

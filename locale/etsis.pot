@@ -31467,3 +31467,91 @@ msgstr ""
 #: resources/views/backend/workspace/academic-read-labels.php:26
 msgid "Fifty academic work pages have been reached. Start from the first page to continue browsing."
 msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:8
+msgid "Transcript requests records"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:9
+msgid "Request"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:10
+msgid "Delivery"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:13
+msgid "Open Record {reference}"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:14
+msgid "Delivered"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:16
+msgid "Pickup"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:18
+msgid "No transcript requests match the submitted filters."
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:19
+msgid "{count} requests · Page {page}"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:20
+msgid "{scope} · {status} · Submitted search: {search}"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:21
+msgid "No search text"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:22
+msgid "Reading transcript requests…"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:23
+msgid "Retry transcript page"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:24
+msgid "Refresh transcript page"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:25
+msgid "Previous transcript page"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:26
+msgid "Next transcript page"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:27
+msgid "Find current transcript requests"
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:28
+msgid "Fifty pages reached. Submit narrower filters to continue."
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:30
+msgid "The selected request is no longer on this page. Its status or assignment may have changed."
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:32
+msgid "Transcript requests could not be read. Retry the submitted page."
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:34
+msgid "The accepted page remains displayed. Retry the exact requested transcript page."
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:37
+msgid "Private transcript results and filters have been cleared. Reopen after access is restored."
+msgstr ""
+
+#: resources/views/shared/transcript-worklist-labels.php:39
+msgid "Search with up to eighty characters and no control characters."
+msgstr ""

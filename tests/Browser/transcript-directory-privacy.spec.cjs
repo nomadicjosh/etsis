@@ -23,8 +23,9 @@ async function fixture(page, limited = false) {
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/transcript-worklist/' || path === '/sis/ui/data/transcripts/') {
-            result.items = [1, 2].map(n => ({ id: requestId(n), student_id: studentId(n), status: state.status,
-                delivery: 'pickup', version: 1 }));
+            result.items = (path === '/sis/transcript-worklist/' && ['fulfilled', 'cancelled'].includes(state.status) ? [] : [2, 1])
+                .map(n => ({ id: requestId(n), student_id: studentId(n), status: state.status,
+                delivery: 'pickup', version: 1, requested_at: '2026-11-20T12:00:00Z', assignee_name: 'Unassigned' }));
         } else if (path.startsWith('/portal/api/transcripts/')) {
             const n = path.split('/')[4] === requestId(1) ? 1 : 2;
             state.sourceReads++;

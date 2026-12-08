@@ -15,9 +15,6 @@ window.createTranscriptWorklist = ({ node, request, labels, changed = () => {} }
         field('scope', ['all', 'mine', 'unassigned'], scope, value => { scope = value; });
         field('status', ['active', 'pending', 'ready', 'finished', 'all'], status, value => { status = value; });
     }
-    function page(search, after) {
-        return request(`/sis/transcript-worklist/?${new URLSearchParams({ scope, status, search, after: after || '' })}`);
-    }
     async function mount(host, id, onDenied = () => {}) {
         const base = `/sis/transcript-requests/${encodeURIComponent(id)}/assignment/`, context = host.closest('.record-task-content') || host;
         const statusLine = node('p', { class: 'form-text', role: 'status', tabindex: '-1', 'aria-live': 'polite' });
@@ -154,5 +151,5 @@ window.createTranscriptWorklist = ({ node, request, labels, changed = () => {} }
         });
         await load();
     }
-    return { filters, page, mount };
+    return { filters, mount, criteria: () => ({ scope, status }), reset: () => { scope = 'all'; status = 'active'; } };
 };

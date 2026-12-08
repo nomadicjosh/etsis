@@ -23,12 +23,15 @@ async function fixture(page, options = {}) {
         if (path === '/sis/transcript-worklist/') {
             queries.push(Object.fromEntries(url.searchParams));
             const scope = url.searchParams.get('scope'), status = url.searchParams.get('status');
-            const rows = [{ id: id(100), student_id: id(200), status: state.status, delivery: 'pickup', requested_at: '2026-11-25T12:00:00Z', version: state.requestVersion },
+            const rows = state.queueRows || [{ id: id(100), student_id: id(200), status: state.status, delivery: 'pickup', requested_at: '2026-11-25T12:00:00Z', version: state.requestVersion },
                 { id: id(99), student_id: id(201), status: 'ready', delivery: 'electronic', requested_at: '2026-11-24T12:00:00Z', version: 1 }];
-            const items = rows.filter(row => (scope !== 'mine' || row.id === id(100) && state.assignee === actor)
+            const items = rows.filter(row => (!url.searchParams.get('after') || row.id < url.searchParams.get('after'))
+                && (scope !== 'mine' || row.id === id(100) && state.assignee === actor)
                 && (scope !== 'unassigned' || row.id === id(100) && !state.assignee)
                 && (status === 'all' || status === 'active' && ['pending', 'ready'].includes(row.status) || status === 'finished' && ['fulfilled', 'cancelled'].includes(row.status) || row.status === status));
-            return route.fulfill({ json: { items: items.map(row => ({ ...row, assignee_name: row.id === id(100) ? state.name : 'Fictional Colleague' })), next_after: null } });
+            const result = { items: items.slice(0, 20).map(row => ({ ...row, assignee_name: row.id === id(100) ? state.name : 'Fictional Colleague' })),
+                next_after: items.length > 20 ? items[19].id : null };
+            return route.fulfill({ json: state.alter.page ? state.alter.page(result) : result });
         }
         if (stage === 'search') {
             const after = url.searchParams.get('after'), search = url.searchParams.get('search') || '';
