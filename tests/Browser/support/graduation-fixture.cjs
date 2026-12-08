@@ -78,8 +78,13 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
             result = { version: 1, eligible: true, recorded_at: '2026-08-10T11:00:00Z', proposal, summary: retainedSummary,
                 ...(path.startsWith('/sis/') ? { institutional_review: { attested: true, history_acknowledged: true } } : {}) };
         }
-        else if (path === '/sis/graduation-conferral/page/') result = { items: state.awarded ? [] : [1, 2].map(n => ({
-            student_id: id(n), pursuit_id: id(n + 10), name: `Fictional Graduate ${n}`, student_number: `S-FIX-${n}`, proposal })), next_after: null };
+        else if (path === '/sis/graduation-conferral/page/') {
+            const rows = state.awarded ? [] : state.queueRows || [1,2].map(n => ({
+                student_id:id(n),pursuit_id:id(n + 10),name:`Fictional Graduate ${n}`,student_number:`S-FIX-${n}`,proposal}));
+            const available = rows.filter(item => !data.after || item.pursuit_id > data.after);
+            result = {after:data.after || null,items:available.slice(0,10),next_after:available.length > 10 ? available[9].pursuit_id : null};
+            if (state.alterQueue) state.alterQueue(result);
+        }
         else if (path === '/sis/graduation-conferral/review/') {
             result = { reviews: data.candidates.map(c => review(c.student_id, c.pursuit_id)) };
             if (state.reviewGate) await state.reviewGate;

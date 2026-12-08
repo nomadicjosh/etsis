@@ -418,79 +418,178 @@ window.createGraduation = function (ui) {
         body.append(form);
     }
 
-    async function queue(back, after = null, previous = [], draft = null, observed = null) {
-        const body = ui.openDrawer(t.queue, t.title, { skipPrivacy: true });
-        body.append(btn(t.back, back), text(t.loading));
-        const page = observed ?? await controls(body).guard(() => request('/sis/graduation-conferral/page/', 'POST', { after }));
-        if (!active(body)) return;
-        body.replaceChildren(btn(t.back, back), text(t.queue_help));
-        const form = node('form', { class: 'record-form' });
-        const selected = new Map();
-        page.items.forEach((item, index) => {
-            const id = `graduation-candidate-${index}`;
-            const check = node('input', { type: 'checkbox', id, class: 'form-check-input',
-                onchange: () => check.checked ? selected.set(item.pursuit_id, item) : selected.delete(item.pursuit_id) });
-            if (draft?.selected.includes(item.pursuit_id)) { check.checked = true; selected.set(item.pursuit_id, item); }
-            form.append(card(node('div', { class: 'form-check' }, check,
-                node('label', { class: 'form-check-label fw-semibold', for: id }, `${item.name} · ${item.student_number}`)),
-                text(`${item.proposal.title} · ${item.proposal.awarded_on}`),
-                btn(t.details, () => open(item.student_id, item.pursuit_id, restore, t.back_queue))));
-        });
-        if (!page.items.length) body.append(text(t.queue_empty));
-        const reasonId = 'graduation-group-reason';
-        const reason = node('textarea', { id: reasonId, class: 'form-control', rows: 3, required: true, maxlength: 1000 });
-        reason.value = draft?.reason || '';
-        function restore() {
-            return queue(back, after, previous, { selected: [...selected.keys()], reason: reason.value });
+    const validCandidate = item => item && id(item.student_id) && id(item.pursuit_id)
+        && label(item.name,500) && label(item.student_number,200) && proposal(item.proposal);
+    function validCandidatePage(page, after) {
+        if (page?.after !== after || !Array.isArray(page.items) || page.items.length > 10
+            || !(page.next_after === null || id(page.next_after))) return false;
+        let previous = after;
+        for (const item of page.items) {
+            if (!validCandidate(item) || previous && item.pursuit_id <= previous) return false;
+            previous = item.pursuit_id;
         }
-        const note = node('p', { role: 'status', 'aria-live': 'polite' });
-        const submit = node('button', { type: 'submit', class: 'btn btn-primary mt-3' }, t.review_group);
-        if (page.items.length) form.append(card(node('label', { for: reasonId, class: 'form-label' }, t.reason), reason), submit, note);
-        let busy = false, revision = 0;
-        form.addEventListener('input', () => { revision++; });
-        form.addEventListener('change', () => { revision++; });
-        form.addEventListener('submit', event => {
+        return page.next_after === null || page.items.length === 10 && page.next_after === previous;
+    }
+    async function candidatePage(host, after) {
+        return controls(host).guard(async () => {
+            const page = await request('/sis/graduation-conferral/page/','POST',{after});
+            if (active(host) && !validCandidatePage(page,after)) invalid();
+            return page;
+        });
+    }
+    async function queue(back, seed = null, observed = null) {
+        const saved = seed || {after:null,trail:[],selected:[],reason:'',focus:null};
+        const body = ui.openDrawer(t.queue,t.title,{skipPrivacy:true,record:null});
+        const root = node('section',{'data-conferral-queue':''}); body.append(root);
+        let selected = new Map(), accepted = null, failed = null, busy = false, reviewing = false, generation = 0, revision = 0;
+        let transferring = false, returning = saved.focus;
+        const reason = node('textarea',{id:'graduation-group-reason',class:'form-control',rows:3,required:true,maxlength:1000});
+        const status = node('p',{role:'status',tabindex:'-1','aria-live':'polite',class:'form-text'});
+        const navigation = node('nav',{class:'inline-actions mb-3','aria-label':t.queue_pages}), candidates = node('div');
+        const chosen = node('section',{'aria-label':t.selected}), form = node('form',{class:'record-form'});
+        const submit = node('button',{type:'submit',class:'btn btn-primary mt-3'},t.review_group);
+        const life = lifecycle(root,body,() => {selected.clear(); accepted = null; failed = null; reason.value = ''; generation++; cleanup();});
+        function dirty() {return selected.size > 0 || reason.value.length > 0;}
+        function leave() {return transferring || !life.live() || !dirty() || window.confirm(t.queue_leave);}
+        const drawer = body.closest('.offcanvas');
+        const hiding = event => {if (life.live() && !leave()) event.preventDefault();};
+        const navigating = event => {
+            if (life.live() && event.target.closest?.('a[href]') && !leave()) {event.preventDefault();event.stopImmediatePropagation();}
+        };
+        const unloading = event => {if (life.live() && dirty()) {event.preventDefault();event.returnValue = '';}};
+        function cleanup() {
+            drawer?.removeEventListener('hide.bs.offcanvas',hiding); document.removeEventListener('click',navigating,true);
+            window.removeEventListener('beforeunload',unloading);
+        }
+        drawer?.addEventListener('hide.bs.offcanvas',hiding); document.addEventListener('click',navigating,true);
+        window.addEventListener('beforeunload',unloading);
+        if (!(saved.after === null || id(saved.after)) || !Array.isArray(saved.trail) || saved.trail.length > 49
+            || saved.trail.some(cursor => cursor !== null && !id(cursor)) || !Array.isArray(saved.selected)
+            || saved.selected.length > 10 || saved.selected.some(item => !validCandidate(item))
+            || new Set(saved.selected.map(item => item.pursuit_id)).size !== saved.selected.length
+            || !label(saved.reason,1000,true) || !(saved.focus === null || id(saved.focus))) {
+            await controls(body).guard(() => invalid()).catch(() => {}); return;
+        }
+        selected = new Map(saved.selected.map(item => [item.pursuit_id,item])); reason.value = saved.reason;
+        root.append(text(t.queue_help),text(t.queue_draft_help),status,navigation,candidates,chosen,form);
+        form.append(card(node('label',{for:reason.id,class:'form-label'},t.reason),reason),submit);
+        reason.addEventListener('input',() => {if (life.live()) revision++;});
+        const capture = (focus = null) => ({after:accepted ? accepted.query.after : saved.after,
+            trail:[...(accepted?.query.trail || saved.trail)],selected:[...selected.values()].map(item => ({...item,proposal:{...item.proposal}})),
+            reason:reason.value,focus});
+        function local(label, run, allowBusy = false) {
+            const ticket = generation;
+            const control = btn(label,() => life.live() && ticket === generation && (allowBusy || !busy && !reviewing) && run());
+            control.disabled = !allowBusy && (busy || reviewing); return control;
+        }
+        function message(value, alert = false, focus = false) {
+            status.textContent = value; status.setAttribute('role',alert ? 'alert' : 'status'); if (focus) focusRead(status);
+        }
+        function selection() {
+            chosen.replaceChildren(node('h3',{class:'h6'},format('queue_selected',{count:selected.size})));
+            for (const item of selected.values()) {
+                const remove = local(format('queue_remove',{name:item.name}),() => {
+                    selected.delete(item.pursuit_id); revision++; paint(format('queue_selected',{count:selected.size}),false,true);
+                });
+                chosen.append(node('div',{class:'record-section mb-2'},text(`${item.name} · ${item.student_number}`),remove));
+            }
+            submit.disabled = busy || reviewing || !selected.size;
+        }
+        function paint(value, alert = false, focus = false) {
+            generation++; navigation.replaceChildren(); candidates.replaceChildren();
+            root.setAttribute('aria-busy',String(busy || reviewing)); message(value,alert);
+            navigation.append(local(t.back,() => {if (leave()) {transferring = true;return back();}},true));
+            if (failed) navigation.append(local(t.queue_retry,() => load(failed,true)));
+            if (accepted) {
+                const {query,data} = accepted;
+                navigation.append(local(t.queue_refresh,() => load(query,true)));
+                if (query.trail.length) navigation.append(local(t.previous,() => load({after:query.trail.at(-1),trail:query.trail.slice(0,-1)},true)));
+                if (data.next_after && query.trail.length < 49) navigation.append(local(t.next,() => load({after:data.next_after,trail:[...query.trail,query.after]},true)));
+                if (data.next_after && query.trail.length >= 49) navigation.append(text(t.queue_bound));
+                candidates.append(text(format('queue_position',{page:query.trail.length + 1})));
+                if (!data.items.length) candidates.append(text(t.queue_empty));
+                for (const item of data.items) {
+                    const check = node('input',{type:'checkbox',id:`conferral-${item.pursuit_id}`,class:'form-check-input',
+                        checked:selected.has(item.pursuit_id),disabled:busy,'data-conferral-candidate':item.pursuit_id});
+                    const ticket = generation;
+                    check.addEventListener('change',() => {
+                        if (!life.live() || busy || ticket !== generation) return;
+                        if (check.checked && selected.size >= 10) {check.checked = false;message(t.queue_limit,true,true);return;}
+                        if (check.checked) selected.set(item.pursuit_id,item); else selected.delete(item.pursuit_id);
+                        revision++; selection();
+                    });
+                    const details = local(t.details,() => {
+                        const state = capture(item.pursuit_id); transferring = true;
+                        return open(item.student_id,item.pursuit_id,() => queue(back,state),t.back_queue);
+                    });
+                    details.dataset.conferralDetails = item.pursuit_id;
+                    candidates.append(card(node('div',{class:'form-check'},check,node('label',{class:'form-check-label fw-semibold',for:check.id},
+                        `${item.name} · ${item.student_number}`)),text(`${item.proposal.title} · ${item.proposal.awarded_on}`),details));
+                }
+            }
+            navigation.append(local(t.queue_first,() => load({after:null,trail:[]},true)));
+            selection();
+            if (focus) {
+                const target = returning ? candidates.querySelector(`[data-conferral-details="${returning}"]`) : null;
+                focusRead(target || status);
+            }
+        }
+        async function load(query, focus = false, initial = null) {
+            if (!life.live() || busy || reviewing || query.trail.length > 49) return;
+            busy = true; failed = null; paint(t.queue_loading);
+            try {
+                const page = initial ?? await candidatePage(body,query.after);
+                if (!life.live()) return;
+                if (!validCandidatePage(page,query.after)) {await controls(body).guard(() => invalid());return;}
+                for (const item of page.items) if (selected.has(item.pursuit_id)) {
+                    if (selected.get(item.pursuit_id).student_id !== item.student_id) {await controls(body).guard(() => invalid());return;}
+                    selected.set(item.pursuit_id,item);
+                }
+                accepted = {query:{after:query.after,trail:[...query.trail]},data:page}; busy = false;
+                const moved = returning && !page.items.some(item => item.pursuit_id === returning);
+                paint(moved ? t.queue_moved : format('queue_count',{count:page.items.length}),false,focus);
+                returning = null;
+            } catch (error) {
+                if (!life.live() || denied(error,body,root)) return;
+                busy = false; failed = {after:query.after,trail:[...query.trail]}; paint(accepted ? t.queue_retained : t.queue_failed,true,true);
+            }
+        }
+        form.addEventListener('submit',event => {
             event.preventDefault();
-            if (!active(body) || busy || !form.reportValidity()) return;
-            if (!selected.size) { note.textContent = t.choose; return; }
-            busy = submit.disabled = true;
+            if (!life.live() || busy || reviewing || !form.reportValidity()) return;
+            if (!selected.size) {message(t.choose,true,true);return;}
+            const retained = capture(), selectionIds = [...selected.values()].map(item => ({student_id:item.student_id,pursuit_id:item.pursuit_id}));
+            const ticket = ++revision; reviewing = true; paint(t.loading);
             task(async () => {
                 try {
-                    const candidates = [...selected.values()].map(item => ({ student_id: item.student_id, pursuit_id: item.pursuit_id }));
-                    const ticket = ++revision, retained = { selected: [...selected.keys()], reason: reason.value };
                     const reviewed = await controls(body).guard(async () => {
-                        const result = await request('/sis/graduation-conferral/review/', 'POST', { candidates, reason: retained.reason });
-                        if (result.reviews.length !== candidates.length || new Set(result.reviews.map(r => `${r.student_id}/${r.pursuit_id}`)).size !== candidates.length || result.reviews.some(r => !candidates.some(c => c.student_id === r.student_id && c.pursuit_id === r.pursuit_id)))
-                            throw Object.assign(new Error(controls(body).labels.denied), { status: 403 });
+                        const result = await request('/sis/graduation-conferral/review/','POST',{candidates:selectionIds,reason:retained.reason});
+                        if (!Array.isArray(result?.reviews) || result.reviews.length !== selectionIds.length
+                            || new Set(result.reviews.map(row => `${row.student_id}/${row.pursuit_id}`)).size !== selectionIds.length
+                            || result.reviews.some(row => !selectionIds.some(item => item.student_id === row.student_id && item.pursuit_id === row.pursuit_id))) invalid();
                         return result;
                     });
-                    if (!active(body) || ticket !== revision) return;
-                    const confirm = ui.openDrawer(t.confirm_group, t.queue, { skipPrivacy: true });
-                    confirmation(confirm, '/sis/graduation-conferral/confirm/', reviewed,
-                        [text(t.queue_help), ...reviewed.reviews.map(summary), text(reviewed.reviews[0].reason)],
-                        {
-                            revise: async host => {
-                                const current = await controls(host).guard(() => request('/sis/graduation-conferral/page/', 'POST', { after }));
-                                if (active(host)) return queue(back, after, previous, retained, current);
-                            },
-                            inspect: async host => {
-                                const current = await controls(host).guard(() => request('/sis/graduation-conferral/page/', 'POST', { after }));
-                                if (active(host)) return queue(back, after, previous, null, current);
-                            },
-                            verify: host => controls(host).guard(() => request('/sis/graduation-conferral/page/', 'POST', { after })),
-                            saved: async current => { await queue(back, after, previous, null, current); ui.notify?.(t.group_saved); },
-                            label: t.confirm_group,
+                    if (!life.live() || ticket !== revision) return;
+                    transferring = true;
+                    const confirm = ui.openDrawer(t.confirm_group,t.queue,{skipPrivacy:true,record:null});
+                    const read = host => candidatePage(host,retained.after);
+                    confirmation(confirm,'/sis/graduation-conferral/confirm/',reviewed,
+                        [text(t.queue_help),...reviewed.reviews.map(summary),text(reviewed.reviews[0].reason)],{
+                            revise:async host => {const current = await read(host);if (active(host)) return queue(back,retained,current);},
+                            inspect:async host => {const current = await read(host);if (active(host)) return queue(back,{...retained,selected:[],reason:'',focus:null},current);},
+                            verify:read,
+                            saved:async current => {await queue(back,{...retained,selected:[],reason:'',focus:null},current);ui.notify?.(t.group_saved);},
+                            label:t.confirm_group,
                         });
                 } catch (error) {
-                    if (active(body) && !denied(error, body, form)) throw error;
-                } finally { busy = submit.disabled = false; }
+                    if (life.live() && !denied(error,body,root)) message(t.review_stale,true,true);
+                } finally {
+                    reviewing = false;
+                    if (life.live()) paint(status.textContent,status.getAttribute('role') === 'alert');
+                }
             });
         });
-        body.append(form);
-        const nav = node('div', { class: 'inline-actions mt-3' });
-        if (previous.length) nav.append(btn(t.previous, () => queue(back, previous.at(-1), previous.slice(0, -1))));
-        if (page.next_after) nav.append(btn(t.next, () => queue(back, page.next_after, [...previous, after])));
-        body.append(nav);
+        await load({after:saved.after,trail:[...saved.trail]},Boolean(saved.focus),observed);
     }
     return { open, queue, owner };
 };

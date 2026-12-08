@@ -32136,3 +32136,67 @@ msgstr ""
 #: resources/views/shared/graduation-labels.php:84
 msgid "No credential is recorded for this pursuit."
 msgstr ""
+
+#: resources/views/shared/graduation-labels.php:8
+msgid "Retry conferral candidate page"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:9
+msgid "Refresh accepted candidate page"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:10
+msgid "Find current conferral candidates"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:11
+msgid "Reading conferral candidates…"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:12
+msgid "This candidate page could not be read. Retry its original cursor."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:13
+msgid "The accepted candidate page and your selection remain. Retry the exact failed page."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:14
+msgid "Candidate page {page}"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:15
+msgid "{count} candidates on this page."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:16
+msgid "Selected for review: {count} of 10"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:17
+msgid "Remove {name} from selection"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:19
+msgid "Choose no more than ten candidates across all pages. Remove a selection before adding another."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:21
+msgid "Conferral candidate pages"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:22
+msgid "Fifty candidate pages reached. Start current discovery to continue."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:24
+msgid "Selections and your reason stay together across pages. The next review checks every selected candidate."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:27
+msgid "The opened candidate is no longer on this page. Check your selection before a fresh review."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php:29
+msgid "Leave this conferral selection and reason? Unsaved working choices will be discarded."
+msgstr ""

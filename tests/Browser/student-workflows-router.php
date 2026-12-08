@@ -403,7 +403,10 @@ try {
         }
         if (($_GET['group_graduation'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
-            $academic = Tests\Support\StudentGroupGraduationJourneySetup::create($sis) + $academic;
+            $academic = Tests\Support\StudentGroupGraduationJourneySetup::create(
+                $sis,
+                ($_GET['conferral_paging'] ?? '') === '1'
+            ) + $academic;
         }
         if (($_GET['academic_sources'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -647,7 +650,7 @@ try {
                 'replacement_course', 'replacement_version', 'replacement_code', 'posting_term',
                 'hold_colleague', 'hold_office', 'hold_staff',
                 'handoff_library', 'handoff_bursar', 'handoff_receiver',
-                'second_graduate_student', 'tuition_schedule', 'next_course_code',
+                'second_graduate_student', 'conferral_candidates', 'tuition_schedule', 'next_course_code',
                 'grant_liability', 'second_grant_liability',
                 'transcript_colleague', 'transcript_colleague_person',
             ])),
@@ -704,6 +707,14 @@ try {
     }
     if (($_SERVER['HTTP_X_FICTIONAL_SECOND_GRADUATE'] ?? '') === '1' && isset($state['second_graduate_owner'])) {
         $actor = $state['second_graduate_owner'];
+        $staffRequest = false;
+    }
+    $candidate = $_SERVER['HTTP_X_FICTIONAL_CEREMONY_CANDIDATE'] ?? '';
+    if (
+        is_string($candidate) && preg_match('/^[1-9]$/D', $candidate) === 1
+        && isset($state['conferral_candidates'][(int) $candidate - 1])
+    ) {
+        $actor = $state['conferral_candidates'][(int) $candidate - 1]['owner'];
         $staffRequest = false;
     }
     if (($_SERVER['HTTP_X_FICTIONAL_TRANSCRIPT_COLLEAGUE'] ?? '') === '1' && isset($state['transcript_colleague'])) {

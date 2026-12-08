@@ -711,6 +711,7 @@ final readonly class GraduationService
                 throw new AccessDeniedException();
             }
             return [
+                'after' => $after?->value,
                 "items" => $items,
                 "next_after" => count($rows) > 10 ? $rows[9]["id"] : null,
             ];

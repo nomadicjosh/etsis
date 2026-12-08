@@ -14,14 +14,20 @@ async function json(page, path, data, headers = staff, status = 200) {
     expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store');
     expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
 }
-async function setup(page) {
-    const ids = await start(page, '?group_graduation=1'); await register(page);
+async function setup(page, paging = false) {
+    const ids = await start(page, '?group_graduation=1' + (paging ? '&conferral_paging=1' : '')); await register(page);
     const other = await page.context().newPage(); await other.setExtraHTTPHeaders(peer); await register(other);
+    const extra = [], candidatePage = paging ? await page.context().newPage() : null;
+    if (paging) for (const [n,candidate] of ids.conferral_candidates.entries()) {
+        const headers = {'X-Fictional-Ceremony-Candidate':String(n + 1)};
+        await candidatePage.setExtraHTTPHeaders(headers); await register(candidatePage);
+        extra.push([candidatePage,headers,candidate.student,`Fictional candidate certificate ${n + 1}`]);
+    }
     await page.request.post('/fixture/advance/');
     const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await office.goto('/admin/');
     const candidates = [];
     for (const [owner, headers, student, title] of [[page, {}, ids.student, 'Fictional first completion certificate'],
-        [other, peer, ids.second_graduate_student, 'Fictional second completion certificate']]) {
+        [other, peer, ids.second_graduate_student, 'Fictional second completion certificate'], ...extra]) {
         const pursuit = (await json(office, `/sis/students/${student}/programs/`, {})).items[0].id;
         const programBase = `/sis/students/${student}/programs/${pursuit}/`;
         const requirements = await json(office, programBase + 'degree-requirements/review/', { template_id: ids.degree,
@@ -46,7 +52,7 @@ async function setup(page) {
         const transcript = await json(owner, `/portal/api/students/${student}/transcript/`, undefined, headers);
         candidates.push({ owner, headers, student, pursuit, base, title, eligibility: review, receipt, account, statement, transcript });
     }
-    const before = await facts(page); expect(before).toMatchObject({ persons: 3, students: 2, credits: 2, balance_minor: 10000 });
+    const before = await facts(page); expect(before).toMatchObject({ persons: paging ? 12 : 3, students: paging ? 11 : 2, credits: paging ? 11 : 2, balance_minor: 10000 });
     return { ids, office, other, candidates, before };
 }
 async function record(s) {
@@ -253,4 +259,60 @@ test('real student-read duty loss retires an accepted credential page while its 
     const current = await json(page,c.base.replace('/sis/','/portal/api/'),undefined,{}); expect(current.credential.proposal.title).toBe(c.title);
     const history = await json(page,c.base.replace('/sis/','/portal/api/') + 'history/',{cursor:null},{}); expect(history.items.at(-1).action).toBe('confer');
     expect(await facts(page)).toEqual(before); expect(errors).toEqual([]);
+});
+
+test('eleven genuine candidates support cross-page selection exact recovery selected returns and only the two chosen conferrals',async ({page}) => {
+    test.setTimeout(300000); const s = await setup(page,true), office = s.office, errors = [];
+    for (const p of [page,s.other,office]) p.on('pageerror',e => errors.push(e.message));
+    const reads = [], path = '/sis/graduation-conferral/page/'; let lose = true, first, last;
+    await office.route('**' + path,async route => {
+        const command = payload(route.request()); reads.push(command);
+        const response = await route.fetch(); expect(response.status()).toBe(200);
+        const result = await response.json();
+        if (!command.after) first ||= result.items[0]; else last ||= result.items[0];
+        expect(JSON.stringify(result)).not.toContain('confidential verified');
+        if (command.after && lose) {lose = false;return route.abort('failed');}
+        return route.fulfill({response});
+    });
+    await record(s); await button(office,'Group conferral queue').click();
+    await expect(body(office).getByRole('checkbox')).toHaveCount(10);
+    await office.locator(`[data-conferral-candidate="${first.pursuit_id}"]`).check();
+    const raw = '  Fictional private ceremony selection across two pages.\nRetain the exact working reason.  ';
+    await body(office).getByLabel('Reason and supporting evidence',{exact:false}).fill(raw);
+    await button(office,'Next candidates').click(); await expect(button(office,'Retry conferral candidate page')).toBeVisible();
+    await expect(body(office).getByRole('checkbox')).toHaveCount(10);
+    await expect(body(office).getByLabel('Reason and supporting evidence',{exact:false})).toHaveValue(raw);
+    await button(office,'Retry conferral candidate page').press('Enter'); await expect(body(office).getByRole('checkbox')).toHaveCount(1);
+    expect(reads.at(-1)).toEqual(reads.at(-2)); const accepted = reads.at(-1);
+    await office.locator(`[data-conferral-candidate="${last.pursuit_id}"]`).check();
+    await expect(body(office)).toContainText('Selected for review: 2 of 10');
+    await button(office,'Credential details').click(); await expect(button(office,'Back to conferral queue')).toBeVisible();
+    await button(office,'Back to conferral queue').click();
+    await expect(office.locator(`[data-conferral-details="${last.pursuit_id}"]`)).toBeFocused(); expect(reads.at(-1)).toEqual(accepted);
+    await expect(office.locator(`[data-conferral-candidate="${last.pursuit_id}"]`)).toBeChecked();
+    await expect(body(office).getByLabel('Reason and supporting evidence',{exact:false})).toHaveValue(raw);
+    await button(office,'Previous candidates').click(); await expect(body(office).getByRole('checkbox')).toHaveCount(10);
+    await expect(office.locator(`[data-conferral-candidate="${first.pursuit_id}"]`)).toBeChecked();
+    await button(office,'Next candidates').click(); await expect(body(office).getByRole('checkbox')).toHaveCount(1);
+    const before = await facts(page); await button(office,'Review selected conferrals').click();
+    await expect(button(office,'Confer selected group')).toBeVisible();
+    const conferred = await recover(s,'/sis/graduation-conferral/confirm/','Confer selected group',path,true);
+    expect(conferred.command.reviews.map(r => r.pursuit_id).sort()).toEqual([first.pursuit_id,last.pursuit_id].sort());
+    expect(conferred.receipt.items).toHaveLength(2); await expect(body(office)).toContainText('Candidate page 2');
+    await expect(body(office).getByRole('checkbox')).toHaveCount(0); await expect(body(office)).toContainText('Selected for review: 0 of 10');
+    expect(preserved(await facts(page))).toEqual(preserved(before));
+    for (const c of s.candidates) {
+        const current = await json(office,c.base), chosen = [first.pursuit_id,last.pursuit_id].includes(c.pursuit);
+        expect(current.credential !== null).toBe(chosen);
+        expect((await json(office,`/sis/students/${c.student}/programs/`,{})).items[0].status).toBe(chosen ? 'closed' : 'active');
+    }
+    const selected = s.candidates.find(c => c.pursuit === first.pursuit_id);
+    for (const [action,request] of [['correct',{title:'Fictional later corrected ceremony award',honors:''}],['revoke',{}]]) {
+        const reviewed = await json(office,selected.base + 'review/',{action,request,reason}); await json(office,selected.base + 'confirm/',reviewed);
+    }
+    const final = await facts(page);
+    expect(await json(office,'/sis/graduation-conferral/confirm/',conferred.command)).toEqual(conferred.receipt);
+    expect((await json(office,selected.base)).credential).toBeNull();
+    expect((await json(office,s.candidates.find(c => c.pursuit === last.pursuit_id).base)).credential).not.toBeNull();
+    expect(await facts(page)).toEqual(final); await unchanged(s,page); expect(errors).toEqual([]);
 });

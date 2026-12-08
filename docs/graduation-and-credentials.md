@@ -18,7 +18,7 @@ The graduation date cannot be in the future. Earned coursework requires an actua
 
 Open **Group conferral queue** from the graduation drawer. The queue contains **recorded eligible candidates**, with their names, institutional IDs, credential titles and graduation dates. Recorded eligibility can become stale; queue membership alone does not authorize an award.
 
-Select one to ten candidates, enter the ceremony/authorization evidence, and choose **Review selected conferrals**. Review every selected credential, including its graduation date and term, then choose **Confer selected group**. The server rechecks each candidate and confirms the selection atomically. If one candidate's review changed, none of that selection is conferred. Each successful candidate retains an individual credential identity, protected decision and retry receipt.
+Select one to ten candidates across the queue's pages, enter the ceremony/authorization evidence, and choose **Review selected conferrals**. The selected summary lists the whole working group and lets you remove individual choices. Review every selected credential, including its graduation date and term, then choose **Confer selected group**. The server rechecks each candidate and confirms the selection atomically. If one candidate's review changed, none of that selection is conferred. Each successful candidate retains an individual credential identity, protected decision and retry receipt.
 
 New decisions are checked again after their protected append and projection writes. This verifies the accepted graduation state, canonical person, retained pursuit/cohort, current authority and, for eligibility/conferral, the reviewed academic basis. Only the intended closure and its recorded status version may change during conferral. Group confirmation shares one allowance of at most 1,000 replay pages / 2,000 events and verifies all newly accepted candidates after the last candidate's write. Larger histories can require a smaller selection; an exhausted allowance refuses the whole transaction. A failed completion check rolls back the entire transaction, including closures and reporting changes. Original accepted retries return their original receipts without applying today's academic inputs to an earlier award.
 
@@ -27,6 +27,16 @@ Individual and group confirmations use the same [interrupted-confirmation recove
 Use the next/previous controls for further candidates and confirm additional bounded selections for a larger ceremony. The ten-candidate confirmation bound keeps synchronous history verification and database locks short. Candidate checks run on the server; the browser does not calculate eligibility. Background ceremony processing and a saved-report-to-candidate import are separate future extensions.
 
 Existing student-related saved reports can help staff identify students for eligibility review. Running a report, exporting a student list, or selecting a program does not confer credentials. The dedicated queue provides a controlled graduation workflow without creating another report type.
+
+### Keep a selection across candidate pages
+
+Selections and the exact working reason stay together during next/previous paging, current-page refresh and **Credential details** inspection. **Back to conferral queue** rereads the accepted position and restores the opened candidate's focus. If that candidate has left the page, an explanation preserves the working selection for deliberate removal or a fresh server review; another candidate is never substituted.
+
+An unavailable page has **Retry conferral candidate page**, which repeats its exact cursor while retaining any accepted page, selected candidates and reason. **Refresh accepted candidate page** rereads that position. **Find current conferral candidates** restarts discovery while retaining the working group. Browsing stops at fifty pages per discovery; a fresh discovery restarts that bound. Denied or malformed results clear private work and retire earlier controls.
+
+Closing or navigating away from a working selection asks whether to discard it. Drafts remain only in page memory. After verified confirmation, the selected group and reason clear while the accepted page position remains, even if its candidates have left. Use current discovery to find further candidates. Confirmation uncertainty still follows the protected original-request recovery below.
+
+The [cross-page selection qualification](student-browser-qualification.md#cross-page-group-conferral-selection-and-recovery) follows eleven genuine candidates through recorded eligibility, failed continuation recovery, focused returns and conferral of only the two selected candidates, preserving later corrections/revocation and all account/coursework facts.
 
 ## Recover an interrupted confirmation
 

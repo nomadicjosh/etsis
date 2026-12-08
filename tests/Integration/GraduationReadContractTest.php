@@ -17,6 +17,31 @@ final class GraduationReadContractTest extends TestCase
         require_once dirname(__DIR__) . '/Support/GraduationFixture.php';
     }
 
+    public function testCandidatePagesBindTheirExclusiveCursorWithoutChangingRecordedFacts(): void
+    {
+        $fixture = new GraduationFixture();
+        $other = $fixture->anotherCandidate();
+        $fixture->confirm($fixture->review());
+        $other->confirm($other->review());
+        $before = $fixture->facts();
+        $ids = [$fixture->curriculum->assignment->value, $other->curriculum->assignment->value];
+        sort($ids);
+
+        $first = $fixture->service->queue();
+        self::assertNull($first['after']);
+        self::assertSame($ids, array_column($first['items'], 'pursuit_id'));
+        self::assertNull($first['next_after']);
+        $following = $fixture->service->queue(new EntityId($ids[0]));
+        self::assertSame($ids[0], $following['after']);
+        self::assertSame([$ids[1]], array_column($following['items'], 'pursuit_id'));
+        self::assertNull($following['next_after']);
+        $last = $fixture->service->queue(new EntityId($ids[1]));
+        self::assertSame($ids[1], $last['after']);
+        self::assertSame([], $last['items']);
+        self::assertNull($last['next_after']);
+        self::assertSame($before, $fixture->facts());
+    }
+
     public function testUnreviewedCurrentRecordBindsItsSubjectAndChannelWithoutInventingAnAward(): void
     {
         $fixture = new GraduationFixture();

@@ -5,6 +5,28 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'queue_retry' => trans('Retry conferral candidate page'),
+    'queue_refresh' => trans('Refresh accepted candidate page'),
+    'queue_first' => trans('Find current conferral candidates'),
+    'queue_loading' => trans('Reading conferral candidates…'),
+    'queue_failed' => trans('This candidate page could not be read. Retry its original cursor.'),
+    'queue_retained' => trans('The accepted candidate page and your selection remain. Retry the exact failed page.'),
+    'queue_position' => trans('Candidate page {page}'),
+    'queue_count' => trans('{count} candidates on this page.'),
+    'queue_selected' => trans('Selected for review: {count} of 10'),
+    'queue_remove' => trans('Remove {name} from selection'),
+    'queue_limit' => trans(
+        'Choose no more than ten candidates across all pages. Remove a selection before adding another.'
+    ),
+    'queue_pages' => trans('Conferral candidate pages'),
+    'queue_bound' => trans('Fifty candidate pages reached. Start current discovery to continue.'),
+    'queue_draft_help' => trans(
+        'Selections and your reason stay together across pages. The next review checks every selected candidate.'
+    ),
+    'queue_moved' => trans(
+        'The opened candidate is no longer on this page. Check your selection before a fresh review.'
+    ),
+    'queue_leave' => trans('Leave this conferral selection and reason? Unsaved working choices will be discarded.'),
     'retry_current' => trans('Retry graduation record'),
     'refresh_current' => trans('Refresh graduation record'),
     'current_failed' => trans('This graduation record could not be read. Retry before starting another decision.'),
