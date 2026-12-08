@@ -132,9 +132,13 @@ try {
     $graduate = new \Tests\Support\GraduateRecoveryServices($fixture);
     $advising = new \Tests\Support\AdvisingRecoveryServices($fixture);
     $imports = new \Tests\Support\ImportRecoveryServices($fixture);
+    require_once __DIR__ . '/PrivacyAgreementRecoveryServices.php';
+    $privacy = new \Tests\Support\PrivacyAgreementRecoveryServices($fixture);
     $command = $input['command'];
     try {
         $result = match ($input['action']) {
+            'confirm_agreement', 'choose_directory_privacy', 'confirm_received_privacy' =>
+            $privacy->run($input['action'], $command, $audit),
             'import_run' => ['status' => $imports->worker($audit, $importTransactions)->runOne()],
             'import_submit' => $imports->queue($audit)->submit($command['token']),
             'advising_schedule', 'advising_act', 'advising_book', 'advising_window_create',
@@ -221,6 +225,16 @@ try {
             }
         }
         fwrite(STDOUT, json_encode(['state' => 'accepted', 'result' => $result], JSON_THROW_ON_ERROR) . "\n");
+    } catch (PDOException $error) {
+        if (
+            $connection->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'sqlite'
+            || !in_array((int) ($error->errorInfo[1] ?? 0), [5, 6], true)
+        ) {
+            throw $error;
+        }
+        // SQLite may refuse a deferred read-to-write upgrade instead of waiting for the competing writer.
+        // Report only that bounded condition; the parent retries the unchanged command after both workers end.
+        fwrite(STDOUT, "{\"state\":\"retryable_storage_conflict\"}\n");
     } catch (DomainException | ConcurrentModificationException | ValidationException) {
         fwrite(STDOUT, "{\"state\":\"rejected\"}\n");
     }

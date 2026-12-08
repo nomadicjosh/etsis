@@ -135,6 +135,10 @@ Staff `GET /sis/students/{id}/directory-privacy/received/`, `POST .../received/r
 
 One shared verification budget covers all profile/restriction/online-choice replay passes: 2,000 events, 400 pages, four MiB of replay payload/metadata and five seconds of checked replay work. A new write also verifies the newly accepted stream before its final pass. Exceeding a limit refuses the operation; it never returns a partial all-clear. These checks are private operational reads, not a reporting dataset or proof of legal compliance.
 
+## Native interruption and contention acceptance
+
+The [selected PostgreSQL qualification](native-workflow-qualification.md#enrollment-agreement-and-directory-privacy-recovery) now covers actual online requests/rescissions and externally received requests/rescissions/voids through killed uncommitted transactions and lost accepted replies. Later opposite choices and reasoned corrections survive original expired retries, while independent online/received sources remain separate. Competing owner and staff decisions serialize on one protected version chain, with a committed or interrupted first writer. Canonical identity, published charged enrollment, academic credit and account facts remain unchanged. The same definitions exercise SQLite's explicit unchanged-command retry after a refused upgrade; broader engines, disclosure coverage, institutional policy/retention and full restore remain separate.
+
 ## Remaining work
 
 - Connect every independently opened student-related record, worklist and applicable export/disclosure path to the correct current privacy context.

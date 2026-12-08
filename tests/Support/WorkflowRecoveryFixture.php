@@ -301,7 +301,8 @@ final class WorkflowRecoveryFixture
             'sis_advising_checkins', 'sis_advising_updates', 'users', 'sis_person_identifiers',
             'sis_account_setup', 'sis_person_imports', 'sis_catalog_operations', 'sis_import_mappings',
             'sis_subject_import_mappings', 'sis_class_import_mappings', 'sis_program_import_mappings',
-            'sis_import_jobs', 'sis_import_artifacts', 'sis_import_notices', 'sis_audit'] as $table
+            'sis_import_jobs', 'sis_import_artifacts', 'sis_import_notices',
+            'sis_agreement_templates', 'sis_student_agreements', 'sis_agreement_documents', 'sis_audit'] as $table
         ) {
             $rows = $this->sis->sql->rows($table);
             $encoded = array_map(static fn (array $row): string => json_encode($row, JSON_THROW_ON_ERROR), $rows);

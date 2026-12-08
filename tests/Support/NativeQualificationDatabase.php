@@ -17,6 +17,7 @@ final class NativeQualificationDatabase
 {
     private ?PdoConnection $server = null;
     private ?PdoConnection $database = null;
+    private ?array $controlSettings = null;
     private bool $created = false;
     private bool $marked = false;
     private readonly string $name;
@@ -111,6 +112,7 @@ final class NativeQualificationDatabase
                 $this->server->pdo->exec('CREATE DATABASE `' . $this->name .
                     '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
             }
+            $this->controlSettings = $server;
             $this->created = true;
             $this->database = self::connect($this->settings);
             if (self::selectedDatabase($this->database) !== $this->name) {
@@ -313,6 +315,9 @@ final class NativeQualificationDatabase
             $this->source->pdo->exec('SET default_transaction_read_only = on');
             $schema = new PostgresQualificationSchema($this->source->pdo, $this->database->pdo);
             $this->seedOrder = $schema->copy($tables);
+            // DDL is copied once. Release the read-only source before two workers need connection slots.
+            unset($schema);
+            $this->source = null;
             $this->schemaReady = true;
         }
         $this->phase = 'seeding';
@@ -347,6 +352,9 @@ final class NativeQualificationDatabase
         );
         $this->phase = 'ready';
         $this->writeLease();
+        // The creation operator is idle during qualification. Reconnect only after owned-worker cleanup.
+        $this->server = null;
+        gc_collect_cycles();
     }
 
     private function writeLease(): bool
@@ -473,6 +481,8 @@ final class NativeQualificationDatabase
         $this->database = $this->source = null;
         // PostgreSQL requires all fixture connections closed before dropping its database.
         gc_collect_cycles();
+        $this->server ??= self::connect($this->controlSettings
+            ?? throw new LogicException('Preserve the private native cleanup connection settings.'));
         $quote = $this->driver === 'pgsql' ? '"' : '`';
         // PostgreSQL marks an interrupted DROP invalid. Allow its bounded filesystem cleanup more than a read query.
         if ($this->driver === 'pgsql') {
@@ -489,6 +499,7 @@ final class NativeQualificationDatabase
         $this->created = false;
         $this->database = $this->server = null;
         $this->settings = [];
+        $this->controlSettings = null;
         if (is_file($this->lease)) {
             unlink($this->lease);
         }

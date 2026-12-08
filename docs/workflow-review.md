@@ -6,6 +6,11 @@ The legacy system is the feature inventory, not a requirement to reproduce its s
 
 “Working” below describes a workflow available in the current code. “Partial” means useful pieces work but the broader recommendation still needs implementation. “Proposed” is a design recommendation, not completed functionality.
 
+## Native agreement and privacy recovery (December 7, 2026)
+
+**Qualified selection.** [Twenty-two PostgreSQL cases](native-workflow-qualification.md#enrollment-agreement-and-directory-privacy-recovery) now exercise agreement publication/assignment/signatures and online/received privacy decisions through process/reply loss and actual two-worker contention. Later publication, withdrawal, unsigned replacement, opposite privacy choices and reasoned voids survive original expired receipts. Original encrypted HTML/PDF, canonical person/student, published charged registration and academic/account facts remain intact. Native source/operator connections are released during qualification and cleanup remains ownership-checked. SQLite uses explicit unchanged-command retry for its busy upgrade outcome. Broader institutional/native scale, reconstruction/restore and independent acceptance remain open.
+
+
 ## Privacy choice and received-record recovery (December 7, 2026)
 
 **Working.** [Private privacy confirmations](student-directory-privacy.md#recover-a-privacy-choice-or-received-record) now retain exact owner commands and staff proofs through accepted-command/current-read loss, protect uncertain native exits and preserve raw drafts through refused-source refresh. Changed received-record identities require an explicit new discovery instead of redirecting a void. Three connected journeys qualify later online rescission, separate received restrictions, subsequent voids and genuinely revoked staff authority, preserving academic/account facts and original receipts. Broader FERPA disclosure coverage, reconciliation and institutional/native/independent acceptance remain separate.

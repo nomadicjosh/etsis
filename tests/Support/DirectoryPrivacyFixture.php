@@ -26,7 +26,7 @@ final class DirectoryPrivacyFixture
         return new DirectoryPrivacyLedger(EventStoreFixture::history($sis->connection->queryBuilder()));
     }
 
-    public static function owner(SisFixture $s): DirectoryPrivacyService
+    public static function owner(SisFixture $s, ?AuditTrail $audit = null): DirectoryPrivacyService
     {
         return new DirectoryPrivacyService(
             new SqlPersonAccountRepository($s->sql, $s->admissions, new RandomInstitutionalIdGenerator()),
@@ -38,7 +38,7 @@ final class DirectoryPrivacyFixture
             self::ledger($s),
             $s->access,
             $s->transactions,
-            $s->audit,
+            $audit ?? $s->audit,
             $s->clock
         );
     }
