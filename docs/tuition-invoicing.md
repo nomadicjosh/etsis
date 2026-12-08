@@ -68,6 +68,12 @@ Current readers verify the selected record and relevant bill, owner scope or cur
 
 The [connected billing qualification](student-browser-qualification.md#pending-billing-invoice-increments-and-recovery-bundle) covers discounted/excluded charges, genuine later registrations, a separate received payment, actual discounted early-drop reversals, explicit unissued repricing, zero invoices without an account and later positive issue. Original receipts preserve the later academic/financial facts and exact issued invoice bytes. This evidence leaves retrospective assessments, institutional pricing policies, bulk issue and independent release acceptance open.
 
+## Recover an owner bill or invoice read
+
+**Retry billing read** repeats the exact term-bill directory page, invoice list page or selected invoice. Temporary errors keep the last accepted page visible but pause its actions. Retry the requested page or choose **Keep the last loaded billing view** to return to the accepted page. **Previous page**, **Next page** and **Refresh this billing view** use the same scoped, bounded reads. Going back from an invoice rereads its originating bill page and focuses the original invoice if it is still listed. Going back from the bill similarly returns to the selected term bill. These reads never issue an invoice or act on a payment plan.
+
+Opening an invoice verifies its bill, currency and original line total before showing a print link. On a denied or mismatched response, private billing content is cleared, while unrelated account services remain separate. Closing or replacing the billing task retires pending responses.
+
 ## Registration changes and refunds
 
 An early drop removes that registration from pending tuition/fees. If its course-linked section or per-credit fee was already invoiced, the existing exact reversal returns the actual issued amount, including a reviewed discount. It retains the original price basis and income counterpart. A section replacement reviews the pending replacement and makes the actual early-drop/account effects explicit.

@@ -95,6 +95,17 @@ return [
     "denied" => trans(
         "Tuition information is unavailable with your current access.",
     ),
+    "owner_loaded" => trans("Billing information loaded."),
+    "owner_loading" => trans("Reading tuition and invoice information…"),
+    "owner_failed" => trans("This billing information could not be read. Retry the same request or go back."),
+    "owner_keep" => trans("Keep the last loaded billing view"),
+    "owner_retry" => trans("Retry billing read"),
+    "owner_refresh" => trans("Refresh this billing view"),
+    "owner_previous" => trans("Previous page"),
+    "owner_limit" => trans("The page limit was reached. Return to an earlier page."),
+    "owner_missing_bill" => trans("That term bill is no longer on this page."),
+    "owner_missing_invoice" => trans("That invoice is no longer on this page."),
+    "owner_denied" => trans("Private workflow details have been cleared because access is unavailable."),
     "pending_notice" => trans(
         "These are pending estimates. Staff must review and issue an invoice before the charges are payable.",
     ),

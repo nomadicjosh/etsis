@@ -77,6 +77,7 @@ async function ownerFixture(page, state = {}) {
         if (path === '/portal/api/me/') result = { person: { id: id(1), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
             contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [],
             accounts: [], transcript_requests: [], news: [] };
+        else if (path === '/portal/api/accounts/context/') result = { students: [], accounts: [], payment_id: id(20) };
         else if (path === '/portal/api/tuition/bills/') result.items = [bill];
         else if (path === `/portal/api/tuition/bills/${id(2)}/`) result = bill;
         else if (path === `/portal/api/tuition/invoices/${id(3)}/`) result = { ...issued, bill_id: id(2), recipient: { name: 'Fictional Alex' },

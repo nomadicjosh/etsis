@@ -33389,3 +33389,39 @@ msgstr ""
 #: resources/views/shared/academic-timetable-labels.php
 msgid "Assignment scores for {section}"
 msgstr ""
+
+#: resources/views/shared/tuition-labels.php
+msgid "Billing information loaded."
+msgstr ""
+
+#: resources/views/shared/tuition-labels.php
+msgid "Reading tuition and invoice information…"
+msgstr ""
+
+#: resources/views/shared/tuition-labels.php
+msgid "This billing information could not be read. Retry the same request or go back."
+msgstr ""
+
+#: resources/views/shared/tuition-labels.php
+msgid "Retry billing read"
+msgstr ""
+
+#: resources/views/shared/tuition-labels.php
+msgid "Refresh this billing view"
+msgstr ""
+
+#: resources/views/shared/tuition-labels.php
+msgid "The page limit was reached. Return to an earlier page."
+msgstr ""
+
+#: resources/views/shared/tuition-labels.php
+msgid "That term bill is no longer on this page."
+msgstr ""
+
+#: resources/views/shared/tuition-labels.php
+msgid "That invoice is no longer on this page."
+msgstr ""
+
+#: resources/views/shared/tuition-labels.php
+msgid "Keep the last loaded billing view"
+msgstr ""

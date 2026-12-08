@@ -123,3 +123,106 @@ for (const stage of ['bill', 'invoice']) test(`a late owner ${stage} reply canno
     const returned = page.waitForResponse(r => new URL(r.url()).pathname === path); release(); await returned; await page.waitForLoadState('networkidle');
     await expect(page.locator('#campus-dialog')).not.toBeVisible(); await expect(page.locator('#campus-dialog-body')).not.toContainText('Fictional Alex'); expect(s.errors).toEqual([]);
 });
+
+
+test('owner bill and invoice reads retry locally with the exact customer scope and restore selection focus', async ({ page }) => {
+    const state = await ownerFixture(page);
+    const list = page.getByRole('region', { name: 'Tuition and invoices', exact: true });
+    const dialog = page.locator('#campus-dialog');
+    await page.route('**/portal/api/tuition/bills/', route =>
+        route.fulfill({ status: 409, json: { error: 'Fictional private inventory failure' } }), { times: 1 });
+    await page.goto('/portal/student/accounts/');
+    await list.getByRole('button', { name: 'Retry billing read', exact: true }).press('Enter');
+    const open = list.getByRole('button', { name: 'Review term bill', exact: true });
+    await expect(open).toBeVisible();
+    state.faults = { bill: 409 };
+    await open.click();
+    await expect(dialog.getByRole('alert')).toContainText('could not be read');
+    await expect(dialog.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+    state.faults.bill = null;
+    await dialog.getByRole('button', { name: 'Retry billing read', exact: true }).press('Enter');
+    state.faults.invoice = 409;
+    const invoice = dialog.getByRole('button', { name: 'Student invoice', exact: true });
+    await invoice.click();
+    await expect(dialog.getByRole('alert')).toContainText('could not be read');
+    await expect(dialog.getByRole('link', { name: 'Print invoice' })).toHaveCount(0);
+    state.faults.invoice = null;
+    await dialog.getByRole('button', { name: 'Retry billing read', exact: true }).press('Enter');
+    await expect(dialog.getByRole('link', { name: 'Print invoice' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Back to term bill', exact: true }).press('Enter');
+    await expect(invoice).toBeFocused();
+    await dialog.getByRole('button', { name: 'Back', exact: true }).press('Enter');
+    await expect(open).toBeFocused();
+    expect(state.calls.filter(path => path === `/portal/api/tuition/bills/${id(2)}/`)).toHaveLength(3);
+    expect(state.calls.filter(path => path === `/portal/api/tuition/invoices/${id(3)}/`)).toHaveLength(2);
+    expect(state.errors).toEqual([]);
+});
+
+test('owner invoice paging keeps the accepted page through a failed continuation and returns to the exact page', async ({ page }) => {
+    const state = await ownerFixture(page);
+    const bill = `/portal/api/tuition/bills/${id(2)}/`;
+    const after = id(4);
+    let failures = 2;
+    const reads = [];
+    const billData = invoiceRows => ({ id: id(2), student_label: 'Fictional Alex', term_label: 'Fictional August',
+        currency: 'USD', pending_minor: 1000, lines: [], invoices: invoiceRows,
+        next_invoice_after: invoiceRows.length === 20 ? after : null });
+    await page.route('**' + bill + '**', route => {
+        const next = new URL(route.request().url()).searchParams.get('invoice_after');
+        reads.push(next);
+        if (next && failures-- > 0) { return route.fulfill({ status: 409, json: { error: 'Fictional private failure' } }); }
+        const rows = (next ? [3] : Array.from({ length: 20 }, (_, i) => 23 - i)).map(n => ({
+            id: id(n), reference: `INV-${id(n)}`, issued_at: '2026-08-10T12:00:00Z', total_minor: 30000,
+        }));
+        return route.fulfill({ json: billData(rows) });
+    });
+    let changes = 0;
+    page.on('request', request => { if (request.method() === 'POST' && request.url().includes('/tuition/')) changes++; });
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'Review term bill', exact: true }).click();
+    const dialog = page.locator('#campus-dialog');
+    const invoices = dialog.getByRole('button', { name: 'Student invoice', exact: true });
+    await expect(invoices).toHaveCount(20);
+    await dialog.getByRole('button', { name: 'Next page', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('could not be read');
+    await expect(invoices).toHaveCount(20);
+    await expect(invoices.first()).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Keep the last loaded billing view', exact: true }).press('Enter');
+    await expect(invoices.first()).toBeEnabled();
+    expect(reads).toEqual([null, after]);
+    await dialog.getByRole('button', { name: 'Next page', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Retry billing read', exact: true }).press('Enter');
+    await expect(invoices).toHaveCount(1);
+    await invoices.click();
+    await expect(dialog.getByRole('link', { name: 'Print invoice' })).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    expect((await new AxeBuilder({ page }).include('#campus-dialog')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await dialog.getByRole('button', { name: 'Back to term bill', exact: true }).press('Enter');
+    await expect(invoices).toHaveCount(1);
+    await expect(invoices).toBeFocused();
+    await dialog.getByRole('button', { name: 'Previous page', exact: true }).click();
+    await expect(invoices).toHaveCount(20);
+    expect(reads).toEqual([null, after, after, after, after, null]);
+    expect(changes).toBe(0);
+    expect(state.errors).toEqual([]);
+});
+
+test('the owner reader suppresses print and clears the term-bill inventory after a mismatched invoice reply', async ({ page }) => {
+    const state = await ownerFixture(page);
+    state.alter = { invoice: data => ({ ...data, bill_id: id(9) }) };
+    await page.goto('/portal/student/accounts/');
+    const bill = page.getByRole('button', { name: 'Review term bill', exact: true });
+    await bill.click();
+    const dialog = page.locator('#campus-dialog');
+    await dialog.getByRole('button', { name: 'Student invoice', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Private workflow details have been cleared');
+    await expect(dialog.getByRole('link', { name: 'Print invoice' })).toHaveCount(0);
+    await expect(dialog.getByText('Fictional Alex', { exact: true })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).click();
+    await expect(bill).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Refresh balances and accounts', exact: true })).toBeVisible();
+    expect(state.errors).toEqual([]);
+});

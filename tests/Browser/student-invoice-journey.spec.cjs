@@ -119,6 +119,39 @@ test('discounts and excluded invoice charges stay settled through later registra
         expect(await (await p.request.get(copy.path)).text()).toBe(copy.original);
         expect(await json(page, `/portal/api/tuition/invoices/${copy.id}/`, undefined, {})).toEqual(copy.recorded);
     }
+    // The original invoice remains readable on its exact billing route after the later issued charge and drop.
+    const ownerBillPath = `/portal/api/tuition/bills/${s.bill}/`;
+    const ownerInvoicePath = `/portal/api/tuition/invoices/${original.id}/`;
+    const reads = [];
+    const listen = request => {
+        const url = new URL(request.url());
+        if ([ownerBillPath, ownerInvoicePath].includes(url.pathname)) reads.push(url.pathname + url.search);
+    };
+    page.on('request', listen);
+    for (const path of [ownerBillPath, ownerInvoicePath]) await page.route('**' + path,
+        route => route.fulfill({ status: 409, json: { error: 'Fictional downstream billing error' } }), { times: 1 });
+    await page.goto('/portal/student/accounts/');
+    const listButton = page.getByRole('button', { name: 'Review term bill', exact: true });
+    await listButton.click();
+    const dialog = page.locator('#campus-dialog');
+    const retry = dialog.getByRole('button', { name: 'Retry billing read', exact: true });
+    await expect(dialog.getByRole('alert')).toContainText('could not be read');
+    await retry.press('Enter');
+    const selected = dialog.locator('.card').filter({ hasText: original.recorded.reference })
+        .getByRole('button', { name: 'Student invoice', exact: true });
+    await selected.click();
+    await expect(dialog.getByRole('link', { name: 'Print invoice' })).toHaveCount(0);
+    await retry.press('Enter');
+    await expect(dialog.getByRole('link', { name: 'Print invoice' })).toHaveAttribute('href', ownerInvoicePath + 'print/');
+    await expect(dialog).toContainText('$250.00');
+    await expect(dialog).not.toContainText(reason);
+    await dialog.getByRole('button', { name: 'Back to term bill', exact: true }).press('Enter');
+    await expect(selected).toBeFocused();
+    await dialog.getByRole('button', { name: 'Back', exact: true }).press('Enter');
+    await expect(listButton).toBeFocused();
+    page.off('request', listen);
+    expect(reads).toEqual([ownerBillPath, ownerBillPath, ownerInvoicePath, ownerInvoicePath, ownerBillPath]);
+    expect(await facts(page)).toEqual(final);
     expect((await post(page, base + 'confirm/', first.command)).status()).toBe(403);
     expect((await post(p, base + 'confirm/', second.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
     expect((await page.request.get(`/portal/api/tuition/invoices/${original.id}/`, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
