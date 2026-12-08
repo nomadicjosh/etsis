@@ -56,6 +56,11 @@ final readonly class EnrollmentAgreementController
         ));
     }
 
+    public function ownerHome(ServerRequest $request): ResponseInterface
+    {
+        return $this->json($this->service->ownerHome(new FormInput($request->getQueryParams())->optionalId('after')));
+    }
+
     public function show(string $id): ResponseInterface
     {
         return $this->json($this->service->show(new EntityId($id)));

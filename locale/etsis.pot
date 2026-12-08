@@ -32885,3 +32885,31 @@ msgstr ""
 #: resources/views/backend/workspace/document-hold-labels.php:74
 msgid "Application documents could not be read."
 msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:11
+msgid "Enrollment agreements appear here after the institution creates your student record."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:12
+msgid "Review agreement and respond"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:13
+msgid "Signing deadline passed"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:14
+msgid "View agreement and signed copies"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:15
+msgid "View recorded agreement"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:16
+msgid "Refresh agreements"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:17
+msgid "Sign by"
+msgstr ""

@@ -10,6 +10,12 @@ window.createEnrollmentAgreements = function (ui) {
     let serial = 0, subject = null;
     const page = r => Array.isArray(r?.items) && r.items.length <= 20
         && (r.next_after === null || key(r.next_after));
+    const statusValid = status => ['pending','signed','declined','withdrawn'].includes(status);
+    const actionValid = (action,status,deadline) => status === 'pending'
+        ? action === 'decide' || action === 'deadline_passed' && typeof deadline === 'string'
+        : status === 'signed' ? action === 'signed_copy'
+            : status === 'withdrawn' ? ['signed_copy','review_record'].includes(action) : action === 'review_record';
+    const deadlineValid = value => value === null || typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
     const published = r => key(r?.id) && Number.isSafeInteger(r.version) && r.version > 0
         && typeof r.definition?.title === 'string' && typeof r.definition.body === 'string'
         && typeof r.definition.consent === 'string' && typeof r.definition.paper_instructions === 'string'
@@ -53,10 +59,12 @@ window.createEnrollmentAgreements = function (ui) {
         r => r?.id === id && r.channel === (staff ? 'staff' : 'owner') && Number.isSafeInteger(r.version)
             && r.version >= minimumVersion && r.definition?.student_id === subject && published(r.definition.template)
             && typeof r.definition.recipient === 'string' && typeof r.definition.term_label === 'string'
-            && ['pending','signed','declined','withdrawn'].includes(r.definition.status));
+            && statusValid(r.definition.status)
+            && (staff || deadlineValid(r.definition.deadline)
+                && actionValid(r.next_action,r.definition.status,r.definition.deadline)));
     const template = (body,id,minimumVersion = 1) => call(body,endpoint + 'templates/' + id + '/', 'GET',undefined,
         r => r?.id === id && published(r) && r.version >= minimumVersion);
-    async function reader(body,read,render) {
+    async function reader(body,read,render,moveFocus = false) {
         const host = node('div'), status = node('p',{role:'status',tabindex:'-1','aria-live':'polite'}); body.append(host);
         let busy = false;
         const retry = button(body,L.retry,() => load(true));
@@ -65,14 +73,17 @@ window.createEnrollmentAgreements = function (ui) {
             busy = true; status.textContent = L.loading; host.replaceChildren(status);
             try {
                 const result = await read(); if (!active(body) || !body.contains(host)) return;
-                host.replaceChildren(); await render(result,host);
-                if (focus) {host.tabIndex = -1;host.focus();}
+                host.replaceChildren(); const selected = await render(result,host);
+                if (focus) {
+                    host.tabIndex = -1;
+                    (selected || host).focus();
+                }
             } catch (error) {
                 if (!active(body) || !body.contains(host) || [401,403,404].includes(error.status)) return;
                 status.textContent = L.failed;status.setAttribute('role','alert');host.replaceChildren(status,retry);status.focus();
             } finally {busy = false;}
         }
-        await ready(body);await load();
+        await ready(body);await load(moveFocus);
     }
     function terms(d) {
         const definition = d.template?.definition || d;
@@ -104,6 +115,48 @@ window.createEnrollmentAgreements = function (ui) {
                 && r.version === command.version + 1,503),
             current:readCurrent,saved:async record => {ui.notify?.(L.saved);await done(record);},
         });
+    }
+    async function home(container,after = null,trail = [],returnTo = null,moveFocus = false) {
+        if (!active(container)) return;
+        const body = node('section',{'aria-label':L.title},text(L.intro));
+        container.replaceChildren(body);
+        const refresh = button(body,L.refresh_list,() => home(container,null,[],null,true));
+        body.append(refresh);
+        const expected = after === null ? null : subject;
+        await reader(body,() => call(body,endpoint + (after ? '?after=' + encodeURIComponent(after) : ''),'GET',
+            undefined,r => page(r) && r.after === after && (expected === null || r.student_id === expected)
+                && (key(r.student_id) || r.student_id === null && r.items.length === 0 && r.next_after === null)
+                && r.items.every(row => key(row?.id) && typeof row.title === 'string' && typeof row.term_label === 'string'
+                    && statusValid(row.status) && deadlineValid(row.deadline)
+                    && actionValid(row.next_action,row.status,row.deadline))
+                && new Set(r.items.map(row => row.id)).size === r.items.length
+                && (r.next_after === null || r.next_after === r.items.at(-1)?.id && r.next_after !== after)),
+            (r,host) => {
+                subject = r.student_id;
+                if (!r.items.length) host.append(text(subject === null ? L.no_student : L.empty));
+                let selected = null;
+                for (const row of r.items) {
+                    const label = row.next_action === 'deadline_passed' ? L.review_record : L[row.next_action];
+                    const open = button(body,label,() => {
+                        ui.onDetailClosed(() => home(container,after,trail,row.id,true));
+                        return show(row.id,ui.close);
+                    });
+                    if (row.id === returnTo) selected = open;
+                    const headingId = 'agreement-list-row-' + ++serial;
+                    const actionId = headingId + '-action';
+                    const termId = headingId + '-term';
+                    open.id = actionId;
+                    open.setAttribute('aria-labelledby',[actionId,headingId,termId].join(' '));
+                    host.append(card(node('h2',{id:headingId,class:'h5'},row.title),node('p',{id:termId},row.term_label),
+                        text(row.next_action === 'deadline_passed' ? L.deadline_passed : L[row.status]),
+                        row.status === 'pending' && row.deadline
+                            ? node('p',{},L.sign_by + ' · ',node('time',{datetime:row.deadline},row.deadline)) : null,open));
+                }
+                if (trail.length) host.append(button(body,L.previous,() => home(container,trail.at(-1),trail.slice(0,-1),null,true)));
+                if (r.next_after && trail.length < 49) host.append(button(body,L.next,() => home(container,r.next_after,[...trail,after],null,true)));
+                else if (r.next_after) host.append(text(L.bound));
+                return selected;
+            },moveFocus);
     }
     async function list(student,back,after = null,trail = []) {
         if (!key(student)) return;subject = student;
@@ -191,7 +244,8 @@ window.createEnrollmentAgreements = function (ui) {
         const body = ui.open(L.title);body.append(button(body,L.back,back));
         await reader(body,() => observed || current(body,id),async (r,host) => {
             observed = null;const d = r.definition;
-            host.append(text(d.recipient + ' · ' + d.term_label),text(L[d.status]),terms(d));
+            host.append(text(d.recipient + ' · ' + d.term_label),
+                text(!staff && r.next_action === 'deadline_passed' ? L.deadline_passed : L[d.status]),terms(d));
             if (d.deadline) host.append(text(L.deadline + ': ' + d.deadline),text(L.deadline_help));
             if (d.signature) host.append(card(node('h3',{class:'h6'},L.retained_signature),text(d.signature.name),text(d.signature.recorded_at)));
             else host.append(text(L.unsigned));
@@ -203,7 +257,7 @@ window.createEnrollmentAgreements = function (ui) {
             for (const kind of ['html','pdf']) copies.append(node('a',{class:'btn btn-outline-primary',href:endpoint + id + '/copy/' + kind + '/',target:'_blank',rel:'noopener'},L[kind]));
             host.append(copies);
             const again = fresh => show(id,back,fresh);
-            if (!staff && d.status === 'pending') host.append(button(body,L.sign,() => decision(r,'sign',again)),button(body,L.decline,() => decision(r,'decline',again)));
+            if (!staff && r.next_action === 'decide') host.append(button(body,L.sign,() => decision(r,'sign',again)),button(body,L.decline,() => decision(r,'decline',again)));
             if (staff && ui.can('sis:agreements:manage')) host.append(d.status === 'withdrawn'
                 ? button(body,L.replace,() => assign(d.student_id,() => show(id,back),r))
                 : button(body,L.withdraw,() => decision(r,'withdraw',again)));
@@ -222,5 +276,5 @@ window.createEnrollmentAgreements = function (ui) {
         reviewed(body,form,() => call(body,endpoint + 'review/','POST',{action,id:record.id,version:record.version,input:input(),reason:fields.reason?.value || null}),
             async () => {record = await current(body,record.id);},back,r => current(body,r.id,r.version));
     }
-    return {list,templates};
+    return {home,list,templates};
 };

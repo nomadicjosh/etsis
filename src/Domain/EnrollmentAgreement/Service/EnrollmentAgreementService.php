@@ -8,6 +8,7 @@ use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\EnrollmentAgreement\ValueObject\AgreementSchema;
 use Domain\Finance\ValueObject\LedgerSchema;
+use Domain\Person\Repository\PersonAccountRepository;
 use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
@@ -37,6 +38,7 @@ final readonly class EnrollmentAgreementService
         private ReviewProof $proofs,
         private AgreementRenderer $renderer,
         private \Domain\Person\Service\ProfileLedger $profiles,
+        private PersonAccountRepository $personAccounts,
     ) {
     }
 
@@ -417,29 +419,73 @@ final readonly class EnrollmentAgreementService
             unset($d['signature']['owner_id']);
         }
         unset($d['template']['event_id']);
-        return ['id' => $record['id'], 'version' => $record['version'], 'channel' => $mode,
+        $display = ['id' => $record['id'], 'version' => $record['version'], 'channel' => $mode,
             'definition' => $d, 'history' => $record['history']];
+        if ($mode === 'owner') {
+            $display['next_action'] = $this->nextAction($d, $this->clock->now()->format('Y-m-d'));
+        }
+        return $display;
+    }
+
+    private function nextAction(array $definition, string $today): string
+    {
+        if ($definition['status'] === 'pending') {
+            return $definition['deadline'] !== null && $definition['deadline'] < $today ? 'deadline_passed' : 'decide';
+        }
+        return $definition['signature'] !== null ? 'signed_copy' : 'review_record';
+    }
+
+    public function ownerHome(?EntityId $after = null): array
+    {
+        $actor = $this->actor('owner');
+        $person = $this->personAccounts->findByUser($actor) ?? throw new AccessDeniedException();
+        if ($person->ownerUserId?->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        $student = $this->people->studentForPerson($person->id);
+        $page = ['student_id' => null, 'after' => $after?->value, 'items' => [], 'next_after' => null];
+        if ($student !== null) {
+            $page = $this->listing($student, 'owner', $after);
+        }
+        $currentPerson = $this->personAccounts->findByUser($actor);
+        $currentStudent = $this->people->studentForPerson($person->id);
+        if (
+            $this->actor('owner')->value !== $actor->value
+            || $currentPerson?->id->value !== $person->id->value
+            || $currentPerson->ownerUserId?->value !== $actor->value
+            || $currentStudent?->value !== $student?->value
+        ) {
+            throw new AccessDeniedException();
+        }
+        return $page;
     }
 
     public function listing(EntityId $student, string $mode = 'staff', ?EntityId $after = null): array
     {
         $actor = $this->actor($mode);
         $budget = AgreementLedger::budget();
-        $this->student($student, $mode, $actor, $budget);
+        [, $person] = $this->student($student, $mode, $actor, $budget);
         $rows = $this->ledger->records->page(false, $student, $after);
         $items = [];
+        $today = $this->clock->now()->format('Y-m-d');
         foreach (array_slice($rows, 0, 20) as $row) {
             $record = $this->ledger->load(false, new EntityId($row['id']), $budget)
             ?? throw new CorruptHistoryException();
-            if ($record['definition']['student_id'] !== $student->value) {
+            $d = $record['definition'];
+            if ($d['student_id'] !== $student->value || $d['person_id'] !== $person->id->value) {
                 throw new CorruptHistoryException();
             }
-            $items[] = ['id' => $row['id'], 'version' => $record['version'],
-                'title' => $record['definition']['template']['definition']['title'],
-                'term_label' => $record['definition']['term_label'], 'status' => $record['definition']['status']];
+            $item = ['id' => $row['id'], 'version' => $record['version'],
+                'title' => $d['template']['definition']['title'], 'term_label' => $d['term_label'],
+                'status' => $d['status']];
+            if ($mode === 'owner') {
+                $item['deadline'] = $d['deadline'];
+                $item['next_action'] = $this->nextAction($d, $today);
+            }
+            $items[] = $item;
         }
-        $this->student($student, $mode, $actor, $budget);
-        if ($this->actor($mode)->value !== $actor->value) {
+        [, $currentPerson] = $this->student($student, $mode, $actor, $budget);
+        if ($this->actor($mode)->value !== $actor->value || $currentPerson->id->value !== $person->id->value) {
             throw new AccessDeniedException();
         }
         return ['student_id' => $student->value, 'after' => $after?->value, 'items' => $items,

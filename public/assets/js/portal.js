@@ -579,6 +579,10 @@
                 'wallet2',
             ],
         ];
+        if (me.students.length) {
+            const labels = config.agreement_labels;
+            links.push(['agreements', labels.title, labels.intro, 'pen']);
+        }
         container.append(
             el(
                 'div',
@@ -2482,6 +2486,20 @@
             applications(container);
             return;
         }
+        if (config.section === 'agreements') {
+            const content = el('div');
+            container.replaceChildren(content);
+            const modal = one('#campus-dialog');
+            await window.createEnrollmentAgreements({
+                node: el, request, task, staff: false, labels: config.agreement_labels, notify: notice,
+                open: title => { const detail = el('div'); dialog(title, detail); return detail; },
+                close: () => bootstrap.Modal.getInstance(modal)?.hide(),
+                onDetailClosed: callback => modal.addEventListener('hidden.bs.modal', () => {
+                    if (!pageLeaving) void task(callback);
+                }, { once: true }),
+            }).home(content);
+            return;
+        }
         if (config.section === 'applications') {
             const context = await readApplicationContext();
             if (pageLeaving) return;
@@ -2504,17 +2522,6 @@
             }).mount(content),
             transcripts: content => transcripts(content, transcriptDraft),
             accounts,
-            agreements: content => {
-                const labels = config.agreement_labels;
-                content.append(el('p',{class:'campus-muted'},labels.intro));
-                for (const student of me.students) {
-                    const program = config.programs.find(row => row.id === student.program_id);
-                    content.append(surface(program ? `${program.code} · ${program.title}` : labels.title,
-                        button(labels.open,() => window.createEnrollmentAgreements({node:el,request,task,staff:false,
-                            labels,notify:notice,open:title => {const body = el('div');dialog(title,body);return body;}})
-                            .list(student.id,() => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide()))));
-                }
-            },
             updates,
             bookings: bookingUpdates,
             admissionsupdates: content => window.createAdmissionCasework({ node: el, request, task, notify: notice,

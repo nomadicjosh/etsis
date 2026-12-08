@@ -32,18 +32,20 @@ async function publication(s,title = 'Fictional enrollment agreement') {
     await b(p,'Review agreement decision').click();expect((await response).status()).toBe(200);await b(p,'Confirm agreement decision').click();
     await expect(body(p)).toContainText(title);await b(p,'Back').click();
 }
-async function assign(s) {
+async function assign(s,deadline = null) {
     const p = s.office;await b(p,'Assign enrollment agreement').click();
     const options = body(p).getByLabel('Published agreement',{exact:true}).locator('option');await expect(options).toHaveCount(2);
     const value = await options.last().getAttribute('value');await body(p).getByLabel('Published agreement',{exact:true}).selectOption(value);
     await body(p).getByLabel('Agreement term',{exact:true}).selectOption(s.ids.term);
+    if (deadline) await body(p).getByLabel('Signing deadline (optional)',{exact:true}).fill(deadline);
     await body(p).getByLabel('Private reason for this agreement decision',{exact:true}).fill(reason);
     await b(p,'Review agreement decision').click();const result = p.waitForResponse(r => r.url().endsWith('/sis/agreements/confirm/'));
     await b(p,'Confirm agreement decision').click();const receipt = await (await result).json();await expect(body(p)).toContainText('Awaiting your decision');return receipt;
 }
 async function owner(page) {
-    await page.goto('/portal/student/agreements/');await page.getByRole('button',{name:'View enrollment agreements',exact:true}).click();
-    await b(page,'Read agreement').click();await expect(body(page)).toContainText(terms);
+    await page.goto('/portal/student/agreements/');
+    await page.getByRole('button',{name:/^Review agreement and respond/}).click();
+    await expect(body(page)).toContainText(terms);
 }
 async function sign(page) {
     await b(page,'Sign enrollment agreement').click();await body(page).getByLabel('Type your name as your electronic signature',{exact:true}).fill('Fictional Browser Student');
@@ -93,6 +95,8 @@ test('published enrollment terms reach the actual owner, recover signing, retain
     await page.setViewportSize({width:320,height:1000});await page.locator('html').evaluate(el => el.style.setProperty('font-size','200%','important'));
     expect((await new AxeBuilder({page}).include('#campus-dialog').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()).violations).toEqual([]);
     expect(await body(page).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);await page.screenshot({path:'/tmp/etsis-enrollment-agreement-signed-phone.png'});
+    await b(page,'Back').click();
+    await expect(page.getByRole('button',{name:/^View agreement and signed copies/})).toBeFocused();
     await register(page);const enrolled = await facts(page);expect(enrolled).toMatchObject({persons:2,students:1,credits:1,balance_minor:10000});
     await page.unroute('**/portal/api/agreements/confirm/');
     expect(await json(page,'/portal/api/agreements/confirm/',command,{})).toEqual(receipt);
@@ -156,4 +160,47 @@ test('a decline and a separately assigned replacement preserve original terms an
     const detail = await json(page,`/portal/api/agreements/${replacement.id}/`,undefined,{});expect(detail.definition.replaces_id).toBe(original.id);expect(detail.definition.signature).toBeNull();
     const before = await facts(page);await register(page);const after = await facts(page);expect(after.persons).toBe(before.persons);expect(after.students).toBe(before.students);expect(after.credits).toBe(1);
     expect(s.errors).toEqual([]);
+});
+
+test('campus agreements use only owner context and guide a student when the signing deadline passes',async ({page}) => {
+    test.setTimeout(180000);const s = await setup(page);
+    await page.goto('/portal/student/');
+    const link = page.locator('.campus-service-grid').getByRole('link',{name:/Enrollment agreements/});
+    await expect(link).toBeVisible();
+    let fail = true; const contextReads = [], overviewReads = [];
+    page.on('request',request => {if (new URL(request.url()).pathname === '/portal/api/me/') overviewReads.push(request.url());});
+    await page.route(/\/portal\/api\/agreements\/(?:\?.*)?$/,route => {
+        contextReads.push(new URL(route.request().url()).search);
+        if (fail) {fail = false;return route.fulfill({status:503,json:{error:'Fictional private failed source.'}});}
+        return route.continue();
+    });
+    await link.click();
+    const main = page.locator('#campus-service-content');
+    await main.getByRole('button',{name:'Retry agreement read',exact:true}).press('Enter');
+    await expect(main).toContainText('No enrollment agreements on this page.');
+    expect(contextReads).toEqual(['','']);expect(overviewReads).toEqual([]);
+    await publication(s);const assigned = await assign(s,'2026-08-10');
+    await main.getByRole('button',{name:'Refresh agreements',exact:true}).click();
+    await expect(main).toContainText('Sign by · 2026-08-10');
+    await expect(main.getByRole('button',{name:/^Review agreement and respond/})).toBeVisible();
+    const before = await facts(page);
+    expect((await page.request.post('/fixture/advance/?phase=withdrawal')).ok()).toBe(true);
+    await main.getByRole('button',{name:/^Review agreement and respond/}).press('Enter');
+    await expect(body(page)).toContainText('Signing deadline passed');
+    await expect(b(page,'Sign enrollment agreement')).toHaveCount(0);
+    await expect(b(page,'Decline agreement')).toHaveCount(0);
+    await expect(body(page)).toContainText(terms);
+    const copy = await page.request.get(`/portal/api/agreements/${assigned.id}/copy/html/`);
+    expect(copy.ok()).toBe(true);expect(await copy.text()).toContain(terms);
+    await b(page,'Back').press('Enter');
+    await expect(main.getByRole('button',{name:/^View recorded agreement/})).toBeFocused();
+    await expect(main).toContainText('Signing deadline passed');
+    const context = await json(page,'/portal/api/agreements/',undefined,{});
+    expect(Object.keys(context.items[0]).sort()).toEqual(['deadline','id','next_action','status','term_label','title','version']);
+    expect(context.items[0]).toMatchObject({id:assigned.id,status:'pending',next_action:'deadline_passed'});
+    const outsider = await page.request.get('/portal/api/agreements/',{headers:{'X-Fictional-Outsider':'1'}});
+    expect(outsider.status()).toBe(403);
+    expect(await outsider.text()).not.toContain(assigned.id);
+    expect(await facts(page)).toMatchObject({financial_digest:before.financial_digest,credits:before.credits});
+    expect(overviewReads).toEqual([]);expect(s.errors).toEqual([]);
 });

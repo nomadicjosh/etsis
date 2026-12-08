@@ -117,7 +117,7 @@ final readonly class CampusPortalController
         }
         return $this->renderer->render("workspace", "My campus", [
             "section" => $section,
-            "public" => $this->service->publicData(),
+            "public" => $section === 'agreements' ? ['programs' => [], 'terms' => []] : $this->service->publicData(),
             "applicationPage" => false,
         ]);
     }

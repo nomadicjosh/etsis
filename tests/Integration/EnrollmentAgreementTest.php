@@ -64,6 +64,56 @@ final class EnrollmentAgreementTest extends TestCase
         );
     }
 
+    public function testOwnerHomeFollowsTheInstitutionalDeadlineWithoutWritingAgreementFacts(): void
+    {
+        $f = $this->fixture('2026-08-10');
+        $sis = $f['sis'];
+        $sis->access->actor = $f['owner'];
+        $sis->access->staff = false;
+        $stream = $sis->sql->rows('sis_history_events');
+        $home = $f['service']->ownerHome();
+        self::assertSame($f['student']->id->value, $home['student_id']);
+        self::assertSame([[
+            'id' => $f['receipt']['id'],
+            'version' => 1,
+            'title' => $f['definition']['title'],
+            'term_label' => $f['service']->show(new EntityId($f['receipt']['id']), 'owner')['definition']['term_label'],
+            'status' => 'pending',
+            'deadline' => '2026-08-10',
+            'next_action' => 'decide',
+        ]], $home['items']);
+        $sis->clock->time = new \DateTimeImmutable('2026-08-11T00:00:00-07:00');
+        $home = $f['service']->ownerHome();
+        self::assertSame('pending', $home['items'][0]['status']);
+        self::assertSame('deadline_passed', $home['items'][0]['next_action']);
+        $detail = $f['service']->show(new EntityId($f['receipt']['id']), 'owner');
+        self::assertSame('deadline_passed', $detail['next_action']);
+        self::assertSame($stream, $sis->sql->rows('sis_history_events'));
+        self::assertSame([], $sis->sql->rows('sis_agreement_documents'));
+    }
+
+    public function testAnotherLinkedAccountGetsItsOwnEmptyAgreementHome(): void
+    {
+        $f = $this->fixture();
+        $sis = $f['sis'];
+        $other = $sis->registrationService()->register(
+            EntityId::generate(),
+            'Fictional',
+            'Other Applicant',
+            'other.agreement@example.invalid',
+            'other_agreement',
+            \Codefy\Framework\Support\Password::hash('Fictional other agreement test password.')
+        );
+        $sis->access->actor = $other->ownerUserId;
+        $sis->access->staff = false;
+        self::assertSame(
+            ['student_id' => null, 'after' => null, 'items' => [], 'next_after' => null],
+            $f['service']->ownerHome()
+        );
+        $this->expectException(AccessDeniedException::class);
+        $f['service']->show(new EntityId($f['receipt']['id']), 'owner');
+    }
+
     public function testOwnerSignsRetainedTermsAndOriginalEncryptedCopiesSurviveLaterPublicationsAndWithdrawal(): void
     {
         $f = $this->fixture();

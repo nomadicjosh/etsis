@@ -16,6 +16,7 @@ use Qubus\Routing\Psr7Router;
 
 return static function (Psr7Router $router): void {
     $agreements = \Application\Http\Controller\EnrollmentAgreementController::class;
+    $router->get('/portal/api/agreements/', [$agreements, 'ownerHome']);
     $router->get('/portal/api/students/{student}/agreements/', [$agreements, 'ownerListing']);
     $router->post('/portal/api/agreements/review/', [$agreements, 'ownerReview']);
     $router->post('/portal/api/agreements/confirm/', [$agreements, 'ownerConfirm']);

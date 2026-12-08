@@ -1714,6 +1714,11 @@ final class SisFixture
             new \Domain\Shared\Service\ReviewProof($this->dropCipher, $this->clock),
             new \Infrastructure\Documents\EnrollmentAgreementRenderer(),
             $this->profileLedger(),
+            new \Infrastructure\Persistence\Repository\SqlPersonAccountRepository(
+                $this->sql,
+                $this->admissions,
+                new \Infrastructure\Identity\RandomInstitutionalIdGenerator()
+            ),
         );
     }
     public function refundLedger(): \Domain\Tuition\Service\RefundLedger

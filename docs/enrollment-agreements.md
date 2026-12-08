@@ -24,7 +24,11 @@ Lists read twenty records at a time. Previous/next pages and additional publicat
 
 ## Read, sign, decline and keep a copy
 
-In **My campus → Enrollment agreements**, the student opens their program's agreements and selects **Read agreement**. The record displays its original terms, disclosures, status and curated recorded decisions. **Save accessible HTML copy** and **Save PDF copy** are available before signing and clearly identify unsigned copies.
+**My campus → Enrollment agreements** opens a private list of the signed-in student's assignments. Use **Review agreement and respond** for a pending agreement within its deadline, **View agreement and signed copies** for a recorded signature, or **View recorded agreement** for other retained records. A passed deadline is shown separately from the recorded status. It does not turn a pending agreement into a decline or remove its terms. The institution must arrange an alternative or a new assignment.
+
+The list uses the current linked student identity, not the full campus profile, and does not load grades, balances, contact details or private staff notes. A linked applicant without a student record sees a separate explanation. Exact page retries stay local. Leaving a record rereads the same list page and restores focus to the selected agreement if it is still there. **Refresh agreements** starts a fresh discovery.
+
+The record displays its original terms, disclosures, status and curated recorded decisions. **Save accessible HTML copy** and **Save PDF copy** are available before signing and clearly identify unsigned copies.
 
 To sign, choose **Sign enrollment agreement**, type a name, and independently confirm electronic-record consent, intent to sign these exact terms, and access to a retainable copy. Review the displayed terms and signature, then confirm. Only the current linked owner can make this decision; staff cannot sign as a proxy. The owner may instead choose **Decline agreement**, explicitly attest that choice, review and confirm. Declining changes neither enrollment nor the student's balance. After the deadline, the institution must arrange an alternative or a new assignment.
 
