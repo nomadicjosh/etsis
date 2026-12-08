@@ -352,6 +352,7 @@ final readonly class RefundService
         }
         [$bill, $root, $case, $detail] = $this->captured($id, $mode, $budget);
         $this->scope($bill, $mode, $actor);
+        $approved = $case['status'] === 'approved' ? array_column($case['decision'], 'minor', 'source_id') : null;
         return [
             "id" => $id->value,
             "bill_id" => $bill->value,
@@ -370,14 +371,16 @@ final readonly class RefundService
                 $case["effective_on"],
             ),
             "lines" => array_map(
-                static fn(array $l): array => array_intersect_key(
-                    $l,
-                    array_flip(
-                        $mode === "staff"
-                            ? ["source_id", "invoice_id", "name", "eligible_minor", "minor"]
-                            : ["name", "minor"],
-                    ),
-                ),
+                static fn(array $line): array => $mode === 'staff'
+                    ? array_intersect_key(
+                        $line,
+                        array_flip(['source_id', 'invoice_id', 'name', 'eligible_minor', 'minor']),
+                    )
+                    : [
+                        'name' => $line['name'],
+                        'minor' => $line['minor'],
+                        'approved_minor' => $approved === null ? null : $approved[$line['source_id']],
+                    ],
                 $case["lines"],
             ),
             "decision_minor" => isset($case["decision"])

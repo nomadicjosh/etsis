@@ -87,6 +87,7 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
         ) ?></script>
         <script defer src="/assets/js/degree-progress-guide.js"></script>
+        <script defer src="/assets/js/owner-billing-reader.js"></script>
         <script defer src="/assets/js/tuition-refunds.js"></script>
         <script defer src="/assets/js/payment-plans.js"></script>
         <script defer src="/assets/js/enrollment-agreements.js"></script>

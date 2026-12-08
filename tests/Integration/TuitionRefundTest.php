@@ -308,6 +308,7 @@ final class TuitionRefundTest extends TestCase
         $id = new EntityId($drop["tuition_refund"]["id"]);
         $case = $s->refunds()->case($id);
         self::assertSame("pending", $case["status"]);
+        self::assertSame([null, null], array_column($s->refunds()->case($id, 'owner')['lines'], 'approved_minor'));
         $r = $s->refunds()->reviewCase(
             $id,
             $case["version"],
@@ -323,6 +324,12 @@ final class TuitionRefundTest extends TestCase
         );
         $result = $s->refunds()->confirm($r["review_token"]);
         self::assertSame("approved", $s->refunds()->case($id)["status"]);
+        $owner = $s->refunds()->case($id, 'owner');
+        self::assertSame($owner['decision_minor'], array_sum(array_column($owner['lines'], 'approved_minor')));
+        self::assertSame(array_column($case['lines'], 'minor'), array_column($owner['lines'], 'approved_minor'));
+        foreach ($owner['lines'] as $line) {
+            self::assertSame(['name', 'minor', 'approved_minor'], array_keys($line));
+        }
         self::assertSame(
             46500,
             (int) $s->sql->rows("sis_account_balances")[0]["balance_minor"],

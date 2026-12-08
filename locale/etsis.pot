@@ -33425,3 +33425,19 @@ msgstr ""
 #: resources/views/shared/tuition-labels.php
 msgid "Keep the last loaded billing view"
 msgstr ""
+
+#: resources/views/shared/tuition-refund-labels.php
+msgid "Back to withdrawal credits"
+msgstr ""
+
+#: resources/views/shared/tuition-refund-labels.php
+msgid "That withdrawal credit is no longer on this page."
+msgstr ""
+
+#: resources/views/shared/tuition-refund-labels.php
+msgid "Proposed for this charge"
+msgstr ""
+
+#: resources/views/shared/tuition-refund-labels.php
+msgid "Approved for this charge"
+msgstr ""

@@ -129,3 +129,81 @@ for (const stage of ['list', 'detail']) test(`a late owner ${stage} cannot reope
     const returned = page.waitForResponse(r => new URL(r.url()).pathname === path); release(); await returned; await page.waitForLoadState('networkidle');
     await expect(page.locator('#campus-dialog')).not.toBeVisible(); await expect(page.locator('#campus-dialog-body')).not.toContainText('Fictional Student'); expect(state.errors).toEqual([]);
 });
+
+test('owner withdrawal credit continuation retries its bill and cursor and restores the selected row', async ({ page }) => {
+    const state = await ownerFixture(page);
+    const calls = [];
+    let interrupt = true;
+    const item = n => ({ id: id(n), bill_id: id(2), status: 'approved', currency: 'USD',
+        student_label: 'Fictional Owner', section_label: 'Fictional section ' + n, term_label: 'Fictional term',
+        policy_name: 'Fictional policy', anchor_on: '2026-08-01', effective_on: '2026-08-20', basis_points: 5000,
+        decision_minor: 8000, lines: [{ name: 'Fictional tuition', minor: 10000, approved_minor: 8000 }] });
+    await page.route('**/portal/api/tuition/refunds/?*', route => {
+        const query = new URL(route.request().url()).searchParams;
+        const cursor = query.get('after');
+        calls.push({ bill: query.get('bill_id'), cursor });
+        if (cursor && interrupt) {
+            interrupt = false;
+            return route.fulfill({ status: 409, json: { error: 'Fictional private trace' } });
+        }
+        return route.fulfill({ json: { items: cursor ? [item(40)] : Array.from({ length: 20 }, (_, n) => item(20 + n)),
+            next_after: cursor ? null : id(39) } });
+    });
+    await page.route(`**/portal/api/tuition/refunds/${id(40)}/`, route => route.fulfill({ json: item(40) }));
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'Review term bill', exact: true }).click();
+    const dialog = page.locator('#campus-dialog');
+    await dialog.getByRole('button', { name: 'Withdrawal credits', exact: true }).click();
+    const cases = dialog.getByRole('button', { name: 'View refund credit', exact: true });
+    await expect(cases).toHaveCount(20);
+    await dialog.getByRole('button', { name: 'Next page', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('could not be read');
+    await expect(cases.first()).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Retry billing read', exact: true }).press('Enter');
+    await expect(cases).toHaveCount(1);
+    await cases.click();
+    await expect(dialog).toContainText('$80.00');
+    await expect(dialog).toContainText('Approved for this charge');
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    expect((await new AxeBuilder({ page }).include('#campus-dialog')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await dialog.getByRole('button', { name: 'Back to withdrawal credits', exact: true }).press('Enter');
+    await expect(cases).toBeFocused();
+    await dialog.getByRole('button', { name: 'Previous page', exact: true }).press('Enter');
+    await expect(cases).toHaveCount(20);
+    expect(calls).toEqual([null, id(39), id(39), id(39), null].map(cursor => ({ bill: id(2), cursor })));
+    expect(state.errors).toEqual([]);
+});
+
+for (const mismatch of ['bill', 'amount']) test(`owner refund detail rejects a mismatched ${mismatch}`, async ({ page }) => {
+    const state = await ownerFixture(page);
+    state.alter = { detail: data => mismatch === 'bill' ? { ...data, bill_id: id(50) } : { ...data, decision_minor: 14000 } };
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'Review term bill', exact: true }).click();
+    const dialog = page.locator('#campus-dialog');
+    await dialog.getByRole('button', { name: 'Withdrawal credits', exact: true }).click();
+    await dialog.getByRole('button', { name: 'View refund credit', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Private workflow details have been cleared');
+    await expect(dialog).not.toContainText('Fictional Student');
+    await expect(dialog).not.toContainText('Approved for this charge');
+    await expect(dialog.getByRole('button', { name: 'Review credit approval', exact: true })).toHaveCount(0);
+    expect(state.errors).toEqual([]);
+});
+
+
+test('owner distinguishes an explicitly approved zero from a pending decision', async ({ page }) => {
+    const state = await ownerFixture(page);
+    state.alter = { detail: data => ({ ...data, decision_minor: 0,
+        lines: data.lines.map(line => ({ ...line, approved_minor: 0 })) }) };
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'Review term bill', exact: true }).click();
+    const dialog = page.locator('#campus-dialog');
+    await dialog.getByRole('button', { name: 'Withdrawal credits', exact: true }).click();
+    await dialog.getByRole('button', { name: 'View refund credit', exact: true }).click();
+    await expect(dialog).toContainText('Credit approved');
+    const amount = dialog.locator('dt').filter({ hasText: 'Approved for this charge' }).locator('xpath=following-sibling::dd[1]');
+    await expect(amount).toHaveText('$0.00');
+    expect(state.errors).toEqual([]);
+});

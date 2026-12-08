@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Owner withdrawal-credit paging and approved amounts
+
+The owner retries the exact withdrawal-credit list and selected case after Finance approves different amounts for two original charges. Returning focuses the same case. The student sees each proposed amount alongside the approved amount without internal source identifiers. The connected approval and decline journeys preserve original invoice bytes, credit and balance facts, and later withdrawals and reinstatements under exact accepted retries. Focused checks cover continuation retry and return, denied/foreign or inconsistent amounts, approved zero and doubled-text reflow at 320 pixels. See [student withdrawal-credit recovery](tuition-refund-policies.md#recover-the-students-withdrawal-credit-view).
+
 ## Owner billing and invoice read recovery
 
 A connected student reads the older issued invoice after a second issue, a separately recorded payment and a genuine drop. Interrupted bill and invoice reads retry the same routes; returning focuses the original invoice and term bill. The original invoice amount and printable bytes, later account balance, and enrollment/credit facts stay unchanged. Focused browser cases also verify exact invoice continuation/return, keyboard retry, a usable exit during failure, private cleanup after denial or mismatched results, and doubled-text reflow at 320 pixels. See [owner bill and invoice read recovery](tuition-invoicing.md#recover-an-owner-bill-or-invoice-read).

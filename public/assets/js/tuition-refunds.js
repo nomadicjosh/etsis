@@ -44,7 +44,77 @@ window.createTuitionRefunds = function (ui) {
             saved: async current => { ui.notify?.(L.saved); await done(current); }, ...options,
         });
     }
-    async function list(back, bill = null, after = null) {
+    function ownerList(back, bill, after, currency) {
+        const shared = window.createOwnerBillingReader({
+            node, request, task, labels: { ...ui.billingLabels, title: L.title },
+            onDenied: ui.onOwnerDenied,
+        });
+        if (!shared.id(bill) || typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) return;
+        const body = ui.open(L.title);
+        if (!body.isConnected) return;
+        const label = value => typeof value === 'string' && value.trim() !== '' && Array.from(value).length <= 500;
+        const amount = value => Number.isSafeInteger(value) && value >= 0;
+        const date = value => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value)
+            && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+        const row = value => shared.id(value?.id) && value.bill_id === bill && value.currency === currency
+            && label(value.student_label) && label(value.section_label) && date(value.effective_on)
+            && ['pending', 'approved', 'declined', 'not_due'].includes(value.status);
+        function valid(value, requested) {
+            if (!row(value) || value.id !== requested || !label(value.term_label) || !label(value.policy_name)
+                || !date(value.anchor_on) || !amount(value.basis_points) || value.basis_points > 10000
+                || !Array.isArray(value.lines) || value.lines.length > 100
+                || !value.lines.every(item => label(item?.name) && amount(item.minor)
+                    && (value.status === 'approved' ? amount(item.approved_minor) && item.approved_minor <= item.minor
+                        : item.approved_minor === null))) return false;
+            const proposed = value.lines.reduce((sum, item) => sum + item.minor, 0);
+            if (!amount(proposed)) return false;
+            if (value.status === 'approved') return amount(value.decision_minor)
+                && value.lines.reduce((sum, item) => sum + item.approved_minor, 0) === value.decision_minor;
+            return value.status === 'declined' ? value.decision_minor === 0 : value.decision_minor === null;
+        }
+        function listing(source, selected = null) {
+            const v = shared.view(body, back, L.back_bill, L.title);
+            const readPage = (target = source, focus = null) => {
+                const params = new URLSearchParams({ bill_id: bill });
+                if (target.after !== null) params.set('after', target.after);
+                return v.run(`refunds/?${params}`, response =>
+                    shared.page(response?.items, response?.next_after, target, row, true), response => {
+                    v.content.replaceChildren(text(L.intro),
+                        ...response.items.map(item => card(`${item.student_label} · ${item.section_label}`,
+                            text(`${item.effective_on} · ${L[item.status]}`),
+                            v.button(L.view, () => details(item.id, target), false, { 'data-owner-billing-row': item.id }))),
+                        ...(response.items.length ? [] : [text(L.empty)]));
+                    shared.navigation(v, target, response.next_after, readPage);
+                    shared.focusRow(v, focus, L.owner_case_missing);
+                }, () => readPage(target, focus));
+            };
+            v.start(() => readPage(source, selected));
+        }
+        function details(selected, source) {
+            const v = shared.view(body, () => listing(source, selected), L.back_credits, L.title);
+            const load = () => v.run(`refunds/${selected}/`, response => valid(response, selected), r => {
+                const proposed = r.lines.reduce((sum, item) => sum + item.minor, 0);
+                const summary = [
+                    [L.status, L[r.status]], [L.select_policy, r.policy_name], [L.effective, r.effective_on],
+                    [L.anchor, r.anchor_on], [L.basis_points, `${r.basis_points / 100}%`],
+                    [L.proposed, money(proposed, currency)],
+                    ...(r.status === 'approved' ? [[L.actual, money(r.decision_minor, currency)]] : []),
+                ];
+                v.content.replaceChildren(card(`${r.student_label} · ${r.section_label}`, text(r.term_label), facts(summary)),
+                    text(L.intro), text(L.no_reprice),
+                    ...r.lines.map(item => card(item.name, facts([
+                        [L.owner_line_proposed, money(item.minor, currency)],
+                        ...(r.status === 'approved' ? [[L.owner_line_approved, money(item.approved_minor, currency)]] : []),
+                    ]))));
+                v.controls.replaceChildren(v.button(ui.billingLabels.owner_refresh, load));
+                v.say(ui.billingLabels.owner_loaded);
+            }, load);
+            v.start(load);
+        }
+        listing({ ...shared.first(), after });
+    }
+    async function list(back, bill = null, after = null, ownerCurrency = null) {
+        if (!ui.staff) return ownerList(back, bill, after, ownerCurrency);
         const body = ui.open(L.title); body.append(actions(button(L.back, back, "arrow-left")), text(L.intro));
         const params = new URLSearchParams(); if (bill) params.set("bill_id", bill); if (after) params.set("after", after);
         const result = await read(body, `?${params}`);

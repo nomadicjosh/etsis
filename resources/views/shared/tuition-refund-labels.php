@@ -7,6 +7,11 @@ use function Codefy\Framework\Helpers\trans;
 return [
     "open_bill" => trans("Open term bill"),
     "open_invoice" => trans("Open original invoice"),
+    "back_bill" => trans("Back to term bill"),
+    "back_credits" => trans("Back to withdrawal credits"),
+    "owner_case_missing" => trans("That withdrawal credit is no longer on this page."),
+    "owner_line_proposed" => trans("Proposed for this charge"),
+    "owner_line_approved" => trans("Approved for this charge"),
     "back_credit" => trans("Back to refund credit"),
     "title" => trans("Tuition refund credits"),
     "intro" => trans(

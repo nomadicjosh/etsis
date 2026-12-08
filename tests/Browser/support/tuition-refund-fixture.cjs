@@ -71,7 +71,7 @@ async function ownerFixture(page, state = {}) {
     const proposal = { id: id(1), bill_id: id(2), version: 6, status: 'approved', student_label: 'Fictional Student',
         section_label: 'Fictional course', term_label: 'Fictional August', effective_on: '2026-08-20', anchor_on: '2026-08-01',
         policy_name: 'Fictional refund policy', currency: 'USD', basis_points: 5000, decision_minor: 12500,
-        lines: [{ name: 'Fictional tuition', minor: 15000 }] };
+        lines: [{ name: 'Fictional tuition', minor: 15000, approved_minor: 12500 }] };
     const bill = { id: id(2), student_label: proposal.student_label, term_label: proposal.term_label, currency: 'USD',
         pending_minor: 0, lines: [], invoices: [], next_invoice_after: null };
     await page.route('**/portal/api/**', async route => {
@@ -84,10 +84,12 @@ async function ownerFixture(page, state = {}) {
         if (path === '/portal/api/me/') result = { person: { id: id(8), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
             contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [],
             accounts: [], transcript_requests: [], news: [] };
+        else if (path === '/portal/api/accounts/context/') result = { students: [], accounts: [], payment_id: id(20) };
         else if (path === '/portal/api/tuition/bills/') result.items = [bill];
         else if (path === `/portal/api/tuition/bills/${id(2)}/`) result = bill;
         else if (path === '/portal/api/tuition/refunds/') result.items = [proposal];
         else if (path === `/portal/api/tuition/refunds/${id(1)}/`) result = proposal;
+        if (state.alter?.[stage]) result = state.alter[stage](result);
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     return state;

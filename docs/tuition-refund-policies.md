@@ -62,6 +62,12 @@ A definite refusal disables the old proof. Choose **Refresh refund details** to 
 
 Denied private reads clear the current owner or staff context; an expired owner session uses the portal's sign-in flow. Inactive replies cannot restore private details, initiate a follow-up current read or reopen a closed view. Existing invoice and term-bill return paths remain available. The [connected qualification](student-browser-qualification.md#invoice-withdrawal-proposals-finance-decisions-and-recovery-bundle) covers both reduced approval and deliberate decline through later reinstatement and a separate withdrawal, preserving original invoices and accepted receipts. External cash refunds, retrospective reassessments and institutional acceptance retain their separate scope.
 
+### Recover the student’s withdrawal-credit view
+
+**Retry billing read** repeats the same term-bill list cursor or selected refund case. If a continuation fails, the last accepted page stays visible with its actions paused. Retry the continuation or keep that page. **Back to withdrawal credits** rereads the originating page and focuses the selected case if it is still present. Returning to the bill preserves its selected invoice page. Denied or mismatched data clears the private reader, and a closed dialog cannot be brought back by a delayed response.
+
+The owner view keeps each charge’s original proposed amount separate from the approved amount. A pending or declined case has no approved line amount. An explicitly approved zero is shown as zero. A credit is a decision on the original charges, not a cash refund or a guarantee about the current balance. The view does not expose invoice or accounting source identifiers, internal evidence or staff reasons.
+
 ## Permissions and preservation
 
 Reads require `sis:finance:read` and `sis:student:read`. Reviewing/accepting credits additionally requires `sis:finance:post`; publishing policies and assigning defaults/overrides additionally requires `sis:finance:ledger`. Duties are checked again at confirmation and accepted retries. The feature grants no roles automatically.
