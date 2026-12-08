@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
-const { fixture, open } = require('./support/graduation-fixture.cjs');
+const { fixture, open, student, pursuit, id } = require('./support/graduation-fixture.cjs');
 const b = (page,name) => page.getByRole('button',{name,exact:true});
 const current = page => page.locator('[data-graduation-current]');
 const history = page => page.locator('[data-graduation-history]');
@@ -136,4 +136,29 @@ test('credential history has a two hundred page bound under the existing event a
     for (let n = 1; n < 200; n++) {await b(page,'More decisions').click(); await expect(history(page)).toContainText(`History page ${n + 1}`);}
     await expect(b(page,'More decisions')).toHaveCount(0); await b(page,'Read fresh credential history').click();
     await expect(history(page)).toContainText('History page 1'); expect(reads(s,'/history/')).toHaveLength(201); expect(s.errors).toEqual([]);
+});
+
+
+test('direct owner evaluation retries the exact read and rejects a different pursuit', async ({ page }) => {
+    const state = await fixture(page, { awarded: true });
+    state.evaluationStatus = 409;
+    const target = `/portal/student/${student}/programs/${pursuit}/graduation/?evaluation=1`;
+    await page.goto(target);
+    const retry = b(page, 'Retry recorded evaluation');
+    await expect(retry).toBeVisible();
+    await expect(page.locator('main')).not.toContainText('Fictional unavailable evaluation');
+    state.evaluationStatus = null;
+    await retry.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Recorded graduation evaluation', exact: true })).toBeFocused();
+    const attempts = reads(state, '/evaluation/');
+    expect(attempts.map(attempt => attempt.data)).toEqual([{ version: 1 }, { version: 1 }]);
+    expect(attempts.every(attempt => attempt.csrf === 'fictional-test-token')).toBe(true);
+    expect(reads(state, '/api/me/')).toHaveLength(0);
+    for (const alter of [data => { data.pursuit_id = id(7); }, data => { data.version = 2; },
+        data => { data.channel = 'staff'; }]) {
+        state.alterEvaluation = alter;
+        await page.goto(target);
+        await expect(page.locator('main').getByRole('alert')).toContainText('This graduation record is no longer available');
+        await expect(page.locator('main')).not.toContainText('Bachelor of Arts');
+    }
 });

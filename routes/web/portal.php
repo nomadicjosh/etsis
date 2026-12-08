@@ -303,6 +303,8 @@ return static function (Psr7Router $router): void {
     $router->map(['GET'], '/portal/api/events/', [$events, 'calendar'])->name('portal.events.calendar');
     $router->map(['GET'], '/portal/timetable/', [Portal::class, 'timetable'])->name('portal.timetable');
     $router->get('/portal/bookings/', [Portal::class, 'bookings'])->name('portal.bookings');
+    $router->get('/portal/student/{student}/programs/{assignment}/graduation/', [Portal::class, 'graduationHistory'])
+        ->name('portal.graduation.history');
     $bookingUpdates = \Application\Http\Controller\PortalBookingUpdatesController::class;
     $router->post('/portal/api/booking-updates/page/', [$bookingUpdates, 'page'])->name('portal.bookings.page');
     $router->get('/portal/api/booking-updates/{id}/', [$bookingUpdates, 'detail'])->name('portal.bookings.detail');

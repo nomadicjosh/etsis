@@ -155,6 +155,25 @@ window.createGraduation = function (ui) {
         });
     }
 
+    function validEvaluation(data, path, version) {
+        return bound(data,path) && data.version === version && typeof data.eligible === 'boolean' && proposal(data.proposal)
+            && typeof data.recorded_at === 'string' && /^\d{4}-\d\d-\d\dT/.test(data.recorded_at)
+            && Number.isFinite(Date.parse(data.recorded_at))
+            && (!path.startsWith('/portal/') || data.institutional_review === undefined);
+    }
+
+    function evaluationCard(data, headingTag = 'h4') {
+        const heading = node(headingTag, { class: 'h5', tabindex: -1 }, t.recorded_evaluation);
+        const result = card(heading, text(`${t.recorded}: ${data.recorded_at}`),
+            text(`${t.credential_title}: ${data.proposal.title}`), text(`${t.awarded_on}: ${data.proposal.awarded_on}`),
+            text(data.eligible ? t.eligible : t.deferred));
+        if (data.institutional_review) result.append(
+            text(`${t.attested}: ${data.institutional_review.attested ? t.confirmed : t.unconfirmed}`),
+            text(`${t.history_acknowledged}: ${data.institutional_review.history_acknowledged ? t.confirmed : t.unconfirmed}`));
+        result.append(window.renderRecordedDegreeProgress({ node, labels: t.evaluation_summary }, data.summary));
+        return { result, heading };
+    }
+
     function evaluation(item, path, scope) {
         const panel = node('div');
         const launch = btn(t.view_evaluation, () => {
@@ -182,16 +201,8 @@ window.createGraduation = function (ui) {
             try {
                 const data = await request(path + 'evaluation/', 'POST', { version: item.evaluation_version });
                 if (!valid()) return;
-                if (data?.version !== item.evaluation_version || typeof data.eligible !== 'boolean' || !proposal(data.proposal)
-                    || path.startsWith('/portal/') && data.institutional_review !== undefined) invalid();
-                const heading = node('h4', { class: 'h5', tabindex: -1 }, t.recorded_evaluation);
-                const result = card(heading, text(`${t.recorded}: ${data.recorded_at}`),
-                    text(`${t.credential_title}: ${data.proposal.title}`), text(`${t.awarded_on}: ${data.proposal.awarded_on}`),
-                    text(data.eligible ? t.eligible : t.deferred));
-                if (data.institutional_review) result.append(
-                    text(`${t.attested}: ${data.institutional_review.attested ? t.confirmed : t.unconfirmed}`),
-                    text(`${t.history_acknowledged}: ${data.institutional_review.history_acknowledged ? t.confirmed : t.unconfirmed}`));
-                result.append(window.renderRecordedDegreeProgress({ node, labels: t.evaluation_summary }, data.summary));
+                if (!validEvaluation(data,path,item.evaluation_version)) invalid();
+                const {result,heading} = evaluationCard(data);
                 panel.replaceChildren(result, dismiss);
                 heading.focus();
             } catch (error) {
@@ -202,6 +213,41 @@ window.createGraduation = function (ui) {
             }
         }
         return node('div', {}, launch, panel);
+    }
+
+    async function ownerEvaluation(scope, path, version) {
+        scope.replaceChildren();
+        const root = node('section', {'aria-label':t.recorded_evaluation});
+        const notice = node('p', {role:'status',tabindex:'-1','aria-live':'polite'});
+        scope.append(root);
+        const life = lifecycle(root,scope,() => {});
+        let busy = false;
+        const load = async () => {
+            if (!life.live() || busy) return;
+            busy = true;
+            notice.setAttribute('role','status');
+            notice.textContent = t.loading_evaluation;
+            root.replaceChildren(notice);
+            root.setAttribute('aria-busy','true');
+            try {
+                const data = await request(path + 'evaluation/','POST',{version});
+                if (!life.live()) return;
+                if (!validEvaluation(data,path,version)) invalid();
+                const {result,heading} = evaluationCard(data,'h2');
+                root.replaceChildren(text(t.historical_evaluation_help),result);
+                focusRead(heading);
+            } catch (error) {
+                if (!life.live() || denied(error,scope,root)) return;
+                notice.setAttribute('role','alert');
+                notice.textContent = t.direct_evaluation_failed;
+                root.append(btn(t.retry_evaluation,load));
+                focusRead(notice);
+            } finally {
+                busy = false;
+                if (life.live()) root.setAttribute('aria-busy','false');
+            }
+        };
+        await load();
     }
 
     function history(host, path, scope, onClose) {
@@ -291,23 +337,31 @@ window.createGraduation = function (ui) {
         void load(fresh()); return { close };
     }
 
-    function historyAction(host,path,scope,isCurrent) {
+    function historyAction(host,path,scope,isCurrent,initial = false) {
         let view = null;
-        const launch = btn(t.history,() => {
+        const toggle = () => {
             if (!isCurrent()) return;
             if (view) view.close();
             else { launch.setAttribute('aria-expanded','true'); view = history(host,path,scope,() => {
                 view = null; launch.setAttribute('aria-expanded','false'); if (launch.isConnected) launch.focus();
             }); }
-        });
-        launch.setAttribute('aria-expanded','false'); return launch;
+        };
+        const launch = btn(t.history,toggle);
+        launch.setAttribute('aria-expanded','false');
+        if (initial) queueMicrotask(toggle);
+        return launch;
     }
 
-    async function owner(host, path) {
+    async function owner(host, path, { direct = false } = {}) {
         host.replaceChildren();
+        let initiallyOpen = direct;
         await currentView(host,path,() => request(path,'GET'),(data,root,isCurrent) => {
             const historyHost = node('div');
-            root.append(node('h2',{class:'h4'},t.title),status(data),historyAction(historyHost,path,host,isCurrent),historyHost);
+            if (direct && (!label(data.pursuit_program?.code,100) || !label(data.pursuit_program?.title,300))) invalid();
+            root.append(node('h2',{class:'h4'},t.title),
+                ...(direct ? [text(`${t.current_pursuit_program} · ${data.pursuit_program.code} · ${data.pursuit_program.title}`)] : []),
+                status(data),historyAction(historyHost,path,host,isCurrent,initiallyOpen),historyHost);
+            initiallyOpen = false;
         });
     }
 
@@ -591,6 +645,6 @@ window.createGraduation = function (ui) {
         });
         await load({after:saved.after,trail:[...saved.trail]},Boolean(saved.focus),observed);
     }
-    return { open, queue, owner };
+    return { open, queue, owner, ownerEvaluation };
 };
 window.graduationEvaluationSequence = 0;

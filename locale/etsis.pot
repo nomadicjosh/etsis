@@ -33193,3 +33193,27 @@ msgstr ""
 #: resources/views/shared/ceu-labels.php:44
 msgid "Return to removed attempt"
 msgstr ""
+
+#: resources/views/shared/graduation-labels.php
+msgid "Back to graduation history"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php
+msgid "Open Degree progress"
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php
+msgid "This is the original eligibility evaluation, not a current credential or a new review."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php
+msgid "The recorded evaluation could not be loaded. You can retry this evaluation."
+msgstr ""
+
+#: resources/views/shared/graduation-labels.php
+msgid "Current program label"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Open original eligibility evaluation"
+msgstr ""

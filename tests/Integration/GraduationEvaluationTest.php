@@ -114,6 +114,9 @@ final class GraduationEvaluationTest extends TestCase
             $f->sis->admissions->student($f->curriculum->student)->personId
         )->ownerUserId;
         $owner = $this->read($f, channel: 'owner');
+        self::assertSame($f->curriculum->student->value, $owner['student_id']);
+        self::assertSame($f->curriculum->assignment->value, $owner['pursuit_id']);
+        self::assertSame('owner', $owner['channel']);
         self::assertArrayNotHasKey('institutional_review', $owner);
         $encoded = json_encode($owner, JSON_THROW_ON_ERROR);
         $private = ['source_references', 'context_hash', 'inputs', 'reason', 'actor', 'operation_id', 'review_token'];

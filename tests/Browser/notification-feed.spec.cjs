@@ -28,7 +28,7 @@ async function setup(page, portal = false) {
         if (ref) {
             if (detailsDenied) return route.fulfill({ status: 403, json: { error: 'Denied' } });
             if (kind === 'graduation') return route.fulfill({ json: {
-                notice_id: ref, version: 1, status: 'confer', program_code: 'ARTS', program_title: 'Fictional arts',
+                notice_id: ref, student_id: id(91), pursuit_id: id(92), version: 1, status: 'confer', program_code: 'ARTS', program_title: 'Fictional arts',
                 credential: { proposal: { title: 'Fictional <b>Graduate</b>', awarded_on: '2026-11-26', honors: 'With distinction' },
                     program: { code: 'ARTS', title: 'Fictional retained arts' } }, eligibility: null,
             } });
@@ -93,7 +93,8 @@ for (const portal of [false, true]) test(`${portal ? 'portal' : 'workspace'} gra
     await expect(dialog).toContainText('Fictional <b>Graduate</b>');
     await expect(dialog).toContainText('With distinction');
     await expect(dialog.locator('b')).toHaveCount(0);
-    await expect(dialog.getByRole('link', { name: 'Open graduation history', exact: true })).toHaveAttribute('href', '/portal/student/progress/');
+    await expect(dialog.getByRole('link', { name: 'Open graduation history', exact: true })).toHaveAttribute('href',
+        `/portal/student/${id(91)}/programs/${id(92)}/graduation/`);
     await page.setViewportSize({ width: 320, height: 900 });
     const scan = await new AxeBuilder({ page }).include('.workspace-notification-dialog')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();

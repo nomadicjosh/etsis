@@ -143,7 +143,12 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             const result = await request(`${endpoint}${encodeURIComponent(item.id)}/`);
             if (!active(turn)) return;
             if (result.notice_id !== item.id || result.version !== item.revision || result.status !== item.status
-                || !['eligibility', 'confer', 'correct', 'revoke'].includes(result.status)) throw new Error('Changed graduation notification.');
+                || !['eligibility', 'confer', 'correct', 'revoke'].includes(result.status)
+                || ![result.student_id,result.pursuit_id].every(value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value))
+                || !Number.isSafeInteger(result.version) || result.version < 1 || result.version > 2000) {
+                throw new Error('Changed graduation notification.');
+            }
+            const historyUrl = `/portal/student/${result.student_id}/programs/${result.pursuit_id}/graduation/`;
             await request(`${endpoint}${encodeURIComponent(item.id)}/read/`, 'POST', { revision: item.revision });
             if (!active(turn)) return;
             const back = button('registration_back', 'arrow-left', async () => {
@@ -167,7 +172,10 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
                     ? `${award.program.code} · ${award.program.title}` : `${result.program_code} · ${result.program_title}`),
                 ...(result.eligibility ? [node('p', {}, text(result.eligibility.eligible ? 'graduation_eligible' : 'graduation_incomplete'))] : []),
                 details, node('p', { class: 'form-text' }, text('graduation_history_help')),
-                node('a', { class: 'btn btn-sm btn-outline-secondary', href: '/portal/student/progress/' }, text('graduation_history')));
+                node('div', { class: 'd-flex flex-wrap gap-2' },
+                    node('a', { class: 'btn btn-sm btn-outline-secondary', href: historyUrl }, text('graduation_history')),
+                    ...(result.status === 'eligibility' ? [node('a', { class: 'btn btn-sm btn-outline-secondary',
+                        href: `${historyUrl}?evaluation=${result.version}` }, text('graduation_original_evaluation'))] : [])));
             status.textContent = ''; title.focus(); changed();
         } catch (error) { failed(turn, error); }
         finally { if (active(turn)) controls(false); }

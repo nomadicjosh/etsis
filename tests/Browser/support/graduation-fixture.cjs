@@ -47,6 +47,7 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
             pursuit_id: path.split('/')[5 + (path.startsWith('/portal/') ? 1 : 0)], channel: path.startsWith('/sis/') ? 'staff' : 'owner',
             version: state.awarded || state.revoked ? 2 : state.eligible ? 1 : 0, ever_awarded: state.awarded || !!state.revoked,
             identity: { name: 'Fictional Learner', institutional_id: 'S-FICTIONAL' },
+            pursuit_program: { code: credential.program.code, title: credential.program.title },
             credential: state.awarded ? state.credential : null,
             eligibility: state.eligible && !state.awarded ? { eligible: true, proposal, as_of_date: proposal.awarded_on } : null,
             can_review: path.startsWith('/sis/'), can_confer: path.startsWith('/sis/') };
@@ -75,7 +76,8 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
         else if (path.endsWith('/graduation/evaluation/')) {
             if (state.evaluationGate) await state.evaluationGate;
             if (state.evaluationStatus) return route.fulfill({ status: state.evaluationStatus, json: { error: 'Fictional unavailable evaluation.' } });
-            result = { version: 1, eligible: true, recorded_at: '2026-08-10T11:00:00Z', proposal, summary: retainedSummary,
+            result = { student_id: path.split('/').at(-6), pursuit_id: path.split('/').at(-4),
+                channel: path.startsWith('/sis/') ? 'staff' : 'owner', version: 1, eligible: true, recorded_at: '2026-08-10T11:00:00Z', proposal, summary: retainedSummary,
                 ...(path.startsWith('/sis/') ? { institutional_review: { attested: true, history_acknowledged: true } } : {}) };
         }
         else if (path === '/sis/graduation-conferral/page/') {

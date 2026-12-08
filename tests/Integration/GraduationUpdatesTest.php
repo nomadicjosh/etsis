@@ -49,7 +49,10 @@ final class GraduationUpdatesTest extends TestCase
         $page = $updates->page();
         self::assertCount(1, $page['items']);
         self::assertArrayNotHasKey('student_id', $page['items'][0]);
+        self::assertArrayNotHasKey('pursuit_id', $page['items'][0]);
         $detail = $updates->detail($notice);
+        self::assertSame($f->curriculum->student->value, $detail['student_id']);
+        self::assertSame($f->curriculum->assignment->value, $detail['pursuit_id']);
         self::assertTrue($detail['eligibility']['eligible']);
         self::assertNull($detail['credential']);
         self::assertSame(1, $detail['version']);

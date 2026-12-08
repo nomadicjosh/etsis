@@ -143,7 +143,9 @@ final readonly class GraduationUpdatesService
             if ($this->reader->load($pursuit->studentId, $pursuit->id, $budget)->state() !== $state) {
                 throw new ConcurrentModificationException(trans_html('Reload the current graduation notification.'));
             }
-            return ['notice_id' => $row['id'], 'program_code' => $program['code'], 'program_title' => $program['title'],
+            return ['notice_id' => $row['id'], 'student_id' => $pursuit->studentId->value,
+                'pursuit_id' => $pursuit->id->value, 'program_code' => $program['code'],
+                'program_title' => $program['title'],
                 'recorded_at' => $row['recorded_at'], 'status' => $row['status']] + array_intersect_key(
                     $graduation,
                     array_flip(['version', 'credential', 'eligibility', 'ever_awarded']),

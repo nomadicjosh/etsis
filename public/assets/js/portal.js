@@ -2407,6 +2407,27 @@
             applications(container);
             return;
         }
+        if (config.section === 'graduation') {
+            const target = config.graduation_target;
+            const labels = config.graduation_labels;
+            const validId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+            const version = target?.evaluation_version;
+            if (!validId(target?.student_id) || !validId(target?.pursuit_id) ||
+                (version !== null && (!Number.isInteger(version) || version < 1 || version > 2000))) {
+                container.replaceChildren(el('p', { role: 'alert' }, labels.evaluation_denied));
+                return;
+            }
+            const context = `${target.student_id}/programs/${target.pursuit_id}/graduation/`;
+            const content = el('div');
+            container.replaceChildren(el('p', {}, el('a', {
+                href: version === null ? '/portal/student/progress/' : `/portal/student/${context}`,
+            }, version === null ? labels.open_degree_progress : labels.evaluation_history_link)), content);
+            const studio = window.createGraduation({ node: el, request, task, labels, buttonClass: 'btn campus-button-outline' });
+            const api = `/portal/api/students/${context}`;
+            if (version === null) await studio.owner(content, api, { direct: true });
+            else await studio.ownerEvaluation(content, api, version);
+            return;
+        }
         if (config.section === 'bookings') {
             const content = el('div');
             container.replaceChildren(content);

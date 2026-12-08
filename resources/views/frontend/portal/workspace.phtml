@@ -9,6 +9,7 @@ $sections = [
     'profile' => ['Personal information', 'person'],
     'grades' => ['Grades & academic status', 'mortarboard'],
     'progress' => ['Degree progress', 'signpost-split'],
+    'graduation' => [Codefy\Framework\Helpers\trans('Graduation & credentials'), 'award'],
     'advising' => ['Advising', 'people'],
     'registration' => ['Course registration', 'calendar2-plus'],
     'timetable' => ['My timetable', 'calendar3-week'],
@@ -55,6 +56,7 @@ $client = [
     'payment_sharing_labels' => require dirname(__DIR__, 2) . '/shared/payment-sharing-labels.php',
     'service_fee_labels' => require dirname(__DIR__, 2) . '/shared/service-fee-labels.php',
     'graduation_labels' => require dirname(__DIR__, 2) . '/shared/graduation-labels.php',
+    'graduation_target' => $graduationTarget ?? null,
     'owner_transcript_labels' => require dirname(__DIR__, 2) . '/shared/owner-transcript-labels.php',
     'transcript_design_labels' => require dirname(__DIR__, 2) . '/backend/workspace/transcript-design-labels.php',
     'course_auditing_labels' => require dirname(__DIR__, 2) . '/shared/course-auditing-labels.php',
@@ -75,6 +77,9 @@ $client = [
             <nav aria-label="Campus services">
                 <?php foreach ($sections as $key => [$label, $icon]) : ?>
                     <?php
+                    if ($key === 'graduation') {
+                        continue;
+                    }
                     $serviceUrl = match ($key) {
                         'timetable' => '/portal/timetable/',
                         'bookings' => '/portal/bookings/',

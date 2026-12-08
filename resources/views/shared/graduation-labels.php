@@ -5,6 +5,13 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'evaluation_history_link' => trans('Back to graduation history'),
+    'open_degree_progress' => trans('Open Degree progress'),
+    'historical_evaluation_help' => trans(
+        'This is the original eligibility evaluation, not a current credential or a new review.'
+    ),
+    'direct_evaluation_failed' => trans('The recorded evaluation could not be loaded. You can retry this evaluation.'),
+    'current_pursuit_program' => trans('Current program label'),
     'queue_retry' => trans('Retry conferral candidate page'),
     'queue_refresh' => trans('Refresh accepted candidate page'),
     'queue_first' => trans('Find current conferral candidates'),

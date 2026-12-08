@@ -131,6 +131,29 @@ final readonly class CampusPortalController
     {
         return $this->standalone('bookings', 'Booking updates');
     }
+
+    public function graduationHistory(ServerRequest $request, string $student, string $assignment): ResponseInterface
+    {
+        if (!$this->gate->isLoggedIn()) {
+            return new RedirectResponse($this->renderer->loginUrl());
+        }
+        $query = $request->getQueryParams();
+        $version = null;
+        if (array_key_exists('evaluation', $query)) {
+            $version = (new FormInput($query))->integer('evaluation', 1, 2000);
+        }
+        return $this->renderer->render('workspace', trans('Graduation & credentials'), [
+            'section' => 'graduation',
+            'public' => ['programs' => [], 'terms' => []],
+            'applicationPage' => false,
+            'graduationTarget' => [
+                'student_id' => (new EntityId($student))->value,
+                'pursuit_id' => (new EntityId($assignment))->value,
+                'evaluation_version' => $version,
+            ],
+        ])->withHeader('Referrer-Policy', 'no-referrer');
+    }
+
     public function admissionsUpdates(): ResponseInterface
     {
         return $this->standalone('admissionsupdates', 'Admissions updates');

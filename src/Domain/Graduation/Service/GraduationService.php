@@ -79,10 +79,13 @@ final readonly class GraduationService
             $root = $this->reader->load($student, $pursuit, $budget);
             $state = $root->state();
             $eligibility = $state["eligibility"];
+            $assignment = $this->students->assignment($pursuit);
+            $program = $this->students->program($assignment->programId);
             $result = [
                 'student_id' => $student->value,
                 'pursuit_id' => $pursuit->value,
                 'channel' => $channel,
+                'pursuit_program' => ['code' => $program['code'], 'title' => $program['title']],
                 "identity" => ['name' => trim($person->givenName . ' ' . $person->familyName),
                     'institutional_id' => $person->institutionalId->value],
                 "version" => $root->playhead(),
@@ -99,7 +102,7 @@ final readonly class GraduationService
                         ],
                 "can_review" =>
                     $channel === "staff" &&
-                    $this->students->assignment($pursuit)->status ===
+                    $assignment->status ===
                         "active" &&
                     $state["credential"] === null &&
                     $this->can(self::REVIEW),
@@ -185,7 +188,8 @@ final readonly class GraduationService
             $retained = $root->evaluation()
                 ?? throw new RecordNotFoundException(trans('Recorded eligibility not found.'));
             $details = $retained['details'];
-            $result = ['version' => $retained['version'], 'recorded_at' => $retained['recorded_at'],
+            $result = ['student_id' => $student->value, 'pursuit_id' => $pursuit->value, 'channel' => $channel,
+                'version' => $retained['version'], 'recorded_at' => $retained['recorded_at'],
                 'eligible' => $details['eligible'], 'proposal' => $details['proposal'],
                 'summary' => new DegreeProgressSnapshot($details['snapshot'])->summary()];
             if ($channel === 'staff') {

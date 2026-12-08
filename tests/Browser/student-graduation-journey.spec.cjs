@@ -14,6 +14,7 @@ test('registrar graduation survives a lost response and owners retain original e
     const ids = await start(page, '?graduation=1');
     await page.clock.setFixedTime(new Date('2027-12-20T10:00:00-08:00'));
     const base = `/sis/students/${ids.student}/programs/${ids.pursuit}/graduation/`;
+    const scopedHistory = `/portal/student/${ids.student}/programs/${ids.pursuit}/graduation/`;
     const before = await facts(page);
     await page.setExtraHTTPHeaders(staff);
     await page.goto('/admin/');
@@ -33,6 +34,19 @@ test('registrar graduation survives a lost response and owners retain original e
     await expect(page.locator('#drawer-body')).toContainText('all supported academic minimums are satisfied');
     await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Eligible for conferral');
+    const owner = await page.context().newPage();
+    const ownerReads = [];
+    owner.on('request', request => ownerReads.push(new URL(request.url()).pathname));
+    await owner.goto(scopedHistory);
+    await owner.locator('#campus-notifications-open').click();
+    await owner.getByRole('button', { name: 'View graduation decision', exact: true }).click();
+    const evaluationLink = owner.getByRole('link', { name: 'Open original eligibility evaluation', exact: true });
+    const originalEvaluation = `${scopedHistory}?evaluation=1`;
+    await expect(evaluationLink).toHaveAttribute('href', originalEvaluation);
+    await evaluationLink.click();
+    await expect(owner.getByText('This is the original eligibility evaluation, not a current credential or a new review.')).toBeVisible();
+    await expect(owner.locator('main')).toContainText('Fictional completion certificate');
+    expect(ownerReads).not.toContain('/portal/api/me/');
     await page.getByRole('button', { name: 'Review conferral', exact: true }).click();
     await page.getByLabel('Reason and supporting evidence', { exact: false }).fill('Fictional authorized ceremony conferral.');
     const reviewedResponse = page.waitForResponse(r => new URL(r.url()).pathname === `${base}review/`);
@@ -124,7 +138,7 @@ test('registrar graduation survives a lost response and owners retain original e
     await page.getByRole('button', { name: 'View graduation decision', exact: true }).click();
     const noticeDialog = page.locator('.workspace-notification-dialog');
     await expect(noticeDialog.getByRole('heading', { name: 'Credential revoked', exact: true })).toBeFocused();
-    await expect(noticeDialog.getByRole('link', { name: 'Open graduation history', exact: true })).toHaveAttribute('href', '/portal/student/progress/');
+    await expect(noticeDialog.getByRole('link', { name: 'Open graduation history', exact: true })).toHaveAttribute('href', scopedHistory);
     await expect(noticeDialog).not.toContainText('Fictional reasoned institutional revocation.');
     await page.setViewportSize({ width: 320, height: 900 });
     const noticeScan = await new AxeBuilder({ page }).include('.workspace-notification-dialog')
@@ -136,6 +150,26 @@ test('registrar graduation survives a lost response and owners retain original e
     expect((await (await page.request.get('/portal/api/graduation-updates/?include_read=1')).json()).items).toEqual([]);
     expect((await post(page, `${base}confirm/`, reviewed, staff)).status()).toBe(200);
     expect((await (await page.request.get('/portal/api/graduation-updates/')).json()).items).toEqual([]);
+    expect(await facts(page)).toEqual(beforeNotice);
+    ownerReads.length = 0;
+    const historyResponse = await owner.goto(scopedHistory);
+    expect(historyResponse.headers()['cache-control']).toContain('no-store');
+    expect(historyResponse.headers()['referrer-policy']).toBe('no-referrer');
+    await expect(owner.getByRole('heading', { name: 'Credential revoked', exact: true })).toBeVisible();
+    await expect(owner.locator('main')).toContainText('No current credential');
+    await expect(owner.locator('main')).toContainText('Current program label');
+    await owner.setViewportSize({ width: 320, height: 900 });
+    await owner.goto(originalEvaluation);
+    await expect(owner.locator('main')).toContainText(`Credential title: ${original.proposal.title}`);
+    await expect(owner.locator('main')).not.toContainText('Fictional verified academic and office clearances.');
+    await expect(owner.locator('main')).not.toContainText('Fictional corrected certificate');
+    await expect(owner.getByRole('link', { name: 'Back to graduation history', exact: true })).toHaveAttribute('href', scopedHistory);
+    expect(ownerReads).not.toContain('/portal/api/me/');
+    const evaluationScan = await new AxeBuilder({ page: owner }).include('#campus-service-content')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(evaluationScan.violations).toEqual([]);
+    expect(await owner.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await owner.close();
     expect(await facts(page)).toEqual(beforeNotice);
     expect(errors).toEqual([]);
     expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).toEqual({ local: 0, session: 0 });

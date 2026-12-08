@@ -44,6 +44,7 @@ return [
         'Original decisions and recorded evaluations remain in your graduation history.',
     ),
     'graduation_history' => trans_html('Open graduation history'),
+    'graduation_original_evaluation' => trans_html('Open original eligibility evaluation'),
     ...require __DIR__ . '/sms-labels.php',
     'email_title' => trans_html('Notification emails'),
     'email_help' => trans_html(
