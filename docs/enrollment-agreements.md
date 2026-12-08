@@ -1,0 +1,51 @@
+# Enrollment agreements and electronic signatures
+
+Enrollment agreements connect an institution's published plain-text terms to an existing student and term. The signed-in owner can read, decline or electronically sign those exact terms and save a copy. Publication, assignment, consent, signature, decline and withdrawal remain separate recorded decisions. Signing creates no registration, charge or registration restriction.
+
+## Prepare access and approved terms
+
+Apply migration `20261207000000_CreateSisEnrollmentAgreements` through the configured migration runner. It adds ULID agreement headers, encrypted document storage and three independent permissions; it grants none to existing roles or users. Staff also need `sis:student:read` and the normal workspace entry duties.
+
+| Permission | Allows |
+| --- | --- |
+| `sis:agreements:read` | Read publications, assigned terms, decisions and copies. |
+| `sis:agreements:publish` | Publish or revise terms and retire them from future assignment, with agreement read access. |
+| `sis:agreements:manage` | Assign, withdraw and explicitly replace an assignment, with agreement read access. |
+
+Open a student's **Enrollment agreements** task, then **Agreement publications**. Enter the title, exact terms, electronic-record consent/access requirements, paper-copy/alternative-signing/consent-withdrawal instructions and private reason. Review the complete text before confirmation. Mark **Available for new assignments** to permit assignment. Clear it in a separately reviewed publication to retire future use. Later publication changes retain all earlier versions and never change assigned terms.
+
+An institution must approve the actual agreement wording, disclosure scope, identity assurance, alternative process and retention policy for its jurisdiction. The built-in signature records authenticated consent and typed-name intent; it does not provide a certificate-backed digital signature or establish legal compliance by itself. The US [E-SIGN record/consent provisions](https://uscode.house.gov/us/usc/119-124/t15/s7001/) illustrate why access, retainable records and specific consumer disclosures matter when applicable. Approve paper and accessibility accommodations through the institution's separate process.
+
+## Assign the exact publication
+
+Choose **Assign enrollment agreement**, an available publication and the student's actual term. An optional signing deadline uses the application clock's calendar date and includes that date. Add a private reason, review and confirm. The assignment freezes the publication/version, recipient identity, term label, disclosures and deadline; changes to today's publication or name do not rewrite that original record.
+
+Lists read twenty records at a time. Previous/next pages and additional publication/term choices are bounded to fifty pages per discovery. Return to start a new discovery when the bound is reached. Unavailable initial reads offer **Retry agreement read**; private access loss clears the work.
+
+## Read, sign, decline and keep a copy
+
+In **My campus → Enrollment agreements**, the student opens their program's agreements and selects **Read agreement**. The record displays its original terms, disclosures, status and curated recorded decisions. **Save accessible HTML copy** and **Save PDF copy** are available before signing and clearly identify unsigned copies.
+
+To sign, choose **Sign enrollment agreement**, type a name, and independently confirm electronic-record consent, intent to sign these exact terms, and access to a retainable copy. Review the displayed terms and signature, then confirm. Only the current linked owner can make this decision; staff cannot sign as a proxy. The owner may instead choose **Decline agreement**, explicitly attest that choice, review and confirm. Declining changes neither enrollment nor the student's balance. After the deadline, the institution must arrange an alternative or a new assignment.
+
+Signing atomically retains the original HTML/PDF bytes, their hashes and sizes, the actual owner, consent attestations and recorded time. Copies are encrypted in the database, read under current authorization and checked against the recorded hashes. A later publication or assignment withdrawal cannot change those original signed files. The HTML is the accessible reading copy; automated checks do not certify PDF accessibility.
+
+## Withdraw and explicitly replace
+
+Authorized staff can **Withdraw agreement assignment** with a reviewed reason. The original signature, copies and decisions remain available. This releases the assignment for institutional follow-up; it does not cancel enrollment, void a legal contract or settle contractual consequences.
+
+For different terms, open the withdrawn record and choose **Assign replacement agreement**. Review a current publication for the same student and term and confirm a new, initially unsigned assignment. Its explicit replacement reference preserves the earlier record separately. No signature transfers to the replacement, and no paper signature is inferred.
+
+## Recover a confirmation or read
+
+Working text and review proofs stay in page memory. After an uncertain confirmation or an accepted command whose required current read fails, use **Retry original request**. It resends the same operation and proof until both the receipt and current authorized record are known. Fields, fresh review, context refresh and native drawer/modal exits stay protected while acceptance is uncertain. A later independent decision remains current even when an earlier receipt is recovered.
+
+A definite refusal requires **Refresh agreement context** before a new review. An unavailable refresh retains the exact working fields; a successful refresh permits a fresh review against current sources. A changed publication, identity, deadline, expected version or independent duty can refuse confirmation. Closing or superseding a read makes its later reply inert. Loss of owner/staff read access clears private text and controls.
+
+## Preservation and implementation
+
+Both aggregate types, `enrollment_agreement_template` and `student_enrollment_agreement`, use the sole protected `sis_history_events` journal, expected versions, operation receipts, bounded replay, current source checks and mandatory audit. Headers are verified against that journal. `sis_agreement_documents` holds durable encrypted original artifacts, rather than a second event store or disposable cache. Preserve these documents and encryption keys with the database backup and institution-approved retention controls; do not delete them as rebuildable caches.
+
+Rendering reuses [Dompdf](https://github.com/dompdf/dompdf), with remote access, PHP, JavaScript and allowed resource protocols disabled and a fonts-only filesystem root. Plain text is escaped. Documents are limited to one MiB each and stored in bounded encrypted parts. Private routes retain framework CSRF, owner/duty checks, no-store responses and suppressed debug collection. Ordinary readers receive curated decisions, never raw event streams or private staff reasons.
+
+The connected fictional journeys cover publication, assignment, owner signing/decline, retained copies, recovery, withdrawal, separate replacement and genuine charged registration under the same canonical person/student. See [qualification evidence](student-browser-qualification.md#enrollment-agreements-signatures-and-original-copies). Native contention/reconstruction/restore, institution-selected terms and retention, live identity assurance and independent assistive-technology acceptance remain separate release gates. Pell is independent of this workflow.

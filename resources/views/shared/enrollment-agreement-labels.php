@@ -1,0 +1,82 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans;
+
+return [
+    'title' => trans('Enrollment agreements'),
+    'open' => trans('View enrollment agreements'),
+    'intro' => trans('Review the exact assigned terms, choose whether to sign, and retain your original copy.'),
+    'templates' => trans('Agreement publications'),
+    'new' => trans('Publish enrollment agreement terms'),
+    'edit' => trans('Revise agreement publication'),
+    'assign' => trans('Assign enrollment agreement'),
+    'replace' => trans('Assign replacement agreement'),
+    'withdraw' => trans('Withdraw agreement assignment'),
+    'withdraw_help' => trans(
+        'Withdrawal releases this assignment for follow-up. Earlier signatures and copies remain '
+        . 'recorded. It does not cancel enrollment or resolve contractual consequences.'
+    ),
+    'replace_help' => trans(
+        'Choose a current publication for a new assignment. The withdrawn agreement and its '
+        . 'original signature stay separate.'
+    ),
+    'sign' => trans('Sign enrollment agreement'),
+    'decline' => trans('Decline agreement'),
+    'decline_help' => trans(
+        'Declining records your decision. Contact the institution about alternatives; this action '
+        . 'does not withdraw you from school.'
+    ),
+    'pending' => trans('Awaiting your decision'),
+    'signed' => trans('Electronically signed'),
+    'assigned' => trans('Assigned'),
+    'history' => trans('Recorded agreement decisions'),
+    'declined' => trans('Declined'),
+    'withdrawn' => trans('Assignment withdrawn'),
+    'back' => trans('Back'),
+    'next' => trans('Next agreement page'),
+    'previous' => trans('Previous agreement page'),
+    'bound' => trans('Fifty pages reached. Return to start a fresh discovery.'),
+    'empty' => trans('No enrollment agreements on this page.'),
+    'empty_templates' => trans('No agreement publications on this page.'),
+    'view' => trans('Read agreement'),
+    'loading' => trans('Reading enrollment agreement…'),
+    'retry' => trans('Retry agreement read'),
+    'failed' => trans('This agreement could not be read. Retry before making another decision.'),
+    'refresh' => trans('Refresh agreement context'),
+    'review' => trans('Review agreement decision'),
+    'confirm' => trans('Confirm agreement decision'),
+    'saved' => trans('Agreement decision recorded.'),
+    'review_title' => trans('Review the exact terms and decision'),
+    'reason' => trans('Private reason for this agreement decision'),
+    'publication_title' => trans('Agreement title'),
+    'body' => trans('Exact agreement terms'),
+    'consent' => trans('Electronic records consent and access requirements'),
+    'paper' => trans('Paper-copy, alternative-signing and consent-withdrawal instructions'),
+    'active' => trans('Available for new assignments'),
+    'publication_help' => trans(
+        'Publish institution-approved terms and complete electronic-record disclosures. Later '
+        . 'publications never replace an assigned or signed copy. Use plain text; markup is '
+        . 'displayed as text.'
+    ),
+    'template' => trans('Published agreement'),
+    'term' => trans('Agreement term'),
+    'choose' => trans('Choose an option'),
+    'more_choices' => trans('Load more agreement choices'),
+    'deadline' => trans('Signing deadline (optional)'),
+    'name' => trans('Type your name as your electronic signature'),
+    'consented' => trans('I consent to electronic records and signatures under the displayed disclosures'),
+    'intended' => trans('I intend my typed name to sign these exact enrollment terms'),
+    'copy_acknowledged' => trans('I can access and retain a copy of these terms and the signed record'),
+    'decline_confirm' => trans('I confirm that I want to decline this agreement'),
+    'html' => trans('Save accessible HTML copy'),
+    'pdf' => trans('Save PDF copy'),
+    'unsigned' => trans('These terms have not been signed.'),
+    'retained_signature' => trans('The original electronic signature remains recorded.'),
+    'deadline_help' => trans(
+        'After the signing deadline, contact the institution for a new assignment or alternative '
+        . 'signing.'
+    ),
+    'changed' => trans('The agreement context changed. Refresh before another review; your working fields remain.'),
+];

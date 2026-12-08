@@ -1,0 +1,222 @@
+/* Versioned private enrollment agreements. Drafts and review grants remain in page memory. */
+window.createEnrollmentAgreements = function (ui) {
+    'use strict';
+    const {node,request,task,labels:L} = ui, staff = Boolean(ui.staff), views = new WeakMap();
+    const base = staff ? '/sis' : '/portal/api', endpoint = base + '/agreements/';
+    const active = root => window.privateWorkflowActive(root);
+    const key = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const text = value => node('p',{class:'text-break',style:'white-space:pre-wrap'},value);
+    const card = (...items) => node('section',{class:'record-section bg-white border rounded p-2 p-sm-3 mb-3 text-break'},...items);
+    let serial = 0, subject = null;
+    const page = r => Array.isArray(r?.items) && r.items.length <= 20
+        && (r.next_after === null || key(r.next_after));
+    const published = r => key(r?.id) && Number.isSafeInteger(r.version) && r.version > 0
+        && typeof r.definition?.title === 'string' && typeof r.definition.body === 'string'
+        && typeof r.definition.consent === 'string' && typeof r.definition.paper_instructions === 'string'
+        && typeof r.definition.active === 'boolean';
+    function controls(body) {
+        if (!views.has(body)) views.set(body,window.createPrivateDecisionControls({node,task,root:body,
+            status:node('p',{role:'status',tabindex:'-1','aria-live':'polite'}),
+            onDenied:() => {body.removeAttribute('data-private-confirmation-pending');ui.invalidate?.(body);},
+        }));
+        return views.get(body);
+    }
+    function button(body,label,run) {
+        const control = node('button',{type:'button',class:'btn btn-outline-primary me-2 mb-2'},label);
+        control.addEventListener('click',() => {
+            if (active(body) && !control.disabled && (body.contains(control) || body.closest('.offcanvas')?.contains(control))
+                && !body.hasAttribute('data-private-confirmation-pending')) return task(run,control);
+        });
+        return control;
+    }
+    async function ready(body) {
+        const surface = body.closest('.modal, .offcanvas');
+        const kind = surface?.classList.contains('modal') ? 'modal' : 'offcanvas';
+        if (surface && (surface.classList.contains('showing') || kind === 'modal' && !surface.classList.contains('show')))
+            await new Promise(resolve => {
+                const ready = () => {surface.removeEventListener('shown.bs.' + kind,ready);surface.removeEventListener('hide.bs.' + kind,ready);resolve();};
+                surface.addEventListener('shown.bs.' + kind,ready);surface.addEventListener('hide.bs.' + kind,ready);
+            });
+    }
+    async function call(body,path,method = 'GET',data,verify = () => true) {
+        await ready(body);
+        return controls(body).guard(async () => {
+            try {
+                const result = await request(path,method,data);
+                if (!active(body)) return null;
+                if (!verify(result)) throw Object.assign(new Error(),{status:403});
+                return result;
+            } catch (error) {throw Object.assign(new Error(L.failed),{status:error.status});}
+        });
+    }
+    const current = (body,id) => call(body,endpoint + id + '/', 'GET',undefined,
+        r => r?.id === id && r.channel === (staff ? 'staff' : 'owner') && Number.isSafeInteger(r.version)
+            && r.version > 0 && r.definition?.student_id === subject && published(r.definition.template)
+            && typeof r.definition.recipient === 'string' && typeof r.definition.term_label === 'string'
+            && ['pending','signed','declined','withdrawn'].includes(r.definition.status));
+    const template = (body,id) => call(body,endpoint + 'templates/' + id + '/', 'GET',undefined,r => r?.id === id && published(r));
+    async function reader(body,read,render) {
+        const host = node('div'), status = node('p',{role:'status',tabindex:'-1','aria-live':'polite'}); body.append(host);
+        let busy = false;
+        const retry = button(body,L.retry,() => load(true));
+        async function load(focus = false) {
+            if (!active(body) || !body.contains(host) || busy) return;
+            busy = true; status.textContent = L.loading; host.replaceChildren(status);
+            try {
+                const result = await read(); if (!active(body) || !body.contains(host)) return;
+                host.replaceChildren(); await render(result,host);
+                if (focus) {host.tabIndex = -1;host.focus();}
+            } catch (error) {
+                if (!active(body) || !body.contains(host) || [401,403,404].includes(error.status)) return;
+                status.textContent = L.failed;status.setAttribute('role','alert');host.replaceChildren(status,retry);status.focus();
+            } finally {busy = false;}
+        }
+        await ready(body);await load();
+    }
+    function terms(d) {
+        const definition = d.template?.definition || d;
+        return card(node('h3',{class:'h5'},definition.title),text(definition.body),
+            node('h4',{class:'h6'},L.consent),text(definition.consent),text(definition.paper_instructions));
+    }
+    function field(form,name,label,type = 'text',value = '',required = true,maximum = 2000) {
+        const id = 'agreement-field-' + ++serial;
+        const input = node(type === 'textarea' ? 'textarea' : 'input',{id,name,class:'form-control',required,
+            ...(type === 'textarea' ? {rows:5,maxLength:maximum} : {type,maxLength:maximum})}); input.value = value;
+        form.append(node('div',{class:'mb-3'},node('label',{for:id,class:'form-label'},label),input)); return input;
+    }
+    function check(form,name,label,checked = false) {
+        const id = 'agreement-check-' + ++serial, input = node('input',{id,name,type:'checkbox',class:'form-check-input',checked,required:true});
+        form.append(node('div',{class:'form-check mb-3'},input,node('label',{for:id,class:'form-check-label'},label))); return input;
+    }
+    function reviewed(body,form,send,refresh,done,readCurrent) {
+        window.mountPrivateReviewForm({node,task,button:(label,run) => button(body,label,run),root:body,form,
+            controls:controls(body),labels:L,capture:() => null,refresh,
+            send:async () => {
+                const result = await send(); return {...result,review_token:result.command};
+            },
+            comparison:r => [node('h3',{class:'h6'},L.review_title),terms(r.comparison),
+                text(({publish:L.new,assign:L.assign,sign:L.sign,decline:L.decline,withdraw:L.withdraw})[r.command.action]),r.command.input.name ? text(r.command.input.name) : null,
+                r.command.reason ? text(r.command.reason) : null].filter(Boolean),
+            commit:command => call(body,endpoint + 'confirm/','POST',{command},r => r?.id === command.id
+                && r.operation_id === command.operation && r.action === command.action),
+            current:readCurrent,saved:async record => {ui.notify?.(L.saved);await done(record);},
+        });
+    }
+    async function list(student,back,after = null,trail = []) {
+        if (!key(student)) return;subject = student;
+        const body = ui.open(L.title);body.append(button(body,L.back,back),text(L.intro));
+        if (staff && ui.can('sis:agreements:manage')) body.append(button(body,L.assign,() => assign(student,() => list(student,back,after,trail))));
+        if (staff && ui.can('sis:agreements:publish')) body.append(button(body,L.templates,() => templates(() => list(student,back,after,trail))));
+        await reader(body,() => call(body,`${base}/students/${student}/agreements/${after ? '?after=' + after : ''}`,
+            'GET',undefined,r => page(r) && r.student_id === student && r.after === after
+                && r.items.every(row => key(row.id) && typeof row.title === 'string' && typeof row.term_label === 'string'
+                    && ['pending','signed','declined','withdrawn'].includes(row.status))
+                && new Set(r.items.map(row => row.id)).size === r.items.length
+                && (r.next_after === null || r.next_after === r.items.at(-1)?.id && r.next_after !== after)),
+        async (r,host) => {
+            if (!r.items.length) host.append(text(L.empty));
+            for (const row of r.items) host.append(card(node('h3',{class:'h6'},row.title),text(row.term_label),text(L[row.status]),
+                button(body,L.view,() => show(row.id,() => list(student,back,after,trail)))));
+            if (trail.length) host.append(button(body,L.previous,() => list(student,back,trail.at(-1),trail.slice(0,-1))));
+            if (r.next_after && trail.length < 49) host.append(button(body,L.next,() => list(student,back,r.next_after,[...trail,after])));
+            else if (r.next_after) host.append(text(L.bound));
+        });
+    }
+    async function templates(back,after = null,trail = []) {
+        const body = ui.open(L.templates);body.append(button(body,L.back,back),button(body,L.new,() => publish(null,() => templates(back,after))));
+        await reader(body,() => call(body,endpoint + 'templates/' + (after ? '?after=' + after : ''),'GET',undefined,
+            r => page(r) && r.items.every(published) && (r.next_after === null || r.next_after !== after)),
+        async (r,host) => {
+            if (!r.items.length) host.append(text(L.empty_templates));
+            for (const row of r.items) host.append(card(node('h3',{class:'h6'},row.definition.title),
+                button(body,L.edit,() => publish(row,() => templates(back,after)))));
+            if (trail.length) host.append(button(body,L.previous,() => templates(back,trail.at(-1),trail.slice(0,-1))));
+            if (r.next_after && trail.length < 49) host.append(button(body,L.next,() => templates(back,r.next_after,[...trail,after])));
+            else if (r.next_after) host.append(text(L.bound));
+        });
+    }
+    async function publish(saved,back) {
+        const body = ui.open(L.templates), form = node('form');body.append(button(body,L.back,back),text(L.publication_help));
+        const values = {};
+        for (const [name,maximum] of [['title',191],['body',30000],['consent',4000],['paper_instructions',4000]]) {
+            values[name] = field(form,name,L[{title:'publication_title',paper_instructions:'paper'}[name] || name],
+                name === 'title' ? 'text' : 'textarea',saved?.definition[name] || '',true,maximum);
+        }
+        const available = check(form,'active',L.active,saved?.definition.active ?? true);available.required = false;
+        const reason = field(form,'reason',L.reason,'textarea');
+        reviewed(body,form,() => call(body,endpoint + 'review/','POST',{action:'publish',id:saved?.id || null,version:saved?.version || 0,
+            input:{...Object.fromEntries(Object.entries(values).map(([k,input]) => [k,input.value])),active:available.checked},reason:reason.value}),
+            async () => {if (saved) saved = await template(body,saved.id);else await call(body,endpoint + 'templates/');},back,
+            result => template(body,result.id));
+    }
+    async function choices(body,host,select,path,label,filter = () => true) {
+        let after = null, pages = 0;
+        const more = button(body,L.more_choices,load), feedback = node('p',{role:'status','aria-live':'polite'});host.append(feedback,more);
+        async function load() {
+            try {
+                const r = await call(body,path + (after ? '?after=' + after : ''),'GET',undefined,
+                    r => page(r) && r.items.every(row => key(row.id)) && (r.next_after === null || r.next_after !== after));
+                if (!active(body)) return;
+                for (const row of r.items) if (filter(row) && ![...select.options].some(option => option.value === row.id))
+                    select.append(node('option',{value:row.id},label(row)));
+                after = r.next_after;pages++;more.hidden = !after || pages >= 50;feedback.textContent = after && pages >= 50 ? L.bound : '';
+            } catch (error) {if (active(body) && ![401,403,404].includes(error.status)) feedback.textContent = L.failed;}
+        }
+        await load();
+    }
+    async function assign(student,back,replacement = null) {
+        const body = ui.open(L.assign),form = node('form');body.append(button(body,L.back,back));
+        if (replacement) body.append(text(L.replace_help));
+        const selects = {};
+        for (const [name,label,path,describe,filter] of [['template_id',L.template,endpoint + 'templates/',r => r.definition.title,r => r.definition.active],
+            ['term_id',L.term,endpoint + 'terms/',r => r.code,() => true]]) {
+            const id = 'agreement-choice-' + ++serial, select = node('select',{id,name,class:'form-select',required:true},node('option',{value:''},L.choose));
+            const host = node('div',{class:'mb-3'},node('label',{for:id,class:'form-label'},label),select);form.append(host);selects[name] = select;
+            body.append(form);await choices(body,host,select,path,describe,filter);
+            if (!active(body)) return;
+        }
+        if (replacement) selects.term_id.value = replacement.definition.term_id;
+        const deadline = field(form,'deadline',L.deadline,'date','',false);const reason = field(form,'reason',L.reason,'textarea');
+        const input = () => ({student_id:student,term_id:selects.term_id.value,template_id:selects.template_id.value,
+            deadline:deadline.value || null,replaces_id:replacement?.id || null});
+        reviewed(body,form,() => call(body,endpoint + 'review/','POST',{action:'assign',id:null,version:0,input:input(),reason:reason.value}),
+            async () => {await call(body,`${base}/students/${student}/agreements/`);if (selects.template_id.value) await template(body,selects.template_id.value);},
+            r => show(r.id,back),r => current(body,r.id));
+    }
+    async function show(id,back,observed = null) {
+        const body = ui.open(L.title);body.append(button(body,L.back,back));
+        await reader(body,() => observed || current(body,id),async (r,host) => {
+            observed = null;const d = r.definition;
+            host.append(text(d.recipient + ' · ' + d.term_label),text(L[d.status]),terms(d));
+            if (d.deadline) host.append(text(L.deadline + ': ' + d.deadline),text(L.deadline_help));
+            if (d.signature) host.append(card(node('h3',{class:'h6'},L.retained_signature),text(d.signature.name),text(d.signature.recorded_at)));
+            else host.append(text(L.unsigned));
+            const history = node('section',{'aria-label':L.history},node('h3',{class:'h6'},L.history));
+            for (const entry of r.history || []) history.append(text((entry.action === 'assign' ? L.assigned
+                : entry.action === 'sign' ? L.signed : entry.action === 'decline' ? L.declined : L.withdrawn) + ' · ' + entry.recorded_at));
+            host.append(history);
+            const copies = node('div',{class:'d-flex flex-wrap gap-2 mb-3'});
+            for (const kind of ['html','pdf']) copies.append(node('a',{class:'btn btn-outline-primary',href:endpoint + id + '/copy/' + kind + '/',target:'_blank',rel:'noopener'},L[kind]));
+            host.append(copies);
+            const again = fresh => show(id,back,fresh);
+            if (!staff && d.status === 'pending') host.append(button(body,L.sign,() => decision(r,'sign',again)),button(body,L.decline,() => decision(r,'decline',again)));
+            if (staff && ui.can('sis:agreements:manage')) host.append(d.status === 'withdrawn'
+                ? button(body,L.replace,() => assign(d.student_id,() => show(id,back),r))
+                : button(body,L.withdraw,() => decision(r,'withdraw',again)));
+        });
+    }
+    async function decision(record,action,back) {
+        const body = ui.open(L.title),form = node('form');body.append(button(body,L.back,() => back()),text(L[action]),terms(record.definition));
+        const fields = {};
+        if (action === 'sign') {
+            fields.name = field(form,'name',L.name,'text','',true,200);
+            for (const key of ['consented','intended','copy_acknowledged']) fields[key] = check(form,key,L[key]);
+        } else if (action === 'decline') {body.append(text(L.decline_help));check(form,'decline_confirm',L.decline_confirm);}
+        else {body.append(text(L.withdraw_help));fields.reason = field(form,'reason',L.reason,'textarea');}
+        const input = () => Object.fromEntries(Object.entries(fields).filter(([key]) => key !== 'reason')
+            .map(([key,input]) => [key,input.type === 'checkbox' ? input.checked : input.value]));
+        reviewed(body,form,() => call(body,endpoint + 'review/','POST',{action,id:record.id,version:record.version,input:input(),reason:fields.reason?.value || null}),
+            async () => {record = await current(body,record.id);},back,r => current(body,r.id));
+    }
+    return {list,templates};
+};

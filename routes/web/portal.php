@@ -15,6 +15,12 @@ use Application\Http\Controller\AdmissionDocumentController as Documents;
 use Qubus\Routing\Psr7Router;
 
 return static function (Psr7Router $router): void {
+    $agreements = \Application\Http\Controller\EnrollmentAgreementController::class;
+    $router->get('/portal/api/students/{student}/agreements/', [$agreements, 'ownerListing']);
+    $router->post('/portal/api/agreements/review/', [$agreements, 'ownerReview']);
+    $router->post('/portal/api/agreements/confirm/', [$agreements, 'ownerConfirm']);
+    $router->get('/portal/api/agreements/{id}/copy/{kind}/', [$agreements, 'ownerCopy']);
+    $router->get('/portal/api/agreements/{id}/', [$agreements, 'ownerShow']);
     $payer = \Application\Http\Controller\PayerPaymentController::class;
     $router->map(['GET'], '/payer/', [$payer, 'page'])->name('portal.payer.page');
     $router->map(['GET'], '/payer/api/state/', [$payer, 'state'])->name('portal.payer.state');

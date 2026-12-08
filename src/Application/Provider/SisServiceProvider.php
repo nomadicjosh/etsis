@@ -469,6 +469,10 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Payments\StripeSettlementGateway::class,
             \Domain\Payments\Repository\PaymentSharingRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlPaymentSharingRepository::class,
+            \Domain\EnrollmentAgreement\Repository\AgreementRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlAgreementRepository::class,
+            \Domain\EnrollmentAgreement\Service\AgreementRenderer::class =>
+                \Infrastructure\Documents\EnrollmentAgreementRenderer::class,
             \Domain\Tuition\Repository\PaymentPlanRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlPaymentPlanRepository::class,
             \Domain\Tuition\Repository\RefundRepository::class =>

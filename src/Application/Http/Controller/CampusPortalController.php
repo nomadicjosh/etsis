@@ -108,7 +108,7 @@ final readonly class CampusPortalController
                 $section,
                 [
                     "overview", "profile", "applications", "grades", "progress", "advising",
-                    "registration", "transcripts", "accounts", "updates",
+                    "registration", "transcripts", "accounts", "updates", 'agreements',
                 ],
                 true,
             )

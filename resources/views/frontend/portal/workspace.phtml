@@ -14,6 +14,7 @@ $sections = [
     'timetable' => ['My timetable', 'calendar3-week'],
     'bookings' => ['Booking updates', 'bell'],
     'accounts' => ['Student accounts', 'wallet2'],
+    'agreements' => [Codefy\Framework\Helpers\trans('Enrollment agreements'), 'pen'],
     'transcripts' => ['Transcripts', 'file-earmark-text'],
     'updates' => ['Campus updates', 'chat-square-heart'],
 ];
@@ -34,6 +35,7 @@ $client = [
     'graduate_registration_labels' => require dirname(__DIR__, 2) . '/shared/graduate-registration-labels.php',
     'tuition_refund_labels' => require dirname(__DIR__, 2) . '/shared/tuition-refund-labels.php',
     'payment_plan_labels' => require dirname(__DIR__, 2) . '/shared/payment-plan-labels.php',
+    'agreement_labels' => require dirname(__DIR__, 2) . '/shared/enrollment-agreement-labels.php',
     'student_account_labels' => [
         'amount_due' => \Codefy\Framework\Helpers\trans('Amount due'),
         'credit_balance' => \Codefy\Framework\Helpers\trans('Credit balance'),

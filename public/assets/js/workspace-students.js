@@ -249,6 +249,9 @@ window.createWorkspaceStudents = function (ui) {
         });
         body.append(actions);
         const extra = [];
+        if (can('sis:agreements:read') && can('sis:student:read')) extra.push(button(ui.agreementLabels.title,
+            () => window.createEnrollmentAgreements({node,request,task,staff:true,can,labels:ui.agreementLabels,
+                open:title => openDrawer(title),invalidate:ui.invalidate}).list(id,back)));
         if (['sis:aid:eligibility:read', 'sis:student:read', 'sis:isir:read', 'sis:aid:sap:read'].every(can))
             extra.push(button(ui.eligibilityLabels.title, () => ui.aidEligibility().list(id, back)));
         if (can('sis:aid:sap:read') && can('sis:student:read'))

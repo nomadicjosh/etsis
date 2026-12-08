@@ -1695,6 +1695,27 @@ final class SisFixture
             $this->financialCommands(), $this->transactions, $audit ?? $this->audit, $this->clock, $this->dropCipher,
             EventStoreFixture::history($this->connection->queryBuilder()));
     }
+    public function agreements(
+        ?\Domain\Audit\Repository\AuditTrail $audit = null
+    ): \Domain\EnrollmentAgreement\Service\EnrollmentAgreementService {
+        $history = EventStoreFixture::history($this->connection->queryBuilder());
+        return new \Domain\EnrollmentAgreement\Service\EnrollmentAgreementService(
+            new \Domain\EnrollmentAgreement\Service\AgreementLedger(
+                new \Infrastructure\Persistence\Repository\SqlAgreementRepository($this->sql, $this->dropCipher),
+                $history,
+                $history,
+            ),
+            $this->admissions,
+            $this->registration,
+            $this->access,
+            $this->transactions,
+            $audit ?? $this->audit,
+            $this->clock,
+            new \Domain\Shared\Service\ReviewProof($this->dropCipher, $this->clock),
+            new \Infrastructure\Documents\EnrollmentAgreementRenderer(),
+            $this->profileLedger(),
+        );
+    }
     public function refundLedger(): \Domain\Tuition\Service\RefundLedger
     {
         return new \Domain\Tuition\Service\RefundLedger(new \Infrastructure\Persistence\Repository\SqlRefundRepository($this->sql),

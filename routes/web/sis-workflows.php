@@ -48,6 +48,15 @@ use Application\Http\Controller\SisRelationalReportController;
 use Application\Http\Controller\SisStudentCatalogController;
 
 return static function (Psr7Router $router): void {
+    $agreements = \Application\Http\Controller\EnrollmentAgreementController::class;
+    $router->get('/sis/agreements/templates/', [$agreements, 'templates']);
+    $router->get('/sis/agreements/templates/{id}/', [$agreements, 'template']);
+    $router->get('/sis/agreements/terms/', [$agreements, 'terms']);
+    $router->get('/sis/students/{student}/agreements/', [$agreements, 'listing']);
+    $router->post('/sis/agreements/review/', [$agreements, 'review']);
+    $router->post('/sis/agreements/confirm/', [$agreements, 'confirm']);
+    $router->get('/sis/agreements/{id}/copy/{kind}/', [$agreements, 'copy']);
+    $router->get('/sis/agreements/{id}/', [$agreements, 'show']);
     $dropPlans = \Application\Http\Controller\SisCourseDropPlanController::class;
     $router->post('/sis/drop-plans/choices/', [$dropPlans, 'staffChoices']);
     $router->post('/sis/drop-plans/review/', [$dropPlans, 'staffReview']);

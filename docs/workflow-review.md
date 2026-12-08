@@ -6,6 +6,11 @@ The legacy system is the feature inventory, not a requirement to reproduce its s
 
 “Working” below describes a workflow available in the current code. “Partial” means useful pieces work but the broader recommendation still needs implementation. “Proposed” is a design recommendation, not completed functionality.
 
+## Enrollment agreements (December 7, 2026)
+
+**Working.** [Enrollment agreements](enrollment-agreements.md) now connect independent publication/assignment duties to actual owner consent, typed-name signing or decline, retained original HTML/PDF, reasoned withdrawal and explicit unsigned replacement. Exact-proof recovery preserves later decisions and copies; current owner/source/authority checks, atomic audit, encrypted storage and the sole protected journal preserve original facts. Connected journeys continue through charged registration without creating a registration gate or charge from signing. Institution-approved wording/retention, native concurrency/recovery and independent acceptance remain separate.
+
+
 ## Payment-plan confirmation and current-read recovery (December 7, 2026)
 
 The [payment-plan workflow](payment-plans.md#recover-an-interrupted-request-or-decision) now retains an original owner instruction or staff proof until its accepted result and required current source are verified. Native exits and revision stay paused during uncertainty; definite refusal requires current source refresh while retaining raw reasons/preferences/installments. Changed pending requests cannot be approved with earlier drafts. Four connected journeys, 52 distinct UI checks and 15 PHP tests/62 assertions qualify genuine later decline/new-request and cancellation preservation, unchanged invoice bytes and academic/account facts, ordinary payment coverage and current ownership/duties. Accessibility/reflow, translations, catalog, standards and syntax pass. Protected writers, HTTP contracts, schema/journal and institutional data remain unchanged; broader provider, cash-custody, institutional and independent acceptance stays separate.

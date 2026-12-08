@@ -32236,3 +32236,327 @@ msgstr ""
 #: resources/views/shared/payment-plan-labels.php:56
 msgid "The request could not be accepted. Go back to reload the current payment plan before sending another request."
 msgstr ""
+
+
+#: src/Domain/EnrollmentAgreement/Service/EnrollmentAgreementService.php:155
+msgid "Confirm electronic consent, signature intent and copy access."
+msgstr ""
+
+#: src/Domain/EnrollmentAgreement/Service/EnrollmentAgreementService.php:176
+msgid "Review a current publication and withdrawn replacement source."
+msgstr ""
+
+#: src/Domain/EnrollmentAgreement/Service/EnrollmentAgreementService.php:187
+msgid "This agreement needs a fresh review or staff follow-up."
+msgstr ""
+
+#: src/Domain/EnrollmentAgreement/Service/EnrollmentAgreementService.php:257
+#: src/Domain/EnrollmentAgreement/ValueObject/AgreementSchema.php:105
+msgid "Retain the exact reviewed agreement instruction."
+msgstr ""
+
+#: src/Domain/EnrollmentAgreement/ValueObject/AgreementSchema.php:24
+msgid "Enter complete agreement text within its displayed limit."
+msgstr ""
+
+#: src/Domain/EnrollmentAgreement/ValueObject/AgreementSchema.php:33
+msgid "Use an actual agreement date."
+msgstr ""
+
+#: src/Domain/EnrollmentAgreement/ValueObject/AgreementSchema.php:44
+msgid "Choose the agreement publication availability."
+msgstr ""
+
+#: src/Domain/EnrollmentAgreement/ValueObject/AgreementSchema.php:68
+msgid "Retain the published agreement and actual decision."
+msgstr ""
+
+#: src/Domain/EnrollmentAgreement/ValueObject/AgreementSchema.php:83
+msgid "Retain the actual owner signature and electronic consent."
+msgstr ""
+
+#: src/Domain/EnrollmentAgreement/ValueObject/AgreementSchema.php:91
+msgid "Retain the original signed agreement copy references."
+msgstr ""
+
+#: src/Domain/EnrollmentAgreement/ValueObject/AgreementSchema.php:95
+msgid "A signed agreement requires its original signature."
+msgstr ""
+
+#: src/Domain/EnrollmentAgreement/ValueObject/AgreementSchema.php:109
+msgid "Choose a supported agreement decision."
+msgstr ""
+
+#: src/Domain/EnrollmentAgreement/ValueObject/AgreementSchema.php:121
+msgid "Begin with an actual assigned agreement."
+msgstr ""
+
+#: src/Domain/EnrollmentAgreement/ValueObject/AgreementSchema.php:137
+msgid "Preserve the original terms and earlier agreement decisions."
+msgstr ""
+
+#: src/Application/Http/Controller/EnrollmentAgreementController.php:74
+msgid "Review complete agreement inputs."
+msgstr ""
+
+#: src/Application/Http/Controller/EnrollmentAgreementController.php:100
+msgid "Review this agreement decision again."
+msgstr ""
+
+#: src/Infrastructure/Documents/EnrollmentAgreementRenderer.php:25
+msgid "Agreement reference"
+msgstr ""
+
+#: src/Infrastructure/Documents/EnrollmentAgreementRenderer.php:26
+msgid "Agreement terms"
+msgstr ""
+
+#: src/Infrastructure/Documents/EnrollmentAgreementRenderer.php:27
+msgid "Electronic records and signature consent"
+msgstr ""
+
+#: src/Infrastructure/Documents/EnrollmentAgreementRenderer.php:30
+msgid "Electronic signature"
+msgstr ""
+
+#: src/Infrastructure/Documents/EnrollmentAgreementRenderer.php:32
+msgid "This copy has not been signed."
+msgstr ""
+
+#: src/Infrastructure/Documents/EnrollmentAgreementRenderer.php:35
+msgid "The signed-in owner consented to electronic records, confirmed access to a retainable copy, and intended this typed name to sign these exact terms."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:8
+#: resources/views/frontend/portal/workspace.phtml:17
+msgid "Enrollment agreements"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:9
+msgid "View enrollment agreements"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:10
+msgid "Review the exact assigned terms, choose whether to sign, and retain your original copy."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:11
+msgid "Agreement publications"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:12
+msgid "Publish enrollment agreement terms"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:13
+msgid "Revise agreement publication"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:14
+msgid "Assign enrollment agreement"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:15
+msgid "Assign replacement agreement"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:16
+msgid "Withdraw agreement assignment"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:18
+msgid "Withdrawal releases this assignment for follow-up. Earlier signatures and copies remain recorded. It does not cancel enrollment or resolve contractual consequences."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:22
+msgid "Choose a current publication for a new assignment. The withdrawn agreement and its original signature stay separate."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:25
+msgid "Sign enrollment agreement"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:26
+msgid "Decline agreement"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:28
+msgid "Declining records your decision. Contact the institution about alternatives; this action does not withdraw you from school."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:31
+msgid "Awaiting your decision"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:32
+msgid "Electronically signed"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:33
+msgid "Assigned"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:34
+msgid "Recorded agreement decisions"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:36
+msgid "Assignment withdrawn"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:38
+msgid "Next agreement page"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:39
+msgid "Previous agreement page"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:40
+msgid "Fifty pages reached. Return to start a fresh discovery."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:41
+msgid "No enrollment agreements on this page."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:42
+msgid "No agreement publications on this page."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:43
+msgid "Read agreement"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:44
+msgid "Reading enrollment agreement…"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:45
+msgid "Retry agreement read"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:46
+msgid "This agreement could not be read. Retry before making another decision."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:47
+msgid "Refresh agreement context"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:48
+msgid "Review agreement decision"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:49
+msgid "Confirm agreement decision"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:50
+msgid "Agreement decision recorded."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:51
+msgid "Review the exact terms and decision"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:52
+msgid "Private reason for this agreement decision"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:53
+msgid "Agreement title"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:54
+msgid "Exact agreement terms"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:55
+msgid "Electronic records consent and access requirements"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:56
+msgid "Paper-copy, alternative-signing and consent-withdrawal instructions"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:57
+msgid "Available for new assignments"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:59
+msgid "Publish institution-approved terms and complete electronic-record disclosures. Later publications never replace an assigned or signed copy. Use plain text; markup is displayed as text."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:63
+msgid "Published agreement"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:64
+msgid "Agreement term"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:66
+msgid "Load more agreement choices"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:67
+msgid "Signing deadline (optional)"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:68
+msgid "Type your name as your electronic signature"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:69
+msgid "I consent to electronic records and signatures under the displayed disclosures"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:70
+msgid "I intend my typed name to sign these exact enrollment terms"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:71
+msgid "I can access and retain a copy of these terms and the signed record"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:72
+msgid "I confirm that I want to decline this agreement"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:73
+msgid "Save accessible HTML copy"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:74
+msgid "Save PDF copy"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:75
+msgid "These terms have not been signed."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:76
+msgid "The original electronic signature remains recorded."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:78
+msgid "After the signing deadline, contact the institution for a new assignment or alternative signing."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:81
+msgid "The agreement context changed. Refresh before another review; your working fields remain."
+msgstr ""
+
+#: resources/views/frontend/portal/workspace.phtml:29
+msgid "Apply"
+msgstr ""
+
+
+#: src/Infrastructure/Documents/EnrollmentAgreementRenderer.php:26
+msgid "Published terms version"
+msgstr ""
+
+#: src/Infrastructure/Documents/EnrollmentAgreementRenderer.php:28
+msgid "Signing deadline"
+msgstr ""

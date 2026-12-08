@@ -1,5 +1,7 @@
 # Event sourcing direction
 
+[Enrollment agreements](enrollment-agreements.md) now record genuine publication, assignment, owner consent/signature or decline and staff withdrawal in the sole protected journal. Expected versions, exact operations, current canonical person/owner references, bounded replay and atomic audit protect the same transaction as verified headers and encrypted original HTML/PDF artifacts. Frozen terms and original signature bytes survive later publication, withdrawal and separate replacement; no prior agreement, paper signature, registration gate or charge is inferred. Document artifacts and their keys are retained originals, not disposable projections. Institutional terms/retention, native reconstruction/contention and independent acceptance remain separate.
+
 [Reviewed provider identity links](institutional-sign-in.md#review-an-existing-persons-provider-identity)
 now retain actual attributed provisioning/removal in person-keyed `institutional_identity_bindings`
 streams. Attributed `institutional_identity_claim` ownership reservations and corrective decisions share the protected

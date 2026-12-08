@@ -2504,6 +2504,17 @@
             }).mount(content),
             transcripts: content => transcripts(content, transcriptDraft),
             accounts,
+            agreements: content => {
+                const labels = config.agreement_labels;
+                content.append(el('p',{class:'campus-muted'},labels.intro));
+                for (const student of me.students) {
+                    const program = config.programs.find(row => row.id === student.program_id);
+                    content.append(surface(program ? `${program.code} · ${program.title}` : labels.title,
+                        button(labels.open,() => window.createEnrollmentAgreements({node:el,request,task,staff:false,
+                            labels,notify:notice,open:title => {const body = el('div');dialog(title,body);return body;}})
+                            .list(student.id,() => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide()))));
+                }
+            },
             updates,
             bookings: bookingUpdates,
             admissionsupdates: content => window.createAdmissionCasework({ node: el, request, task, notify: notice,

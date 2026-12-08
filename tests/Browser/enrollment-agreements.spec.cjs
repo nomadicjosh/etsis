@@ -1,0 +1,95 @@
+const {test,expect} = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const {fixture,id} = require('./support/enrollment-agreement-fixture.cjs');
+const body = page => page.locator('#drawer-body, #agreement-test-body').filter({visible:true});
+const b = (page,name) => body(page).getByRole('button',{name,exact:true});
+const single = '  Fictional retained single-line name or title.  ';
+const raw = '  Fictional private retained working text.\nKeep both lines.  ';
+async function setup(page,action) {
+    const s = await fixture(page,{owner:['sign','decline'].includes(action)});
+    if (action === 'publish') {
+        await b(page,'Agreement publications').click();await b(page,'Publish enrollment agreement terms').click();
+        for (const label of ['Agreement title','Exact agreement terms','Electronic records consent and access requirements',
+            'Paper-copy, alternative-signing and consent-withdrawal instructions']) await body(page).getByLabel(label,{exact:true}).fill(label === 'Agreement title' ? single : raw);
+    } else if (action === 'assign') {
+        await b(page,'Assign enrollment agreement').click();await body(page).getByLabel('Published agreement',{exact:true}).selectOption(id(2));
+        await body(page).getByLabel('Agreement term',{exact:true}).selectOption(id(4));
+    } else {
+        await b(page,'Read agreement').click();await b(page,{sign:'Sign enrollment agreement',decline:'Decline agreement',withdraw:'Withdraw agreement assignment'}[action]).click();
+        if (action === 'sign') {
+            await body(page).getByLabel('Type your name as your electronic signature',{exact:true}).fill(single);
+            for (const label of ['I consent to electronic records and signatures under the displayed disclosures',
+                'I intend my typed name to sign these exact enrollment terms','I can access and retain a copy of these terms and the signed record'])
+                await body(page).getByLabel(label,{exact:true}).check();
+        } else if (action === 'decline') await body(page).getByLabel('I confirm that I want to decline this agreement',{exact:true}).check();
+    }
+    if (!['sign','decline'].includes(action)) await body(page).getByLabel('Private reason for this agreement decision',{exact:true}).fill(raw);
+    return s;
+}
+async function review(page) {await b(page,'Review agreement decision').click();await expect(b(page,'Confirm agreement decision')).toBeVisible();}
+for (const action of ['publish','assign','sign','decline','withdraw']) {
+    for (const accepted of [false,true]) test(`${action} retains its original instruction through ${accepted ? 'accepted-current-read conflict' : 'unknown confirmation'}`,async ({page}) => {
+        const s = await setup(page,action);await review(page);s.faults[accepted ? action === 'publish' ? 'publication' : 'record' : 'commit'] = accepted ? 409 : 503;
+        await b(page,'Confirm agreement decision').click();const retry = b(page,'Retry original request');await expect(retry).toBeEnabled();
+        await expect(b(page,'Refresh agreement context')).toBeDisabled();await expect(b(page,'Review agreement decision')).toBeDisabled();
+        for (const input of await body(page).locator('form input,form textarea,form select').all()) await expect(input).toBeDisabled();
+        await page.keyboard.press('Escape');await expect(retry).toBeVisible();
+        await page.locator(action === 'sign' || action === 'decline' ? '#agreement-test-modal [data-bs-dismiss]' : '#record-drawer [data-bs-dismiss]').click();
+        await expect(retry).toBeVisible();await expect(body(page)).not.toContainText('private upstream');
+        s.faults = {};await retry.press('Enter');await expect(retry).toHaveCount(0);
+        const writes = s.calls.filter(c => c.stage === 'commit');expect(writes).toHaveLength(2);expect(writes[1].data).toEqual(writes[0].data);
+        expect(writes.every(c => c.csrf === 'fictional-test-token')).toBe(true);expect(s.errors).toEqual([]);
+    });
+    test(`${action} keeps working fields through a refused confirmation and unavailable source refresh`,async ({page}) => {
+        const s = await setup(page,action);await review(page);s.faults.commit = 409;await b(page,'Confirm agreement decision').click();
+        await expect(b(page,'Confirm agreement decision')).toBeDisabled();s.faults[action === 'publish' ? 'templates' : action === 'assign' ? 'list' : 'record'] = 503;
+        await b(page,'Refresh agreement context').click();await expect(b(page,'Review agreement decision')).toBeDisabled();
+        if (action !== 'decline') await expect(body(page).locator(['publish','sign'].includes(action) ? 'input[type=text]' : 'textarea[name=reason]').first()).toHaveValue(['publish','sign'].includes(action) ? single : raw);
+        s.faults = {};await b(page,'Refresh agreement context').click();await expect(b(page,'Review agreement decision')).toBeEnabled();
+        if (action !== 'decline') await expect(body(page).locator(['publish','sign'].includes(action) ? 'input[type=text]' : 'textarea[name=reason]').first()).toHaveValue(['publish','sign'].includes(action) ? single : raw);
+        await review(page);await b(page,'Confirm agreement decision').click();await expect(b(page,'Confirm agreement decision')).toHaveCount(0);expect(s.errors).toEqual([]);
+    });
+    test(`${action} clears private work when its required current read loses access`,async ({page}) => {
+        const s = await setup(page,action);await review(page);s.faults[action === 'publish' ? 'publication' : 'record'] = 403;
+        await b(page,'Confirm agreement decision').click();await expect(body(page).getByRole('alert')).toBeFocused();
+        await expect(body(page).locator('input,textarea,select')).toHaveCount(0);await expect(b(page,'Retry original request')).toHaveCount(0);expect(s.errors).toEqual([]);
+    });
+}
+for (const action of ['publish','sign']) test(`${action} recovery supports keyboard retry and 320px doubled-text reflow`,async ({page}) => {
+    const s = await setup(page,action);await review(page);s.faults.commit = 503;await b(page,'Confirm agreement decision').click();
+    const retry = b(page,'Retry original request');await expect(retry).toBeEnabled();const size = await retry.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    await page.setViewportSize({width:320,height:1100});await page.locator('html').evaluate(el => el.style.setProperty('font-size','200%','important'));
+    await expect.poll(() => retry.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(size * 2);
+    const selector = action === 'sign' ? '#agreement-test-modal' : '#record-drawer';
+    expect((await new AxeBuilder({page}).include(selector).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await body(page).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);await retry.scrollIntoViewIfNeeded();
+    await page.screenshot({path:`/tmp/etsis-agreement-${action}-phone.png`});s.faults = {};await retry.press('Enter');await expect(retry).toHaveCount(0);expect(s.errors).toEqual([]);
+});
+test('all electronic-signature attestations are required before a review request',async ({page}) => {
+    const s = await setup(page,'sign');await body(page).getByLabel('I can access and retain a copy of these terms and the signed record',{exact:true}).uncheck();
+    await b(page,'Review agreement decision').click();expect(s.calls.filter(c => c.stage === 'review')).toHaveLength(0);
+    await expect(b(page,'Confirm agreement decision')).toHaveCount(0);expect(s.errors).toEqual([]);
+});
+
+for (const owner of [false,true]) {
+    test(`${owner ? 'owner' : 'staff'} retries an unavailable initial agreement list locally`,async ({page}) => {
+        const s = await fixture(page,{owner,configure:s => {s.faults.list = 503;}});
+        await expect(body(page).getByRole('alert')).toBeVisible();await expect(b(page,'Read agreement')).toHaveCount(0);
+        s.faults = {};await b(page,'Retry agreement read').press('Enter');await expect(b(page,'Read agreement')).toBeVisible();
+        expect(s.calls.filter(c => c.stage === 'list')).toHaveLength(2);expect(s.errors).toEqual([]);
+    });
+    test(`${owner ? 'owner' : 'staff'} ignores a retired agreement-list reply`,async ({page}) => {
+        let release;const gate = new Promise(resolve => {release = resolve;});
+        const pending = fixture(page,{owner,configure:s => {s.gates.list = gate;}});
+        const selector = owner ? '#agreement-test-modal' : '#record-drawer';await expect(page.locator(selector)).toBeVisible();
+        await page.waitForFunction(selector => {const el = document.querySelector(selector);return el.classList.contains('modal')
+            ? bootstrap.Modal.getInstance(el)?._isTransitioning === false : !el.classList.contains('showing');},selector);
+        await page.locator(selector + ' [data-bs-dismiss]').click();await expect(page.locator(selector)).toBeHidden();release();
+        const s = await pending;expect(await page.locator(selector).getByRole('button',{name:'Read agreement',exact:true}).count()).toBe(0);expect(s.errors).toEqual([]);
+    });
+    test(`${owner ? 'owner' : 'staff'} clears a mismatched selected agreement instead of displaying it`,async ({page}) => {
+        const s = await fixture(page,{owner});s.alter.record = r => ({...r,definition:{...r.definition,student_id:id(999)}});
+        await b(page,'Read agreement').click();await expect(body(page).getByRole('alert')).toBeFocused();
+        await expect(body(page)).not.toContainText('Fictional private original terms.');expect(s.errors).toEqual([]);
+    });
+}

@@ -146,6 +146,15 @@ final readonly class HistoricalSchemaRegistry
                 'type' => 'payment_plan_request', 'root' => \Domain\Tuition\PaymentPlanRequest::class,
                 'fields' => \Domain\Tuition\PaymentPlanRequest::FIELDS,
             ],
+            \Domain\EnrollmentAgreement\Event\AgreementTemplateWasRecorded::class => [
+                'type' => 'enrollment_agreement_template',
+                'root' => \Domain\EnrollmentAgreement\AgreementTemplate::class,
+                'fields' => \Domain\EnrollmentAgreement\AgreementTemplate::FIELDS,
+            ],
+            \Domain\EnrollmentAgreement\Event\StudentAgreementWasRecorded::class => [
+                'type' => 'student_enrollment_agreement', 'root' => \Domain\EnrollmentAgreement\StudentAgreement::class,
+                'fields' => \Domain\EnrollmentAgreement\StudentAgreement::FIELDS,
+            ],
             \Domain\Tuition\Event\PaymentPlanTemplateWasRecorded::class => [
                 'type' => 'payment_plan_template', 'root' => \Domain\Tuition\PaymentPlanTemplate::class,
                 'fields' => \Domain\Tuition\PaymentPlanTemplate::FIELDS,
@@ -881,6 +890,10 @@ final readonly class HistoricalSchemaRegistry
                 \Domain\Payments\PaymentCheckout::validate($payload),
                 \Domain\Tuition\Event\PaymentPlanRequestWasRecorded::class =>
                 \Domain\Tuition\PaymentPlanRequest::validate($payload),
+                \Domain\EnrollmentAgreement\Event\AgreementTemplateWasRecorded::class =>
+                \Domain\EnrollmentAgreement\AgreementTemplate::validate($payload),
+                \Domain\EnrollmentAgreement\Event\StudentAgreementWasRecorded::class =>
+                \Domain\EnrollmentAgreement\StudentAgreement::validate($payload),
                 \Domain\Tuition\Event\PaymentPlanTemplateWasRecorded::class =>
                 \Domain\Tuition\PaymentPlanTemplate::validate($payload),
                 \Domain\Tuition\Event\PaymentPlanAssignmentWasRecorded::class =>
@@ -1539,6 +1552,8 @@ final readonly class HistoricalSchemaRegistry
                     \Domain\Payments\Event\PayerLinkWasRecorded::class,
                     \Domain\Payments\Event\PaymentCheckoutWasStarted::class,
                     \Domain\Tuition\Event\PaymentPlanRequestWasRecorded::class,
+                    \Domain\EnrollmentAgreement\Event\AgreementTemplateWasRecorded::class,
+                    \Domain\EnrollmentAgreement\Event\StudentAgreementWasRecorded::class,
                     \Domain\Tuition\Event\PaymentPlanTemplateWasRecorded::class,
                     \Domain\Tuition\Event\PaymentPlanAssignmentWasRecorded::class,
                     \Domain\Tuition\Event\AccountPaymentPlanWasRecorded::class,
@@ -2512,6 +2527,8 @@ final readonly class HistoricalSchemaRegistry
             \Domain\Payments\PayerLink::class => 'payer_link',
             \Domain\Payments\PaymentCheckout::class => 'payment_checkout',
             \Domain\Tuition\PaymentPlanRequest::class => 'payment_plan_request',
+            \Domain\EnrollmentAgreement\AgreementTemplate::class => 'enrollment_agreement_template',
+            \Domain\EnrollmentAgreement\StudentAgreement::class => 'student_enrollment_agreement',
             \Domain\Tuition\PaymentPlanTemplate::class => 'payment_plan_template',
             \Domain\Tuition\PaymentPlanAssignment::class => 'payment_plan_assignment',
             \Domain\Tuition\AccountPaymentPlan::class => 'account_payment_plan',
@@ -2607,6 +2624,8 @@ final readonly class HistoricalSchemaRegistry
             'payer_link' => new \Domain\Payments\ValueObject\PayerLinkId($id),
             'payment_checkout' => new \Domain\Payments\ValueObject\PaymentCheckoutId($id),
             'payment_plan_request' => new \Domain\Tuition\ValueObject\PaymentPlanRequestId($id),
+            'enrollment_agreement_template' => new \Domain\EnrollmentAgreement\ValueObject\AgreementTemplateId($id),
+            'student_enrollment_agreement' => new \Domain\EnrollmentAgreement\ValueObject\StudentAgreementId($id),
             'payment_plan_template' => new \Domain\Tuition\ValueObject\PaymentPlanTemplateId($id),
             'payment_plan_assignment' => new \Domain\Tuition\ValueObject\PaymentPlanAssignmentId($id),
             'account_payment_plan' => new \Domain\Tuition\ValueObject\AccountPaymentPlanId($id),

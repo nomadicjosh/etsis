@@ -281,6 +281,10 @@ try {
             require_once $root . '/tests/Support/StudentAdmissionReturnJourneySetup.php';
             $person = Tests\Support\StudentAdmissionReturnJourneySetup::owner($sis);
             $owner = $person->ownerUserId;
+        } elseif (($_GET['enrollment_agreement'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentEnrollmentAgreementJourneySetup.php';
+            $person = Tests\Support\StudentEnrollmentAgreementJourneySetup::owner($sis);
+            $owner = $person->ownerUserId;
         } elseif (($_GET['identity'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentIdentityJourneySetup.php';
             $person = Tests\Support\StudentIdentityJourneySetup::owner($sis);
@@ -354,6 +358,10 @@ try {
                 $academic,
                 ($_GET['transfer_lifecycle'] ?? '') === '1'
             );
+        }
+        if (($_GET['enrollment_agreement'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            $academic = Tests\Support\StudentEnrollmentAgreementJourneySetup::create($sis) + $academic;
         }
         if (($_GET['payment_plan'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';

@@ -1,0 +1,113 @@
+const {test,expect} = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+const {start,facts,post,register} = require('./student-workflows-helpers.cjs');
+const {recordAction} = require('./support/workspace-actions.cjs');
+const staff = {'X-Fictional-Staff':'1'}, body = page => page.locator('#drawer-body, #campus-dialog-body').filter({visible:true});
+const b = (page,name) => body(page).getByRole('button',{name,exact:true});
+const reason = 'Fictional confidential institution-approved enrollment agreement decision.';
+const terms = 'Fictional exact enrollment terms.\nNo charge is created by signing. Plain-text institutional agreement.';
+const consent = 'Fictional consent: use electronic records for this agreement only. A modern browser can read and save HTML or PDF.';
+const paper = 'Fictional registrar: request paper or alternative signing and withdraw electronic delivery consent before signing. No paper-copy fee.';
+const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
+async function json(page,path,data,headers = staff,status = 200) {
+    const response = data === undefined ? await page.request.get(path,{headers}) : await post(page,path,data,headers);
+    expect(response.status(),path).toBe(status);expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();return response.json();
+}
+async function setup(page) {
+    const ids = await start(page,'?enrollment_agreement=1'), office = await page.context().newPage();await office.setExtraHTTPHeaders(staff);
+    const errors = [];for (const p of [page,office]) p.on('pageerror',error => errors.push(error.message));
+    await office.goto('/admin/workspace/students/');await office.locator('#directory-search').fill('Fictional');await office.locator('#directory-search').press('Enter');
+    expect(await office.locator('#workspace-config').evaluate(el => JSON.parse(el.textContent).permissions.includes('sis:agreements:read'))).toBe(true);
+    await office.getByRole('button',{name:'Fictional Browser Student',exact:true}).click();
+    await expect(office.locator('#record-drawer')).toBeVisible();expect(errors).toEqual([]);await recordAction(office,'Enrollment agreements');
+    return {ids,office,errors};
+}
+async function publication(s,title = 'Fictional enrollment agreement') {
+    const p = s.office;await b(p,'Agreement publications').click();await b(p,'Publish enrollment agreement terms').click();
+    for (const [label,value] of [['Agreement title',title],['Exact agreement terms',terms],
+        ['Electronic records consent and access requirements',consent],['Paper-copy, alternative-signing and consent-withdrawal instructions',paper],
+        ['Private reason for this agreement decision',reason]]) await body(p).getByLabel(label,{exact:true}).fill(value);
+    const response = p.waitForResponse(r => r.url().endsWith('/sis/agreements/review/'));
+    await b(p,'Review agreement decision').click();expect((await response).status()).toBe(200);await b(p,'Confirm agreement decision').click();
+    await expect(body(p)).toContainText(title);await b(p,'Back').click();
+}
+async function assign(s) {
+    const p = s.office;await b(p,'Assign enrollment agreement').click();
+    const options = body(p).getByLabel('Published agreement',{exact:true}).locator('option');await expect(options).toHaveCount(2);
+    const value = await options.last().getAttribute('value');await body(p).getByLabel('Published agreement',{exact:true}).selectOption(value);
+    await body(p).getByLabel('Agreement term',{exact:true}).selectOption(s.ids.term);
+    await body(p).getByLabel('Private reason for this agreement decision',{exact:true}).fill(reason);
+    await b(p,'Review agreement decision').click();const result = p.waitForResponse(r => r.url().endsWith('/sis/agreements/confirm/'));
+    await b(p,'Confirm agreement decision').click();const receipt = await (await result).json();await expect(body(p)).toContainText('Awaiting your decision');return receipt;
+}
+async function owner(page) {
+    await page.goto('/portal/student/agreements/');await page.getByRole('button',{name:'View enrollment agreements',exact:true}).click();
+    await b(page,'Read agreement').click();await expect(body(page)).toContainText(terms);
+}
+async function sign(page) {
+    await b(page,'Sign enrollment agreement').click();await body(page).getByLabel('Type your name as your electronic signature',{exact:true}).fill('Fictional Browser Student');
+    for (const label of ['I consent to electronic records and signatures under the displayed disclosures',
+        'I intend my typed name to sign these exact enrollment terms','I can access and retain a copy of these terms and the signed record'])
+        await body(page).getByLabel(label,{exact:true}).check();
+    await b(page,'Review agreement decision').click();await expect(b(page,'Confirm agreement decision')).toBeVisible();
+}
+test('published enrollment terms reach the actual owner, recover signing, retain original copies and precede charged registration',async ({page}) => {
+    test.setTimeout(180000);const s = await setup(page);await publication(s);const assigned = await assign(s), before = await facts(page);
+    await owner(page);await expect(body(page).locator('script')).toHaveCount(0);await sign(page);
+    let command,receipt,attempts = 0,interrupt = false;
+    await page.route('**/portal/api/agreements/confirm/',async route => {
+        const value = payload(route.request());if (++attempts === 1) {
+            command = value;const response = await route.fetch();expect(response.status()).toBe(200);receipt = await response.json();interrupt = true;return route.fulfill({response});
+        }
+        expect(value).toEqual(command);await route.continue();
+    });
+    await page.route(`**/portal/api/agreements/${assigned.id}/`,async route => {
+        if (interrupt) {interrupt = false;return route.fulfill({status:409,json:{error:'Fictional unavailable current agreement read.'}});}
+        await route.continue();
+    });
+    await b(page,'Confirm agreement decision').click();const retry = b(page,'Retry original request');await expect(retry).toBeEnabled();
+    await expect(body(page).getByLabel('Type your name as your electronic signature',{exact:true})).toBeDisabled();
+    await page.keyboard.press('Escape');await page.locator('#campus-dialog [data-bs-dismiss="modal"]').click();await expect(page.locator('#campus-dialog')).toBeVisible();
+    await retry.press('Enter');await expect(body(page)).toContainText('Electronically signed');expect(attempts).toBe(2);
+    const htmlPath = `/portal/api/agreements/${assigned.id}/copy/html/`, pdfPath = htmlPath.replace('/html/','/pdf/');
+    const htmlResponse = await page.request.get(htmlPath), html = await htmlResponse.text(), pdf = await (await page.request.get(pdfPath)).body();
+    expect(htmlResponse.headers()['content-disposition']).toContain('attachment');expect(html).toContain(terms);
+    expect(pdf.subarray(0,5).toString()).toBe('%PDF-');expect((await facts(page)).financial_digest).toBe(before.financial_digest);
+    await page.setViewportSize({width:320,height:1000});await page.locator('html').evaluate(el => el.style.setProperty('font-size','200%','important'));
+    expect((await new AxeBuilder({page}).include('#campus-dialog').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await body(page).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);await page.screenshot({path:'/tmp/etsis-enrollment-agreement-signed-phone.png'});
+    await register(page);const enrolled = await facts(page);expect(enrolled).toMatchObject({persons:2,students:1,credits:1,balance_minor:10000});
+    expect(await json(page,'/portal/api/agreements/confirm/',command,{})).toEqual(receipt);
+    expect(await (await page.request.get(htmlPath)).text()).toBe(html);expect(await (await page.request.get(pdfPath)).body()).toEqual(pdf);
+    const latest = await json(s.office,`/sis/agreements/${assigned.id}/`), withdrawn = await json(s.office,'/sis/agreements/review/',{
+        action:'withdraw',id:assigned.id,version:latest.version,input:{},reason});await json(s.office,'/sis/agreements/confirm/',{command:withdrawn.command});
+    expect((await json(page,`/portal/api/agreements/${assigned.id}/`,undefined,{})).definition.status).toBe('withdrawn');
+    expect(await json(page,'/portal/api/agreements/confirm/',command,{})).toEqual(receipt);
+    expect(await (await page.request.get(htmlPath)).text()).toBe(html);expect(await (await page.request.get(pdfPath)).body()).toEqual(pdf);
+    await json(page,`/portal/api/agreements/${assigned.id}/`,undefined,{'X-Fictional-Outsider':'1'},403);
+    expect((await post(page,'/portal/api/agreements/confirm/',command,{'X-CSRF-Token':''})).status()).toBe(403);
+    const final = await facts(page);expect(final.financial_digest).toBe(enrolled.financial_digest);expect(final.credit_id).toBe(enrolled.credit_id);expect(s.errors).toEqual([]);
+});
+test('a decline and a separately assigned replacement preserve original terms and refuse a staff signature proxy',async ({page}) => {
+    test.setTimeout(180000);const s = await setup(page);await publication(s);const original = await assign(s);await owner(page);
+    await b(page,'Decline agreement').click();await body(page).getByLabel('I confirm that I want to decline this agreement',{exact:true}).check();
+    await b(page,'Review agreement decision').click();await b(page,'Confirm agreement decision').click();await expect(body(page)).toContainText('Declined');
+    const current = await json(s.office,`/sis/agreements/${original.id}/`);
+    await json(s.office,'/sis/agreements/review/',{action:'sign',id:original.id,version:current.version,input:{name:'Fictional Staff Proxy',
+        consented:true,intended:true,copy_acknowledged:true},reason},staff,403);
+    const withdrawal = await json(s.office,'/sis/agreements/review/',{action:'withdraw',id:original.id,version:current.version,input:{},reason});
+    await json(s.office,'/sis/agreements/confirm/',{command:withdrawal.command});
+    await s.office.reload();await s.office.locator('#directory-search').fill('Fictional');await s.office.locator('#directory-search').press('Enter');await s.office.getByRole('button',{name:'Fictional Browser Student',exact:true}).click();await recordAction(s.office,'Enrollment agreements');
+    await b(s.office,'Read agreement').click();await b(s.office,'Assign replacement agreement').click();
+    const choice = body(s.office).getByLabel('Published agreement',{exact:true});await expect(choice.locator('option')).toHaveCount(2);await choice.selectOption(await choice.locator('option').last().getAttribute('value'));
+    await body(s.office).getByLabel('Agreement term',{exact:true}).selectOption(s.ids.term);await body(s.office).getByLabel('Private reason for this agreement decision',{exact:true}).fill(reason);
+    const reviewed = s.office.waitForResponse(r => r.url().endsWith('/sis/agreements/review/'));
+    await b(s.office,'Review agreement decision').click();const response = await reviewed;expect(response.status(),await response.text()).toBe(200);
+    await b(s.office,'Confirm agreement decision').click();await expect(body(s.office)).toContainText('Awaiting your decision');
+    const pageData = await json(page,`/portal/api/students/${s.ids.student}/agreements/`,undefined,{});expect(pageData.items).toHaveLength(2);
+    const replacement = pageData.items.find(row => row.id !== original.id);expect(replacement.status).toBe('pending');
+    const detail = await json(page,`/portal/api/agreements/${replacement.id}/`,undefined,{});expect(detail.definition.replaces_id).toBe(original.id);expect(detail.definition.signature).toBeNull();
+    const before = await facts(page);await register(page);const after = await facts(page);expect(after.persons).toBe(before.persons);expect(after.students).toBe(before.students);expect(after.credits).toBe(1);
+    expect(s.errors).toEqual([]);
+});

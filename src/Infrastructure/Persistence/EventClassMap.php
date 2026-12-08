@@ -46,6 +46,8 @@ final class EventClassMap
             \Domain\Payments\Event\PaymentCheckoutWasStarted::class,
             \Domain\Tuition\Event\PaymentPlanRequestWasRecorded::class,
             \Domain\Tuition\Event\PaymentPlanTemplateWasRecorded::class,
+            \Domain\EnrollmentAgreement\Event\AgreementTemplateWasRecorded::class,
+            \Domain\EnrollmentAgreement\Event\StudentAgreementWasRecorded::class,
             \Domain\Tuition\Event\PaymentPlanAssignmentWasRecorded::class,
             \Domain\Tuition\Event\AccountPaymentPlanWasRecorded::class,
             \Domain\Tuition\Event\RefundPolicyWasRecorded::class,
