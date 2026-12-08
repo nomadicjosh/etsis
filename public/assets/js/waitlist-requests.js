@@ -9,6 +9,16 @@ window.createWaitlistRequests = function (ui) {
     const text = value => typeof value === 'string' && value.length <= 2000;
     const integer = value => Number.isSafeInteger(value) && value >= 0;
     const credits = value => value == null || integer(value) && value <= 999999;
+    const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+        && Number.isFinite(Date.parse(value));
+    const validEntry = item => item && id(item.entry_id) && id(item.section_id) && text(item.course_code) && text(item.section_code)
+        && ['active', 'cancelled', 'removed', 'registered'].includes(item.status) && credits(item.credits_milli)
+        && date(item.requested_at)
+        && (item.status === 'active' ? integer(item.rank) && item.rank >= 1 && item.rank <= 100 : item.rank === null);
+    const formatter = new Intl.DateTimeFormat(undefined, {
+        year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short',
+    });
+    const time = value => node('time', {datetime:value}, formatter.format(new Date(value)));
     const validPolicy = policy => policy && typeof policy.enabled === 'boolean' && integer(policy.maximum_active)
         && policy.maximum_active >= 1 && policy.maximum_active <= 100 && policy.ordering === 'accepted_fifo' && policy.allocation === 'oldest_may_register';
     const validContext = (data, section) => data && data.section_id === section && text(data.section_code) && text(data.course_code)
@@ -33,12 +43,10 @@ window.createWaitlistRequests = function (ui) {
         const explanation = () => message(t.explanation);
         function leave() { if (s.beforeLeave()) { s.dispose(); ui.close?.(); return back?.(); } }
         function validPage(data, source) {
-            return data && Array.isArray(data.items) && data.items.length <= 10
+            return data?.student_id === student && data.after === source.after && Array.isArray(data.items) && data.items.length <= 10
                 && (data.next_after == null || id(data.next_after) && data.next_after !== source.after && !source.previous.includes(data.next_after) && data.items.length > 0)
                 && new Set(data.items.map(item => item?.entry_id)).size === data.items.length
-                && data.items.every(item => item && id(item.entry_id) && id(item.section_id) && text(item.course_code) && text(item.section_code)
-                    && ['active', 'cancelled', 'removed', 'registered'].includes(item.status) && credits(item.credits_milli)
-                    && (item.status === 'active' ? integer(item.rank) && item.rank > 0 : item.rank === null));
+                && data.items.every(validEntry);
         }
         function history(source = { after: null, previous: [] }, focus = null) {
             if (!s.live() || !s.beforeLeave()) return;
@@ -46,9 +54,11 @@ window.createWaitlistRequests = function (ui) {
             const turn = s.next(), frozen = { after: source.after, previous: [...source.previous] };
             const list = node('div'), paging = node('div', { class: 'd-flex flex-wrap gap-2 my-3' });
             const retry = s.button(t.retry_read, read), refresh = s.button(t.refresh_requests, () => history(frozen));
+            const newest = s.button(t.first, () => history());
             let reading = false;
             retry.hidden = true;
-            s.root.replaceChildren(explanation(), s.status, retry, list, paging, refresh, s.button(t.back, leave));
+            s.root.replaceChildren(explanation(), s.status, retry, list, paging, refresh,
+                ...(frozen.after === null ? [] : [newest]), s.button(t.back, leave));
             async function read() {
                 if (!s.current(turn) || reading) return;
                 reading = true; retry.hidden = true; refresh.disabled = true; s.announce(t.loading);
@@ -57,12 +67,21 @@ window.createWaitlistRequests = function (ui) {
                     if (!s.current(turn)) return;
                     if (!validPage(data, frozen)) { s.deny(); return; }
                     list.replaceChildren(...data.items.map(item => {
-                        const heading = node('h3', { class: 'h5', tabindex: '-1' }, `${item.course_code} · ${item.section_code}`);
-                        return node('section', { class: 'border rounded p-3 mb-3', 'data-waitlist-entry': item.entry_id }, heading,
-                            message(item.status === 'active' ? t.waiting.replace('{rank}', item.rank) : t[item.status]),
+                        const prefix = `waitlist-request-${item.entry_id}`;
+                        const heading = node('h3', { id:prefix, class:'h5', tabindex:'-1' },
+                            `${item.course_code} · ${item.section_code}`);
+                        return node('section', { class:'border rounded p-3 mb-3', 'data-waitlist-entry':item.entry_id,
+                            'aria-labelledby':`${prefix} ${prefix}-state ${prefix}-date` }, heading,
+                            node('p',{id:`${prefix}-state`},item.status === 'active' ? t.waiting.replace('{rank}',item.rank) : t[item.status]),
+                            node('p',{id:`${prefix}-date`},t.requested_at + ' · ',time(item.requested_at)),
                             ...(item.credits_milli == null ? [] : [message(`${creditLabel}: ${item.credits_milli / 1000}`)]),
+                            s.button(t.view_request, () => {
+                                if (s.current(turn)) showRequest(item, frozen);
+                            }),
                             ...(item.status === 'active' ? [s.button(t.options, () => {
-                                if (s.current(turn)) showPlace(item.section_id, () => history(frozen, item.entry_id), true);
+                                if (s.current(turn)) {
+                                    showPlace(item.section_id, () => history(frozen, item.entry_id), true, undefined, item.entry_id);
+                                }
                             })] : []));
                     }));
                     if (!data.items.length) list.append(message(t.empty));
@@ -70,7 +89,11 @@ window.createWaitlistRequests = function (ui) {
                         ...(frozen.previous.length ? [s.button(t.previous, () => history({ after: frozen.previous.at(-1), previous: frozen.previous.slice(0, -1) }))] : []),
                         ...(data.next_after ? [s.button(t.more, () => history({ after: data.next_after, previous: [...frozen.previous, frozen.after] }))] : []));
                     s.announce('');
-                    if (focus) list.querySelector(`[data-waitlist-entry="${focus}"] h3`)?.focus();
+                    if (focus) {
+                        const heading = list.querySelector(`[data-waitlist-entry="${focus}"] h3`);
+                        if (heading) heading.focus();
+                        else { s.announce(t.request_missing); s.status.focus(); }
+                    }
                 } catch (error) {
                     if (!s.current(turn)) return;
                     if ([401, 403, 404].includes(error.status)) s.deny();
@@ -79,7 +102,49 @@ window.createWaitlistRequests = function (ui) {
             }
             void read();
         }
-        function showPlace(section, returnTo = leave, owner = true, retained = undefined) {
+        function showRequest(item, position) {
+            if (!s.live() || !s.beforeLeave()) return;
+            const turn = s.next();
+            const back = () => { if (s.current(turn)) history(position, item.entry_id); };
+            const retry = s.button(t.retry_request, read);
+            const returnButton = s.button(t.back_requests, back);
+            let reading = false;
+            s.root.replaceChildren(s.status, retry, returnButton);
+            async function read() {
+                if (!s.current(turn) || reading) return;
+                reading = true; retry.hidden = true; s.announce(t.request_loading);
+                try {
+                    const result = await request(`/portal/api/waitlists/${student}/requests/${item.entry_id}/`);
+                    if (!s.current(turn)) return;
+                    if (!validEntry(result) || result.student_id !== student || result.entry_id !== item.entry_id
+                        || result.section_id !== item.section_id || !date(result.status_at)
+                        || Date.parse(result.status_at) < Date.parse(result.requested_at)) {
+                        s.deny(); return;
+                    }
+                    const heading = node('h3', { class:'h5', tabindex:'-1' }, t.request_heading);
+                    s.root.replaceChildren(heading, message(`${result.course_code} · ${result.section_code}`),
+                        message(t.current_labels),
+                        message(result.status === 'active' ? t.waiting.replace('{rank}',result.rank) : t[result.status]),
+                        node('dl', {class:'detail-list'}, node('dt',{},t.requested_at), node('dd',{},time(result.requested_at)),
+                            ...(result.status === 'active' ? [] : [node('dt',{},t.status_at),node('dd',{},time(result.status_at))])),
+                        ...(result.credits_milli == null ? [] : [message(`${creditLabel}: ${result.credits_milli / 1000}`)]),
+                        ...(result.status === 'registered' ? [message(t.historical_completion)] : []), s.status,
+                        ...(result.status === 'active' ? [s.button(t.options, () => {
+                            if (s.current(turn)) {
+                                showPlace(item.section_id, () => showRequest(item,position), true, undefined, item.entry_id);
+                            }
+                        })] : []),
+                        s.button(t.refresh_request, () => { if (s.current(turn)) showRequest(item,position); }), returnButton);
+                    s.announce(''); heading.focus();
+                } catch (error) {
+                    if (!s.current(turn)) return;
+                    if ([401,403,404].includes(error.status)) s.deny();
+                    else { retry.hidden = false; s.announce(t.request_failed,true); }
+                } finally { if (s.current(turn)) reading = false; }
+            }
+            void read();
+        }
+        function showPlace(section, returnTo = leave, owner = true, retained = undefined, expectedEntry = null) {
             if (!s.live() || !s.beforeLeave()) return;
             const turn = s.next(), base = owner ? `/portal/api/waitlists/${student}/sections/${section}/` : `/sis/sections/${section}/waitlist/`;
             if (section !== draftSection) { draft = null; draftSection = section; }
@@ -95,6 +160,11 @@ window.createWaitlistRequests = function (ui) {
                     const context = await readContext();
                     if (!s.current(turn)) return;
                     if (!validContext(context, section)) { s.deny(); return; }
+                    if (expectedEntry !== null && context.entry_id !== expectedEntry) {
+                        s.root.replaceChildren(s.status, s.button(t.revise, returnTo));
+                        s.announce(t.request_changed, true);
+                        return;
+                    }
                     const credit = !context.entry_id ? window.createRegistrationCreditInput(ui, context, typeof draft === 'number' ? draft : null, () => {}) : null;
                     const input = credit?.card.querySelector('input');
                     if (input) {
@@ -103,7 +173,9 @@ window.createWaitlistRequests = function (ui) {
                     }
                     const heading = node('h3', { class: 'h5', tabindex: '-1' }, `${context.course_code} · ${context.section_code}`);
                     const actions = node('div', { class: 'd-flex flex-wrap gap-2 my-3' });
-                    const refresh = s.button(t.refresh_options, () => { if (s.current(turn)) showPlace(section, returnTo, owner); });
+                    const refresh = s.button(t.refresh_options, () => {
+                        if (s.current(turn)) showPlace(section, returnTo, owner, undefined, expectedEntry);
+                    });
                     s.root.replaceChildren(heading, explanation(), message(context.entry_id
                         ? t.place.replace('{rank}', context.rank).replace('{count}', context.waiting_count).replace('{seats}', context.seats_remaining)
                         : (context.policy.enabled ? t.enabled : t.disabled).replace('{count}', context.waiting_count)), s.status,
@@ -126,8 +198,8 @@ window.createWaitlistRequests = function (ui) {
             function review(action, entry, chosen) {
                 if (!s.current(turn)) return;
                 if (chosen !== null) draft = chosen;
-                return s.review({ label: t.confirm, returns: [[t.revise, () => showPlace(section, returnTo, owner)]],
-                    refresh: () => showPlace(section, returnTo, owner),
+                return s.review({ label: t.confirm, returns: [[t.revise, () => showPlace(section, returnTo, owner, undefined, expectedEntry)]],
+                    refresh: () => showPlace(section, returnTo, owner, undefined, expectedEntry),
                     read: async ({ current }) => {
                         const source = await readContext();
                         if (!current()) return null;

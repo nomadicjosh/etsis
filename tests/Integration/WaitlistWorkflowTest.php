@@ -11,6 +11,7 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Registration\ValueObject\RegistrationBatchSelection;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -255,6 +256,69 @@ final class WaitlistWorkflowTest extends TestCase
             "sis_registration_updates",
             "sis_registration_batches",
         ]);
+    }
+
+    public function testOwnerRequestDetailRetainsOriginalTimeAndDoesNotRedirectToARejoin(): void
+    {
+        [$s, $section] = $this->fixture();
+        $this->policy($s, $section->id);
+        $owner = $s->user();
+        $student = $s->student($owner);
+        $other = $s->student($s->user());
+        $foreign = $this->join($s, $other->id, $section->id);
+        $s->access->actor = $owner;
+        $s->access->staff = false;
+        $joined = $this->join($s, $student->id, $section->id, false);
+        $entry = new EntityId($joined["entry_id"]);
+        $firstTime = $s->clock->now()->format(DATE_ATOM);
+
+        $s->clock->time = $s->clock->time->modify("+5 minutes");
+        $reasoned = $s->waitlists()->review($student->id, $section->id, "cancelled", false, $entry);
+        $this->confirm($s, $student->id, $section->id, $reasoned, false);
+        $closedTime = $s->clock->now()->format(DATE_ATOM);
+        $s->clock->time = $s->clock->time->modify("+5 minutes");
+        $rejoin = $this->join($s, $student->id, $section->id, false);
+
+        $before = $this->allFacts($s);
+        $service = $s->waitlists();
+        $closed = $service->ownerRequest($student->id, $entry);
+        self::assertSame($firstTime, $closed["requested_at"]);
+        self::assertSame($closedTime, $closed["status_at"]);
+        self::assertSame("cancelled", $closed["status"]);
+        self::assertNull($closed["rank"]);
+        self::assertArrayNotHasKey("person_id", $closed);
+        self::assertArrayNotHasKey("actor_id", $closed);
+        self::assertArrayNotHasKey("reason", $closed);
+        self::assertArrayNotHasKey("enrollment_id", $closed);
+        $current = $service->ownerRequest($student->id, new EntityId($rejoin["entry_id"]));
+        self::assertSame("active", $current["status"]);
+        self::assertSame(2, $current["rank"]);
+        self::assertSame($s->clock->now()->format(DATE_ATOM), $current["requested_at"]);
+        $page = $service->mine($student->id, $entry);
+        self::assertSame($student->id->value, $page["student_id"]);
+        self::assertSame($entry->value, $page["after"]);
+        self::assertSame($before, $this->allFacts($s));
+        $this->expectException(RecordNotFoundException::class);
+        $service->ownerRequest($student->id, new EntityId($foreign["entry_id"]));
+    }
+
+    public function testOwnerRequestDetailRefusesAStoredRouteThatDisagreesWithProtectedHistory(): void
+    {
+        [$s, $section] = $this->fixture();
+        $this->policy($s, $section->id);
+        $owner = $s->user();
+        $student = $s->student($owner);
+        $s->access->actor = $owner;
+        $s->access->staff = false;
+        $join = $this->join($s, $student->id, $section->id, false);
+        $s->sql->update("sis_waitlist_entries", ["status" => "cancelled"], ["id" => $join["entry_id"]]);
+        $before = $this->allFacts($s);
+        try {
+            $s->waitlists()->ownerRequest($student->id, new EntityId($join["entry_id"]));
+            self::fail("A changed routing row cannot stand in for protected waitlist history.");
+        } catch (CorruptHistoryException) {
+            self::assertSame($before, $this->allFacts($s));
+        }
     }
 
     public function testLateAllocationAuditFailureRollsBackEveryBusinessFactAndRestoresPriority(): void

@@ -79,7 +79,7 @@ async function ownerFixture(page, variable = false, options = {}) {
         errors = [];
     let active = false,
         seats = 0,
-        completed = false, reviews = 0, confirms = 0, historyReads = 0, contextReads = 0, chosenCredits = null;
+        completed = false, reviews = 0, confirms = 0, historyReads = 0, contextReads = 0, detailReads = 0, chosenCredits = null;
     const saved = new Map();
     page.on("pageerror", (e) => errors.push(e.message));
     const course = {
@@ -139,8 +139,10 @@ async function ownerFixture(page, variable = false, options = {}) {
             historyReads++;
             if (options.historyFailures && historyReads <= options.historyFailures)
                 return route.fulfill({ status: 503, json: { error: 'Fictional private list trace.' } });
-            if (options.historyPage) return route.fulfill({ json: options.historyPage(new URL(route.request().url()).searchParams.get('after')) });
+            const after = new URL(route.request().url()).searchParams.get('after');
+            if (options.historyPage) return route.fulfill({ json: { student_id: student, after, ...options.historyPage(after) } });
             result = {
+                student_id:student, after,
                 items: active
                     ? [
                           {
@@ -149,12 +151,21 @@ async function ownerFixture(page, variable = false, options = {}) {
                               course_code: "HIST 101",
                               section_code: "HIST 101.A",
                               status: "active",
+                              requested_at: "2026-08-10T10:00:00-07:00",
                               rank: 1,
                           },
                       ]
                     : [],
                 next_after: null,
             };
+        } else if (path.includes(`/waitlists/${student}/requests/`)) {
+            detailReads++;
+            if (options.detailStatus) return route.fulfill({ status: options.detailStatus, json: { error: 'Fictional private detail trace.' } });
+            if (options.detailGate) await options.detailGate;
+            const selected = path.split('/').filter(Boolean).at(-1);
+            result = {student_id:student,entry_id:selected,section_id:section,course_code:'HIST 101',
+                section_code:'HIST 101.A',status:'registered',rank:null,credits_milli:0,
+                requested_at:'2026-08-10T10:00:00-07:00',status_at:'2026-08-12T13:30:00-07:00',...options.detail};
         } else if (path.includes("/waitlists/") && path.endsWith("/review/")) {
             ++reviews;
             if (options.reviewGate) await options.reviewGate;
@@ -244,7 +255,7 @@ async function ownerFixture(page, variable = false, options = {}) {
             seats = 1;
         },
         completed: () => completed,
-        counts: () => ({ reviews, confirms, historyReads, contextReads }),
+        counts: () => ({ reviews, confirms, historyReads, contextReads, detailReads }),
     };
 }
 test("student joins and withdraws with review, then registers the oldest request through eligibility and fees", async ({
@@ -640,7 +651,7 @@ test('owner denied join review clears the selected private credits without a con
 
 const requestGate = () => { let release; const pending = new Promise(resolve => { release = resolve; }); return { pending, release }; };
 const requestPage = after => ({ items: [{ entry_id: after ? id(601) : id(600), section_id: section, course_code: 'HIST 101',
-    section_code: after ? 'HIST 101.B' : 'HIST 101.A', status: 'active', rank: after ? 2 : 1, credits_milli: 0 }], next_after: after ? null : id(600) });
+    section_code: after ? 'HIST 101.B' : 'HIST 101.A', status: 'active', requested_at:'2026-08-10T10:00:00-07:00', rank: after ? 2 : 1, credits_milli: 0 }], next_after: after ? null : id(600) });
 const pendingRequest = page => page.getByRole('alert').filter({ hasText: 'The result is uncertain.' });
 const retryRequest = page => page.getByRole('button', { name: 'Retry original request', exact: true });
 const requestDenied = page => page.getByRole('alert').filter({ hasText: /Private .*details.*cleared/ }).last();
@@ -658,7 +669,7 @@ async function joinOwnerRequest(page) {
 }
 
 test('owner request-list recovery retries its exact cursor and restores the selected row on return', async ({ page }) => {
-    const options = { historyFailures: 1, historyPage: requestPage }, f = await ownerFixture(page, true, options);
+    const options = { historyFailures: 1, historyPage: requestPage, contextEntry: id(601) }, f = await ownerFixture(page, true, options);
     const reads = []; page.on('request', req => { if (new URL(req.url()).pathname === `/portal/api/waitlists/${student}/`) reads.push(new URL(req.url()).search); });
     await page.goto('/portal/student/registration/'); await page.getByRole('button', { name: 'Your waitlist requests', exact: true }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'could not be read' })).toBeFocused();
@@ -804,4 +815,79 @@ test('owner request history bounds manual paging without an automatic background
     await expect(page.locator('.waitlist-requests')).toContainText('request page limit was reached'); expect(f.counts().historyReads).toBe(50);
     await page.getByRole('button', { name: 'Previous request page', exact: true }).click(); await expect.poll(() => f.counts().historyReads).toBe(51);
     expect(f.counts().confirms).toBe(0);
+});
+
+test('owner request detail retries the exact request on a continuation and restores its row', async ({ page }) => {
+    const options = { historyPage: requestPage, detailStatus: 503 };
+    const f = await ownerFixture(page, false, options);
+    const reads = [];
+    page.on('request', req => {
+        if (req.url().includes('/waitlists/') && req.url().includes('/requests/')) reads.push(new URL(req.url()).pathname);
+    });
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Your waitlist requests', exact: true }).click();
+    const root = page.locator('.waitlist-requests');
+    await root.getByRole('button', { name: 'Next request page', exact: true }).click();
+    await root.getByRole('button', { name: 'View request details', exact: true }).press('Enter');
+    await expect(root.getByRole('alert')).toContainText('Retry this same request');
+    await expect(root).not.toContainText('Fictional private detail trace.');
+    delete options.detailStatus;
+    await root.getByRole('button', { name: 'Retry waitlist request read', exact: true }).press('Enter');
+    await expect(root.getByRole('heading', { name: 'Waitlist request details', exact: true })).toBeFocused();
+    await expect(root).toContainText('Check your registered sections for your current enrollment.');
+    expect(await root.locator('time').evaluateAll(items => items.map(item => item.dateTime)))
+        .toEqual(['2026-08-10T10:00:00-07:00', '2026-08-12T13:30:00-07:00']);
+    await expect(root.getByRole('button', { name: 'Waitlist options', exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.locator('html').evaluate(el => el.style.setProperty('font-size', '200%', 'important'));
+    expect((await new AxeBuilder({ page }).include('#campus-dialog')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await root.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await root.getByRole('button', { name: 'Back to your waitlist requests', exact: true }).press('Enter');
+    await expect(root.locator(`[data-waitlist-entry="${id(601)}"] h3`)).toBeFocused();
+    expect(reads).toEqual(Array(2).fill(`/portal/api/waitlists/${student}/requests/${id(601)}/`));
+    expect(f.counts().confirms).toBe(0); expect(f.errors).toEqual([]);
+});
+
+test('owner detail cannot redirect active options to a replacement request', async ({ page }) => {
+    const f = await ownerFixture(page, false, { historyPage: requestPage,
+        detail: { status:'active', rank:1, status_at:'2026-08-10T10:00:00-07:00' } });
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Your waitlist requests', exact: true }).click();
+    const root = page.locator('.waitlist-requests');
+    await root.getByRole('button', { name: 'View request details', exact: true }).click();
+    await root.getByRole('button', { name: 'Waitlist options', exact: true }).click();
+    await expect(root.getByRole('alert')).toContainText('no longer the active request');
+    await expect(root.getByRole('button', { name: 'Join section waitlist', exact: true })).toHaveCount(0);
+    await expect(root.getByRole('button', { name: 'Withdraw waitlist request', exact: true })).toHaveCount(0);
+    await expect(root.getByRole('button', { name: 'Review registration and fees', exact: true })).toHaveCount(0);
+    expect(f.counts().reviews).toBe(0); expect(f.errors).toEqual([]);
+});
+
+test('mismatched owner request detail clears private history without exposing another request', async ({ page }) => {
+    const f = await ownerFixture(page,false,{historyPage:requestPage, detail:{student_id:id(999),course_code:'Fictional foreign course'}});
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Your waitlist requests', exact: true }).click();
+    const root = page.locator('.waitlist-requests');
+    await root.getByRole('button', { name: 'View request details', exact: true }).click();
+    await expect(requestDenied(page)).toBeVisible();
+    await expect(page.locator('#campus-dialog-body')).not.toContainText('Fictional foreign course');
+    await expect(root.locator('time')).toHaveCount(0); expect(f.errors).toEqual([]);
+});
+
+test('a delayed waitlist detail cannot fill the list after the student returns',async ({page}) => {
+    const gate = requestGate(), f = await ownerFixture(page,false,{historyPage:requestPage,detailGate:gate.pending});
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button',{name:'Your waitlist requests',exact:true}).click();
+    const root = page.locator('.waitlist-requests');
+    await root.getByRole('button',{name:'View request details',exact:true}).click();
+    await expect.poll(() => f.counts().detailReads).toBe(1);
+    await root.getByRole('button',{name:'Back to your waitlist requests',exact:true}).click();
+    const selected = root.locator(`[data-waitlist-entry="${id(600)}"] h3`);
+    await expect(selected).toBeFocused();
+    const completed = page.waitForResponse(response => response.url().includes('/requests/'));
+    gate.release();
+    await completed;
+    await expect(selected).toBeFocused();
+    await expect(root.getByRole('heading',{name:'Waitlist request details',exact:true})).toHaveCount(0);
 });

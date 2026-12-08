@@ -80,6 +80,12 @@ final readonly class SisWaitlistController
             $this->service->view(new EntityId($student), new EntityId($id), false),
         );
     }
+    public function ownerRequest(string $student, string $id): ResponseInterface
+    {
+        return new JsonResponse(
+            $this->service->ownerRequest(new EntityId($student), new EntityId($id)),
+        );
+    }
     public function ownerReview(
         ServerRequest $request,
         string $student,

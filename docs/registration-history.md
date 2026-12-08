@@ -528,6 +528,14 @@ Staff API roots are `/sis/sections/{id}/waitlist/` and its `policy/` resource; m
 
 Owner request recovery is described under [Recover owned waitlist requests and decisions](#recover-owned-waitlist-requests-and-decisions). Staff queue, policy and removal recovery uses the bounded private workflow below. Both distinguish an uncertain original confirmation from a definite refusal and preserve current authority, framework CSRF and existing protected history.
 
+### View a specific waitlist request
+
+In **Your waitlist requests**, use the acceptance date to distinguish requests for the same section. Choose **View request details** beside a waiting, withdrawn, removed, or completed request. The view shows when that exact request was accepted, its current place while waiting, and when an outcome was recorded. Course and section labels reflect current names. A request marked **Completed by registration** records the earlier allocation, not proof that the student is still enrolled. Check registered sections for current enrollment.
+
+The original acceptance time and outcome come from verified protected events, not from browser time or the current enrollment. The owner sees no staff reasons, bypass evidence, other students' details, or raw events. Joining again creates a distinct request. If an active request has been withdrawn, removed, or completed by the time you open its options, the old request cannot redirect you to the replacement or withdraw it.
+
+**Retry waitlist request read** requests the same record. **Back to your waitlist requests** rereads the originating page and focuses the selected request if present. **Start from newest waitlist requests** starts a fresh first page. Denied or mismatched responses clear private content, and a late response cannot reopen the detail. The read-only owner endpoint is `GET /portal/api/waitlists/{student}/requests/{id}/`. These reads do not change priority, notices, enrollment, charges, or historical facts.
+
 ### Recover staff waitlist decisions and reads
 
 **Section waitlist** now retries a failed initial or later accepted-position page with **Retry waitlist page**. The failed page clears its old rows and actions; **Previous waitlist page** restores the prior cursor. **Refresh waitlist** starts a current first page. Returns from removal, registration, allocation, bypass and restricted support checks reread the originating queue page and focus the selected request when it is still present. Source section, unique request/student identities, ordered positions/ranks, counts, policy and next cursor are validated before controls appear. **Bypass decision history** has its own **Retry bypass history page**; older/newer pages retain the original upper position, and **Refresh bypass history** starts a new boundary. Both readers stop at fifty manual pages and offer an explicit fresh read. They never fetch an entire live queue automatically.

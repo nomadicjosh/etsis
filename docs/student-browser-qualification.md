@@ -2,6 +2,12 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Student waitlist request details
+
+The owner can distinguish previous requests for the same section by the acceptance time and open each request by its exact identity. A refused or unavailable read does not substitute current section options. An active detail whose request is later replaced refuses to open options for the replacement. Completed request details describe the historical registration decision even after a later drop.
+
+Connected fictional journeys verify a withdrawn request alongside a genuine rejoin, actual FIFO allocation to one charged enrollment, a later reversal, and a replacement recorded while the owner is viewing the old detail. The authorized detail and page reads preserve academic, finance and waitlist facts. Focused browser checks qualify exact continuation retry and row focus, stale or mismatched details, late replies and doubled-text reflow. See [student waitlist request details](registration-history.md#view-a-specific-waitlist-request).
+
 ## Privacy choice and received-record recovery
 
 The December 7, 2026 increment connects owner directory-information choices and independently reviewed externally received requests through exact original-command recovery. Owner request/rescission and staff received request/rescission/void controls retain their original operation and proof until both the receipt and required authorized current read are known. Uncertain work locks fields, refresh/review and native exits; owner navigation returns focus to the recovery message. A definite staff refusal requires current-source refresh while retaining raw working fields; changed surviving external records require an explicit discard/current read rather than silently redirecting a void.

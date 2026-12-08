@@ -134,11 +134,46 @@ test('a portal waitlist withdrawal and rejoin retain facts and respect accepted 
     expect(history.items.map(item => item.status).sort()).toEqual(['cancelled', 'registered']);
     await page.getByRole('button', { name: 'Your waitlist requests', exact: true }).click();
     await expect(dialog).toContainText('Completed by registration');
+    const requestPath = `/portal/api/waitlists/${ids.student}/requests/`;
+    const oldRow = dialog.locator(`[data-waitlist-entry="${first.entry_id}"]`);
+    const originalRequest = await json(page, requestPath + first.entry_id + '/');
+    expect(originalRequest).toMatchObject({ status: 'cancelled', rank: null, section_id: ids.section, student_id: ids.student });
+    await json(page, requestPath + later.entry_id + '/', undefined, {}, 404);
+    await json(page, requestPath + first.entry_id + '/', undefined, { 'X-Fictional-Outsider': '1' }, 403);
+    let reads = 0;
+    await page.route('**' + requestPath + first.entry_id + '/', route => {
+        if (++reads === 1) return route.fulfill({ status: 409, json: { error: 'Fictional private request failure.' } });
+        return route.continue();
+    });
+    await oldRow.getByRole('button', { name: 'View request details', exact: true }).press('Enter');
+    await dialog.getByRole('button', { name: 'Retry waitlist request read', exact: true }).press('Enter');
+    await expect(dialog).toContainText('Withdrawn from waitlist');
+    await expect(dialog).not.toContainText('Fictional private request failure.');
+    await expect(dialog.getByRole('button', { name: 'Waitlist options', exact: true })).toHaveCount(0);
+    expect(reads).toBe(2);
+    await dialog.getByRole('button', { name: 'Back to your waitlist requests', exact: true }).press('Enter');
+    await expect(oldRow.locator('h3')).toBeFocused();
+    const completedRow = dialog.locator(`[data-waitlist-entry="${rejoined.entry_id}"]`);
+    await completedRow.getByRole('button', { name: 'View request details', exact: true }).click();
+    await expect(dialog).toContainText('Check your registered sections for your current enrollment.');
+    const completed = await json(page, requestPath + rejoined.entry_id + '/');
+    expect(completed.status).toBe('registered');
+    expect(Object.keys(completed).sort()).toEqual(['course_code', 'entry_id', 'rank', 'requested_at', 'section_code',
+        'section_id', 'status', 'status_at', 'student_id']);
+    expect(await facts(page)).toEqual(registered);
     await page.setViewportSize({ width: 320, height: 900 });
     expect((await new AxeBuilder({ page }).include('#campus-dialog')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(registered.events).toBeGreaterThan(before.events);
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await drop(page);
+    const dropped = await facts(page);
+    expect(dropped).toMatchObject({ student_credits: 0, balance_minor: 0 });
+    expect(await json(page, requestPath + rejoined.entry_id + '/')).toEqual(completed);
+    expect(await facts(page)).toEqual(dropped);
 });
 
 async function ownerWaitlist(page) {
@@ -628,4 +663,31 @@ test('a registrar reinstates the same late withdrawal with current duties, lost-
     expect(await facts(page)).toEqual(laterWithdrawal);
     const history = await json(page, `/sis/students/${ids.student}/registration-history/`, {}, staff);
     expect(history.items[0].items.map(item => item.action)).toEqual(['registered', 'late_drop', 'reinstated', 'late_drop']);
+});
+
+test('a retained waitlist detail cannot act on a genuine replacement request', async ({ page, context }) => {
+    const ids = await ownerWaitlist(page);
+    const first = await joinOwnedWaitlist(page, ids);
+    const path = `/portal/api/waitlists/${ids.student}/sections/${ids.section}/`;
+    const dialog = page.getByRole('dialog');
+    await page.getByRole('button', { name: 'Your waitlist requests', exact: true }).click();
+    await dialog.getByRole('button', { name: 'View request details', exact: true }).click();
+    await expect(dialog).toContainText('Waiting · current place 1');
+    const other = await context.newPage();
+    await other.goto('/portal/student/registration/');
+    const withdrawal = await json(other,path+'review/',{action:'cancelled',entry_id:first.entry_id});
+    await json(other,path+'confirm/',withdrawal);
+    const replacement = await joinOwnedWaitlist(other,ids);
+    expect(replacement.entry_id).not.toBe(first.entry_id);
+    const before = await facts(other);
+    await dialog.getByRole('button',{name:'Waitlist options',exact:true}).press('Enter');
+    await expect(dialog.getByRole('alert')).toContainText('no longer the active request');
+    await expect(dialog.getByRole('button',{name:'Withdraw waitlist request',exact:true})).toHaveCount(0);
+    await dialog.getByRole('button',{name:'Back to waitlist',exact:true}).press('Enter');
+    await expect(dialog).toContainText('Withdrawn from waitlist');
+    await dialog.getByRole('button',{name:'Back to your waitlist requests',exact:true}).press('Enter');
+    await expect(dialog.locator(`[data-waitlist-entry="${first.entry_id}"] h3`)).toBeFocused();
+    await expect(dialog.locator(`[data-waitlist-entry="${replacement.entry_id}"]`)).toContainText('Waiting · current place 1');
+    expect(await facts(page)).toEqual(before);
+    await other.close();
 });

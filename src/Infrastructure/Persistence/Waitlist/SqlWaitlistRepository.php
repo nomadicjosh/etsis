@@ -21,6 +21,15 @@ final readonly class SqlWaitlistRepository implements WaitlistRepository
         $row = $this->sql->one('sis_waitlist_entries', ['id' => $entry->value]);
         return $row === null ? null : $this->row($row);
     }
+    public function ownedEntry(EntityId $entry, EntityId $student, EntityId $person): ?array
+    {
+        $row = $this->sql->one('sis_waitlist_entries', [
+            'id' => $entry->value,
+            'student_id' => $student->value,
+            'person_id' => $person->value,
+        ]);
+        return $row === null ? null : $this->row($row);
+    }
     public function current(EntityId $section): ?array
     {
         $row = $this->sql->current("sis_waitlist_state", $section->value, "section_id");

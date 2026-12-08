@@ -14,6 +14,7 @@ use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -266,43 +267,78 @@ final readonly class WaitlistService
     public function mine(EntityId $student, ?EntityId $after = null): array
     {
         $actor = $this->authorize($student, false);
+        $person = $this->admissions->student($student)->personId;
         $rows = $this->records->mine($student, $after);
         $budget = WaitlistLedger::budget();
+        $sections = [];
         $items = [];
         foreach (array_slice($rows, 0, 10) as $row) {
             $section = new EntityId($row["section_id"]);
-            $root = $this->ledger->load($section, $budget);
-            $entry = $root->entries()[$row["id"]] ?? throw new CorruptHistoryException();
-            $expected = $entry;
-            unset($expected["changed_at"]);
-            $actual = $row;
-            unset($actual["section_id"]);
-            if (
-                $entry["student_id"] !== $student->value ||
-                $entry["person_id"] !== $this->admissions->student($student)->personId->value ||
-                !hash_equals(WaitlistPolicy::hash($expected), WaitlistPolicy::hash($actual))
-            ) {
-                throw new CorruptHistoryException();
-            }
-            $s = $this->registration->section($section);
-            $course = $this->registration->courseForSection($s);
-            $items[] = [
-                "entry_id" => $entry["id"],
-                "section_id" => $section->value,
-                "section_code" => $s->code,
-                "course_code" => $course->code,
-                "status" => $entry["status"],
-                ...(isset($entry["student_credit_choice"]) ? [
-                    "credits_milli" => $entry["student_credit_choice"]["credits_milli"],
-                ] : []),
-                "rank" =>
-                    $entry["status"] === "active"
-                        ? array_search($entry["id"], array_column($root->active(), "id"), true) + 1
-                        : null,
-            ];
+            $root = $sections[$section->value] ??= $this->ledger->load($section, $budget);
+            $items[] = $this->ownerEntry($row, $student, $person, $section, $root);
+        }
+        $this->recheckOwner($student, $person, $actor);
+        return ["student_id" => $student->value, "after" => $after?->value,
+            "items" => $items, "next_after" => count($rows) > 10 ? $rows[9]["id"] : null];
+    }
+
+    public function ownerRequest(EntityId $student, EntityId $id): array
+    {
+        $actor = $this->authorize($student, false);
+        $person = $this->admissions->student($student)->personId;
+        $row = $this->records->ownedEntry($id, $student, $person) ?? throw new RecordNotFoundException();
+        $section = new EntityId($row["section_id"]);
+        $root = $this->ledger->load($section, WaitlistLedger::budget());
+        $item = $this->ownerEntry($row, $student, $person, $section, $root);
+        $details = $item + [
+            "student_id" => $student->value,
+            "status_at" => $root->entries()[$id->value]["changed_at"],
+        ];
+        $this->recheckOwner($student, $person, $actor);
+        return $details;
+    }
+
+    private function recheckOwner(EntityId $student, EntityId $person, EntityId $actor): void
+    {
+        if ($this->admissions->student($student)->personId->value !== $person->value) {
+            throw new AccessDeniedException();
         }
         $this->authorize($student, false, $actor);
-        return ["items" => $items, "next_after" => count($rows) > 10 ? $rows[9]["id"] : null];
+    }
+
+    private function ownerEntry(
+        array $row,
+        EntityId $student,
+        EntityId $person,
+        EntityId $section,
+        SectionWaitlist $root,
+    ): array {
+        $entry = $root->entries()[$row["id"]] ?? throw new CorruptHistoryException();
+        $expected = $entry;
+        unset($expected["changed_at"], $row["section_id"]);
+        if (
+            $entry["student_id"] !== $student->value ||
+            $entry["person_id"] !== $person->value ||
+            !hash_equals(WaitlistPolicy::hash($expected), WaitlistPolicy::hash($row))
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $s = $this->registration->section($section);
+        $course = $this->registration->courseForSection($s);
+        return [
+            "entry_id" => $entry["id"],
+            "section_id" => $section->value,
+            "section_code" => $s->code,
+            "course_code" => $course->code,
+            "status" => $entry["status"],
+            "requested_at" => $root->requestedAt($entry["id"]),
+            ...(isset($entry["student_credit_choice"]) ? [
+                "credits_milli" => $entry["student_credit_choice"]["credits_milli"],
+            ] : []),
+            "rank" => $entry["status"] === "active"
+                ? array_search($entry["id"], array_column($root->active(), "id"), true) + 1
+                : null,
+        ];
     }
     public function review(
         EntityId $student,

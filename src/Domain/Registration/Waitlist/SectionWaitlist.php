@@ -27,6 +27,8 @@ final class SectionWaitlist extends EventSourcedAggregate
         "intent",
     ];
     private array $entries = [];
+    /** Opening times reconstructed from genuine request events, never part of the routing projection. */
+    private array $requestedAt = [];
     private array $receipts = [];
     private array $bypasses = [];
     private array $policy = [
@@ -159,7 +161,11 @@ final class SectionWaitlist extends EventSourcedAggregate
             ];
         }
         if (!$policy) {
-            $this->entries[$p["entry_id"]]["changed_at"] = $context->effectiveAt->format(DATE_ATOM);
+            $changedAt = $context->effectiveAt->format(DATE_ATOM);
+            $this->entries[$p["entry_id"]]["changed_at"] = $changedAt;
+            if ($p["action"] === "requested") {
+                $this->requestedAt[$p["entry_id"]] = $changedAt;
+            }
         }
     }
     public static function intent(array $payload, string $reason): string
@@ -251,6 +257,10 @@ final class SectionWaitlist extends EventSourcedAggregate
     public function entries(): array
     {
         return $this->entries;
+    }
+    public function requestedAt(string $entry): string
+    {
+        return $this->requestedAt[$entry] ?? throw new CorruptHistoryException();
     }
     /** Restricted workflow evidence; never part of the ordinary queue or owner projection. */
     public function bypasses(): array

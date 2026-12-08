@@ -29,6 +29,24 @@ return [
     'previous' => trans('Previous request page'),
     'more' => trans('Next request page'),
     'page_limit' => trans('The request page limit was reached. Return to registration or contact the registrar.'),
+    'first' => trans('Start from newest waitlist requests'),
+    'view_request' => trans('View request details'),
+    'back_requests' => trans('Back to your waitlist requests'),
+    'request_heading' => trans('Waitlist request details'),
+    'request_loading' => trans('Loading the selected waitlist request…'),
+    'request_failed' => trans('This waitlist request could not be read. Retry this same request.'),
+    'retry_request' => trans('Retry waitlist request read'),
+    'refresh_request' => trans('Refresh this request'),
+    'request_missing' => trans(
+        'The selected request is not on this page. Start from the newest requests to look again.'
+    ),
+    'request_changed' => trans('This request is no longer the active request for this section. Return to its record.'),
+    'requested_at' => trans('Accepted onto the waitlist'),
+    'status_at' => trans('Outcome recorded'),
+    'current_labels' => trans('Course and section labels are current.'),
+    'historical_completion' => trans(
+        'This request was completed by registration. Check your registered sections for your current enrollment.'
+    ),
     'waiting' => trans('Waiting · current place {rank}'),
     'cancelled' => trans('Withdrawn from waitlist'),
     'removed' => trans('Removed by registrar review'),

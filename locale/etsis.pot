@@ -33105,3 +33105,59 @@ msgstr ""
 #: resources/views/shared/payment-sharing-labels.php:34
 msgid "The resend was recorded. Retry reading current activity without requesting another resend."
 msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:32
+msgid "Start from newest waitlist requests"
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:33
+msgid "View request details"
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:34
+msgid "Back to your waitlist requests"
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:35
+msgid "Waitlist request details"
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:36
+msgid "Loading the selected waitlist request…"
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:37
+msgid "This waitlist request could not be read. Retry this same request."
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:38
+msgid "Retry waitlist request read"
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:39
+msgid "Refresh this request"
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:40
+msgid "The selected request is not on this page. Start from the newest requests to look again."
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:43
+msgid "This request is no longer the active request for this section. Return to its record."
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:44
+msgid "Accepted onto the waitlist"
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:45
+msgid "Outcome recorded"
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:46
+msgid "Course and section labels are current."
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:47
+msgid "This request was completed by registration. Check your registered sections for your current enrollment."
+msgstr ""
