@@ -6409,3 +6409,7 @@ msgstr "(ouvre dans un nouvel onglet)"
 #: resources/views/shared/site-navigation.phtml:45
 msgid "Open menu"
 msgstr "Ouvrir le menu"
+
+#: resources/views/shared/enrollment-agreement-labels.php:51
+msgid "Your decision was recorded. Retry reading the current agreement. This will not submit the decision again."
+msgstr "Votre décision a été enregistrée. Réessayez de lire l’accord actuel. Votre décision ne sera pas envoyée de nouveau."

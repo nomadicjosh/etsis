@@ -44,8 +44,9 @@ window.createAcademicDecisionControls = function (ui) {
                     if ([400, 409, 410, 422].includes(error.status)) {
                         rejected = true; uncertain = false; status.textContent = L.decision_changed;
                     } else {
-                        uncertain = true; status.textContent = L.decision_uncertain;
-                        confirm.textContent = L.decision_retry;
+                        const recovery = options.readRecovery?.();
+                        uncertain = true; status.textContent = recovery?.message ?? L.decision_uncertain;
+                        confirm.textContent = recovery?.label ?? L.decision_retry;
                     }
                     status.focus();
                 } finally { busy = false; if (active(body)) update(); }

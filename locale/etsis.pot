@@ -32829,3 +32829,7 @@ msgstr ""
 #: resources/views/shared/directory-privacy-labels.php:109
 msgid "The review could not be completed. Your draft is retained; review again."
 msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:51
+msgid "Your decision was recorded. Retry reading the current agreement. This will not submit the decision again."
+msgstr ""

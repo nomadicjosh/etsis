@@ -12855,3 +12855,7 @@ msgstr ""
 #: src/Application/Http/Controller/SisCampaignController.php:212
 msgid "Choose email or text delivery."
 msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:51
+msgid "Your decision was recorded. Retry reading the current agreement. This will not submit the decision again."
+msgstr "Your decision was recorded. Retry reading the current agreement. This will not submit the decision again."

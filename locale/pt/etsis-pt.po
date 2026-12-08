@@ -5763,3 +5763,7 @@ msgstr "(Abrir em uma Nova Guia)"
 #: resources/views/shared/site-navigation.phtml:45
 msgid "Open menu"
 msgstr "Abrir menu"
+
+#: resources/views/shared/enrollment-agreement-labels.php:51
+msgid "Your decision was recorded. Retry reading the current agreement. This will not submit the decision again."
+msgstr "Sua decisão foi registrada. Tente ler o acordo atual novamente. Sua decisão não será enviada outra vez."

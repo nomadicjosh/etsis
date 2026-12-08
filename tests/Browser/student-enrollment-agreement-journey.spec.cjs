@@ -54,7 +54,23 @@ async function sign(page) {
 }
 test('published enrollment terms reach the actual owner, recover signing, retain original copies and precede charged registration',async ({page}) => {
     test.setTimeout(180000);const s = await setup(page);await publication(s);const assigned = await assign(s), before = await facts(page);
-    await owner(page);await expect(body(page).locator('script')).toHaveCount(0);await sign(page);
+    await b(s.office,'Back').click();await b(s.office,'Agreement publications').click();
+    await b(s.office,'Revise agreement publication').click();
+    const revisedTerms = 'Fictional revised terms for future assignments only.';
+    await body(s.office).getByLabel('Exact agreement terms',{exact:true}).fill(revisedTerms);
+    await body(s.office).getByLabel('Private reason for this agreement decision',{exact:true}).fill(reason);
+    const reviewed = s.office.waitForResponse(r => r.url().endsWith('/sis/agreements/review/'));
+    await b(s.office,'Review agreement decision').click();const revision = (await (await reviewed).json()).command;
+    let revisionReads = 0, revisionWrites = 0;
+    await s.office.route('**/sis/agreements/confirm/',route => {revisionWrites++;return route.continue();});
+    await s.office.route(`**/sis/agreements/templates/${revision.id}/`,route => {
+        if (++revisionReads === 1) return route.fulfill({status:503,json:{error:'Fictional unavailable publication read.'}});
+        return route.continue();
+    });
+    await b(s.office,'Confirm agreement decision').click();await b(s.office,'Retry agreement read').press('Enter');
+    await expect(b(s.office,'Revise agreement publication')).toBeVisible();expect(revisionWrites).toBe(1);expect(revisionReads).toBe(2);
+    expect((await json(s.office,`/sis/agreements/templates/${revision.id}/`)).definition.body).toBe(revisedTerms);
+    await owner(page);await expect(body(page).locator('script')).toHaveCount(0);await expect(body(page)).not.toContainText(revisedTerms);await sign(page);
     let command,receipt,attempts = 0,interrupt = false;
     await page.route('**/portal/api/agreements/confirm/',async route => {
         const value = payload(route.request());if (++attempts === 1) {
@@ -66,10 +82,10 @@ test('published enrollment terms reach the actual owner, recover signing, retain
         if (interrupt) {interrupt = false;return route.fulfill({status:409,json:{error:'Fictional unavailable current agreement read.'}});}
         await route.continue();
     });
-    await b(page,'Confirm agreement decision').click();const retry = b(page,'Retry original request');await expect(retry).toBeEnabled();
+    await b(page,'Confirm agreement decision').click();const retry = b(page,'Retry agreement read');await expect(retry).toBeEnabled();
     await expect(body(page).getByLabel('Type your name as your electronic signature',{exact:true})).toBeDisabled();
     await page.keyboard.press('Escape');await page.locator('#campus-dialog [data-bs-dismiss="modal"]').click();await expect(page.locator('#campus-dialog')).toBeVisible();
-    await retry.press('Enter');await expect(body(page)).toContainText('Electronically signed');expect(attempts).toBe(2);
+    await retry.press('Enter');await expect(body(page)).toContainText('Electronically signed');expect(attempts).toBe(1);
     const htmlPath = `/portal/api/agreements/${assigned.id}/copy/html/`, pdfPath = htmlPath.replace('/html/','/pdf/');
     const htmlResponse = await page.request.get(htmlPath), html = await htmlResponse.text(), pdf = await (await page.request.get(pdfPath)).body();
     expect(htmlResponse.headers()['content-disposition']).toContain('attachment');expect(html).toContain(terms);
@@ -78,6 +94,7 @@ test('published enrollment terms reach the actual owner, recover signing, retain
     expect((await new AxeBuilder({page}).include('#campus-dialog').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()).violations).toEqual([]);
     expect(await body(page).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);await page.screenshot({path:'/tmp/etsis-enrollment-agreement-signed-phone.png'});
     await register(page);const enrolled = await facts(page);expect(enrolled).toMatchObject({persons:2,students:1,credits:1,balance_minor:10000});
+    await page.unroute('**/portal/api/agreements/confirm/');
     expect(await json(page,'/portal/api/agreements/confirm/',command,{})).toEqual(receipt);
     expect(await (await page.request.get(htmlPath)).text()).toBe(html);expect(await (await page.request.get(pdfPath)).body()).toEqual(pdf);
     const latest = await json(s.office,`/sis/agreements/${assigned.id}/`), withdrawn = await json(s.office,'/sis/agreements/review/',{
@@ -92,19 +109,48 @@ test('published enrollment terms reach the actual owner, recover signing, retain
 test('a decline and a separately assigned replacement preserve original terms and refuse a staff signature proxy',async ({page}) => {
     test.setTimeout(180000);const s = await setup(page);await publication(s);const original = await assign(s);await owner(page);
     await b(page,'Decline agreement').click();await body(page).getByLabel('I confirm that I want to decline this agreement',{exact:true}).check();
-    await b(page,'Review agreement decision').click();await b(page,'Confirm agreement decision').click();await expect(body(page)).toContainText('Declined');
-    const current = await json(s.office,`/sis/agreements/${original.id}/`);
+    await b(page,'Review agreement decision').click();
+    let declineCommand, declineReceipt, writes = 0, readUnavailable = true;
+    await page.route('**/portal/api/agreements/confirm/',async route => {
+        writes++;const command = payload(route.request());const response = await route.fetch();expect(response.status()).toBe(200);
+        if (writes === 1) {
+            declineCommand = command;declineReceipt = await response.json();
+            return route.fulfill({status:503,json:{error:'Fictional lost decline reply.'}});
+        }
+        expect(command).toEqual(declineCommand);expect(await response.json()).toEqual(declineReceipt);
+        await route.fulfill({response});
+    });
+    await page.route(`**/portal/api/agreements/${original.id}/`,async route => {
+        if (readUnavailable) return route.fulfill({status:503,json:{error:'Fictional unavailable current decline read.'}});
+        await route.continue();
+    });
+    await b(page,'Confirm agreement decision').click();await expect(b(page,'Retry original request')).toBeEnabled();
+    await b(page,'Retry original request').press('Enter');await expect(b(page,'Retry agreement read')).toBeEnabled();
+    const current = await json(s.office,`/sis/agreements/${original.id}/`);expect(current.definition.status).toBe('declined');
     await json(s.office,'/sis/agreements/review/',{action:'sign',id:original.id,version:current.version,input:{name:'Fictional Staff Proxy',
         consented:true,intended:true,copy_acknowledged:true},reason},staff,403);
     const withdrawal = await json(s.office,'/sis/agreements/review/',{action:'withdraw',id:original.id,version:current.version,input:{},reason});
     await json(s.office,'/sis/agreements/confirm/',{command:withdrawal.command});
+    readUnavailable = false;await b(page,'Retry agreement read').press('Enter');
+    await expect(body(page)).toContainText('Assignment withdrawn');await expect(body(page)).toContainText('Declined');
+    expect(writes).toBe(2);
+    await page.unroute('**/portal/api/agreements/confirm/');
+    expect(await json(page,'/portal/api/agreements/confirm/',declineCommand,{})).toEqual(declineReceipt);
     await s.office.reload();await s.office.locator('#directory-search').fill('Fictional');await s.office.locator('#directory-search').press('Enter');await s.office.getByRole('button',{name:'Fictional Browser Student',exact:true}).click();await recordAction(s.office,'Enrollment agreements');
     await b(s.office,'Read agreement').click();await b(s.office,'Assign replacement agreement').click();
     const choice = body(s.office).getByLabel('Published agreement',{exact:true});await expect(choice.locator('option')).toHaveCount(2);await choice.selectOption(await choice.locator('option').last().getAttribute('value'));
     await body(s.office).getByLabel('Agreement term',{exact:true}).selectOption(s.ids.term);await body(s.office).getByLabel('Private reason for this agreement decision',{exact:true}).fill(reason);
     const reviewed = s.office.waitForResponse(r => r.url().endsWith('/sis/agreements/review/'));
     await b(s.office,'Review agreement decision').click();const response = await reviewed;expect(response.status(),await response.text()).toBe(200);
-    await b(s.office,'Confirm agreement decision').click();await expect(body(s.office)).toContainText('Awaiting your decision');
+    const replacementId = (await response.json()).command.id;let replacementWrites = 0,replacementReads = 0;
+    await s.office.route('**/sis/agreements/confirm/',route => {replacementWrites++;return route.continue();});
+    await s.office.route(`**/sis/agreements/${replacementId}/`,route => {
+        if (++replacementReads === 1) return route.fulfill({status:503,json:{error:'Fictional unavailable replacement read.'}});
+        return route.continue();
+    });
+    await b(s.office,'Confirm agreement decision').click();await b(s.office,'Retry agreement read').press('Enter');
+    await expect(body(s.office)).toContainText('Awaiting your decision');
+    expect(replacementWrites).toBe(1);expect(replacementReads).toBe(2);
     const pageData = await json(page,`/portal/api/students/${s.ids.student}/agreements/`,undefined,{});expect(pageData.items).toHaveLength(2);
     const replacement = pageData.items.find(row => row.id !== original.id);expect(replacement.status).toBe('pending');
     const detail = await json(page,`/portal/api/agreements/${replacement.id}/`,undefined,{});expect(detail.definition.replaces_id).toBe(original.id);expect(detail.definition.signature).toBeNull();

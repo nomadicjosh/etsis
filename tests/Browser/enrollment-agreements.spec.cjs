@@ -30,14 +30,21 @@ async function review(page) {await b(page,'Review agreement decision').click();a
 for (const action of ['publish','assign','sign','decline','withdraw']) {
     for (const accepted of [false,true]) test(`${action} retains its original instruction through ${accepted ? 'accepted-current-read conflict' : 'unknown confirmation'}`,async ({page}) => {
         const s = await setup(page,action);await review(page);s.faults[accepted ? action === 'publish' ? 'publication' : 'record' : 'commit'] = accepted ? 409 : 503;
-        await b(page,'Confirm agreement decision').click();const retry = b(page,'Retry original request');await expect(retry).toBeEnabled();
+        await b(page,'Confirm agreement decision').click();const retry = b(page,accepted ? 'Retry agreement read' : 'Retry original request');await expect(retry).toBeEnabled();
         await expect(b(page,'Refresh agreement context')).toBeDisabled();await expect(b(page,'Review agreement decision')).toBeDisabled();
         for (const input of await body(page).locator('form input,form textarea,form select').all()) await expect(input).toBeDisabled();
         await page.keyboard.press('Escape');await expect(retry).toBeVisible();
         await page.locator(action === 'sign' || action === 'decline' ? '#agreement-test-modal [data-bs-dismiss]' : '#record-drawer [data-bs-dismiss]').click();
         await expect(retry).toBeVisible();await expect(body(page)).not.toContainText('private upstream');
+        if (accepted) await expect(body(page).getByRole('alert')).toContainText('Your decision was recorded.');
+        else await expect(body(page).getByRole('alert')).not.toContainText('Your decision was recorded.');
         s.faults = {};await retry.press('Enter');await expect(retry).toHaveCount(0);
-        const writes = s.calls.filter(c => c.stage === 'commit');expect(writes).toHaveLength(2);expect(writes[1].data).toEqual(writes[0].data);
+        const writes = s.calls.filter(c => c.stage === 'commit');expect(writes).toHaveLength(accepted ? 1 : 2);
+        if (!accepted) expect(writes[1].data).toEqual(writes[0].data);
+        else {
+            const reads = s.calls.slice(s.calls.indexOf(writes[0]) + 1).filter(c => c.stage === (action === 'publish' ? 'publication' : 'record'));
+            expect(reads).toHaveLength(2);expect(reads[0].path).toBe(reads[1].path);
+        }
         expect(writes.every(c => c.csrf === 'fictional-test-token')).toBe(true);expect(s.errors).toEqual([]);
     });
     test(`${action} keeps working fields through a refused confirmation and unavailable source refresh`,async ({page}) => {
@@ -52,12 +59,12 @@ for (const action of ['publish','assign','sign','decline','withdraw']) {
     test(`${action} clears private work when its required current read loses access`,async ({page}) => {
         const s = await setup(page,action);await review(page);s.faults[action === 'publish' ? 'publication' : 'record'] = 403;
         await b(page,'Confirm agreement decision').click();await expect(body(page).getByRole('alert')).toBeFocused();
-        await expect(body(page).locator('input,textarea,select')).toHaveCount(0);await expect(b(page,'Retry original request')).toHaveCount(0);expect(s.errors).toEqual([]);
+        await expect(body(page).locator('input,textarea,select')).toHaveCount(0);await expect(b(page,'Retry original request')).toHaveCount(0);await expect(b(page,'Retry agreement read')).toHaveCount(0);expect(s.errors).toEqual([]);
     });
 }
 for (const action of ['publish','sign']) test(`${action} recovery supports keyboard retry and 320px doubled-text reflow`,async ({page}) => {
-    const s = await setup(page,action);await review(page);s.faults.commit = 503;await b(page,'Confirm agreement decision').click();
-    const retry = b(page,'Retry original request');await expect(retry).toBeEnabled();const size = await retry.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    const s = await setup(page,action);await review(page);s.faults[action === 'publish' ? 'publication' : 'record'] = 503;await b(page,'Confirm agreement decision').click();
+    const retry = b(page,'Retry agreement read');await expect(retry).toBeEnabled();const size = await retry.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
     await page.setViewportSize({width:320,height:1100});await page.locator('html').evaluate(el => el.style.setProperty('font-size','200%','important'));
     await expect.poll(() => retry.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(size * 2);
     const selector = action === 'sign' ? '#agreement-test-modal' : '#record-drawer';
@@ -93,3 +100,29 @@ for (const owner of [false,true]) {
         await expect(body(page)).not.toContainText('Fictional private original terms.');expect(s.errors).toEqual([]);
     });
 }
+
+test('a mismatched receipt stays uncertain, then its recovered acceptance retries only the read',async ({page}) => {
+    const s = await setup(page,'sign');await review(page);
+    s.alter.commit = r => ({...r,operation_id:id(999)});
+    await b(page,'Confirm agreement decision').click();
+    await expect(b(page,'Retry original request')).toBeEnabled();
+    delete s.alter.commit;s.faults.record = 503;
+    await b(page,'Retry original request').click();
+    await expect(b(page,'Retry agreement read')).toBeEnabled();
+    s.faults.record = 0;
+    s.record.definition.status = 'withdrawn';s.record.version++;
+    await b(page,'Retry agreement read').click();await expect(body(page)).toContainText('Assignment withdrawn');
+    const writes = s.calls.filter(c => c.stage === 'commit');
+    expect(writes).toHaveLength(2);expect(writes[1].data).toEqual(writes[0].data);
+    expect(s.accepted.size).toBe(1);expect(s.errors).toEqual([]);
+});
+
+test('a stale read cannot replace a newer accepted signature',async ({page}) => {
+    const s = await setup(page,'sign');await review(page);
+    s.alter.record = r => ({...r,version:r.version - 1});
+    await b(page,'Confirm agreement decision').click();
+    await expect(body(page).getByRole('alert')).toBeFocused();
+    await expect(body(page)).not.toContainText('Fictional private original terms.');
+    await expect(b(page,'Retry agreement read')).toHaveCount(0);
+    expect(s.calls.filter(c => c.stage === 'commit')).toHaveLength(1);
+});

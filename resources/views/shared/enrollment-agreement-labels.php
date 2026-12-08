@@ -48,6 +48,9 @@ return [
     'review' => trans('Review agreement decision'),
     'confirm' => trans('Confirm agreement decision'),
     'saved' => trans('Agreement decision recorded.'),
+    'recorded_read_failed' => trans(
+        'Your decision was recorded. Retry reading the current agreement. This will not submit the decision again.'
+    ),
     'review_title' => trans('Review the exact terms and decision'),
     'reason' => trans('Private reason for this agreement decision'),
     'publication_title' => trans('Agreement title'),

@@ -38,7 +38,7 @@ For different terms, open the withdrawn record and choose **Assign replacement a
 
 ## Recover a confirmation or read
 
-Working text and review proofs stay in page memory. After an uncertain confirmation or an accepted command whose required current read fails, use **Retry original request**. It resends the same operation and proof until both the receipt and current authorized record are known. Fields, fresh review, context refresh and native drawer/modal exits stay protected while acceptance is uncertain. A later independent decision remains current even when an earlier receipt is recovered.
+Working text, review proofs and validated receipts stay in page memory. If acceptance is unknown, **Retry original request** resends the same operation and proof. If the decision was recorded but the required current read fails, **Retry agreement read** only reloads the current agreement or publication. It does not submit the decision again. Fields, fresh review, context refresh and drawer/modal exits stay protected while recovery is pending. The current record may include a later independent decision. A read that predates the accepted receipt cannot replace it.
 
 A definite refusal requires **Refresh agreement context** before a new review. An unavailable refresh retains the exact working fields; a successful refresh permits a fresh review against current sources. A changed publication, identity, deadline, expected version or independent duty can refuse confirmation. Closing or superseding a read makes its later reply inert. Loss of owner/staff read access clears private text and controls.
 

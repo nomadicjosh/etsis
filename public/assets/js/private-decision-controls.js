@@ -95,7 +95,7 @@ window.mountPrivateReviewForm = function (ui) {
     form.append(submit); body.append(refresh, form, preview);
     const invalidate = () => { if (!confirming) { revision++; preview.replaceChildren(); } };
     form.addEventListener("input", invalidate); form.addEventListener("change", invalidate);
-    recovery.protect();
+    recovery.protect(undefined, { navigation: options.protectNavigation });
     form.addEventListener("submit", e => {
         e.preventDefault();
         if (!active(body) || confirming || refreshing || reviewing || needsRefresh || !form.reportValidity()) return;
@@ -107,14 +107,17 @@ window.mountPrivateReviewForm = function (ui) {
             finally { reviewing = false; if (active(body) && form.isConnected) submit.disabled = refreshing || confirming || needsRefresh; }
             if (!active(body) || !form.isConnected || seq !== revision) return;
             const proof = result.review_token;
+            let receipt;
             preview.replaceChildren(...comparison(result));
             const confirm = recovery.mount(preview, {
                 label: L.confirm, revise: [...returns, refresh], beforeConfirm: () => !refreshing,
+                readRecovery: () => receipt === undefined ? null : options.readRecovery,
                 commit: () => recovery.guard(async () => {
                     confirming = true; lock(true); body.setAttribute("data-private-confirmation-pending", "");
                     try {
-                        const accepted = await commit(proof);
+                        const accepted = receipt ?? await commit(proof);
                         if (!active(body) || !form.isConnected) return null;
+                        if (options.readRecovery) receipt = accepted;
                         try { return await options.current(accepted); }
                         catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
                     } catch (error) {

@@ -6414,3 +6414,7 @@ msgstr "(si apre in una nuova scheda)"
 #: resources/views/shared/site-navigation.phtml:45
 msgid "Open menu"
 msgstr "Apre il menù"
+
+#: resources/views/shared/enrollment-agreement-labels.php:51
+msgid "Your decision was recorded. Retry reading the current agreement. This will not submit the decision again."
+msgstr "La tua decisione è stata registrata. Riprova a leggere l’accordo attuale. La decisione non verrà inviata di nuovo."
