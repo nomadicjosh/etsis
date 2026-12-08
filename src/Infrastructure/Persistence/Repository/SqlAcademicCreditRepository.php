@@ -46,6 +46,22 @@ final readonly class SqlAcademicCreditRepository implements AcademicCreditReposi
         return ['items' => $items, 'next_after' => $next];
     }
 
+    public function removedCeuRecords(EntityId $student, ?EntityId $after = null): array
+    {
+        $q = $this->sql->quote(...);
+        return $this->sql->fetch(
+            'SELECT r.' . $q('id') . ', r.' . $q('section_id') . ', r.' . $q('enrollment_id')
+            . ' FROM ' . $q('sis_academic_credit_streams') . ' r LEFT JOIN ' . $q('sis_academic_credits')
+            . ' c ON c.' . $q('id') . ' = r.' . $q('id')
+            . ' WHERE r.' . $q('student_id') . ' = ? AND c.' . $q('id') . ' IS NULL AND r.'
+            . $q('earned_ceus') . ' IS NOT NULL'
+            . ($after === null ? '' : ' AND r.' . $q('id') . ' < ?')
+            . ' ORDER BY r.' . $q('id') . ' DESC',
+            $after === null ? [$student->value] : [$student->value, $after->value],
+            21
+        );
+    }
+
     public function earnedCeus(EntityId $credit): ?array
     {
         try {

@@ -33,7 +33,8 @@ async function fixture(page, options = {}) {
                 json: { error: 'Fictional CEU records unavailable.' } });
             result = { items: data.after ? [] : [{ id: id(10),
             enrollment_id: enrollment, section_id: section, course_code: 'CE.101', course_title: 'Fictional continuing education' }],
-            next_after: data.after ? null : id(10) };
+            next_after: data.after ? null : id(10), student_id: student, after: data.after ?? null,
+            removed: !!data.removed, can_read_removed: !options.readOnly };
         }
         else if (path.startsWith(base)) {
             calls.push({ path, data, csrf: route.request().headers()['x-csrf-token'] });
@@ -41,7 +42,8 @@ async function fixture(page, options = {}) {
             if (state.failure[stage]) return route.fulfill({ status: state.failure[stage], json: { error: 'Fictional CEU source unavailable.' } });
             if (path.endsWith('/view/')) {
                 if (options.delayed) await pending;
-                result = view();
+                result = data.removed ? {...view(),removed:true,student_id:student,section_id:section,enrollment_id:enrollment,
+                    can_manage:false,can_record:false,earned_ceus:{earned_milli:null,offered_milli:1250,section_version_id:id(5),completed_on:'2026-08-02'}} : view();
             } else if (path.endsWith('/review/')) {
                 if (options.denied) return route.fulfill({ status: 403, json: { error: 'Fictional authority ended.' } });
                 command = { operation_id: id(40 + reviews), expected_version: data.expected_version, expected_position: data.expected_position,
@@ -58,7 +60,8 @@ async function fixture(page, options = {}) {
                 if (state.lost) { state.lost = false; return route.abort('failed'); }
             } else if (path.endsWith('/history/')) result = { items: data.cursor ? [{ before: null,
                 after: { earned_milli: 750, offered_milli: 1250, section_version_id: id(5), completed_on: '2026-08-01' }, effective_at: '2026-08-01T00:00:00-07:00', recorded_at: '2026-08-10T17:00:00Z',
-                actor_id: id(11), actor_name: 'Fictional Staff', position: 2, reason: 'Fictional earlier evidence.' }] : [], next_cursor: data.cursor ? null : 'fictional-older' };
+                actor_id: id(11), actor_name: 'Fictional Staff', position: 2, reason: 'Fictional earlier evidence.' }] : [], next_cursor: data.cursor ? null : 'fictional-older',
+                ...(data.removed ? {removed:true,student_id:student,section_id:section,enrollment_id:enrollment,cursor:data.cursor ?? null} : {}) };
         }
         if (stage && state.damage[stage]) state.damage[stage](result, data);
         result = structuredClone(result);

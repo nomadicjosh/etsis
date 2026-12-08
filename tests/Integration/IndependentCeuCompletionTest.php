@@ -9,6 +9,8 @@ use Domain\AcademicRecord\Event\EarnedCeusWereDecided;
 use Domain\AcademicRecord\ValueObject\AcademicCreditId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\StreamReference;
+use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\EarnedCeuFixture;
@@ -124,6 +126,79 @@ final class IndependentCeuCompletionTest extends TestCase
         self::assertSame(1250, $f->records()->record($f->student)[0]['earned_ceus']['earned_milli']);
         self::assertSame($receipt, $f->confirm($review));
         self::assertSame($finance, $f->sis->financialEvents());
+    }
+
+    public function testRemovedCeuHistoryIsDiscoverableWithoutRestoringAnAwardOrAcademicRecord(): void
+    {
+        $f = new EarnedCeuFixture(complete: false);
+        $section = $f->offering->section->id;
+        $command = $f->review(0);
+        $receipt = $f->confirm($command);
+        $f->confirm($f->review(null));
+        self::assertSame([], $f->service->records($f->student, removed: true)['items']);
+        $f->sis->service->drop($f->student, $section);
+        $before = $this->snapshot($f);
+
+        self::assertSame([], $f->service->records($f->student)['items']);
+        $archive = $f->service->records($f->student, removed: true);
+        self::assertSame([$f->credit->value], array_column($archive['items'], 'id'));
+        self::assertSame([$f->enrollment->value], array_column($archive['items'], 'enrollment_id'));
+        self::assertSame([], $f->service->records($f->student, $f->credit, true)['items']);
+        $view = $f->service->view($f->student, $section, $f->enrollment, true);
+        self::assertTrue($view['removed']);
+        self::assertFalse($view['can_record']);
+        self::assertFalse($view['can_manage']);
+        self::assertNull($view['earned_ceus']['earned_milli']);
+        $history = $f->service->history($f->student, $section, $f->enrollment, removed: true);
+        self::assertSame([0, null], array_column(array_column($history['items'], 'after'), 'earned_milli'));
+        self::assertSame($receipt, $f->confirm($command));
+        self::assertSame([], $f->records()->record($f->student));
+        self::assertSame($before, $this->snapshot($f));
+    }
+
+    public function testRemovedAttemptWithoutAnAwardIsNotTreatedAsCeuHistory(): void
+    {
+        $f = new EarnedCeuFixture(complete: false);
+        $section = $f->offering->section->id;
+        $f->sis->service->drop($f->student, $section);
+        self::assertSame([], $f->service->records($f->student, removed: true)['items']);
+        $this->expectException(RecordNotFoundException::class);
+        $f->service->view($f->student, $section, $f->enrollment, true);
+    }
+
+    public function testRemovedHistoryRequiresClosedRecordAuthorityAndDetectsProjectionDamage(): void
+    {
+        $f = new EarnedCeuFixture(complete: false);
+        $section = $f->offering->section->id;
+        $f->confirm($f->review());
+        $f->confirm($f->review(null));
+        $f->sis->service->drop($f->student, $section);
+        $f->sis->access->staff = false;
+        $f->sis->access->grants = ['sis:student:read', 'sis:academic:ceus:amend'];
+        self::assertFalse($f->service->records($f->student)['can_read_removed']);
+        foreach (
+            [
+                fn () => $f->service->records($f->student, removed: true),
+                fn () => $f->service->view($f->student, $section, $f->enrollment, true),
+                fn () => $f->service->history($f->student, $section, $f->enrollment, removed: true),
+            ] as $read
+        ) {
+            try {
+                $read();
+                self::fail('A removed CEU read bypassed closed-record authority.');
+            } catch (AccessDeniedException) {
+                self::assertTrue(true);
+            }
+        }
+        $f->sis->access->grants[] = 'sis:gradebook:closed';
+        $f->sis->sql->update('sis_academic_credit_streams', ['earned_ceus' => '{}'], ['id' => $f->credit->value]);
+        $before = $this->snapshot($f);
+        try {
+            $f->service->records($f->student, removed: true);
+            self::fail('Damaged retained CEU facts appeared in the archive.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($before, $this->snapshot($f));
+        }
     }
 
     public function testEarlierUnmarkedDecisionsKeepTheirAcademicDateRule(): void

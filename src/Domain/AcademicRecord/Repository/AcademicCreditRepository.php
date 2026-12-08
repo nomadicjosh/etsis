@@ -39,6 +39,8 @@ interface AcademicCreditRepository
     public function recordPostingTerm(EntityId $credit, array $reference, ?array $previous): void;
     public function earnedCeus(EntityId $credit): ?array;
     public function ceuRecords(EntityId $student, ?EntityId $after = null): array;
+    /** Bounded routing candidates only. Callers must verify the removed attempt against protected history. */
+    public function removedCeuRecords(EntityId $student, ?EntityId $after = null): array;
     public function recordEarnedCeus(EntityId $credit, array $award): void;
     public function lockStudent(EntityId $student): void;
     public function lockSection(EntityId $section): void;

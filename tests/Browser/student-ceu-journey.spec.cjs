@@ -18,11 +18,15 @@ async function setup(page, drafts = false) {
     await office.setExtraHTTPHeaders(staff); await office.goto('/admin/');
     return { ids, office, registered, base: `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${registered.enrollment_id}/` };
 }
-async function openCeus(state) {
+async function openCeuList(state) {
     const { office } = state; await office.goto('/admin/workspace/students/');
     await office.locator('#directory-search').fill('Fictional'); await office.locator('#directory-search').press('Enter');
     await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
     await recordAction(office, 'Earned CEU records');
+}
+async function openCeus(state) {
+    await openCeuList(state);
+    const { office } = state;
     await office.getByRole('button', { name: new RegExp(`^${state.ids.course_code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ·`) }).click();
 }
 async function review(office, value, completion = '2026-08-09') {
@@ -114,6 +118,44 @@ test('independent CEUs remain separate from ungraded academic work and explicit 
     expect((await ownerRecord(page, state, null)).items).toEqual([]);
     await drop(page); const removed = await facts(page);
     expect(removed).toMatchObject({ enrollment_id: null, credit_id: null, student_credits: 0, balance_minor: 0 });
+    const archive = `/sis/students/${ids.student}/earned-ceus/records/`;
+    const historyPath = base + 'earned-ceus/history/';
+    let archiveReads = 0;
+    await office.route('**' + archive, route => {
+        if (payload(route.request()).removed && ++archiveReads === 1) {
+            return route.fulfill({ status: 503, json: { error: 'Fictional unavailable removed CEU read.' } });
+        }
+        return route.continue();
+    });
+    await openCeuList(state);
+    await expect(office.locator('[data-ceu-record]')).toHaveCount(0);
+    await office.getByRole('button', { name: 'Removed attempts with CEU history', exact: true }).click();
+    await office.getByRole('button', { name: 'Retry CEU evidence read', exact: true }).press('Enter');
+    await expect(office.locator('[data-ceu-record]')).toHaveCount(1);
+    expect(archiveReads).toBe(2);
+    await office.locator('[data-ceu-record]').press('Enter');
+    const drawer = office.locator('#drawer-body');
+    await expect(drawer).toContainText('Award revoked before removal');
+    await expect(drawer.getByRole('button', { name: 'Review earned CEUs', exact: true })).toHaveCount(0);
+    await drawer.getByRole('button', { name: 'Earned CEU history', exact: true }).press('Enter');
+    await expect(drawer).toContainText('Fictional confidential independent CEU evidence.');
+    const retained = await json(office, historyPath,{ removed:true });
+    expect(retained.items.map(row => row.after.earned_milli)).toEqual([1000,0,null]);
+    expect(retained).toMatchObject({removed:true,student_id:ids.student,enrollment_id:state.registered.enrollment_id,cursor:null});
+    await drawer.getByRole('button', { name: 'Return to removed attempt', exact: true }).press('Enter');
+    await drawer.getByRole('button', { name: 'Back to CEU records', exact: true }).press('Enter');
+    await expect(drawer.locator('[data-ceu-record]')).toBeFocused();
+    await page.request.post('/fixture/ceu-authority/?closed=1');
+    await json(office,archive,{ removed:true },staff,403);
+    await json(office,base+'earned-ceus/view/',{ removed:true },staff,403);
+    await json(office,historyPath,{ removed:true },staff,403);
+    expect((await json(office,archive,{})).can_read_removed).toBe(false);
+    await page.request.post('/fixture/ceu-authority/?closed=1&restore=1');
+    const oldRevision = await json(office,base+'earned-ceus/view/',{ removed:true });
+    await json(office, base + 'earned-ceus/review/', { expected_version: oldRevision.expected_version,
+        expected_position: oldRevision.expected_position, earned_milli:1000, effective_on:'2026-08-10',
+        completed_on:'2026-08-09', reason:'Fictional attempt to change the removed entry.', acknowledged:true },staff,404);
+    await office.unroute('**' + archive);
     for (const accepted of [award, zero, revoked]) expect(await json(office, base + 'earned-ceus/confirm/', accepted.original)).toEqual(accepted.receipt);
     expect(await facts(page)).toEqual(removed); expect((await ownerRecord(page, state, null)).items).toEqual([]);
     expect((await post(page, base + 'earned-ceus/confirm/', award.original)).status()).toBe(403);

@@ -2,6 +2,12 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Removed-attempt CEU history
+
+The restricted CEU archive finds a fictional student's genuine early-removed attempt after an earned award, an explicit zero, and a revocation. It recovers an unavailable archive list, reads the exact protected decisions and returns to the original row. Independent closed-record duty loss removes access to archive discovery, details and history without expanding ordinary CEU readers' access. A fresh award review on the removed attempt still fails.
+
+The owner transcript remains empty after revocation and removal, the original accepted receipts continue to replay, and the genuinely reversed course charge is unchanged by archive reads. Focused tests cover paging, retry, keyboard focus, mismatched sources and 320px doubled-text reflow. See [retained CEU decisions after early removal](earned-ceu-records.md#find-retained-ceu-decisions-after-early-removal).
+
 ## Student waitlist request details
 
 The owner can distinguish previous requests for the same section by the acceptance time and open each request by its exact identity. A refused or unavailable read does not substitute current section options. An active detail whose request is later replaced refuses to open options for the replacement. Completed request details describe the historical registration decision even after a later drop.

@@ -20,6 +20,7 @@ use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -46,22 +47,65 @@ final readonly class EarnedCeuService
     ) {
     }
 
-    public function records(EntityId $student, ?EntityId $after = null): array
+    public function records(EntityId $student, ?EntityId $after = null, bool $removed = false): array
     {
-        $actor = $this->authorize(false);
-        return $this->transactions->run(function () use ($student, $after, $actor): array {
+        $actor = $this->authorize($removed, $removed);
+        return $this->transactions->run(function () use ($student, $after, $actor, $removed): array {
             $this->records->lockStudent($student);
-            $result = $this->records->ceuRecords($student, $after);
-            $this->sameActor($actor, false);
-            return $result;
+            $this->sameActor($actor, $removed, $removed);
+            $result = $removed ? $this->removedRecords($student, $after) : $this->records->ceuRecords($student, $after);
+            $canReadRemoved = $removed;
+            if (!$removed) {
+                try {
+                    $this->sameActor($actor, true, true);
+                    $canReadRemoved = true;
+                } catch (AccessDeniedException) {
+                }
+            }
+            $this->sameActor($actor, $removed, $removed);
+            return $result + ['student_id' => $student->value, 'after' => $after?->value,
+                'removed' => $removed, 'can_read_removed' => $canReadRemoved];
         });
     }
 
-    public function view(EntityId $student, EntityId $section, EntityId $enrollment): array
+    private function removedRecords(EntityId $student, ?EntityId $after): array
     {
-        $actor = $this->authorize(false);
-        return $this->transactions->run(function () use ($student, $section, $enrollment, $actor): array {
-            $this->lock($student, $section, $actor, false);
+        $rows = $this->records->removedCeuRecords($student, $after);
+        $budget = new HistoryReadBudget();
+        $items = [];
+        foreach (array_slice($rows, 0, 20) as $row) {
+            [$id, , $facts] = $this->removedSource(
+                $student,
+                new EntityId($row['section_id']),
+                new EntityId($row['enrollment_id']),
+                $budget
+            );
+            if ($id->value !== $row['id']) {
+                throw new CorruptHistoryException();
+            }
+            $items[] = $row + ['course_code' => $facts['course_code'], 'course_title' => $facts['course_title']];
+        }
+        return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+    }
+
+    public function view(EntityId $student, EntityId $section, EntityId $enrollment, bool $removed = false): array
+    {
+        $actor = $this->authorize($removed, $removed);
+        return $this->transactions->run(function () use ($student, $section, $enrollment, $actor, $removed): array {
+            $this->lock($student, $section, $actor, $removed);
+            if ($removed) {
+                $this->sameActor($actor, true, true);
+                [, $root, $facts, $offered] = $this->removedSource(
+                    $student,
+                    $section,
+                    $enrollment,
+                    new HistoryReadBudget()
+                );
+                $this->sameActor($actor, true, true);
+                return $this->summary($root, $facts, $offered)
+                    + $this->removedScope($student, $section, $enrollment)
+                    + ['can_record' => false, 'can_manage' => false];
+            }
             [, $root, $facts, $offered] = $this->source($student, $section, $enrollment, new HistoryReadBudget());
             $canRecord = false;
             $canManage = false;
@@ -251,12 +295,30 @@ final readonly class EarnedCeuService
         });
     }
 
-    public function history(EntityId $student, EntityId $section, EntityId $enrollment, ?string $cursor = null): array
-    {
-        $actor = $this->authorize(true);
-        return $this->transactions->run(function () use ($student, $section, $enrollment, $cursor, $actor): array {
+    public function history(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        ?string $cursor = null,
+        bool $removed = false
+    ): array {
+        $actor = $this->authorize(true, $removed);
+        return $this->transactions->run(function () use (
+            $student,
+            $section,
+            $enrollment,
+            $cursor,
+            $actor,
+            $removed
+        ): array {
             $this->lock($student, $section, $actor, true);
-            [$id, , $facts] = $this->source($student, $section, $enrollment, new HistoryReadBudget(), true);
+            $budget = new HistoryReadBudget();
+            if ($removed) {
+                $this->sameActor($actor, true, true);
+                [$id, , $facts] = $this->removedSource($student, $section, $enrollment, $budget);
+            } else {
+                [$id, , $facts] = $this->source($student, $section, $enrollment, $budget, true);
+            }
             $closed = in_array($facts['status'], ['W', 'D'], true);
             $this->sameActor($actor, true, $closed);
             $page = $this->history->page($this->stream($id), $cursor, 10);
@@ -280,8 +342,33 @@ final readonly class EarnedCeuService
             }
             unset($item);
             $this->sameActor($actor, true, $closed);
-            return ['items' => $items, 'next_cursor' => $page->nextCursor];
+            return ['items' => $items, 'next_cursor' => $page->nextCursor] + ($removed
+                ? $this->removedScope($student, $section, $enrollment) + ['cursor' => $cursor] : []);
         });
+    }
+
+    private function removedScope(EntityId $student, EntityId $section, EntityId $enrollment): array
+    {
+        return ['student_id' => $student->value, 'section_id' => $section->value,
+            'enrollment_id' => $enrollment->value, 'removed' => true];
+    }
+
+    private function removedSource(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        HistoryReadBudget $budget
+    ): array {
+        $source = $this->source($student, $section, $enrollment, $budget, true);
+        [, $root, $facts, $offered] = $source;
+        $award = $root->earnedCeus();
+        if ($facts['status'] !== 'D' || $award === null) {
+            throw new RecordNotFoundException();
+        }
+        if ($award['earned_milli'] !== null || $award['offered_milli'] !== $offered) {
+            throw new CorruptHistoryException();
+        }
+        return $source;
     }
 
     private function source(

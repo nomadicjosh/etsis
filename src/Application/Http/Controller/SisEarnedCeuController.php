@@ -21,18 +21,21 @@ final readonly class SisEarnedCeuController
 
     public function records(ServerRequest $request, string $student): JsonResponse
     {
+        $input = FormInput::from($request);
         return new JsonResponse($this->service->records(
             new EntityId($student),
-            FormInput::from($request)->optionalId('after')
+            $input->optionalId('after'),
+            $input->boolean('removed')
         ));
     }
 
-    public function view(string $student, string $section, string $enrollment): JsonResponse
+    public function view(ServerRequest $request, string $student, string $section, string $enrollment): JsonResponse
     {
         return new JsonResponse($this->service->view(
             new EntityId($student),
             new EntityId($section),
-            new EntityId($enrollment)
+            new EntityId($enrollment),
+            FormInput::from($request)->boolean('removed')
         ));
     }
 
@@ -79,11 +82,13 @@ final readonly class SisEarnedCeuController
 
     public function history(ServerRequest $request, string $student, string $section, string $enrollment): JsonResponse
     {
+        $input = FormInput::from($request);
         return new JsonResponse($this->service->history(
             new EntityId($student),
             new EntityId($section),
             new EntityId($enrollment),
-            FormInput::from($request)->optionalText('cursor', 8192)
+            $input->optionalText('cursor', 8192),
+            $input->boolean('removed')
         ));
     }
 }

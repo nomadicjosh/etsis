@@ -67,20 +67,36 @@ window.createEarnedCeus = function (ui) {
             else { s.announce(L.earned_read_failed, true); s.status.scrollIntoView({ block: 'nearest' }); }
         } finally { if (s.current(turn)) again.disabled = false; }
     }
-    function open(student, section, enrollment, back, returnLabel = L.back) {
+    function open(student, section, enrollment, back, returnLabel = L.back, removed = false) {
         if (![student, section, enrollment].every(id)) return;
         let draft = null, evidence = null, historyPage = { cursor: null, stack: [] };
-        const s = start(L.earned_title, back, () => { draft = evidence = null; historyPage = null; }, returnLabel);
+        const titleLabel = removed ? L.earned_removed_title : L.earned_title;
+        const s = start(titleLabel, back, () => { draft = evidence = null; historyPage = null; }, returnLabel);
         if (!s) return;
         const base = `/sis/students/${student}/sections/${section}/enrollments/${enrollment}/earned-ceus/`;
         const leave = () => { if (s.beforeLeave()) { s.dispose(); return back(); } };
         const backAction = turn => action(s, turn, returnLabel, leave);
+        const archivedScope = value => value && value.removed === true && value.student_id === student
+            && value.section_id === section && value.enrollment_id === enrollment;
         const context = () => node('div', {}, paragraph(`${evidence.course_code} · ${evidence.course_title}`), details([
             [L.section_title, window.continuingEducationText(evidence.offered_milli === null ? null : { ceu_milli: evidence.offered_milli }, L)],
             [L.earned_title, quantity(evidence.earned_ceus)],
             [L.earned_previous_completion, evidence.earned_ceus?.completed_on || L.earned_date_unknown],
         ]), evidence.withdrawn ? node('p', { class: 'alert alert-info' }, L.earned_withdrawn) : null);
         function load(saved = false) {
+            if (removed) return read(s, base + 'view/', { removed: true }, result => summary(result)
+                && archivedScope(result) && result.withdrawn === false && result.can_record === false && result.can_manage === false
+                && result.earned_ceus?.earned_milli === null, (result, turn) => {
+                    evidence = result;
+                    const title = heading(titleLabel);
+                    s.root.replaceChildren(s.status, title, paragraph(L.earned_removed_scope),
+                        paragraph(`${result.course_code} · ${result.course_title}`), details([
+                            [L.earned_removed_final, L.earned_removed_revoked],
+                            [L.earned_previous_completion, result.earned_ceus.completed_on],
+                        ]), actions(action(s, turn, L.earned_history, () => history()),
+                            action(s, turn, L.earned_reload, () => load()), backAction(turn)));
+                    title.focus();
+                }, () => load(), [[returnLabel, leave]]);
             return read(s, base + 'view/', {}, validView, result => {
                 if (evidence?.can_manage && !result.can_manage) { s.deny(); return; }
                 evidence = result;
@@ -162,7 +178,10 @@ window.createEarnedCeus = function (ui) {
         function history(cursor = historyPage.cursor, stack = historyPage.stack) {
             if (stack.length >= 50) { s.announce(L.earned_page_limit, true); s.status.scrollIntoView({ block: 'nearest' }); return; }
             historyPage = { cursor, stack: [...stack] };
-            return read(s, base + 'history/', cursor ? { cursor } : {}, result => result && Array.isArray(result.items) && result.items.length <= 10
+            const historyReturn = removed ? L.earned_return_removed : L.earned_return;
+            return read(s, base + 'history/', { ...(removed ? { removed: true } : {}), ...(cursor ? { cursor } : {}) },
+                result => result && (!removed || archivedScope(result) && result.cursor === cursor)
+                && Array.isArray(result.items) && result.items.length <= 10
                 && result.items.every((item, index, items) => item && (item.before === null || award(item.before)) && award(item.after)
                     && (item.effective_at === null || timestamp(item.effective_at)) && timestamp(item.recorded_at) && (item.reason === null || text(item.reason, 1000))
                     && (item.actor_id === null || id(item.actor_id)) && (item.actor_name === null || text(item.actor_name))
@@ -176,31 +195,41 @@ window.createEarnedCeus = function (ui) {
                     ]))), ...(!result.items.length ? [paragraph(L.earned_history_empty)] : []), actions(
                         ...(stack.length ? [action(s, turn, L.earned_previous, () => history(stack.at(-1), stack.slice(0, -1)))] : []),
                         ...(result.next_cursor ? [action(s, turn, L.earned_more, () => history(result.next_cursor, [...stack, cursor]))] : []),
-                        action(s, turn, L.earned_return, () => load()))); title.focus();
-                }, () => history(cursor, stack), [[L.earned_return, () => load()]]);
+                        action(s, turn, historyReturn, () => load()))); title.focus();
+                }, () => history(cursor, stack), [[historyReturn, () => load()]]);
         }
         s.begin(() => load()); return s.root;
     }
-    function records(student, back, after = null, stack = [], focus = null) {
+    function records(student, back, after = null, stack = [], focus = null, removed = false) {
         if (!id(student)) return;
-        const s = start(L.earned_records, back, () => {}, L.back); if (!s) return;
+        const titleLabel = removed ? L.earned_removed_records : L.earned_records;
+        const s = start(titleLabel, back, () => {}, L.back); if (!s) return;
         const leave = () => { if (s.beforeLeave()) { s.dispose(); return back(); } };
         function listing(cursor = after, previous = stack, selected = focus) {
             if (previous.length >= 50) { s.announce(L.earned_page_limit, true); s.status.scrollIntoView({ block: 'nearest' }); return; }
-            return read(s, `/sis/students/${student}/earned-ceus/records/`, cursor ? { after: cursor } : {}, result => result && Array.isArray(result.items) && result.items.length <= 20
+            return read(s, `/sis/students/${student}/earned-ceus/records/`,
+                { ...(removed ? { removed: true } : {}), ...(cursor ? { after: cursor } : {}) },
+                result => result && result.student_id === student && result.after === cursor && result.removed === removed
+                && typeof result.can_read_removed === 'boolean' && (!removed || result.can_read_removed)
+                && Array.isArray(result.items) && result.items.length <= 20
                 && result.items.every((item, index, items) => item && id(item.id) && id(item.section_id) && id(item.enrollment_id) && text(item.course_code) && text(item.course_title)
                     && (cursor === null || item.id < cursor) && (index === 0 || item.id < items[index - 1].id))
                 && new Set(result.items.map(item => item.enrollment_id)).size === result.items.length
                 && (result.next_after === null || id(result.next_after) && (cursor === null || result.next_after < cursor)
                     && !previous.includes(result.next_after) && result.items.every(item => item.id >= result.next_after)), (result, turn) => {
-                    const title = heading(L.earned_records); s.root.replaceChildren(s.status, title);
+                    const title = heading(titleLabel); s.root.replaceChildren(s.status, title);
+                    if (removed) s.root.append(paragraph(L.earned_removed_scope));
                     for (const item of result.items) {
                         const control = action(s, turn, `${item.course_code} · ${item.course_title}`, () => open(student, item.section_id, item.enrollment_id,
-                            () => records(student, back, cursor, [...previous], item.id), L.earned_back_records)); control.dataset.ceuRecord = item.id; s.root.append(control);
+                            () => records(student, back, cursor, [...previous], item.id, removed),
+                            L.earned_back_records, removed)); control.dataset.ceuRecord = item.id; s.root.append(control);
                     }
-                    s.root.append(...(!result.items.length ? [paragraph(L.earned_records_empty)] : []), actions(
+                    s.root.append(...(!result.items.length ? [paragraph(removed ? L.earned_removed_empty : L.earned_records_empty)] : []), actions(
                         ...(previous.length ? [action(s, turn, L.earned_records_previous, () => listing(previous.at(-1), previous.slice(0, -1)))] : []),
                         ...(result.next_after ? [action(s, turn, L.earned_records_more, () => listing(result.next_after, [...previous, cursor]))] : []),
+                        ...(result.can_read_removed ? [action(s, turn,
+                            removed ? L.earned_current_records : L.earned_removed_records,
+                            () => records(student, back, null, [], null, !removed))] : []),
                         action(s, turn, L.back, leave)));
                     (selected ? s.root.querySelector(`[data-ceu-record="${CSS.escape(selected)}"]`) || title : title).focus();
                 }, () => listing(cursor, previous, selected), [[L.back, leave]]);

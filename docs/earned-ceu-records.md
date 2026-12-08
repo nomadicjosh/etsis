@@ -52,7 +52,15 @@ Review grants expire after twenty minutes and belong to the reviewing actor, att
 
 **Earned CEU history** shows curated before/after quantities, effective and recorded times, actor references and protected institutional reasons under the CEU duty. It reads bounded pages; a page can contain no CEU decisions when intervening academic events fill it. Continue with **Older history** where available. Owner-facing records and transcripts contain no staff reason, actor or raw event envelope.
 
-Removed-attempt access/reconciliation, unresolved imported history and retrospective repair of an accepted no-CEU or understated offering require further institutional resolution. They are not silently inferred or converted by this workflow. An early removal is blocked while an explicit numeric CEU award remains, including a recorded zero. Resolve or revoke that award first; the original CEU decisions and accepted retry receipts remain protected after removal. A late withdrawal retains the independently recorded CEUs and its own academic/financial outcome.
+Corrections to removed attempts, unresolved imported history and retrospective repair of an accepted no-CEU or understated offering require further institutional resolution. They are not silently inferred or converted by this workflow. An early removal is blocked while an explicit numeric CEU award remains, including a recorded zero. Resolve or revoke that award first; the original CEU decisions and accepted retry receipts remain protected after removal. A late withdrawal retains the independently recorded CEUs and its own academic/financial outcome.
+
+## Find retained CEU decisions after early removal
+
+In **Students → Student record → Earned CEU records**, select **Removed attempts with CEU history**. This separate worklist requires current `sis:student:read`, `sis:academic:ceus:amend`, and `sis:gradebook:closed` duties, matching the existing restricted history boundary. Ordinary current CEU readers do not see the launcher or removed records. The archive is read-only even for a registrar with all three duties.
+
+Choose an attempt to see its verified final revocation and completion date. **Earned CEU history** shows the original decisions, including an explicit zero, later revocation, and attributed reasons. A failed read retries the same selected attempt or history page. **Back to CEU records** rereads the originating removed-attempt page and restores focus to the selected row when it remains present. **View current CEU records** switches back to the separate current list.
+
+Discovery uses existing bounded routing records, then verifies each selected attempt and its retained CEU evidence against the protected history and retained offering. A removed attempt without a recorded CEU decision is not added to this list. Corrupted or mismatched sources do not yield a partial archive result. Access loss clears private evidence. Nothing is re-awarded or restored to enrollment, billing, or either transcript, and the workflow does not change retention policy.
 
 ## Independently completed CEUs on a withdrawn attempt
 

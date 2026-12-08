@@ -31,6 +31,17 @@ return [
     'earned_records_empty' => trans_html('No CEU-bearing attempts appear on this page.'),
     'earned_records_more' => trans_html('More CEU records'),
     'earned_records_previous' => trans_html('Previous CEU records'),
+    'earned_removed_records' => trans_html('Removed attempts with CEU history'),
+    'earned_current_records' => trans_html('View current CEU records'),
+    'earned_removed_empty' => trans_html('No removed attempts with retained CEU decisions appear on this page.'),
+    'earned_removed_title' => trans_html('Removed attempt CEU history'),
+    'earned_removed_scope' => trans_html(
+        'This attempt was removed during add/drop. These are retained decisions, '
+        . 'not a current award or transcript entry.'
+    ),
+    'earned_removed_final' => trans_html('Final CEU outcome before removal'),
+    'earned_removed_revoked' => trans_html('Award revoked before removal'),
+    'earned_return_removed' => trans_html('Return to removed attempt'),
     'ceu_unofficial' => trans_html('Unofficial continuing education record'),
     'ceu_record_help' => trans_html(
         'For personal reference. Request an official CEU transcript from the '

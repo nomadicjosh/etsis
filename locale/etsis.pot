@@ -33161,3 +33161,35 @@ msgstr ""
 #: resources/views/shared/waitlist-labels.php:47
 msgid "This request was completed by registration. Check your registered sections for your current enrollment."
 msgstr ""
+
+#: resources/views/shared/ceu-labels.php:34
+msgid "Removed attempts with CEU history"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:35
+msgid "View current CEU records"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:36
+msgid "No removed attempts with retained CEU decisions appear on this page."
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:37
+msgid "Removed attempt CEU history"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:38
+msgid "This attempt was removed during add/drop. These are retained decisions, not a current award or transcript entry."
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:42
+msgid "Final CEU outcome before removal"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:43
+msgid "Award revoked before removal"
+msgstr ""
+
+#: resources/views/shared/ceu-labels.php:44
+msgid "Return to removed attempt"
+msgstr ""

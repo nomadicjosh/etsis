@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
 const { fixture } = require('./support/earned-ceu-fixture.cjs');
 const body = page => page.locator('#drawer-body');
 const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
@@ -115,7 +116,13 @@ for (const [stage, label, damage] of damaged) test(`malformed CEU ${stage} ${lab
     if (!['view', 'records'].includes(stage)) {
         await enter(page);
         if (stage === 'confirm') await review(page);
-        if (stage === 'history') { await click(page, 'Earned CEU history'); f.state.damage.history = damage; await click(page, 'Older history'); }
+        if (stage === 'history') {
+            await click(page, 'Earned CEU history');
+            const older = page.getByRole('button', { name:'Older history', exact:true });
+            await expect(older).toBeEnabled();
+            f.state.damage.history = damage;
+            await older.click();
+        }
         else { f.state.damage[stage] = damage; await click(page, stage === 'review' ? 'Review earned CEUs' : 'Confirm CEU decision'); }
     }
     await expect(body(page)).toContainText('Private workflow details have been cleared'); await expect(body(page)).not.toContainText(reason.trim());
@@ -154,4 +161,52 @@ test('a malformed required current CEU result cannot report the accepted origina
     await expect(body(page)).toContainText('Private workflow details have been cleared');
     await expect(body(page)).not.toContainText('Earned CEU decision recorded.'); expect(f.state.receipts.size).toBe(1);
     expect(f.errors).toEqual([]);
+});
+
+test('removed CEU evidence retries its selected record and older history without displaying a writer', async ({ page }) => {
+    const f = await fixture(page, { list: true });
+    await click(page, 'Removed attempts with CEU history');
+    f.state.failure.view = 503;
+    await body(page).locator('[data-ceu-record]').press('Enter');
+    await expect(body(page)).toContainText('CEU evidence could not be read.');
+    delete f.state.failure.view;
+    await body(page).getByRole('button', { name:'Retry CEU evidence read', exact:true }).press('Enter');
+    await expect(body(page)).toContainText('Award revoked before removal');
+    await expect(body(page).locator('form')).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.locator('html').evaluate(el => el.style.setProperty('font-size', '200%', 'important'));
+    const scan = await new AxeBuilder({ page }).include('#record-drawer')
+        .withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+    expect(scan.violations).toEqual([]);
+    expect(await body(page).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await click(page, 'Earned CEU history');
+    await click(page, 'Older history');
+    await expect(body(page)).toContainText('Fictional earlier evidence.');
+    expect(f.calls.filter(call => call.path.endsWith('/view/')).map(call => call.data))
+        .toEqual([{removed:true},{removed:true}]);
+    expect(f.calls.filter(call => call.path.endsWith('/history/')).map(call => call.data))
+        .toEqual([{removed:true},{removed:true,cursor:'fictional-older'}]);
+    await click(page,'Return to removed attempt');
+    await click(page,'Back to CEU records');
+    await expect(body(page).locator('[data-ceu-record]')).toBeFocused();
+    await click(page,'View current CEU records');
+    await expect(body(page).getByRole('heading',{ name:'Earned CEU records', exact:true })).toBeVisible();
+    expect(f.calls.filter(call => call.path.endsWith('/review/') || call.path.endsWith('/confirm/'))).toHaveLength(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('removed CEU scope mismatch clears the private record and its history control', async ({ page }) => {
+    const f = await fixture(page,{ list:true });
+    await click(page,'Removed attempts with CEU history');
+    f.state.damage.view = result => { result.enrollment_id = id(88); };
+    await body(page).locator('[data-ceu-record]').click();
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(body(page)).not.toContainText('Fictional continuing education');
+    await expect(body(page).getByRole('button',{ name:'Earned CEU history', exact:true })).toHaveCount(0);
+});
+
+test('ordinary CEU readers do not receive a removed-attempt launcher', async ({ page }) => {
+    await fixture(page,{ list:true, readOnly:true });
+    await expect(body(page).getByRole('heading',{ name:'Earned CEU records', exact:true })).toBeVisible();
+    await expect(body(page).getByRole('button',{ name:'Removed attempts with CEU history', exact:true })).toHaveCount(0);
 });
