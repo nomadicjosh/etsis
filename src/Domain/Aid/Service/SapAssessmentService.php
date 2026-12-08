@@ -688,6 +688,9 @@ final readonly class SapAssessmentService
                 throw new ConcurrentModificationException();
             }
             $result = $this->output($r, $mode);
+            if ($mode === 'staff' && $r['definition']['kind'] === 'student') {
+                $result['can_evaluate'] = $this->roles->allows($actor->value, self::EVALUATE);
+            }
             if (
                 $r['definition']['kind'] === 'student' &&
                 (isset($r['definition']['coursework']) || isset($r['definition']['selection']['applicability']))

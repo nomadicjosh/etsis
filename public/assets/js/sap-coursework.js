@@ -91,11 +91,13 @@ window.createSapCoursework = function (ui) {
         }, calculate));
         if (voided && d.coursework) { qualified.checked = true; preview.append(details(d.coursework)); }
         sync();
-        return () => {
+        const values = () => {
             if (!enabled.checked) return {};
             if (!hash) throw new Error(L.calculate_first);
             return { coursework_hash: hash, source_qualified: qualified.checked };
         };
+        values.refresh = () => { if (!voided) reset(); };
+        return values;
     }
     return { details, policy, policyDetails, measurements };
 };

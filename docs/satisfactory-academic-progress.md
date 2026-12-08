@@ -62,6 +62,8 @@ Use **Correct SAP assessment** to record revised measurements, the reviewed publ
 
 Use **Void mistaken assessment** when the association or assessment was entered in error. The void retains the original measurements and publication exactly and requires a fresh reasoned review. Its result is clearly voided; it is not quietly deleted or represented as meeting standards. **Replace voided assessment** requires another complete reviewed assessment. The original, void and replacement remain in one history; a repeated void is refused. An accepted request retry returns its original receipt after later revisions or expiry without restoring older state or adding another event.
 
+For an existing assessment, **Retry original request** recovers an interrupted correction, void or replacement confirmation without recording it twice. Once acceptance is known, **Retry current SAP assessment** only reads the record. After a refusal, **Refresh SAP assessment details** checks the current revision and selected policy. A newer assessment takes precedence over the stale draft. If the same revision is still current, staff can keep their measurements and reason, but must qualify the evidence and review again. Losing evaluation authority clears the private form even if ordinary SAP reads are still allowed.
+
 ## Read or compare an assessment as a student
 
 Open **Degree progress → Satisfactory academic progress → View SAP record**. **Retained SAP revisions** shows each recorded assessment beside the policy publication used for it. The history identifies changed measurements and status, including a void that leaves the measurements untouched. Private staff reasons and evidence references are omitted.

@@ -33733,3 +33733,23 @@ msgstr ""
 #: resources/views/shared/sap-labels.php
 msgid "The SAP decision was recorded. Retry reading the current outcome."
 msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Refresh SAP assessment details"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Current assessment details loaded. Review the action again before confirming."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Current SAP assessment details could not be verified."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Retry current SAP assessment"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "The assessment change was recorded. Retry reading the current assessment."
+msgstr ""

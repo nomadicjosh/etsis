@@ -30,7 +30,7 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
         const yearApplies = years && measures.academic_year_review.stage === 'second_year_end_or_later';
         const gpaMet = data.gpa_milli >= (yearApplies ? 2000 : policy.definition.minimum_gpa_milli);
         return { kind: 'student', voided: data.voided || false, name: policy.definition.name, program, term, student_id: student.id, pursuit_id: id(5),
-            policy: { id: policy.id, version: 1, definition: policy.definition }, measures,
+            policy: { id: policy.id, version: data.policy_version ?? 1, definition: policy.definition }, measures,
             ...((data.selection_mode === 'automatic' || data.selection_mode === 'retained' || extended) ? { selection: { checked_on: '2026-12-21', schedule: s.schedule || schedule,
                 ...(s.applicability ? { applicability: s.applicability } : {}) } } : {}),
             ...(data.coursework_hash ? { coursework: evidence } : {}),
@@ -46,7 +46,7 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
             { version, definition: d, recorded_at: '2026-12-21', reason: 'FICTIONAL.PRIVATE.REASON' }] };
     }
     function visible(r) {
-        if (mode !== 'owner') return r;
+        if (mode !== 'owner') return { ...r, can_evaluate: !s.withdrawEvaluate };
         const history = r.history.map(h => {
             const d = h.definition, standards = { ...d.policy.definition }, measures = { ...d.measures };
             delete standards.policy_reference; delete measures.evidence_reference; delete measures.complete_review;
@@ -90,16 +90,19 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
                 if (!data.student_id && data.coursework_enabled) s.proposal.coursework = { repeat_completed: data.repeat_completed,
                     repeat_gpa: data.repeat_gpa, withdrawal_gpa: data.withdrawal_gpa };
                 if (!data.student_id && data.outcomes_enabled) s.proposal.outcomes = { warnings_allowed: data.warnings_allowed, student_instructions: data.student_instructions };
-                result = { proposal: { id: data.student_id ? id(6) : data.record_kind === 'schedule' ? schedule.id : policy.id, definition: s.proposal, reason: data.reason }, operation_id: id(9), review_token: 'fictional-sap-proof' };
+                result = { proposal: { id: data.student_id ? id(6) : data.record_kind === 'schedule' ? schedule.id : policy.id, version: data.version, definition: s.proposal, reason: data.reason }, operation_id: id(9), review_token: 'fictional-sap-proof' };
             } else if (path.endsWith('/confirm/')) {
                 if (s.stale) { s.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional review changed.' } }); }
                 if (data.student_id) s.record = record(s.proposal);
                 else if (data.record_kind === 'schedule') s.schedule = { id: schedule.id, program, version: (s.schedule?.version || 0) + 1, definition: s.proposal, history: [] };
                 else { policy.definition = s.proposal; ++policy.version; }
-                result = { id: data.student_id ? id(6) : policy.id };
+                result = { id: data.student_id ? id(6) : policy.id, version: data.student_id ? s.record.version : policy.version };
             } else if (mode === 'owner' && s.paged && path !== '/portal/api/sap-assessments/') {
                 result = { ...visible(s.record), id: path.split('/').at(-2) };
-            } else if (path.endsWith(`/${id(6)}/`)) result = visible(s.record);
+            } else if (path.endsWith(`/${id(6)}/`)) {
+                if (s.recordFault) return route.fulfill({ status: s.recordFault, json: { error: 'Fictional current assessment unavailable.' } });
+                result = visible(s.record);
+            }
             else if (path.endsWith(`/${policy.id}/`)) result = policy;
             else {
                 result.items = u.searchParams.has('student_id') ? (s.record ? [visible(s.record)] : []) : [policy];
@@ -572,5 +575,38 @@ test('owner SAP paging keeps the last page on failure and rejects a record for a
     await expect(modal.getByRole('alert')).toContainText('Private workflow details have been cleared');
     await expect(control('Back to SAP assessments')).toHaveCount(0);
     await expect(modal.getByText('Fictional SAP policy', { exact: true })).toHaveCount(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('refused SAP correction preserves the draft on failed refresh and clears it when evaluation authority is lost', async ({ page }) => {
+    const s = await fixture(page);
+    await measurements(page);
+    const drawer = page.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await button('Review SAP assessment').click();
+    await button('Confirm SAP record').click();
+    await button('Correct SAP assessment').click();
+    const gpa = drawer.getByLabel('Cumulative GPA', { exact: true });
+    const evidence = drawer.getByLabel('Complete cumulative review reference', { exact: true });
+    await gpa.fill('3.125');
+    await evidence.fill('FICTIONAL.PRIVATE.CORRECTION');
+    await drawer.getByLabel('I reviewed all applicable enrollment periods', { exact: false }).check();
+    await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional pending correction.');
+    await button('Review SAP assessment').click();
+    s.stale = true;
+    await button('Confirm SAP record').click();
+    await expect(button('Review SAP assessment')).toBeDisabled();
+    s.recordFault = 503;
+    await button('Refresh SAP assessment details').click();
+    await expect(drawer.getByRole('alert').filter({ hasText: 'Current SAP assessment details could not be verified.' })).toBeFocused();
+    await expect(gpa).toHaveValue('3.125');
+    await expect(button('Review SAP assessment')).toBeDisabled();
+    s.recordFault = null;
+    s.withdrawEvaluate = true;
+    await button('Refresh SAP assessment details').click();
+    await expect(drawer.getByRole('alert')
+        .filter({ hasText: 'This SAP information is no longer available to your account.' })).toBeFocused();
+    await expect(evidence).toHaveCount(0);
+    expect(s.record.version).toBe(1);
     expect(s.errors).toEqual([]);
 });

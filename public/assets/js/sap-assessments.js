@@ -148,9 +148,9 @@ window.createSapAssessments = function (ui) {
         for (const item of r.items) body.append(details(ui.staff ? item.definition : item.current), button(L.view, () => show(item.id, again), 'eye'));
         if (r.next_after) body.append(button(L.next, () => list(student, back, r.next_after), 'chevron-right'));
     }
-    async function show(id, back) {
+    async function show(id, back, observed = null) {
         const body = ui.open(L.title); body.append(button(L.back_list, back, 'arrow-left'), text(ui.staff ? L.help : L.owner_help));
-        const r = await call(body, `${encodeURIComponent(id)}/`);
+        const r = observed ?? await call(body, `${encodeURIComponent(id)}/`);
         if (!body.isConnected) return;
         const d = ui.staff ? r.definition : r.current;
         if (d.kind === 'schedule') return policyStudio.schedule(d.program, back);
@@ -160,8 +160,8 @@ window.createSapAssessments = function (ui) {
         if (outcomeStudio && d.kind === 'student') body.append(button(L.outcomes.title, () => outcomeStudio.list(d.student_id || ui.student, again), 'journal-check'));
         if (ui.staff) {
             if (allowed(d.kind === 'policy' ? 'sis:aid:sap:manage' : 'sis:aid:sap:evaluate')) body.append(button(
-                d.kind === 'policy' ? L.revise : d.voided ? L.replace : L.correct, () => edit(d.student_id || null, r, () => show(id, back)), 'pencil-square'));
-            if (d.kind === 'student' && !d.voided && allowed('sis:aid:sap:evaluate')) body.append(button(L.void, () => edit(d.student_id, r, () => show(id, back), true), 'x-circle'));
+                d.kind === 'policy' ? L.revise : d.voided ? L.replace : L.correct, () => edit(d.student_id || null, r, fresh => show(id, back, fresh)), 'pencil-square'));
+            if (d.kind === 'student' && !d.voided && allowed('sis:aid:sap:evaluate')) body.append(button(L.void, () => edit(d.student_id, r, fresh => show(id, back, fresh), true), 'x-circle'));
             if (d.kind === 'student') body.append(standards(d.policy.definition), text(`${L.publication}: ${d.policy.version}`), text(d.measures.evidence_reference));
             else body.append(text(d.policy_reference));
         } else body.append(standards({ ...d.standards, program: d.program }));
@@ -201,11 +201,11 @@ window.createSapAssessments = function (ui) {
     }
     async function edit(student, old, back, voided = false) {
         const d = old?.definition, body = ui.open(student ? L.evaluate : L.policies);
-        body.append(button(d ? (student ? L.back_assessment : L.back_policy) : L.back_list, back, 'arrow-left'), text(ui.staff ? L.help : L.owner_help));
+        body.append(button(d ? (student ? L.back_assessment : L.back_policy) : L.back_list, () => back(), 'arrow-left'), text(ui.staff ? L.help : L.owner_help));
         const form = node('form', { class: 'card card-body bg-white border', autocomplete: 'off' });
         const controls = {}, scaled = new Set();
         let courseworkValues = () => ({});
-        let policyValues = () => ({}), selectionValues = () => ({});
+        let policyValues = () => ({}), selectionValues = () => ({}), refreshPolicy = null;
         const number = (key, label, value, scale = false, optional = false) => {
             const c = field(form, label, value === null || value === '' ? '' : scale ? decimal(value) : value, 'number', !optional);
             c.min = 0; c.max = scale ? (key.includes('gpa') ? 10 : 10000) : 1000; c.step = scale ? '0.001' : '1';
@@ -267,6 +267,33 @@ window.createSapAssessments = function (ui) {
             }
             await load(); controls.policy = policy;
             const matchedValues = policyStudio.selection({ form, body, student, d, voided, controls, policies, select });
+            refreshPolicy = async () => {
+                const selected = policy.value;
+                if (voided || !selected || selected === `${d.policy.id}:${d.policy.version}`) {
+                    matchedValues.refresh();
+                    return;
+                }
+                const [policyId, version] = selected.split(':');
+                const latest = await request(base + `${policyId}/`);
+                if (!window.privateWorkflowActive(body) || !form.isConnected) return;
+                if (latest?.id !== policyId || latest.definition?.kind !== 'policy'
+                    || latest.definition.program?.id !== d.program.id || !Number.isInteger(latest.version)) {
+                    throw Object.assign(new Error(L.denied), { status: 403 });
+                }
+                if (latest.version !== Number(version) || !latest.definition.active) {
+                    policies.delete(selected);
+                    [...policy.options].find(option => option.value === selected)?.remove();
+                    const key = `${latest.id}:${latest.version}`;
+                    if (latest.definition.active && !policies.has(key)) {
+                        policies.set(key, latest);
+                        policy.append(node('option', { value: key, 'data-program': latest.definition.program.id },
+                            `${latest.definition.program.code} · ${latest.definition.name} · ${latest.version}`));
+                    }
+                    policy.value = '';
+                    policy.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                matchedValues.refresh();
+            };
             const yearValues = policyStudio.yearReviewEditor({ form, d, voided, controls, policies, field, select });
             selectionValues = () => ({ ...matchedValues(), ...yearValues() });
             for (const key of ['attempted_milli', 'completed_milli', 'remaining_milli', 'gpa_milli']) number(key, L[key.replace('_milli', '')], d?.measures[key] ?? '', true, key === 'gpa_milli');
@@ -281,10 +308,6 @@ window.createSapAssessments = function (ui) {
         if (voided) for (const c of Object.values(controls)) { c.readOnly = true; if (c.tagName === 'SELECT') c.disabled = true; }
         if (voided) { controls.complete_review.checked = true; controls.complete_review.disabled = true; }
         const reason = field(form, L.reason, '', 'textarea');
-        const review = node('div', { 'aria-live': 'polite' }), submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.review);
-        form.append(submit); let generation = 0;
-        function invalidate() { ++generation; review.replaceChildren(); }
-        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
         function value() {
             const input = {};
             for (const [key, c] of Object.entries(controls)) {
@@ -304,6 +327,93 @@ window.createSapAssessments = function (ui) {
             if (student) { input.voided = voided; const [id, version] = controls.policy.value.split(':'); input.policy_id = id; input.policy_version = Number(version); }
             return { ...input, ...policyValues(), ...selectionValues(), ...courseworkValues(), id: old?.id || null, version: old?.version || 0, student_id: student, reason: reason.value };
         }
+        if (student && old) {
+            const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
+            body.append(status);
+            const active = () => window.privateWorkflowActive(body) && form.isConnected;
+            const denied = () => Object.assign(new Error(L.denied), { status: 403 });
+            const label = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+            const recovery = window.createPrivateDecisionControls({ node, task, root: body, status, deniedMessage: L.denied,
+                onDenied: () => body.removeAttribute('data-private-confirmation-pending') });
+            const handle = async run => {
+                try { return await recovery.guard(run); }
+                catch (error) {
+                    if (![401, 403, 404].includes(error.status)) throw error;
+                    return null;
+                }
+            };
+            const read = async () => {
+                const fresh = await request(base + `${old.id}/`);
+                const source = fresh?.definition;
+                if (fresh?.id !== old.id || source?.kind !== 'student' || source.student_id !== student
+                    || source.pursuit_id !== d.pursuit_id || source.term?.id !== d.term.id || fresh.can_evaluate !== true
+                    || !Number.isInteger(fresh.version) || !Array.isArray(fresh.history)) throw denied();
+                if (fresh.version < old.version) throw new Error(L.correction_read_failed);
+                return fresh;
+            };
+            window.mountPrivateReviewForm({
+                node, task, button, root: body, form, controls: recovery,
+                labels: { review: L.review, confirm: L.confirm, refresh: L.correction_refresh },
+                send: () => handle(async () => {
+                    const input = value();
+                    const r = await request(base + 'review/', 'POST', input);
+                    const p = r?.proposal, source = p?.definition;
+                    if (p?.id !== old.id || p.version !== old.version || source?.kind !== 'student'
+                        || source.student_id !== student || source.pursuit_id !== input.pursuit_id || source.term?.id !== input.term_id
+                        || source.voided !== input.voided || source.policy?.id !== input.policy_id || source.policy.version !== input.policy_version
+                        || ['attempted_milli', 'completed_milli', 'remaining_milli', 'gpa_milli', 'evaluated_on'].some(key => source.measures?.[key] !== input[key])
+                        || !label(r.operation_id) || typeof r.review_token !== 'string' || !r.review_token.length
+                        || r.review_token.length > 131072) throw denied();
+                    return { ...r, review_token: { ...input, operation_id: r.operation_id, review_token: r.review_token } };
+                }),
+                comparison: r => {
+                    const source = r.proposal.definition;
+                    return [details(source), standards(source.policy.definition), text(`${L.publication}: ${source.policy.version}`),
+                        text(r.proposal.reason ?? reason.value)];
+                },
+                commit: async input => {
+                    const receipt = await request(base + 'confirm/', 'POST', input);
+                    if (receipt?.id !== old.id || receipt.version !== old.version + 1) throw new Error(L.correction_read_failed);
+                    return receipt;
+                },
+                readRecovery: { label: L.correction_retry_current, message: L.correction_current_failed },
+                current: async receipt => {
+                    const fresh = await read();
+                    if (fresh.version < receipt.version) throw new Error(L.correction_read_failed);
+                    return fresh;
+                },
+                saved: fresh => back(fresh),
+                capture: () => null,
+                refresh: async () => {
+                    try {
+                        return await handle(async () => {
+                            const fresh = await read();
+                            if (!active()) return;
+                            if (fresh.version !== old.version) return back(fresh);
+                            await refreshPolicy();
+                            if (!active()) return;
+                            courseworkValues.refresh?.();
+                            if (!voided) controls.complete_review.checked = false;
+                            status.setAttribute('role', 'status');
+                            status.textContent = L.correction_refreshed;
+                            status.focus();
+                        });
+                    } catch {
+                        if (active()) {
+                            status.setAttribute('role', 'alert');
+                            status.textContent = L.correction_read_failed;
+                            status.focus();
+                        }
+                        return false;
+                    }
+                },
+            });
+            return;
+        }
+        const review = node('div', { 'aria-live': 'polite' }), submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.review);
+        form.append(submit); let generation = 0;
+        function invalidate() { ++generation; review.replaceChildren(); }
+        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
         form.addEventListener('submit', e => {
             e.preventDefault(); if (!form.reportValidity()) return;
             task(async () => {

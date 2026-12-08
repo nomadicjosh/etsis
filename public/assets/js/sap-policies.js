@@ -219,13 +219,20 @@ window.createSapPolicies = function (ui) {
         load.addEventListener('change', () => { ++generation; hash = null; note.replaceChildren(); changed(form); });
         mode.addEventListener('change', () => { invalidateLoad(); sync(); });
         form.append(loadBox, match, note, text(L.selection_help)); sync(false);
-        return () => {
+        const values = () => {
             if (mode.value === 'manual') return {};
             if (mode.value === 'retained') return { selection_mode: 'retained', selection_hash: null };
             if (!hash) throw new Error(L.match_first);
             return { selection_mode: 'automatic', selection_hash: hash,
                 ...(useLoad.checked && load.value ? { load_id: load.value } : {}) };
         };
+        values.refresh = () => {
+            if (mode.value === 'automatic') {
+                invalidateLoad();
+                sync();
+            }
+        };
+        return values;
     }
     function scheduleDetails(d) {
         return card(d.name, text(d.active ? L.active : L.retired), ...d.entries.map(e => card(e.policy_name,

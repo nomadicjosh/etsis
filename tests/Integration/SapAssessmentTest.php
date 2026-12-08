@@ -37,6 +37,25 @@ final class SapAssessmentTest extends TestCase
         self::assertCount(2, $r['history']);
         self::assertSame($before, array_map($s->sql->rows(...), $tables));
     }
+    public function testAssessmentReadReportsCurrentEvaluationDutyOnlyToStaff(): void
+    {
+        $f = $this->fixture();
+        $s = $f->aid->g->sis;
+        $id = new EntityId($f->save(null, 0, $f->aid->student, $f->assessment())['id']);
+        self::assertTrue($f->service->show($id)['can_evaluate']);
+        $permission = $s->sql->one('sis_access_permissions', ['name' => 'sis:aid:sap:evaluate']);
+        $f->aid->g->roles->assign(
+            \Domain\Access\Enum\GrantKind::UserPermission,
+            $s->access->actor,
+            new EntityId($permission['id']),
+            false
+        );
+        $restricted = $f->service->show($id);
+        self::assertFalse($restricted['can_evaluate']);
+        self::assertSame(1, $restricted['version']);
+        $f->aid->asOwner();
+        self::assertArrayNotHasKey('can_evaluate', $f->service->show($id, 'owner'));
+    }
     public function testMaximumFrameFailsWhenRemainingRequirementsCannotFitEvenBeforeLimitIsReached(): void
     {
         $f = $this->fixture();

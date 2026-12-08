@@ -984,7 +984,7 @@ test('student reads and compares retained attendance budgets after a temporary c
 
 test('student compares real SAP assessment corrections and a void against retained policy publications', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 900 });
-    const ids = await start(page, '?sap_assessment=1');
+    const ids = await start(page, '?sap_assessment=1&sap_delivery=1');
     await register(page);
     const initialFacts = await facts(page);
     const staff = { 'X-Fictional-Staff': '1' };
@@ -1016,9 +1016,55 @@ test('student compares real SAP assessment corrections and a void against retain
     const original = (await (await page.request.get(recordPath)).json()).current;
 
     await decide({ ...policy, id: publication.id, version: 1, minimum_gpa_milli: 3000 });
-    const corrected = { ...measures, id: assessment.id, policy_version: 2, gpa_milli: 3100 };
-    await decide({ ...corrected, version: 1 });
-    await decide({ ...corrected, version: 2, voided: true });
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders(staff);
+    await office.goto('/admin/workspace/students/');
+    await office.locator('#directory-search').fill('Fictional');
+    await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await recordAction(office, 'Satisfactory academic progress');
+    const drawer = office.locator('#drawer-body');
+    const action = name => drawer.getByRole('button', { name, exact: true });
+    await action('View SAP record').click();
+    await action('Correct SAP assessment').click();
+    await drawer.getByLabel('Applicable SAP publication', { exact: true }).selectOption(`${publication.id}:2`);
+    await drawer.getByLabel('Cumulative GPA', { exact: true }).fill('3.1');
+    await drawer.getByLabel('Complete cumulative review reference', { exact: true }).fill('FICTIONAL.PRIVATE.SAP.CORRECTION');
+    await drawer.getByLabel('I reviewed all applicable enrollment periods', { exact: false }).check();
+    await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional private assessment correction.');
+    await action('Review SAP assessment').click();
+
+    const commands = [], receipts = [];
+    await office.route('**' + base + 'confirm/', async route => {
+        const input = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        commands.push(input);
+        if (commands.length === 2) {
+            expect(input).toEqual(commands[0]);
+            return route.continue();
+        }
+        const accepted = await route.fetch();
+        expect(accepted.status()).toBe(200);
+        receipts.push(await accepted.json());
+        if (commands.length === 1) return route.abort('failed');
+        await office.route('**' + base + assessment.id + '/',
+            read => read.fulfill({ status: 409, json: { error: 'Fictional delayed assessment read.' } }), { times: 1 });
+        return route.fulfill({ response: accepted });
+    });
+    await action('Confirm SAP record').click();
+    await expect(action('Retry original request')).toBeEnabled();
+    await expect(drawer.getByLabel('Cumulative GPA', { exact: true })).toBeDisabled();
+    await office.keyboard.press('Escape');
+    await expect(action('Retry original request')).toBeVisible();
+    await action('Retry original request').press('Enter');
+    await expect(drawer.getByText('Measured standards met', { exact: true }).first()).toBeVisible();
+    await action('Void mistaken assessment').click();
+    await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional private assessment void.');
+    await action('Review SAP assessment').click();
+    await action('Confirm SAP record').click();
+    await expect(action('Retry current SAP assessment')).toBeEnabled();
+    await action('Retry current SAP assessment').press('Enter');
+    await expect(drawer.getByText('Voided assessment', { exact: true }).first()).toBeVisible();
+    expect(commands).toHaveLength(3);
     const afterStaff = await facts(page);
     expect(afterStaff).toEqual({ ...initialFacts, events: initialFacts.events + 5, history_digest: afterStaff.history_digest });
 
@@ -1057,6 +1103,12 @@ test('student compares real SAP assessment corrections and a void against retain
     const denied = await page.request.get(recordPath, { headers: { 'X-Fictional-Outsider': '1' } });
     expect(denied.status()).toBe(403);
     expect(denied.headers()['cache-control']).toContain('no-store');
+    await office.unroute('**' + base + 'confirm/');
+    for (const [command, receipt] of [[commands[0], receipts[0]], [commands[2], receipts[1]]]) {
+        const retried = await post(office, base + 'confirm/', command, staff);
+        expect(retried.status()).toBe(200);
+        expect(await retried.json()).toEqual(receipt);
+    }
     expect(await facts(page)).toEqual(afterStaff);
 });
 
