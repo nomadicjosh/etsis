@@ -98,12 +98,23 @@ final class AcademicUpdatesTest extends TestCase
         self::assertCount(1, $page["items"]);
         self::assertSame("posted", $page["items"][0]["status"]);
         self::assertArrayNotHasKey("student_id", $page["items"][0]);
-        self::assertSame("B", $updates->detail(new EntityId($row["id"]))["grade"]);
+        $detail = $updates->detail(new EntityId($row["id"]));
+        self::assertSame("B", $detail["grade"]);
+        self::assertSame($row["id"], $detail["notice_id"]);
+        self::assertSame((int) $row["revision"], $detail["notice_revision"]);
+        self::assertSame($row["credit_id"], $detail["credit_id"]);
+        self::assertArrayNotHasKey("credit_id", $page["items"][0]);
         $updates->read(new EntityId($row["id"]), (int) $row["revision"]);
         self::assertSame([], $updates->page()["items"]);
         self::assertCount(1, $updates->page(false)["items"]);
         $updates->delete(new EntityId($row["id"]), (int) $row["revision"]);
         self::assertSame([], $f->sql->rows("sis_academic_updates"));
+        $record = $updates->ownerRecord(new EntityId($row["credit_id"]));
+        self::assertSame("B", $record["grade"]);
+        self::assertSame(
+            ["credit_id", "course_code", "course_title", "grade", "status", "term_code", "completed_milli"],
+            array_keys($record),
+        );
         $f->access->actor = $staff;
         $f->access->staff = true;
         $f->clock->time = $f->clock->now()->modify("+2 days");
@@ -148,6 +159,42 @@ final class AcademicUpdatesTest extends TestCase
         self::assertCount(1, $f->sql->rows("sis_academic_updates"));
         $this->expectException(AccessDeniedException::class);
         $updates->detail(new EntityId($row["id"]));
+    }
+
+    public function testCurrentOwnerRecordRefusesForeignAndMissingCreditWithoutFallingBackToHistory(): void
+    {
+        $fixture = [$f, $student] = $this->fixture();
+        $this->post($fixture);
+        $credit = new EntityId($f->sql->rows("sis_academic_updates")[0]["credit_id"]);
+        $foreign = $f->user();
+        $f->student($foreign);
+        $f->access->actor = $foreign;
+        $updates = $this->updates($f);
+        try {
+            $updates->ownerRecord($credit);
+            self::fail("A foreign credit was readable.");
+        } catch (AccessDeniedException) {
+            self::assertTrue(true);
+        }
+        $f->access->actor = $f->admissions->person($student->personId)->ownerUserId;
+        $this->expectException(AccessDeniedException::class);
+        $updates->ownerRecord(EntityId::generate());
+    }
+
+    public function testAnEarlyRemovedAttemptIsNotReadableThroughTheOwnerShortcut(): void
+    {
+        [$f, $student, $section] = $this->fixture();
+        $credit = new EntityId($f->sql->rows("sis_academic_credits")[0]["id"]);
+        $f->drops->drop($student->id, $section->id);
+        self::assertNull((new SqlAcademicCreditRepository($f->sql))->projection($credit));
+        $f->access->actor = $f->admissions->person($student->personId)->ownerUserId;
+        $events = $f->sql->rows("sis_history_events");
+        try {
+            $this->updates($f)->ownerRecord($credit);
+            self::fail("A removed attempt was readable.");
+        } catch (AccessDeniedException) {
+            self::assertSame($events, $f->sql->rows("sis_history_events"));
+        }
     }
 
     public function testFinalGradeAuditFailureRollsBackTheNoticeGradeAndJournalTogether(): void

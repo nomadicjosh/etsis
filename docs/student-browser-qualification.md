@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Final-grade notice to exact owner record
+
+The connected grading journey opens the exact attempt from a real final-grade notice, retries a failed read without loading the broader student overview, and reopens the saved link after deleting the notice. Separate approved grade and quantity corrections appear on the same link without exposing the reason or disturbing the original grade receipt, academic-credit identity or charges. The owner view rejects other accounts, removed attempts and mismatched response identities. It distinguishes a withdrawn attempt from ordinary completed coursework. The compact view passes automated WCAG 2.2 A/AA and doubled-text reflow at 320 pixels. See [private final-grade updates](workspace-notifications.md#private-final-grade-updates).
+
 ## Standing notice to exact owner pursuit
 
 The connected registrar-to-owner journey follows a genuine standing notice, retries an interrupted exact read, and reopens the saved link after deleting the notice. A reviewed correction clears an inapplicable period. The saved view shows that no recorded period applies without inferring good standing. The original accepted retry preserves the correction, credit and charge. The private read rejects a different account and missing CSRF, never loads the student overview, and passes automated WCAG 2.2 A/AA and doubled-text reflow at 320 pixels. Focused browser checks separate earlier, effective, upcoming and closed-pursuit periods, and reject a mismatched pursuit or notice revision. See [private standing updates](academic-standing.md#open-standing-for-a-specific-pursuit).

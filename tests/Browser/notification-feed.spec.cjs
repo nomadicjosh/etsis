@@ -32,7 +32,8 @@ async function setup(page, portal = false) {
                 credential: { proposal: { title: 'Fictional <b>Graduate</b>', awarded_on: '2026-11-26', honors: 'With distinction' },
                     program: { code: 'ARTS', title: 'Fictional retained arts' } }, eligibility: null,
             } });
-            return route.fulfill({ json: { course_code: 'HIST.101', course_title: 'Fictional <b>History</b>',
+            return route.fulfill({ json: { notice_id: ref, notice_revision: 1, notice_status: 'posted', credit_id: id(90),
+                course_code: 'HIST.101', course_title: 'Fictional <b>History</b>',
                 grade: 'B', term_code: 'FALL26', status: 'A', completed_milli: 3000, private_reason: 'Never display staff evidence' } });
         }
         const inventory = (rows.get(kind) || []).filter(item => !url.searchParams.get('after') || item.id < url.searchParams.get('after'));

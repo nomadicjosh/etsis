@@ -294,6 +294,13 @@ return [
     'academic_term' => trans_html('Academic term'),
     'academic_credits' => trans_html('Completed academic credits'),
     'academic_ungraded' => trans_html('No current final grade'),
+    'academic_open_exact' => trans_html('Open this academic record'),
+    'academic_open_grades' => trans_html('Open Grades & academic status'),
+    'academic_refresh_record' => trans_html('Refresh academic record'),
+    'academic_reading_record' => trans_html('Reading the current academic record…'),
+    'academic_record_unavailable' => trans_html('This academic record is unavailable to you.'),
+    'academic_record_retry' => trans_html('The academic record could not be loaded. You can retry this record.'),
+    'academic_record_withdrawn' => trans_html('This is a withdrawn attempt.'),
     'academic_current_help' => trans_html(
         'This is the current verified academic record. Later corrections may have changed the original '
         . 'notification outcome.'

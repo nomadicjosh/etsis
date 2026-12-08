@@ -21,6 +21,11 @@ final readonly class AcademicUpdatesController
     {
         return new JsonResponse($this->service->detail(new EntityId($id)));
     }
+    public function ownerRecord(string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->ownerRecord(new EntityId($id)));
+    }
+
     public function page(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());

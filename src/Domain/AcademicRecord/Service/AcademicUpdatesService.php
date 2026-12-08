@@ -10,10 +10,12 @@ use Domain\AcademicRecord\Repository\AcademicCreditRepository;
 use Domain\AcademicRecord\Repository\AcademicUpdatesRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Person\Person;
 use Domain\Person\Repository\PersonAccountRepository;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -37,7 +39,7 @@ final readonly class AcademicUpdatesService
     ) {
     }
 
-    private function person(EntityId $actor): \Domain\Person\Person
+    private function person(EntityId $actor): Person
     {
         $person = $this->accounts->findByUser($actor);
         if (
@@ -96,41 +98,89 @@ final readonly class AcademicUpdatesService
     {
         $actor = $this->access->authenticatedUserId();
         $person = $this->person($actor);
-        return $this->transactions->run(function () use ($actor, $person, $notice): array {
-            $this->people->lockPerson($person->id);
-            $row = $this->updates->owned($actor, $person->id, $notice) ?? throw new AccessDeniedException();
-            $student = new EntityId($row["student_id"]);
-            $this->records->lockStudent($student);
-            $facts = $this->credits->auditFacts(
-                new EntityId($row["credit_id"]),
-                $student,
-                new HistoryReadBudget(),
-            );
-            if (
-                $facts["credit"]["source_id"] !== $row["enrollment_id"] ||
-                $this->records->projection(new EntityId($row["credit_id"])) != $facts["credit"]
-            ) {
-                throw new ConcurrentModificationException(
-                    trans_html("The academic record changed. Open the notification again."),
-                );
-            }
-            $this->person($actor);
+        $row = $this->updates->owned($actor, $person->id, $notice) ?? throw new AccessDeniedException();
+        $student = new EntityId($row["student_id"]);
+        $credit = new EntityId($row["credit_id"]);
+        return $this->transactions->run(function () use ($actor, $person, $notice, $row, $student, $credit): array {
+            $record = $this->currentRecord($actor, $person, $student, $credit, $row["enrollment_id"]);
             if ($this->updates->owned($actor, $person->id, $notice) !== $row) {
                 throw new ConcurrentModificationException(
                     trans_html("Academic notifications changed. Refresh the list."),
                 );
             }
             return [
-                "course_code" => $facts["credit"]["course_code"],
-                "course_title" => $facts["credit"]["course_title"],
-                "grade" => $facts["grade"]["code"] ?? null,
-                "status" => $facts["credit"]["status"],
-                "term_code" =>
-                    $facts["retained_term_code"] ??
-                    $this->records->term(new EntityId($facts["credit"]["term_id"]))["code"],
-                "completed_milli" => $facts["credit"]["completed_milli"],
-            ];
+                "notice_id" => $notice->value,
+                "notice_revision" => (int) $row["revision"],
+                "notice_status" => $row["status"],
+            ] + $record;
         });
+    }
+
+    public function ownerRecord(EntityId $credit): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $person = $this->person($actor);
+        try {
+            $source = $this->records->projection($credit) ?? throw new AccessDeniedException();
+            $student = new EntityId($source["student_id"]);
+            if (
+                $source["credit_type"] !== "institutional" ||
+                $this->people->student($student)->personId->value !== $person->id->value
+            ) {
+                throw new AccessDeniedException();
+            }
+            return $this->transactions->run(fn (): array => $this->currentRecord($actor, $person, $student, $credit));
+        } catch (RecordNotFoundException) {
+            throw new AccessDeniedException();
+        }
+    }
+
+    /** The owner view never follows removed attempts into the restricted archive. */
+    private function currentRecord(
+        EntityId $actor,
+        Person $person,
+        EntityId $student,
+        EntityId $credit,
+        ?string $expectedEnrollment = null,
+    ): array {
+        $this->records->lockStudent($student);
+        $this->people->lockPerson($person->id);
+        $this->requireCurrentOwner($actor, $person, $student);
+        $facts = $this->credits->auditFacts($credit, $student, new HistoryReadBudget());
+        $record = $facts["credit"];
+        if ($record["status"] === "D" || ($facts["continuing_education_only"] ?? false)) {
+            throw new AccessDeniedException();
+        }
+        $term = $facts["retained_term_code"] ?? $this->records->term(new EntityId($record["term_id"]))["code"];
+        $this->requireCurrentOwner($actor, $person, $student);
+        if (
+            ($expectedEnrollment !== null && $record["source_id"] !== $expectedEnrollment) ||
+            $this->records->projection($credit) != $record
+        ) {
+            throw new ConcurrentModificationException(
+                trans_html("The academic record changed. Open the notification again."),
+            );
+        }
+
+        return [
+            "credit_id" => $credit->value,
+            "course_code" => $record["course_code"],
+            "course_title" => $record["course_title"],
+            "grade" => $facts["grade"]["code"] ?? null,
+            "status" => $record["status"],
+            "term_code" => $term,
+            "completed_milli" => (int) $record["completed_milli"],
+        ];
+    }
+
+    private function requireCurrentOwner(EntityId $actor, Person $person, EntityId $student): void
+    {
+        if (
+            $this->person($actor)->id->value !== $person->id->value ||
+            $this->people->student($student)->personId->value !== $person->id->value
+        ) {
+            throw new AccessDeniedException();
+        }
     }
 
     public function read(EntityId $notice, int $revision): array

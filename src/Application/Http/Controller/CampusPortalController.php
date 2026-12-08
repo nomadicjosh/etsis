@@ -145,6 +145,19 @@ final readonly class CampusPortalController
         ])->withHeader('Referrer-Policy', 'no-referrer');
     }
 
+    public function gradeRecord(string $credit): ResponseInterface
+    {
+        if (!$this->gate->isLoggedIn()) {
+            return new RedirectResponse($this->renderer->loginUrl());
+        }
+        return $this->renderer->render('workspace', trans('Current academic record'), [
+            'section' => 'graderecord',
+            'public' => ['programs' => [], 'terms' => []],
+            'applicationPage' => false,
+            'gradeCreditTarget' => (new EntityId($credit))->value,
+        ])->withHeader('Referrer-Policy', 'no-referrer');
+    }
+
     public function standingHistory(string $student, string $assignment): ResponseInterface
     {
         if (!$this->gate->isLoggedIn()) {

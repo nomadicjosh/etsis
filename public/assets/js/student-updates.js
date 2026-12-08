@@ -23,6 +23,18 @@ window.standingPresentation = (() => {
         }));
     return { id, valid, periods };
 })();
+window.academicRecordPresentation = (() => {
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const label = (value, max) => typeof value === 'string' && value.trim() !== '' && Array.from(value).length <= max;
+    const valid = record => id(record?.credit_id) && label(record.course_code, 100) && label(record.course_title, 300)
+        && label(record.term_code, 100) && (record.grade === null || label(record.grade, 100))
+        && ['A', 'N', 'W'].includes(record.status) && Number.isSafeInteger(record.completed_milli) && record.completed_milli >= 0;
+    const facts = (node, t, record) => node('dl', { class: 'record-summary record-summary-paired' },
+        ...[['academic_grade', record.grade ?? t('academic_ungraded')], ['academic_term', record.term_code],
+            ['academic_credits', String(record.completed_milli / 1000)]].map(([key, value]) =>
+            node('div', {}, node('dt', {}, t(key)), node('dd', {}, value))));
+    return { id, valid, facts };
+})();
 window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'registration', notificationsOnly = false, changed = () => {}, initialItem = null, backToFeed = null }) => {
     if (!['registration', 'advising', 'academic', 'transcript', 'standing', 'graduation', 'admissions'].includes(kind)) throw new Error('Unsupported student update source.');
     const advising = kind === 'advising', academic = kind === 'academic', transcript = kind === 'transcript', standing = kind === 'standing';
@@ -239,6 +251,10 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             if (typeof item.id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(item.id)) throw new Error('Invalid academic notification.');
             const result = await request(`${endpoint}${encodeURIComponent(item.id)}/`);
             if (!active(turn)) return;
+            if (!window.academicRecordPresentation.valid(result) || result.notice_id !== item.id
+                || result.notice_revision !== item.revision || result.notice_status !== item.status) {
+                throw new Error('Changed academic notice.');
+            }
             await request(`${endpoint}${encodeURIComponent(item.id)}/read/`, 'POST', { revision: item.revision });
             if (!active(turn)) return;
             const back = button('registration_back', 'arrow-left', async () => {
@@ -246,14 +262,13 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
                 await load(cursor, previous); (content.querySelector('button') || status).focus();
             });
             const title = node('h3', { class: 'h6 text-break', tabindex: '-1' }, `${result.course_code} · ${result.course_title}`);
-            const facts = node('dl', { class: 'record-summary record-summary-paired' });
-            for (const [key, value] of [['academic_grade', result.grade || text('academic_ungraded')],
-                ['academic_term', result.term_code], ['academic_credits', String(result.completed_milli / 1000)]]) {
-                facts.append(node('div', {}, node('dt', {}, text(key)), node('dd', {}, value)));
-            }
             content.replaceChildren(node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, back,
                 button('registration_delete', 'trash', () => mutate(item, 'delete'))), title,
-                node('p', { class: 'form-text' }, text('academic_current_help')), facts);
+                node('p', { class: 'form-text' }, text('academic_current_help')),
+                result.status === 'W' ? node('p', {}, text('academic_record_withdrawn')) : null,
+                window.academicRecordPresentation.facts(node, text, result),
+                node('a', { class: 'btn btn-outline-secondary btn-sm',
+                    href: `/portal/student/grades/records/${result.credit_id}/` }, text('academic_open_exact')));
             status.textContent = ''; title.focus(); changed();
         } catch (error) { failed(turn, error); }
         finally { if (active(turn)) controls(false); }

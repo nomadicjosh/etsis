@@ -33281,3 +33281,35 @@ msgstr ""
 #: resources/views/shared/notification-labels.php
 msgid "Recorded standing does not determine registration or graduation eligibility."
 msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Current academic record"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Open this academic record"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Open Grades & academic status"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Refresh academic record"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Reading the current academic record…"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "This academic record is unavailable to you."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "The academic record could not be loaded. You can retry this record."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "This is a withdrawn attempt."
+msgstr ""

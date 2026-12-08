@@ -2,7 +2,7 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const fixture = require('./helpers/notification-person.cjs');
-const id = '01K00000000000000000000999';
+const id = '01K00000000000000000000999', credit = '01K00000000000000000000998';
 for (const portal of [false, true]) test(`${portal ? 'student' : 'workspace'} opens current grade and permanently deletes its minimized notification`, async ({ page }) => {
     const f = await fixture(page, { portal });
     let removed = false, read = false;
@@ -13,6 +13,7 @@ for (const portal of [false, true]) test(`${portal ? 'student' : 'workspace'} op
         if (url.pathname.endsWith('/delete/')) { removed = true; result = { deleted: true }; }
         else if (url.pathname.endsWith('/read/')) { read = true; result = { unread: false }; }
         else if (url.pathname === `/portal/api/academic-updates/${id}/`) result = {
+            notice_id: id, notice_revision: 1, notice_status: 'posted', credit_id: credit,
             course_code: 'HIST.101', course_title: 'Fictional <b>History</b>', grade: 'B', term_code: 'FALL26', status: 'A', completed_milli: 3000,
         };
         else result = { items: removed || (read && url.searchParams.get('include_read') !== '1') ? [] : [{
@@ -31,6 +32,8 @@ for (const portal of [false, true]) test(`${portal ? 'student' : 'workspace'} op
     await page.getByRole('button', { name: 'View academic record', exact: true }).click();
     await expect(page.getByText('Current final grade', { exact: true })).toBeVisible();
     await expect(page.getByText('B', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open this academic record' }))
+        .toHaveAttribute('href', `/portal/student/grades/records/${credit}/`);
     await expect(page.locator('.workspace-notification-dialog b')).toHaveCount(0);
     await page.setViewportSize({ width: 320, height: 812 });
     const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
@@ -66,4 +69,49 @@ test('closing academic notifications rejects late detail and sends no later read
     await page.waitForTimeout(50);
     await expect(page.locator('body')).not.toContainText('Late private academic record');
     expect(reads).toBe(0); expect(f.errors).toEqual([]);
+});
+
+
+test('a mismatched academic notice is neither displayed nor acknowledged', async ({ page }) => {
+    await fixture(page);
+    let posts = 0;
+    await page.route('**/portal/api/academic-updates/**', route => {
+        const url = new URL(route.request().url());
+        if (route.request().method() === 'POST') posts++;
+        return route.fulfill({ json: url.pathname === `/portal/api/academic-updates/${id}/`
+            ? { notice_id: id, notice_revision: 2, notice_status: 'posted', credit_id: credit, status: 'A',
+                course_code: 'HIST.101', course_title: 'Fictional wrong history', grade: 'B', completed_milli: 3000,
+                term_code: 'FALL26' }
+            : { items: [{ id, revision: 1, status: 'posted', unread: true, recorded_at: '2026-11-25T12:00:00.000000Z',
+                course_code: 'HIST.101', course_title: 'Fictional History', section_code: '01', term_code: 'FALL26' }],
+                next: null } });
+    });
+    await page.locator('#workspace-notifications-open').click();
+    await page.getByRole('button', { name: 'View academic record', exact: true }).click();
+    const dialog = page.locator('.workspace-notification-dialog');
+    await expect(dialog).toContainText('This notification changed or is unavailable.');
+    await expect(dialog).not.toContainText('Fictional wrong history');
+    await expect(dialog.getByRole('link', { name: 'Open this academic record' })).toHaveCount(0);
+    expect(posts).toBe(0);
+});
+
+
+test('the saved grade view clears the previous attempt when a refresh returns a different credit', async ({ page }) => {
+    await fixture(page, { portal: true });
+    let mismatch = false;
+    await page.route(`**/portal/api/academic-records/${credit}/`, route => route.fulfill({ json: {
+        credit_id: mismatch ? id : credit, course_code: 'HIST.101', course_title: 'Fictional <b>History</b>',
+        grade: 'W', term_code: 'FALL26', status: 'W', completed_milli: 0,
+    } }));
+    await page.goto(`/portal/student/grades/records/${credit}/`);
+    const content = page.locator('#campus-service-content');
+    await expect(content).toContainText('This is a withdrawn attempt.');
+    await expect(content.getByRole('heading', { name: 'HIST.101 · Fictional <b>History</b>', exact: true })).toBeVisible();
+    await expect(content.locator('b')).toHaveCount(0);
+    mismatch = true;
+    const refresh = content.getByRole('button', { name: 'Refresh academic record', exact: true });
+    await refresh.press('Enter');
+    await expect(content.getByRole('alert')).toHaveText('This academic record is unavailable to you.');
+    await expect(content).not.toContainText('Fictional');
+    await expect(refresh).toHaveCount(0);
 });
