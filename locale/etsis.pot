@@ -31303,3 +31303,91 @@ msgstr ""
 #: resources/views/backend/workspace/degree-assignment-labels.php:68
 msgid "The accepted assignment is retained. Current source is unavailable; retry only this read."
 msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:8
+msgid "Student degree requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:9
+msgid "RETAINED PROGRAM REQUIREMENTS"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:10
+msgid "Retry selected requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:12
+msgid "Loading academic requirements…"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:13
+msgid "Refresh selected requirements"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:15
+msgid "Selected requirements could not be verified. Retry this read or return to the student; no earlier or partial requirements are displayed."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:16
+msgid "Student requirement assignment history"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:17
+msgid "RETAINED ASSIGNMENT DECISIONS"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:20
+msgid "Retry assignment history page"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:21
+msgid "Refresh assignment history page"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:22
+msgid "First assignment history page"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:24
+msgid "Each decision retains its exact requirement reference and pursuit start date. Later changes preserve earlier decisions."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:26
+msgid "Continuations retain their original cutoff. Start from the first page to discover later decisions. Protected reasons, actors and raw events are excluded."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:28
+msgid "Reading degree assignment history…"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:31
+msgid "Pursuit began {started}. Effective {effective}. Recorded {recorded}."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:33
+msgid "Requirement reference: {reference}"
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:34
+msgid "No requirement assignment decisions on this page."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:36
+msgid "Decisions on this page: {count}. Current verified history position: {version}."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:38
+msgid "Fifty history pages have been reached. Start from the first page to continue browsing."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:39
+msgid "Assignment history page read."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:41
+msgid "This history continuation is unavailable. The accepted page is retained; refresh it or start from the first page."
+msgstr ""
+
+#: resources/views/backend/workspace/degree-read-labels.php:43
+msgid "The history page could not be read. Retry the same requested page; the accepted page and position are retained."
+msgstr ""

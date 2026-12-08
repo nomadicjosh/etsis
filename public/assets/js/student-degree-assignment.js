@@ -671,7 +671,12 @@ window.createStudentDegreeAssignment = function (ui) {
                 currentResult,
                 actions(
                     retry,
-                    button(T('Assignment history'), () => history(base, back)),
+                    button(T('Assignment history'), () =>
+                        history(base, back, {
+                            person,
+                            program: source.scope.program_id,
+                        }),
+                    ),
                     onward,
                 ),
             );

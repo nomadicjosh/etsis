@@ -77,9 +77,10 @@ final readonly class StudentRequirementsService
     /** @return array<string, mixed> */
     public function view(EntityId $student, EntityId $assignment, ?HistoryReadBudget $budget = null): array
     {
+        $actor = $this->access->authenticatedUserId();
         $this->authorizeRead($student, $assignment);
         $budget ??= new HistoryReadBudget();
-        return $this->transactions->run(function () use ($student, $assignment, $budget): array {
+        return $this->transactions->run(function () use ($student, $assignment, $budget, $actor): array {
             $this->records->lock($student);
             $scope = $this->scope($student, $assignment, $budget);
             $state = $this->state($assignment, $budget);
@@ -104,11 +105,12 @@ final readonly class StudentRequirementsService
                     $requirements["definition"]["length_months"],
                 );
             }
-            $this->authorizeRead($student, $assignment);
+            $person = $this->admissions->student($student)->personId->value;
+            $this->finishRead($student, $assignment, $actor);
             return [
                 "student_id" => $student->value,
                 "assignment_id" => $assignment->value,
-                "person_id" => $this->admissions->student($student)->personId->value,
+                "person_id" => $person,
                 "version" => $state->playhead(),
                 "scope" => $scope,
                 "selection" =>
@@ -393,21 +395,43 @@ final readonly class StudentRequirementsService
     /** Curated decision references. Protected reasons and actors are deliberately absent.
      * @return array<string, mixed>
      */
-    public function history(EntityId $student, EntityId $assignment, ?string $cursor = null): array
+    public function history(
+        EntityId $student,
+        EntityId $assignment,
+        ?string $cursor = null,
+        ?HistoryReadBudget $budget = null,
+    ): array {
+        $actor = $this->access->authenticatedUserId();
+        $this->authorizeRead($student, $assignment);
+        return $this->transactions->run(function () use ($student, $assignment, $cursor, $budget, $actor): array {
+            $this->records->lock($student);
+            $budget ??= new HistoryReadBudget();
+            $scope = $this->scope($student, $assignment, $budget);
+            $root = $this->state($assignment, $budget);
+            $page = $budget->page($this->history, $this->stream($assignment), $cursor, 10);
+            $items = [];
+            foreach ($page->events as $stored) {
+                $p = $stored->event->payload();
+                $this->assertStudentScope($scope, $p);
+                $items[] = array_diff_key($p, ["previous_decision_id" => true]) + [
+                    "version" => $stored->event->playhead(),
+                    "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
+                    "effective_at" => $stored->context->describe()["effective_at"],
+                ];
+            }
+            $person = $this->admissions->student($student)->personId->value;
+            $this->finishRead($student, $assignment, $actor);
+            return ['student_id' => $student->value, 'assignment_id' => $assignment->value,
+                'person_id' => $person, 'version' => $root->playhead(), 'scope' => $scope,
+                'items' => $items, 'next_cursor' => $page->nextCursor];
+        });
+    }
+    private function finishRead(EntityId $student, EntityId $assignment, EntityId $actor): void
     {
-        $scope = $this->scope($student, $assignment);
-        $page = $this->history->page($this->stream($assignment), $cursor, 10);
-        $items = [];
-        foreach ($page->events as $stored) {
-            $p = $stored->event->payload();
-            $this->assertStudentScope($scope, $p);
-            $items[] = array_diff_key($p, ["previous_decision_id" => true]) + [
-                "version" => $stored->event->playhead(),
-                "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
-                "effective_at" => $stored->context->describe()["effective_at"],
-            ];
+        $this->authorizeRead($student, $assignment);
+        if ($this->access->authenticatedUserId()->value !== $actor->value) {
+            throw new AccessDeniedException('The requirements reader changed.');
         }
-        return ["items" => $items, "next_cursor" => $page->nextCursor];
     }
     private function authorizeWrite(): EntityId
     {

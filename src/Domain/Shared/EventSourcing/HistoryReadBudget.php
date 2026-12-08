@@ -35,7 +35,11 @@ final class HistoryReadBudget
         HistoricalEventStore $store,
         StreamReference $stream,
         ?string $cursor = null,
+        int $limit = 20,
     ): EventPage {
+        if ($limit < 1 || $limit > 20) {
+            throw new InvalidArgumentException("Use history pages of 1 to 20 events.");
+        }
         $this->checkTime();
         if ($this->maximumBytes !== null && $this->bytes > $this->maximumBytes) {
             throw new HistoryReadLimitException("This verification exceeds its payload limit.");
@@ -43,7 +47,7 @@ final class HistoryReadBudget
         if ($this->pages >= $this->maximumPages || $this->events >= $this->maximumEvents) {
             throw new HistoryReadLimitException("This verification exceeds its replay limit.");
         }
-        $limit = min(20, $this->maximumEvents - $this->events);
+        $limit = min($limit, $this->maximumEvents - $this->events);
         $this->pages++;
         $page = $store->page($stream, $cursor, $limit);
         if (count($page->events) > $limit) {

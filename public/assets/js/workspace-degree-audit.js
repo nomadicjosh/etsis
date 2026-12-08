@@ -3051,13 +3051,20 @@ window.createWorkspaceDegreeAudit = function (ui) {
         return records.start(recordId);
     }
 
-    async function studentRequirements(studentId, assignmentId, back) {
-        const pendingView = screen("Student degree requirements", "RETAINED PROGRAM REQUIREMENTS");
-        pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
+    let degreeReadRecovery = null;
+    function degreeReads() {
+        return degreeReadRecovery ??= window.createStudentDegreeReads({ node, screen, request, post, task,
+            active: workActive, deny: () => denyStudentContext(dialog), onError: fail });
+    }
+    function studentRequirements(studentId, assignmentId, back) {
         const base = `/sis/students/${studentId}/programs/${assignmentId}/degree-requirements/`;
-        const data = await request(base);
-        if (!pendingView.isConnected) return;
+        return degreeReads().open(base, async () => { close(); return back(); },
+            data => renderStudentRequirements(studentId, assignmentId, back, data));
+    }
+    function renderStudentRequirements(studentId, assignmentId, back, data) {
+        const base = `/sis/students/${studentId}/programs/${assignmentId}/degree-requirements/`;
         const body = screen("Student degree requirements", "RETAINED PROGRAM REQUIREMENTS");
+        const sourceButton = (...args) => degreeReads().button(body, ...args);
         const restore = () => studentRequirements(studentId, assignmentId, back);
         body.append(
             node(
@@ -3098,26 +3105,26 @@ window.createWorkspaceDegreeAudit = function (ui) {
             );
         body.append(
             actions(
-                button("Degree progress", () => degreeProgress(base, restore), "btn-primary"),
-                button("Recorded progress reviews", () => recordedProgress(base, restore)),
+                sourceButton("Degree progress", () => degreeProgress(base, restore), "btn-primary"),
+                sourceButton("Recorded progress reviews", () => recordedProgress(base, restore)),
                 ui.can?.("sis:student:read")
-                    ? button("Combined curriculum progress", () => combinedProgress(base, restore))
+                    ? sourceButton("Combined curriculum progress", () => combinedProgress(base, restore))
                     : null,
-                button("Academic work", () => academicWork(base, restore)),
+                sourceButton("Academic work", () => academicWork(base, restore)),
                 ui.can?.("sis:academic-work:scope") && ui.can?.("sis:student:read")
-                    ? button("Work attribution & reuse", () => workPursuits(studentId, assignmentId, restore))
+                    ? sourceButton("Work attribution & reuse", () => workPursuits(studentId, assignmentId, restore))
                     : null,
-                button("Credits & GPA", () => academicCalculations(base, restore)),
-                button("Review course placement", () => groupAllocation(base, restore)),
-                button("Assignment history", () => studentHistory(base, restore)),
+                sourceButton("Credits & GPA", () => academicCalculations(base, restore)),
+                sourceButton("Review course placement", () => groupAllocation(base, restore)),
+                sourceButton("Assignment history", () => studentHistory(base, restore, { person: data.person_id, program: data.scope.program_id })),
                 ['sis:history:verify', 'sis:audit:read', 'sis:student:read', 'sis:degree-audit:assign']
                     .every(permission => ui.can?.(permission))
-                    ? button(ui.historyCheckLabels.check_requirements, () => {
+                    ? sourceButton(ui.historyCheckLabels.check_requirements, () => {
                         close();
                         ui.historyChecks().open('requirements', assignmentId, restore);
                     }) : null,
                 data.selection
-                    ? button("Preview with approvals", () =>
+                    ? sourceButton("Preview with approvals", () =>
                           adjustedRequirements(
                               base.replace("degree-requirements/", "degree-adjustments/"),
                               restore,
@@ -3127,17 +3134,18 @@ window.createWorkspaceDegreeAudit = function (ui) {
                       )
                     : null,
                 data.selection
-                    ? button("Student exceptions", () => studentExceptions(studentId, assignmentId, restore))
+                    ? sourceButton("Student exceptions", () => studentExceptions(studentId, assignmentId, restore))
                     : null,
                 ui.can?.("sis:degree-audit:assign") && ui.can?.("sis:student:read") && data.scope.status === "active"
-                    ? button("Assign published requirements", () => studentChoices(base, data, restore), "btn-primary")
+                    ? sourceButton("Assign published requirements", () => studentChoices(base, data, restore), "btn-primary")
                     : null,
-                button("Back to student", async () => {
+                sourceButton("Back to student", async () => {
                     close();
                     await back();
                 }),
             ),
         );
+        return body;
     }
     const degreeMinimumLabels = {
         min_credits_milli: "Total earned credits",
@@ -4928,36 +4936,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
             deny: () => denyStudentContext(dialog), tree: item => degreeTree(item), history: studentHistory });
         return degreeAssignmentRecovery.open(base, current, back);
     }
-    async function studentHistory(base, back, cursor = null, stack = []) {
-        const pendingView = screen("Student requirement assignment history");
-        pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
-        const data = await post(`${base}history/`, cursor ? { cursor } : {});
-        if (!pendingView.isConnected) return;
-        const body = screen("Student requirement assignment history");
-        body.append(
-            node(
-                "p",
-                {},
-                "Each decision retains its exact requirement reference and pursuit start date. Later changes preserve earlier decisions.",
-            ),
-        );
-        for (const item of data.items)
-            body.append(
-                node(
-                    "article",
-                    { class: "audit-library-card" },
-                    node("h2", { class: "h5" }, `Decision ${item.version}`),
-                    node(
-                        "p",
-                        {},
-                        `Pursuit began ${item.pursuit_started_on}. Effective ${item.effective_at}. Recorded ${item.recorded_at}.`,
-                    ),
-                    node("p", { class: "form-text" }, `Requirement reference: ${item.requirements_version_id}`),
-                ),
-            );
-        if (!data.items.length) body.append(node("p", {}, "No requirement assignment decisions yet."));
-        pager(body, data, cursor, stack, (next, previous) => studentHistory(base, back, next, previous), "next_cursor");
-        body.append(button("Back to selected requirements", back));
+    function studentHistory(base, back, expected = {}) {
+        return degreeReads().history(base, back, expected);
     }
 
     const minimumLabels = {

@@ -1091,6 +1091,8 @@ async function fixture(page, options = {}) {
                 operation_id: id(12), first_version: degreeVersion, last_version: degreeVersion, event_ids: [id(31)] };
         } else if (path === `${base}history/`)
             response = {
+                student_id: student, assignment_id: assignment, person_id: id(30),
+                version: degreeVersion, scope: degreeScope,
                 items: selection
                     ? [
                           {
