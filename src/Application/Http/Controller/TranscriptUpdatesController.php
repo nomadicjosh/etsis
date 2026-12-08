@@ -21,6 +21,11 @@ final readonly class TranscriptUpdatesController
     {
         return new JsonResponse($this->service->detail(new EntityId($id)));
     }
+    public function ownerRequestStatus(string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->ownerRequestStatus(new EntityId($id)));
+    }
+
     public function page(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());

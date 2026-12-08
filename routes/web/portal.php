@@ -137,6 +137,8 @@ return static function (Psr7Router $router): void {
     $router->get('/portal/api/students/{id}/transcript/layouts/', [$transcriptDocuments, 'unofficialChoices']);
     $router->get('/portal/api/students/{id}/transcript/view/', [$transcriptDocuments, 'unofficial']);
     $transcriptUpdates = \Application\Http\Controller\TranscriptUpdatesController::class;
+    $router->get('/portal/api/transcripts/{id}/owner-status/', [$transcriptUpdates, 'ownerRequestStatus'])
+        ->name('portal.transcripts.owner-status');
     $router->get('/portal/api/transcript-updates/', [$transcriptUpdates, 'page'])
         ->name('portal.transcript-updates');
     $router->get('/portal/api/transcript-updates/{id}/', [$transcriptUpdates, 'detail'])
@@ -303,6 +305,8 @@ return static function (Psr7Router $router): void {
     $router->map(['GET'], '/portal/api/events/', [$events, 'calendar'])->name('portal.events.calendar');
     $router->map(['GET'], '/portal/timetable/', [Portal::class, 'timetable'])->name('portal.timetable');
     $router->get('/portal/bookings/', [Portal::class, 'bookings'])->name('portal.bookings');
+    $router->get('/portal/student/transcripts/requests/{id}/', [Portal::class, 'transcriptRequestStatus'])
+        ->name('portal.transcripts.request-status');
     $router->get('/portal/student/{student}/programs/{assignment}/graduation/', [Portal::class, 'graduationHistory'])
         ->name('portal.graduation.history');
     $bookingUpdates = \Application\Http\Controller\PortalBookingUpdatesController::class;

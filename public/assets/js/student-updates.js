@@ -244,7 +244,11 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             if (typeof item.id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(item.id)) throw new Error('Invalid transcript notification.');
             const result = await request(`${endpoint}${encodeURIComponent(item.id)}/`);
             if (!active(turn)) return;
-            if (!['ready', 'fulfilled'].includes(result.status) || !['pickup', 'electronic'].includes(result.delivery)) throw new Error('Invalid transcript outcome.');
+            if (result.notice_id !== item.id || result.revision !== item.revision || result.status !== item.status
+                || typeof result.request_id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(result.request_id)
+                || !['ready', 'fulfilled'].includes(result.status) || !['pickup', 'electronic'].includes(result.delivery)) {
+                throw new Error('Invalid transcript outcome.');
+            }
             await request(`${endpoint}${encodeURIComponent(item.id)}/read/`, 'POST', { revision: item.revision });
             if (!active(turn)) return;
             const back = button('registration_back', 'arrow-left', async () => {
@@ -262,8 +266,8 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             content.replaceChildren(node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, back,
                 button('registration_delete', 'trash', () => mutate(item, 'delete'))), title, facts,
                 node('p', { class: 'form-text' }, text('transcript_privacy')),
-                node('a', { href: '/portal/student/transcripts/', class: 'btn btn-outline-secondary btn-sm' },
-                    icon('arrow-right'), text('transcript_requests')));
+                node('a', { href: `/portal/student/transcripts/requests/${result.request_id}/`, class: 'btn btn-outline-secondary btn-sm' },
+                    icon('arrow-right'), text('transcript_exact_request')));
             status.textContent = ''; title.focus(); changed();
         } catch (error) { failed(turn, error); }
         finally { if (active(turn)) controls(false); }

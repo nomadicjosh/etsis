@@ -132,6 +132,19 @@ final readonly class CampusPortalController
         return $this->standalone('bookings', 'Booking updates');
     }
 
+    public function transcriptRequestStatus(string $id): ResponseInterface
+    {
+        if (!$this->gate->isLoggedIn()) {
+            return new RedirectResponse($this->renderer->loginUrl());
+        }
+        return $this->renderer->render('workspace', trans('Current transcript request'), [
+            'section' => 'transcriptstatus',
+            'public' => ['programs' => [], 'terms' => []],
+            'applicationPage' => false,
+            'transcriptRequestTarget' => (new EntityId($id))->value,
+        ])->withHeader('Referrer-Policy', 'no-referrer');
+    }
+
     public function graduationHistory(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
         if (!$this->gate->isLoggedIn()) {

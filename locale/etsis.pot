@@ -33217,3 +33217,23 @@ msgstr ""
 #: resources/views/shared/notification-labels.php
 msgid "Open original eligibility evaluation"
 msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Open this transcript request"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Check transcript request status"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Checking the current transcript request…"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "This transcript request is unavailable to you."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "The transcript request could not be loaded. Check its status again."
+msgstr ""

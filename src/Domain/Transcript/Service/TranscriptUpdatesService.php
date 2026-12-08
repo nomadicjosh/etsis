@@ -6,11 +6,13 @@ namespace Domain\Transcript\Service;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\Person;
 use Domain\Person\Repository\PersonAccountRepository;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -32,6 +34,7 @@ final readonly class TranscriptUpdatesService
         private UnitOfWork $transactions,
         private AuditTrail $audit,
         private Clock $clock,
+        private AdmissionsRepository $students,
     ) {
     }
 
@@ -102,7 +105,9 @@ final readonly class TranscriptUpdatesService
         $request = new EntityId($row["request_id"]);
         $record = $this->records->request($request);
         $latest = $this->records->latest($request);
+        $this->requireRequestOwner($actor, $person, $record);
         if (
+            $record["student_id"] !== $row["student_id"] ||
             !in_array($row["status"], ["ready", "fulfilled"], true) ||
             $record["status"] !== $row["status"] ||
             (int) $record["version"] !== (int) $row["revision"] ||
@@ -146,12 +151,57 @@ final readonly class TranscriptUpdatesService
             $this->verify($actor, $person, $notice, $row, $context);
             $record = $context["record"];
             return [
+                "notice_id" => $notice->value,
+                "request_id" => $record["id"],
+                "revision" => (int) $row["revision"],
                 "requested_at" => $record["requested_at"],
                 "delivery" => $record["delivery"],
                 "status" => $record["status"],
                 "recorded_at" => $row["recorded_at"],
             ];
         });
+    }
+
+    private function requireRequestOwner(EntityId $actor, Person $person, array $record): void
+    {
+        if (
+            $record["owner_user_id"] !== $actor->value ||
+            $this->students->student(new EntityId($record["student_id"]))->personId->value !== $person->id->value
+        ) {
+            throw new AccessDeniedException();
+        }
+    }
+
+    /** A request lookup never decrypts a recipient or loads document evidence. */
+    public function ownerRequestStatus(EntityId $request): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $person = $this->person($actor);
+        try {
+            return $this->transactions->run(function () use ($actor, $person, $request): array {
+                $initial = $this->records->request($request);
+                $this->requireRequestOwner($actor, $person, $initial);
+                $this->records->lockStudent(new EntityId($initial["student_id"]));
+                $this->records->lockPerson($person->id);
+                $this->records->lockRequest($request);
+                $record = $this->records->request($request);
+                if (
+                    $this->person($actor)->id->value !== $person->id->value ||
+                    $record["student_id"] !== $initial["student_id"]
+                ) {
+                    throw new AccessDeniedException();
+                }
+                $this->requireRequestOwner($actor, $person, $record);
+                return [
+                    "request_id" => $request->value,
+                    "requested_at" => $record["requested_at"],
+                    "delivery" => $record["delivery"],
+                    "status" => $record["status"],
+                ];
+            });
+        } catch (RecordNotFoundException) {
+            throw new AccessDeniedException();
+        }
     }
 
     public function read(EntityId $notice, int $revision): array

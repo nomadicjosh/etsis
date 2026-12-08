@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Transcript notice to exact owner request
+
+The connected owner journey follows a real preparation notice to the exact transcript request. It retries an interrupted read without loading the owner overview and reopens the saved status after deleting the notice. Refresh rejects a response for a different request and clears the private status. Registrar authority alone cannot use the owner lookup, and the protected original HTML/PDF stays unchanged. The status view passes automated WCAG 2.2 A/AA and reflow checks at 320 pixels. The focused integration tests also verify that a delivered request remains readable after deleting its notice. See [private transcript updates](workspace-notifications.md#private-transcript-updates).
+
 ## Removed-attempt CEU history
 
 The restricted CEU archive finds a fictional student's genuine early-removed attempt after an earned award, an explicit zero, and a revocation. It recovers an unavailable archive list, reads the exact protected decisions and returns to the original row. Independent closed-record duty loss removes access to archive discovery, details and history without expanding ordinary CEU readers' access. A fresh award review on the removed attempt still fails.

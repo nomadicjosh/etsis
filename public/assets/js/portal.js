@@ -2399,12 +2399,64 @@
         container.append(more);
     }
 
+    async function transcriptRequestStatus(container) {
+        const target = config.transcript_request_target;
+        const t = notificationLabels;
+        const content = el('section', { 'aria-label': t.transcript_status });
+        const status = el('p', { role: 'status', tabindex: '-1' });
+        container.replaceChildren(el('p', {}, el('a', { href: '/portal/student/transcripts/' }, t.transcript_requests)),
+            el('p', { class: 'form-text' }, t.transcript_privacy), content);
+        const valid = () => !pageLeaving && content.isConnected && container.contains(content);
+        let busy = false;
+        const load = async (focus = false) => {
+            if (!valid() || busy) return;
+            busy = true;
+            const action = el('button', { type: 'button', class: 'btn campus-button-outline',
+                onclick: () => void load(true) }, t.transcript_check_status);
+            status.setAttribute('role', 'status');
+            status.textContent = t.transcript_status_loading;
+            content.replaceChildren(status);
+            if (focus) status.focus();
+            try {
+                if (typeof target !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(target)) {
+                    throw Object.assign(new Error(), { status: 403 });
+                }
+                const record = await request(`/portal/api/transcripts/${target}/owner-status/`);
+                if (!valid()) return;
+                if (record?.request_id !== target || !['pending', 'ready', 'fulfilled', 'cancelled'].includes(record.status)
+                    || !['pickup', 'electronic'].includes(record.delivery)
+                    || typeof record.requested_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(record.requested_at)
+                    || !Number.isFinite(Date.parse(record.requested_at))) throw Object.assign(new Error(), { status: 403 });
+                const fields = [['requested_on', record.requested_at.slice(0, 10)], ['delivery', t[`transcript_${record.delivery}`]],
+                    ['status', record.status === 'cancelled' ? t.transcript_status_cancelled : t[`transcript_${record.status}`]]];
+                const facts = el('dl', { class: 'record-summary record-summary-paired', tabindex: '-1' },
+                    ...fields.map(([key, value]) => el('div', {}, el('dt', {}, t[`transcript_${key}`]), el('dd', {}, value))));
+                content.replaceChildren(facts, action);
+                if (focus) facts.focus();
+            } catch (error) {
+                if (!valid()) return;
+                const denied = [401, 403, 404].includes(error.status);
+                status.setAttribute('role', 'alert');
+                status.textContent = denied ? t.transcript_status_unavailable : t.transcript_status_retry;
+                if (!denied) content.append(action);
+                status.focus();
+            } finally {
+                busy = false;
+            }
+        };
+        await load();
+    }
+
     async function renderService(observed = null, transcriptDraft = null) {
         const container = one('#campus-service-content');
         if (!container || pageLeaving) return;
         if (!config.signedIn) {
             container.replaceChildren();
             applications(container);
+            return;
+        }
+        if (config.section === 'transcriptstatus') {
+            await transcriptRequestStatus(container);
             return;
         }
         if (config.section === 'graduation') {

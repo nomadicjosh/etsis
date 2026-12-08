@@ -43,6 +43,7 @@ final class TranscriptUpdatesTest extends TestCase
             $f->transactions,
             $audit ?? $f->audit,
             $f->clock,
+            $f->admissions,
         );
     }
 
@@ -88,7 +89,14 @@ final class TranscriptUpdatesTest extends TestCase
             array_keys($items[0]),
         );
         $detail = $this->updates($t)->detail(new EntityId($row["id"]));
-        self::assertSame(["requested_at", "delivery", "status", "recorded_at"], array_keys($detail));
+        self::assertSame(
+            ["notice_id", "request_id", "revision", "requested_at", "delivery", "status", "recorded_at"],
+            array_keys($detail),
+        );
+        self::assertSame($request->value, $detail["request_id"]);
+        $status = $this->updates($t)->ownerRequestStatus($request);
+        self::assertSame(["request_id", "requested_at", "delivery", "status"], array_keys($status));
+        self::assertSame("ready", $status["status"]);
         self::assertSame("ready", $detail["status"]);
         self::assertStringNotContainsString(
             "Fictional protected transcript",
@@ -193,6 +201,8 @@ final class TranscriptUpdatesTest extends TestCase
         self::assertSame([$delivered], $f->sql->rows("sis_transcript_updates"));
         self::assertSame("fulfilled", $updates->detail(new EntityId($delivered["id"]))["status"]);
         $updates->delete(new EntityId($delivered["id"]), 3);
+        self::assertSame("fulfilled", $updates->ownerRequestStatus($request)["status"]);
+        self::assertSame([], $updates->page(false)["items"]);
         $f->access->actor = $staff;
         $f->access->staff = true;
         $f->clock->time = $f->clock->time->modify("+1 day");
@@ -234,6 +244,8 @@ final class TranscriptUpdatesTest extends TestCase
         }
         self::assertSame(["deleted" => true], $updates->delete(new EntityId($row["id"]), 1));
         self::assertSame([$row], $f->sql->rows("sis_transcript_updates"));
+        $this->expectException(AccessDeniedException::class);
+        $updates->ownerRequestStatus($request);
     }
 
     public function testRequiredAuditSourceRecipientNoticeAndAuthorityFailuresRollbackPreparation(): void

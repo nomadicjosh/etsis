@@ -25,7 +25,7 @@ async function fixture(page, { portal = false, count = 1, status = 'ready', deli
             else { item.unread = false; result = { unread: false }; }
         } else if (notice) {
             const item = items.find(row => row.id === notice);
-            result = { status: item.status, delivery: item.delivery, requested_at: item.requested_at, recorded_at: item.recorded_at };
+            result = { notice_id: notice, request_id: id(201), revision: item.revision, status: item.status, delivery: item.delivery, requested_at: item.requested_at, recorded_at: item.recorded_at };
         } else {
             const rows = items.filter(item => (url.searchParams.get('include_read') === '1' || item.unread)
                 && (!url.searchParams.get('after') || item.id < url.searchParams.get('after')));
@@ -50,8 +50,8 @@ for (const portal of [false, true]) test(`${portal ? 'portal' : 'workspace'} tra
     await expect(f.section).toContainText('Current transcript request');
     await expect(f.section).toContainText('2026-11-24');
     await expect(f.section).toContainText('Preparation is separate from delivery.');
-    await expect(f.section.getByRole('link', { name: 'Open transcript requests', exact: true }))
-        .toHaveAttribute('href', '/portal/student/transcripts/');
+    await expect(f.section.getByRole('link', { name: 'Open this transcript request', exact: true }))
+        .toHaveAttribute('href', `/portal/student/transcripts/requests/${id(201)}/`);
     expect(f.calls.filter(call => call.method === 'POST')).toEqual([{ path: `/portal/api/transcript-updates/${id(100)}/read/`, method: 'POST' }]);
     await expect(f.section.locator('iframe, object, embed')).toHaveCount(0);
     await f.section.getByRole('button', { name: 'Back to notifications', exact: true }).click();
