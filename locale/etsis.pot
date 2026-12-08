@@ -33577,3 +33577,43 @@ msgstr ""
 #: resources/views/shared/service-fee-labels.php
 msgid "No fees for this service on this page. You can still browse available pages."
 msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Reading SAP assessments…"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "SAP assessments loaded."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "The SAP assessment could not be read. Retry the same request or go back."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Retry SAP read"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Keep the last loaded SAP view"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Refresh this SAP view"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "That SAP assessment is no longer on this page."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "First recorded assessment. There is no earlier revision to compare."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Changes from the previous assessment"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "No recorded measurements changed."
+msgstr ""

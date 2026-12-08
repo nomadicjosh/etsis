@@ -54,11 +54,14 @@ async function fixture(page, owner = false) {
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         if (path === '/sis/ui/data/students/') result.items = [student];
-        if (path === `/sis/students/${student.id}/record/`) result = { ...student, primary_program: program, entry_term: term };
+        if (path === `/sis/students/${student.id}/record/`) result = { ...student, person_id: id(10), primary_program: program, entry_term: term };
         if (path === '/portal/api/me/') result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
         if (path.includes('/sap-assessments/')) {
             if (path.endsWith('/choices/')) result.items = [term, period];
-            else result.items = owner ? [] : [assessment];
+            else {
+                result.items = owner ? [] : [assessment];
+                if (owner) Object.assign(result, { student_id: student.id, after: u.searchParams.get('after') });
+            }
         }
         if (path.includes('/sap-outcomes/')) {
             if (s.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });

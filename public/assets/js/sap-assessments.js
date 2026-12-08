@@ -39,7 +39,100 @@ window.createSapAssessments = function (ui) {
             ...['gpa_met', 'pace_met', 'timeframe_met'].map(k => text(`${L[k]}: ${r[k] === null ? L.unavailable : r[k] ? L.met : L.not_met}`)),
             policyStudio.assessment(d), ...(d.coursework ? [coursework.details(d.coursework)] : []));
     }
+    function ownerList(student, back) {
+        const { view, navigation, focusRow, page, first, id } = window.createOwnerBillingReader({
+            node, request, task, labels: L, prefix: base,
+        });
+        const label = value => typeof value === 'string' && value.trim() !== '' && value.length <= 500;
+        const amount = value => Number.isSafeInteger(value) && value >= 0;
+        const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+            && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+        const resultKeys = ['gpa_met', 'pace_met', 'timeframe_met'];
+        const statuses = ['standards_met', 'standards_not_met', 'not_evaluable', 'voided'];
+        const measures = [['gpa_milli', L.gpa], ['attempted_milli', L.attempted], ['completed_milli', L.completed],
+            ['remaining_milli', L.remaining]];
+        const assessment = (d, version) => d?.version === version
+            && typeof d.recorded_at === 'string' && d.recorded_at.length <= 40 && Number.isFinite(Date.parse(d.recorded_at))
+            && label(d.name) && id(d.program?.id) && label(d.program.code) && id(d.term?.id) && label(d.term.code)
+            && date(d.term.starts_on) && date(d.term.ends_on) && d.term.starts_on <= d.term.ends_on
+            && typeof d.voided === 'boolean' && statuses.includes(d.result?.status) && d.voided === (d.result.status === 'voided')
+            && resultKeys.every(key => d.result[key] === null || typeof d.result[key] === 'boolean')
+            && date(d.measures?.evaluated_on) && measures.every(([key]) => d.measures[key] === null || amount(d.measures[key]))
+            && Number.isInteger(d.policy_version) && d.policy_version >= 1 && d.policy_version <= 64
+            && label(d.standards?.name) && ['undergraduate', 'graduate'].includes(d.standards.level)
+            && ['semester', 'quarter'].includes(d.standards.unit) && ['payment_period', 'annual'].includes(d.standards.frequency)
+            && ['program_length_milli', 'minimum_gpa_milli', 'pace_numerator', 'pace_denominator', 'maximum_numerator',
+                'maximum_denominator'].every(key => amount(d.standards[key]))
+            && (!d.selection || (date(d.selection.checked_on) && date(d.selection.window?.from)
+                && (d.selection.window.through === null || date(d.selection.window.through))));
+        const row = r => id(r?.id) && r.student_id === student && Number.isInteger(r.current?.version)
+            && r.current.version >= 1 && r.current.version <= 64 && assessment(r.current, r.current.version);
+        const facts = d => details({ ...d, kind: 'student',
+            coursework: d.coursework ? { totals: d.coursework.totals } : null,
+        });
+        const policy = d => node('div', {}, text(`${L.publication}: ${d.policy_version}`),
+            standards({ ...d.standards, program: d.program }));
+        const openOutcomes = (v, resume) => {
+            v.retire();
+            return outcomeStudio.list(student, resume);
+        };
+        const directory = (body, source = first(), selected = null) => {
+            const v = view(body, back, L.back_progress);
+            const load = (target = source, focus = null) => {
+                const query = new URLSearchParams({ student_id: student, ...(target.after ? { after: target.after } : {}) });
+                return v.run(`?${query}`, r => r?.student_id === student && r.after === target.after
+                    && page(r.items, r.next_after, target, row, true), r => {
+                    v.content.replaceChildren(text(L.owner_help),
+                        v.button(L.outcomes.title, () => openOutcomes(v, () => directory(ui.open(L.title), target))),
+                        ...r.items.flatMap(item => [facts(item.current), v.button(L.view, () => record(body, item.id, target), false,
+                            { 'data-owner-billing-row': item.id })]),
+                        ...(r.items.length ? [] : [text(L.empty)]));
+                    navigation(v, target, r.next_after, load, L.next);
+                    focusRow(v, focus, L.owner_missing);
+                }, () => load(target, focus));
+            };
+            v.start(() => load(source, selected));
+        };
+        function comparison(current, prior) {
+            if (!prior) return text(L.owner_first);
+            const changed = measures.filter(([key]) => current.measures[key] !== prior.measures[key]);
+            return card(L.owner_comparison,
+                ...(current.result.status === prior.result.status ? [] : [text(
+                    `${L.owner_before} ${L[prior.result.status]} · ${L.owner_after} ${L[current.result.status]}`)]),
+                ...(changed.length ? changed.map(([key, title]) => text(
+                    `${title} · ${L.owner_before} ${decimal(prior.measures[key])} · ${L.owner_after} ${decimal(current.measures[key])}`))
+                    : [text(L.owner_same_measures)]));
+        }
+        function record(body, selected, source) {
+            const v = view(body, () => directory(body, source, selected), L.back_list);
+            const load = () => v.run(`${selected}/`, r => row(r) && r.id === selected && Array.isArray(r.history)
+                && r.history.length === r.current.version && r.history.every((d, i) => assessment(d, i + 1)
+                    && d.term.id === r.current.term.id && d.program.id === r.current.program.id)
+                && JSON.stringify(r.current) === JSON.stringify(r.history.at(-1))
+                && (r.sources_current === undefined || typeof r.sources_current === 'boolean'), r => {
+                const history = node('details', { class: 'card card-body bg-white border mt-3' },
+                    node('summary', { class: 'fw-semibold' }, L.history));
+                for (let i = r.history.length - 1; i >= 0; i--) {
+                    const entry = r.history[i];
+                    history.append(node('section', { class: 'mt-3' },
+                        node('h3', { class: 'h6' }, `${L.owner_revision} ${entry.version} · ${entry.recorded_at.slice(0, 10)}`),
+                        comparison(entry, r.history[i - 1]), facts(entry), policy(entry)));
+                }
+                v.content.replaceChildren(text(L.owner_help), facts(r.current), policy(r.current),
+                    ...(r.sources_current === false ? [node('p', { class: 'alert alert-warning', role: 'status' }, L.policy_rules.changed)] : []),
+                    v.button(L.outcomes.title, () => openOutcomes(v, () => record(ui.open(L.title), selected, source))), history);
+                v.controls.replaceChildren(v.button(L.owner_refresh, load));
+                v.say(L.owner_loaded);
+                v.status.focus();
+            }, load);
+            v.start(load);
+        }
+        const body = ui.open(L.title);
+        if (id(student)) directory(body);
+        else view(body).deny(false);
+    }
     async function list(student = null, back = () => {}, after = null) {
+        if (!ui.staff) return ownerList(student, back);
         const body = ui.open(student ? L.title : L.policies);
         body.append(button(student ? (ui.staff ? L.back_record : L.back_progress) : L.back_workspace, back, 'arrow-left'), text(ui.staff ? L.help : L.owner_help));
         const qs = new URLSearchParams();

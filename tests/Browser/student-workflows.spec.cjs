@@ -980,3 +980,81 @@ test('student reads and compares retained attendance budgets after a temporary c
     expect(denied.headers()['cache-control']).toContain('no-store');
     expect(await facts(page)).toEqual(afterStaff);
 });
+
+test('student compares real SAP assessment corrections and a void against retained policy publications', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const ids = await start(page, '?sap_assessment=1');
+    await register(page);
+    const initialFacts = await facts(page);
+    const staff = { 'X-Fictional-Staff': '1' };
+    const base = '/sis/sap-assessments/';
+    const choices = await page.request.get(`${base}choices/?kind=pursuits&student_id=${ids.student}`, { headers: staff });
+    expect(choices.status()).toBe(200);
+    const pursuit = (await choices.json()).items[0].id;
+    expect((await page.request.post('/fixture/advance/')).status()).toBe(200);
+
+    async function decide(input) {
+        const reason = 'Fictional private SAP decision reason.';
+        const review = await post(page, base + 'review/', { ...input, reason }, staff);
+        expect(review.status()).toBe(200);
+        const { proposal, review_token, operation_id } = await review.json();
+        const saved = await post(page, base + 'confirm/', { ...input, id: proposal.id, reason, review_token, operation_id }, staff);
+        expect(saved.status()).toBe(200);
+        return saved.json();
+    }
+    const policy = { name: 'Fictional undergraduate SAP', program_id: ids.program, level: 'undergraduate', unit: 'semester',
+        program_length_milli: 120000, minimum_gpa_milli: 2000, pace_numerator: 2, pace_denominator: 3,
+        maximum_numerator: 3, maximum_denominator: 2, frequency: 'payment_period', active: true,
+        policy_reference: 'FICTIONAL.PRIVATE.SAP.POLICY' };
+    const publication = await decide({ ...policy, version: 0 });
+    const measures = { student_id: ids.student, pursuit_id: pursuit, term_id: ids.term, policy_id: publication.id,
+        policy_version: 1, attempted_milli: 30000, completed_milli: 20000, remaining_milli: 100000, gpa_milli: 1900,
+        evaluated_on: '2026-12-21', complete_review: true, evidence_reference: 'FICTIONAL.PRIVATE.SAP.EVIDENCE', voided: false };
+    const assessment = await decide({ ...measures, version: 0 });
+    const recordPath = `/portal/api/sap-assessments/${assessment.id}/`;
+    const original = (await (await page.request.get(recordPath)).json()).current;
+
+    await decide({ ...policy, id: publication.id, version: 1, minimum_gpa_milli: 3000 });
+    const corrected = { ...measures, id: assessment.id, policy_version: 2, gpa_milli: 3100 };
+    await decide({ ...corrected, version: 1 });
+    await decide({ ...corrected, version: 2, voided: true });
+    const afterStaff = await facts(page);
+    expect(afterStaff).toEqual({ ...initialFacts, events: initialFacts.events + 5, history_digest: afterStaff.history_digest });
+
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: 'Satisfactory academic progress', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await page.route('**' + recordPath, route => route.fulfill({ status: 409, json: { error: 'Fictional temporarily unavailable.' } }), { times: 1 });
+    const record = dialog.getByRole('button', { name: 'View SAP record', exact: true });
+    await record.click();
+    await expect(dialog.getByRole('alert')).toBeFocused();
+    const reply = page.waitForResponse(response => new URL(response.url()).pathname === recordPath);
+    await dialog.getByRole('button', { name: 'Retry SAP read' }).press('Enter');
+    const response = await reply;
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    expect((await response.json()).history[0]).toEqual(original);
+    await expect(dialog.getByText('Voided assessment', { exact: true }).first()).toBeVisible();
+    await dialog.getByText('Retained SAP revisions', { exact: true }).press('Enter');
+    await expect(dialog.getByText('Cumulative GPA · Previous 1.9 · Recorded 3.1', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Previous Measured standards met · Recorded Voided assessment', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Minimum cumulative GPA: 2', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Minimum cumulative GPA: 3', { exact: true }).first()).toBeVisible();
+    await expect(dialog).not.toContainText(/FICTIONAL\.PRIVATE|private SAP decision reason/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('#campus-dialog')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    const outcomes = dialog.getByRole('button', { name: 'SAP decisions and notices', exact: true });
+    await outcomes.click();
+    await expect(dialog.getByText('No SAP outcome is recorded for this student.', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Back to SAP assessments', exact: true }).click();
+    await expect(dialog.getByText('Voided assessment', { exact: true }).first()).toBeVisible();
+    await dialog.getByRole('button', { name: 'Back to SAP assessments', exact: true }).press('Enter');
+    await expect(record).toBeFocused();
+
+    const denied = await page.request.get(recordPath, { headers: { 'X-Fictional-Outsider': '1' } });
+    expect(denied.status()).toBe(403);
+    expect(denied.headers()['cache-control']).toContain('no-store');
+    expect(await facts(page)).toEqual(afterStaff);
+});

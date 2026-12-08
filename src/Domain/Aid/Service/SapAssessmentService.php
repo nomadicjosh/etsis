@@ -655,7 +655,7 @@ final readonly class SapAssessmentService
             unset($m['academic_year_review']['reference'], $m['academic_year_review']['calendar_reviewed']);
             return ['version' => $h['version'], 'recorded_at' => $h['recorded_at'], 'name' => $d['name'],
                 'program' => $d['program'], 'term' => $d['term'], 'measures' => $m, 'result' => $d['result'],
-                'standards' => $policy, 'voided' => $d['voided'],
+                'standards' => $policy, 'policy_version' => $d['policy']['version'], 'voided' => $d['voided'],
                 ...isset($d['selection']) ? ['selection' => [
                     'checked_on' => $d['selection']['checked_on'],
                     'window' => array_intersect_key(SapPolicyRules::entry(
@@ -673,7 +673,8 @@ final readonly class SapAssessmentService
                     ])), 'row_count' => count($d['coursework']['rows']),
                 ]] : []];
         }, $r['history']);
-        return ['id' => $r['id'], 'current' => $history[count($history) - 1], 'history' => $history];
+        return ['id' => $r['id'], 'student_id' => $r['definition']['student_id'],
+            'current' => $history[count($history) - 1], 'history' => $history];
     }
     public function show(EntityId $id, string $mode = 'staff'): array
     {
@@ -735,7 +736,8 @@ final readonly class SapAssessmentService
                     throw new ConcurrentModificationException();
                 }
             }
-            return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+            return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null,
+                ...($mode === 'owner' ? ['student_id' => $student->value, 'after' => $after?->value] : [])];
         });
     }
     public function choices(string $kind, ?EntityId $student = null, ?EntityId $after = null): array

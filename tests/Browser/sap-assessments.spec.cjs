@@ -51,21 +51,24 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
             const d = h.definition, standards = { ...d.policy.definition }, measures = { ...d.measures };
             delete standards.policy_reference; delete measures.evidence_reference; delete measures.complete_review;
             if (measures.academic_year_review) measures.academic_year_review = { stage: measures.academic_year_review.stage };
-            return { ...d, selection: d.selection ? { checked_on: d.selection.checked_on, window: { from: '2026-01-01', through: null } } : undefined, policy: undefined, standards, measures, version: h.version, recorded_at: h.recorded_at };
-        }); return { id: r.id, current: history.at(-1), history };
+            return { ...d, selection: d.selection ? { checked_on: d.selection.checked_on, window: { from: '2026-01-01', through: null } } : undefined, policy: undefined, policy_version: d.policy.version, standards, measures, version: h.version, recorded_at: h.recorded_at };
+        }); return { id: r.id, student_id: s.wrongStudent ? id(99) : student.id, current: history.at(-1), history };
     }
     if (mode === 'owner') s.record = record(studentDefinition({ attempted_milli: 30000, completed_milli: 20000, remaining_milli: 100000, gpa_milli: 2000, evaluated_on: '2026-12-21', evidence_reference: 'FICTIONAL.PRIVATE.REVIEW', complete_review: true }));
     page.on('pageerror', e => s.errors.push(e.message));
     await page.route(/\/(sis|portal\/api)\//, async route => {
         const req = route.request(), u = new URL(req.url()), path = u.pathname;
         const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json') || '{}') : {};
-        s.calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
+        s.calls.push({ path, url: path + u.search, data, csrf: req.headers()['x-csrf-token'] });
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         if (path === '/sis/ui/data/students/') result.items = [student];
-        if (path === `/sis/students/${student.id}/record/`) result = { ...student, primary_program: program, entry_term: term };
+        if (path === `/sis/students/${student.id}/record/`) result = { ...student, person_id: id(8), primary_program: program, entry_term: term };
         if (path === '/portal/api/me/') result = { person: { id: id(8), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
         if (path.includes('/sap-assessments/')) {
+            const stage = path === '/portal/api/sap-assessments/' ? 'list' : 'record';
+            if (mode === 'owner' && s.faults?.[stage]) return route.fulfill({ status: s.faults[stage],
+                json: { error: 'Fictional SAP read conflict.' } });
             if (s.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
             if (path.endsWith('/choices/')) {
                 result.items = u.searchParams.get('kind') === 'terms' ? [term] : u.searchParams.get('kind') === 'programs' ? [program] :
@@ -94,9 +97,22 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
                 else if (data.record_kind === 'schedule') s.schedule = { id: schedule.id, program, version: (s.schedule?.version || 0) + 1, definition: s.proposal, history: [] };
                 else { policy.definition = s.proposal; ++policy.version; }
                 result = { id: data.student_id ? id(6) : policy.id };
+            } else if (mode === 'owner' && s.paged && path !== '/portal/api/sap-assessments/') {
+                result = { ...visible(s.record), id: path.split('/').at(-2) };
             } else if (path.endsWith(`/${id(6)}/`)) result = visible(s.record);
             else if (path.endsWith(`/${policy.id}/`)) result = policy;
-            else result.items = u.searchParams.has('student_id') ? (s.record ? [visible(s.record)] : []) : [policy];
+            else {
+                result.items = u.searchParams.has('student_id') ? (s.record ? [visible(s.record)] : []) : [policy];
+                if (mode === 'owner') {
+                    result.student_id = student.id;
+                    result.after = u.searchParams.get('after');
+                    if (s.paged) {
+                        result.items = (result.after ? [41] : Array.from({ length: 20 }, (_, i) => 21 + i))
+                            .map(i => ({ ...visible(s.record), id: id(i) }));
+                        result.next_after = result.after ? null : id(40);
+                    }
+                }
+            }
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -522,5 +538,39 @@ test('owners can read retained academic-year results without private review refe
     await expect(page.getByLabel('Private academic-year review reference', { exact: true })).toHaveCount(0);
     expect(await page.locator('#campus-dialog').textContent()).not.toContain('PRIVATE.YEAR');
     expect((await new AxeBuilder({ page }).include('#campus-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(s.errors).toEqual([]);
+});
+
+test('owner SAP paging keeps the last page on failure and rejects a record for another student', async ({ page }) => {
+    const s = await fixture(page, 'owner');
+    const modal = page.getByRole('dialog');
+    const control = name => modal.getByRole('button', { name, exact: true });
+    const records = control('View SAP record');
+    s.paged = true;
+    await control('Refresh this SAP view').click();
+    await expect(records).toHaveCount(20);
+    s.faults = { list: 503 };
+    await control('More').click();
+    await expect(modal.getByRole('alert')).toBeFocused();
+    await expect(records.first()).toBeDisabled();
+    await control('Keep the last loaded SAP view').click();
+    await expect(records.first()).toBeEnabled();
+    await control('More').click();
+    await expect(control('Retry SAP read')).toBeVisible();
+    s.faults = {};
+    await control('Retry SAP read').click();
+    await expect(records).toHaveCount(1);
+    await records.click();
+    await expect(modal.getByText('Retained SAP revisions', { exact: true })).toBeVisible();
+    await control('Back to SAP assessments').click();
+    await expect(records).toBeFocused();
+    expect(s.calls.filter(c => c.url.includes('after=')).map(c => c.url)).toEqual(
+        Array(4).fill(`/portal/api/sap-assessments/?student_id=${id(1)}&after=${id(40)}`),
+    );
+    s.wrongStudent = true;
+    await records.click();
+    await expect(modal.getByRole('alert')).toContainText('Private workflow details have been cleared');
+    await expect(control('Back to SAP assessments')).toHaveCount(0);
+    await expect(modal.getByText('Fictional SAP policy', { exact: true })).toHaveCount(0);
     expect(s.errors).toEqual([]);
 });

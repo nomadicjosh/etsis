@@ -606,6 +606,15 @@ try {
                 'sis:student:read',
             ]);
         }
+        if (($_GET['sap_assessment'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            Tests\Support\StudentJourneyStaffSetup::grant($sis, [
+                'sis:aid:sap:read',
+                'sis:aid:sap:manage',
+                'sis:aid:sap:evaluate',
+                'sis:student:read',
+            ]);
+        }
         if (($_GET['booking_updates'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             Tests\Support\StudentJourneyStaffSetup::grant($sis, ['sis:scheduling:manage']);

@@ -62,6 +62,12 @@ Use **Correct SAP assessment** to record revised measurements, the reviewed publ
 
 Use **Void mistaken assessment** when the association or assessment was entered in error. The void retains the original measurements and publication exactly and requires a fresh reasoned review. Its result is clearly voided; it is not quietly deleted or represented as meeting standards. **Replace voided assessment** requires another complete reviewed assessment. The original, void and replacement remain in one history; a repeated void is refused. An accepted request retry returns its original receipt after later revisions or expiry without restoring older state or adding another event.
 
+## Read or compare an assessment as a student
+
+Open **Degree progress → Satisfactory academic progress → View SAP record**. **Retained SAP revisions** shows each recorded assessment beside the policy publication used for it. The history identifies changed measurements and status, including a void that leaves the measurements untouched. Private staff reasons and evidence references are omitted.
+
+A failed read can be retried at the same record or page. If a continuation is unavailable, the last loaded page can be kept. Returning from an assessment rereads the same page and restores keyboard focus to that record when it is still present. Unavailable access clears the private reader. **SAP decisions and notices** is a separate view for the same student. Reading an assessment or its history does not record an aid decision.
+
 ## Research and remaining federal boundary
 
 SAP includes qualitative and quantitative standards, with institutional written rules for applicable coursework. The FSA handbook distinguishes evaluation cadence, warning and appeal provisions, sets the undergraduate credit maximum and requires evaluation of whether completion remains possible within it. Academic standing or these three numeric comparisons alone cannot resolve the complete SAP determination. See the official [2026–27 FSA Handbook, Volume 1, chapter 1](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol1/ch1-school-determined-requirements).

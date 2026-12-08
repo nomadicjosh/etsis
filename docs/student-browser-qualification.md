@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Owner SAP assessment revisions
+
+A registered student reads a real assessment after staff publish two versions of the policy, correct the assessment under the second version, and void it without changing the corrected measurements. The student retries the exact read, sees both retained policy thresholds and the recorded changes, and can return from the separate SAP decisions view. The original assessment stays intact, staff reasoning stays private, another account is refused, and no academic or billing records change. Focused browser coverage verifies exact paging, return focus, denied mismatched student scope, and narrow layout. See [student SAP assessment reading](satisfactory-academic-progress.md#read-or-compare-an-assessment-as-a-student).
+
 ## Owner service fee read recovery
 
 A connected student opens the official transcript fee after an accepted request and a later refund. Exact list and timeline reads recover from interruption, show the recorded refund without staff reasons or receipt references, and return keyboard focus to the original fee. An unrelated owner is refused. The accepted request, original transcript artifacts, fee receipts and financial history remain unchanged. Focused browser coverage also verifies separate fee-list and timeline paging, including exact continuation retry and rejection of a mismatched response. See [application and transcript fees](service-fees.md).
