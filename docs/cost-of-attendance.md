@@ -35,7 +35,11 @@ Accounts and their charges are not created by this workflow. A cost decision doe
 
 ## Student portal
 
-The signed-in account owner opens **Student accounts → Cost of attendance** to see the current estimate, its retained term dates and component totals. **View budget → Budget revisions** shows earlier estimates, including withdrawn ones. Staff editing, private reasons, external evidence references, actor identities and internal review metadata are omitted. Students cannot assign, adjust, withdraw or accept a budget as an aid package. Existing aid offers retain their separate acceptance workflow.
+The signed-in account owner opens **Student accounts → Cost of attendance** to see the current estimate, its retained term dates and component totals. **View budget → Budget revisions** shows the retained estimates, including withdrawn ones. Each revision lists the changed amounts against the previous revision and identifies withdrawal or restoration separately. The first estimate has no comparison.
+
+A temporary read failure offers a retry of the same page or budget. If the next page cannot load, the last loaded page stays visible and can be kept. Returning from a budget rereads the same page and returns keyboard focus to that budget if it is still there. Unavailable access clears the private view.
+
+Staff editing, private reasons, external evidence references, actor identities and internal review metadata are omitted. Students cannot assign, adjust, withdraw or accept a budget as an aid package. Existing aid offers retain their separate acceptance workflow.
 
 ## Duties and review controls
 

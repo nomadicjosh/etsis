@@ -37,21 +37,29 @@ async function fixture(page, portal = false, standard = false, need = false) {
             if (result) { delete result.sai_minor; delete result.effective_sai_minor; }
             return { ...h.definition, preset: undefined, adjustment_reference: undefined,
                 ...(n ? { need_review: { program: n.program, funding_program: n.funding_program, reviewed_on: n.reviewed_on, result } } : {}),
+                total_minor: Object.values(h.definition.costs).reduce((sum, value) => sum + value, 0),
                 version: h.version, recorded_at: h.recorded_at }; };
-        const history = r.history.map(safe); return { id: r.id, current: history.at(-1), history, need_source_current: !state.needStale };
+        const history = r.history.map(safe); return { id: r.id, account_id: state.wrongAccount ? id(999) : account.id, current: history.at(-1), history, need_source_current: !state.needStale };
     }
     page.on('pageerror', e => state.errors.push(e.message));
     await page.route(/\/(sis|portal\/api)\//, async route => {
         const req = route.request(), u = new URL(req.url()), path = u.pathname;
         const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json') || '{}') : {};
-        state.calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
+        state.calls.push({ path, url: u.pathname + u.search, data, csrf: req.headers()['x-csrf-token'] });
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         if (path === '/sis/ui/data/accounts/') result.items = [account];
         if (path === `/sis/accounts/${account.id}/`) result = { ...account, entries: [], position: 2 };
         if (path === '/portal/api/me/') result = { person: { id: id(8), given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
             contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], applications: [], restrictions: [], accounts: [account], transcript_requests: [], news: [] };
+        if (path === '/portal/api/accounts/context/') result = {
+            students: [{ id: account.student_id, institutional_id: account.institutional_id }], accounts: [account], payment_id: id(9),
+        };
         if (path.includes('/attendance-budgets/')) {
+            if (state.failOnce) {
+                state.failOnce = false;
+                return route.fulfill({ status: 409, json: { error: 'Fictional temporary budget read conflict.' } });
+            }
             if (state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
             if (path.endsWith('/terms/')) result.items = [term];
             else if (path.endsWith('/need-sources/')) result.items = u.searchParams.get('kind') === 'pursuits' ?
@@ -72,10 +80,21 @@ async function fixture(page, portal = false, standard = false, need = false) {
                 if (data.account_id) state.budget = record(state.proposal);
                 else { preset.definition = state.proposal; ++preset.version; }
                 result = { id: data.account_id ? id(6) : preset.id, version: data.account_id ? state.budget.version : preset.version };
+            } else if (portal && state.paged && path !== '/portal/api/attendance-budgets/') {
+                result = { ...visible(state.budget), id: path.split('/').at(-2) };
             } else if (path.endsWith(`/${id(6)}/`)) result = visible(state.budget);
             else if (path.endsWith(`/${preset.id}/`)) result = { ...preset, history: [{ version: preset.version, definition: preset.definition, recorded_at: '2026-08-10', reason: 'FICTIONAL.PRESET.REASON' }] };
             else if (u.searchParams.get('choices') || !u.searchParams.has('account_id')) result.items = [preset];
-            else result.items = state.budget ? [visible(state.budget)] : [];
+            else {
+                result.items = state.budget ? [visible(state.budget)] : [];
+                if (portal) result.account_id = account.id;
+                if (portal && state.paged) {
+                    const after = u.searchParams.get('after');
+                    const items = after ? [41] : Array.from({ length: 20 }, (_, i) => 21 + i);
+                    result.items = items.map(i => ({ ...visible(state.budget), id: id(i) }));
+                    result.next_after = after ? null : id(40);
+                }
+            }
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -240,5 +259,42 @@ test('restricted budget readers retain ordinary costs while stale sources requir
     await page.getByRole('button', { name: 'View budget', exact: true }).click();
     await expect(page.getByText('The ISIR or related casework changed. Reassess this need review before using it for further planning.', { exact: true })).toBeVisible();
     expect(s.budget.definition.need_review.result.remaining_need_minor).toBe(30000);
+    expect(s.errors).toEqual([]);
+});
+
+
+test('owner budget paging keeps the accepted page on conflict, retries the cursor and clears mismatched details', async ({ page }) => {
+    const s = await fixture(page, true);
+    const modal = page.getByRole('dialog');
+    const control = name => modal.getByRole('button', { name, exact: true });
+    const read = '/portal/api/attendance-budgets/';
+    s.paged = true;
+    await control('Refresh this budget view').click();
+    await expect(control('View budget')).toHaveCount(20);
+    s.failOnce = true;
+    await control('More budgets').click();
+    await expect(modal.getByRole('alert')).toBeFocused();
+    await expect(control('View budget')).toHaveCount(20);
+    await expect(control('View budget').first()).toBeDisabled();
+    await control('Keep the last loaded budget view').click();
+    await expect(control('View budget').first()).toBeEnabled();
+    s.failOnce = true;
+    await control('More budgets').click();
+    await control('Retry budget read').click();
+    await expect(control('View budget')).toHaveCount(1);
+    expect(s.calls.filter(c => c.url.includes('after=')).map(c => c.url)).toEqual(
+        Array(3).fill(`${read}?account_id=${s.account.id}&after=${id(40)}`),
+    );
+    await control('View budget').click();
+    await expect(modal.getByText('Budget revisions', { exact: true })).toBeVisible();
+    await control('Back to attendance budgets').click();
+    await expect(control('View budget')).toBeFocused();
+    await control('Previous page').click();
+    await expect(control('View budget')).toHaveCount(20);
+    s.wrongAccount = true;
+    await control('View budget').first().click();
+    await expect(modal.getByRole('alert')).toContainText('no longer available to your account');
+    await expect(modal.getByText('Fictional fall budget', { exact: true })).toHaveCount(0);
+    await expect(control('Back to attendance budgets')).toHaveCount(0);
     expect(s.errors).toEqual([]);
 });

@@ -413,7 +413,8 @@ final readonly class AttendanceBudgetService
                 ...(isset($d['need_review']) ? ['need_review' => TermNeed::visible($d['need_review'])] : [])];
         };
         $history = array_map($safe, $r['history']);
-        return ['id' => $r['id'], 'current' => $history[count($history) - 1], 'history' => $history,
+        return ['id' => $r['id'], 'account_id' => $r['definition']['account_id'],
+            'current' => $history[count($history) - 1], 'history' => $history,
             ...($current === null ? [] : ['need_source_current' => $current])];
     }
 
@@ -483,7 +484,8 @@ final readonly class AttendanceBudgetService
                 }
             }
             $this->actor($mode, expected: $actor);
-            return ['items' => $items, 'next_after' => $next];
+            return ['items' => $items, 'next_after' => $next,
+                ...($mode === 'owner' ? ['account_id' => $account->value] : [])];
         });
     }
 

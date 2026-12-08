@@ -1,6 +1,6 @@
 /* Shared owner billing read lifecycle and bounded cursor navigation. */
 'use strict';
-window.createOwnerBillingReader = function ({ node, request, task, labels: L, onDenied }) {
+window.createOwnerBillingReader = function ({ node, request, task, labels: L, onDenied, prefix = '/portal/api/tuition/' }) {
     const views = new WeakMap();
     const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
     const first = () => ({ after: null, previous: [] });
@@ -83,7 +83,7 @@ window.createOwnerBillingReader = function ({ node, request, task, labels: L, on
             say(L.owner_loading);
             if (focused) status.focus();
             try {
-                const data = await request('/portal/api/tuition/' + url);
+                const data = await request(prefix + url);
                 if (!active()) return;
                 if (!verify(data)) { deny(); return; }
                 render(data);

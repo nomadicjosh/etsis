@@ -596,6 +596,16 @@ try {
             require_once $root . '/tests/Support/StudentAdvisingJourneySetup.php';
             $academic = Tests\Support\StudentAdvisingJourneySetup::create($sis, $student->id) + $academic;
         }
+        if (($_GET['attendance_budget'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            Tests\Support\StudentJourneyStaffSetup::grant($sis, [
+                'sis:aid:costs:read',
+                'sis:aid:costs:manage',
+                'sis:aid:costs:assign',
+                'sis:finance:read',
+                'sis:student:read',
+            ]);
+        }
         if (($_GET['booking_updates'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             Tests\Support\StudentJourneyStaffSetup::grant($sis, ['sis:scheduling:manage']);
@@ -684,7 +694,7 @@ try {
         $state['now'] = match ($phase) {
             'withdrawal' => '2026-08-20T10:00:00-07:00',
             'receipt_activity' => ($state['payment_receipts'] ?? false)
-                ? (new DateTimeImmutable($state['now']))->modify('+2 hours')->format(DATE_ATOM) : $state['now'],
+            ? (new DateTimeImmutable($state['now']))->modify('+2 hours')->format(DATE_ATOM) : $state['now'],
             default => '2027-12-20T10:00:00-08:00',
         };
         file_put_contents($directory . '/state.json', json_encode($state, JSON_THROW_ON_ERROR));

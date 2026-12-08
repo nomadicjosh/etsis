@@ -2,6 +2,10 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Owner cost-of-attendance revisions
+
+A connected student registers and receives a charge. Staff publish a standard estimate, then assign, revise and withdraw the student's estimate through reviewed, CSRF-protected commands. The student retries the exact interrupted read, returns to the same budget with keyboard focus restored, and compares the changed amounts and withdrawal at 320 pixels. The original estimate remains unchanged, private staff evidence is omitted, and another account is denied. The budget decisions leave the bill and enrollment unchanged. Focused browser checks cover paging and removal of mismatched responses. See [cost-of-attendance planning](cost-of-attendance.md#student-portal).
+
 ## Owner withdrawal-credit paging and approved amounts
 
 The owner retries the exact withdrawal-credit list and selected case after Finance approves different amounts for two original charges. Returning focuses the same case. The student sees each proposed amount alongside the approved amount without internal source identifiers. The connected approval and decline journeys preserve original invoice bytes, credit and balance facts, and later withdrawals and reinstatements under exact accepted retries. Focused checks cover continuation retry and return, denied/foreign or inconsistent amounts, approved zero and doubled-text reflow at 320 pixels. See [student withdrawal-credit recovery](tuition-refund-policies.md#recover-the-students-withdrawal-credit-view).

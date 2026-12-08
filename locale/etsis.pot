@@ -33441,3 +33441,63 @@ msgstr ""
 #: resources/views/shared/tuition-refund-labels.php
 msgid "Approved for this charge"
 msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "Reading attendance budgets…"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "Attendance budgets loaded."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "The attendance budget could not be read. Retry the same request or go back."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "Retry budget read"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "Keep the last loaded budget view"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "Refresh this budget view"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "That budget is no longer on this page."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "More budgets"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "First recorded estimate. There is no earlier revision to compare."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "Changes from the previous revision"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "Previous amount"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "Revised amount"
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "No estimated amounts changed."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "This revision restored the estimate."
+msgstr ""
+
+#: resources/views/shared/attendance-cost-labels.php
+msgid "This revision withdrew the estimate."
+msgstr ""

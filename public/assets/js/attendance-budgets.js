@@ -42,7 +42,91 @@ window.createAttendanceBudgets = function (ui) {
             text(`${L.period}: ${d.term.starts_on} – ${d.term.ends_on}`), text(d.active ? L.active : L.inactive), costs,
             node('p', { class: 'fw-semibold' }, `${L.total}: ${money(keys.reduce((s, k) => s + d.costs[k], 0), d.currency)}`), needDetails(d.need_review));
     }
+    function ownerList(account, back) {
+        const { view, navigation, focusRow, page, first, id } = window.createOwnerBillingReader({
+            node, request, task, labels: L, prefix: base,
+        });
+        const scope = ui.account;
+        const body = ui.open(L.title);
+        const label = value => typeof value === 'string' && value.trim() !== '' && value.length <= 500;
+        const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+            && Number.isFinite(Date.parse(value));
+        const total = d => keys.reduce((sum, key) => sum + d.costs[key], 0);
+        const needKeys = ['coa_minor', 'assistance_minor', 'remaining_need_minor', 'remaining_coa_minor', 'assistance_above_cost_minor'];
+        const minor = value => Number.isSafeInteger(value) && value >= 0;
+        const validNeed = n => n === undefined || (n && ['fseog', 'fws', 'direct_subsidized'].includes(n.funding_program)
+            && label(n.program?.code) && label(n.program?.title) && date(n.reviewed_on)
+            && needKeys.every(key => minor(n.result?.[key])));
+        const valid = (d, version) => d?.version === version && typeof d.recorded_at === 'string'
+            && d.recorded_at.length <= 40 && Number.isFinite(Date.parse(d.recorded_at))
+            && label(d.name) && Number.isInteger(d.year) && d.year >= 1900 && d.year <= 9998
+            && typeof d.active === 'boolean' && d.currency === scope.currency && d.term?.id === scope.term_id
+            && label(d.term.code) && date(d.term.starts_on) && date(d.term.ends_on) && d.term.starts_on <= d.term.ends_on
+            && keys.every(key => minor(d.costs?.[key]) && d.costs[key] <= 99999999)
+            && d.total_minor > 0 && d.total_minor <= 999999999 && d.total_minor === total(d) && validNeed(d.need_review);
+        const row = r => id(r?.id) && r.account_id === account && Number.isInteger(r.current?.version)
+            && r.current.version >= 1 && r.current.version <= 64 && valid(r.current, r.current.version);
+        // Project only the published owner need fields. Never render additional source or staff metadata.
+        const ownerDetails = d => details({ ...d, need_review: d.need_review && {
+            funding_program: d.need_review.funding_program, program: d.need_review.program,
+            reviewed_on: d.need_review.reviewed_on, result: Object.fromEntries(needKeys.map(key => [key, d.need_review.result[key]])),
+        } });
+        const readList = (source = first(), selected = null) => {
+            const v = view(body, back, L.back_account);
+            const load = (target = source, focus = null) => {
+                const query = new URLSearchParams({ account_id: account, ...(target.after ? { after: target.after } : {}) });
+                return v.run(`?${query}`, r => r?.account_id === account && page(r.items, r.next_after, target, row, true),
+                    r => {
+                        v.content.replaceChildren(text(L.help), ...r.items.flatMap(item => [ownerDetails(item.current),
+                            v.button(L.view, () => readBudget(item.id, target), false, { 'data-owner-billing-row': item.id })]),
+                        ...(r.items.length ? [] : [text(L.empty)]));
+                        navigation(v, target, r.next_after, load);
+                        focusRow(v, focus, L.owner_missing);
+                    }, () => load(target, focus));
+            };
+            v.start(() => load(source, selected));
+        };
+        function comparison(entry, earlier) {
+            if (!earlier) return text(L.first_revision);
+            const changes = [...keys.map(key => [L[key], earlier.costs[key], entry.costs[key]]),
+                [L.total, earlier.total_minor, entry.total_minor]].filter(([, before, after]) => before !== after);
+            const list = node('dl', { class: 'mb-2' });
+            for (const [name, before, after] of changes) {
+                list.append(node('dt', {}, name),
+                    node('dd', { class: 'text-break' },
+                        `${L.earlier_amount} ${money(before, entry.currency)} · ${L.revised_amount} ${money(after, entry.currency)}`));
+            }
+            return card(L.changes, ...(changes.length ? [list] : [text(L.no_cost_changes)]),
+                ...(entry.active === earlier.active ? [] : [text(entry.active ? L.restored : L.withdrawn)]));
+        }
+        function readBudget(budget, source) {
+            const v = view(body, () => readList(source, budget), L.back_budgets);
+            const load = () => v.run(`${budget}/`, r => row(r) && r.id === budget && Array.isArray(r.history)
+                && r.history.length === r.current.version && r.history.every((d, i) => valid(d, i + 1) && d.year === r.current.year)
+                && JSON.stringify(r.current) === JSON.stringify(r.history.at(-1))
+                && (r.need_source_current === undefined || typeof r.need_source_current === 'boolean'), r => {
+                const history = node('details', { class: 'card card-body bg-white border mt-3' },
+                    node('summary', { class: 'fw-semibold' }, L.history));
+                for (let i = r.history.length - 1; i >= 0; i--) {
+                    const entry = r.history[i];
+                    history.append(node('section', { class: 'mt-3' },
+                        node('h3', { class: 'h6' }, `${L.revision} ${entry.version} · ${entry.recorded_at.slice(0, 10)}`),
+                        comparison(entry, r.history[i - 1]), ownerDetails(entry)));
+                }
+                v.content.replaceChildren(text(L.help), ownerDetails(r.current),
+                    ...(r.current.active && r.need_source_current === false
+                        ? [node('p', { class: 'alert alert-warning', role: 'status' }, L.need_changed)] : []), history);
+                v.controls.replaceChildren(v.button(L.owner_refresh, load));
+                v.say(L.owner_loaded);
+                v.status.focus();
+            }, load);
+            v.start(load);
+        }
+        if (id(account) && scope?.id === account && id(scope.term_id) && /^[A-Z]{3}$/.test(scope.currency)) readList();
+        else view(body).deny(false);
+    }
     async function list(account = null, back = () => {}, after = null, choose = false, old = null) {
+        if (!ui.staff) return ownerList(account, back);
         const body = ui.open(account && !choose ? L.title : L.presets);
         body.append(button(choose ? (old ? L.back_budget : L.back_budgets) : account ? L.back_account : L.back_workspace, back, 'arrow-left'), text(L.help));
         const qs = new URLSearchParams();

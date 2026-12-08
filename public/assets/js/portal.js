@@ -2354,7 +2354,7 @@
                         el('div', { class: 'campus-actions mt-3' },
                             action(config.payment_activity_labels.title, () => paymentActivity.open('account', account.id, changed)),
                             action(config.attendance_cost_labels.title, () => window.createAttendanceBudgets({ node: el, request, task,
-                                staff: false, labels: config.attendance_cost_labels,
+                                staff: false, account, labels: config.attendance_cost_labels,
                                 open: title => { const body = el('div'); dialog(title, body); return body; }
                             }).list(account.id, changed)),
                             action(config.aid_labels.title, () => window.createInstitutionalAid({ node: el, request, task,

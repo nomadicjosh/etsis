@@ -910,3 +910,73 @@ test('drop-plan recovery retains an accepted command through failed receipt read
     const result = await page.request.get(`/portal/api/drop-plan/receipts/${original.operation_id}/`); expect(result.status()).toBe(200); expect(await result.json()).toEqual(receipt);
     expect(await facts(page)).toEqual(dropped); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
+
+test('student reads and compares retained attendance budgets after a temporary conflict and staff withdrawal', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 850 });
+    const ids = await start(page, '?attendance_budget=1');
+    await register(page);
+    const before = await facts(page);
+    const account = (await (await page.request.get('/portal/api/accounts/context/')).json()).accounts[0];
+    const staff = { 'X-Fictional-Staff': '1' };
+    const base = '/sis/attendance-budgets/';
+    const costs = ['tuition', 'fees', 'books', 'housing', 'food', 'transportation', 'personal', 'dependent_care',
+        'disability', 'loan_fees', 'licensing'].map(component => ({ component, minor: component === 'tuition' ? 50000 : 0 }));
+    async function decide(input) {
+        const reviewed = await post(page, base + 'review/', { ...input, reason: 'Fictional private budget reason.' }, staff);
+        expect(reviewed.status()).toBe(200);
+        const { proposal, operation_id, review_token } = await reviewed.json();
+        const accepted = await post(page, base + 'confirm/', {
+            ...input, id: proposal.id, operation_id, review_token, reason: 'Fictional private budget reason.',
+        }, staff);
+        expect(accepted.status()).toBe(200);
+        return accepted.json();
+    }
+    const preset = await decide({ version: 0, name: 'Fictional term estimate', year: 2026, term_id: ids.term,
+        currency: account.currency, active: true, costs });
+    const assignment = { account_id: account.id, preset_id: preset.id, active: true, costs };
+    const budget = await decide({ ...assignment, version: 0 });
+    const ownerRead = `/portal/api/attendance-budgets/${budget.id}/`;
+
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'Cost of attendance', exact: true }).click();
+    const modal = page.getByRole('dialog');
+    const view = modal.getByRole('button', { name: 'View budget', exact: true });
+    await page.route('**' + ownerRead, route => route.fulfill({ status: 409, json: { error: 'Fictional temporary conflict.' } }), { times: 1 });
+    await view.click();
+    await expect(modal.getByRole('alert')).toContainText('Retry the same request');
+    const retry = page.waitForResponse(response => new URL(response.url()).pathname === ownerRead);
+    await modal.getByRole('button', { name: 'Retry budget read' }).press('Enter');
+    const original = await retry;
+    expect(original.status()).toBe(200);
+    expect(original.headers()['cache-control']).toContain('no-store');
+    expect(original.headers()['phpdebugbar-id']).toBeUndefined();
+    const initial = (await original.json()).current;
+    await expect(modal.getByText('Estimated educational costs: $500.00', { exact: true }).first()).toBeVisible();
+    await modal.getByRole('button', { name: 'Back to attendance budgets' }).press('Enter');
+    await expect(view).toBeFocused();
+
+    const revisedCosts = costs.map(item => item.component === 'books' ? { ...item, minor: 2550 } : item);
+    const revised = await decide({ ...assignment, id: budget.id, version: budget.version, costs: revisedCosts,
+        adjustment_reference: 'FICTIONAL.PRIVATE.BUDGET.EVIDENCE' });
+    await decide({ ...assignment, id: budget.id, version: revised.version, active: false, costs: revisedCosts,
+        adjustment_reference: 'FICTIONAL.PRIVATE.BUDGET.EVIDENCE' });
+    const afterStaff = await facts(page);
+    expect(afterStaff).toEqual({ ...before, events: before.events + 4, history_digest: afterStaff.history_digest });
+    expect(afterStaff.history_digest).not.toBe(before.history_digest);
+    await view.press('Enter');
+    await expect(modal.getByText('Retired or withdrawn', { exact: true }).first()).toBeVisible();
+    await modal.getByText('Budget revisions', { exact: true }).press('Enter');
+    await expect(modal.getByText('This revision withdrew the estimate.', { exact: true })).toBeVisible();
+    await expect(modal.getByText('Previous amount $0.00 · Revised amount $25.50', { exact: true })).toBeVisible();
+    await expect(modal.getByText('Previous amount $500.00 · Revised amount $525.50', { exact: true })).toBeVisible();
+    await expect(modal).not.toContainText(/FICTIONAL\.PRIVATE|private budget reason/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('#campus-dialog')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    const latest = await page.request.get(ownerRead);
+    expect((await latest.json()).history[0]).toEqual(initial);
+    const denied = await page.request.get(ownerRead, { headers: { 'X-Fictional-Outsider': '1' } });
+    expect(denied.status()).toBe(403);
+    expect(denied.headers()['cache-control']).toContain('no-store');
+    expect(await facts(page)).toEqual(afterStaff);
+});
