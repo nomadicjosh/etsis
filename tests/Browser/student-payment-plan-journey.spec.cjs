@@ -90,7 +90,7 @@ test('an owner request becomes a reviewed arrangement with exact recovery and co
         await route.continue();
     });
     await drawer(page).getByRole('button', { name: 'Confirm payment plan decision', exact: true }).click();
-    const retry = drawer(page).getByRole('button', { name: 'Retry original payment plan decision', exact: true });
+    const retry = drawer(page).getByRole('button', { name: 'Retry original request', exact: true });
     await expect(retry).toBeEnabled();
     await expect(page.getByLabel('Reason for this payment plan decision', { exact: false })).toBeDisabled();
     const accepted = await facts(page);
@@ -176,7 +176,7 @@ test('a lost owner request recovers its original instruction and a staff decline
     await request(page);
     await expect(page.getByLabel('Note for the finance team', { exact: true })).toBeDisabled();
     const requested = await facts(page);
-    await dialog(page).getByRole('button', { name: 'Retry original payment plan request', exact: true }).click();
+    await dialog(page).getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(dialog(page)).toContainText('Awaiting staff review');
     expect(await facts(page)).toEqual(requested);
     expect(requested.financial_digest).toBe(before.financial_digest);
@@ -209,4 +209,80 @@ test('a lost owner request recovers its original instruction and a staff decline
     await dialog(page).getByRole('button', { name: 'Payment plan', exact: true }).click();
     await expect(dialog(page)).toContainText('Fictional later request after the shared explanation.');
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
+async function json(page,path,data,headers = staff) {
+    const response = data === undefined ? await page.request.get(path,{headers}) : await post(page,path,data,headers);
+    expect(response.status(),path).toBe(200); expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
+}
+test('an accepted owner request survives an unavailable current read after genuine decline and a newer request',async ({page}) => {
+    const errors = []; page.on('pageerror',error => errors.push(error.message)); const ids = await issued(page); await ownerPlan(page);
+    const originalFacts = await facts(page), owner = `/portal/api/tuition/plans/bills/${ids.bill}/`, office = `/sis/tuition/plans/bills/${ids.bill}/`;
+    let command, receipt, interrupt = false, attempts = 0, later;
+    await page.route('**' + owner,async route => {
+        if (interrupt) {interrupt = false;return route.fulfill({status:409,json:{error:'Fictional required current read interrupted.'}});}
+        await route.continue();
+    });
+    await page.route('**' + owner + 'request/',async route => {
+        const value = payload(route.request());
+        if (++attempts === 1) {
+            command = value; const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json();
+            const current = await json(page,office), decline = await json(page,office + 'decline/',{request_id:current.request.request_id,
+                version:current.request.version,reason:'Fictional separate later decision with a shared explanation.'});
+            await json(page,'/sis/tuition/plans/confirm/',{review_token:decline.review_token});
+            const fresh = await json(page,owner,undefined,{});
+            later = {operation_id:fresh.request_operation_id,version:fresh.request.version,installment_count:4,first_due_on:'2026-09-15',note:'Fictional genuinely newer request.'};
+            await json(page,owner + 'request/',later,{}); interrupt = true; return route.fulfill({response});
+        }
+        expect(value).toEqual(command); await route.continue();
+    });
+    await request(page,'  Fictional exact original owner note.\nRetain both lines.  ');
+    const retry = dialog(page).getByRole('button',{name:'Retry original request',exact:true}); await expect(retry).toBeEnabled();
+    await expect(dialog(page).getByLabel('Note for the finance team',{exact:true})).toBeDisabled();
+    await expect(dialog(page).getByRole('button',{name:'Refresh payment plan details',exact:true})).toBeDisabled();
+    await page.keyboard.press('Escape'); await page.locator('#campus-dialog [data-bs-dismiss="modal"]').click(); await expect(dialog(page)).toBeVisible();
+    const beforeRetry = await facts(page); expect(beforeRetry.financial_digest).toBe(originalFacts.financial_digest);
+    await retry.press('Enter'); await expect(dialog(page)).toContainText(later.note); expect(attempts).toBe(2);
+    expect(await facts(page)).toEqual(beforeRetry); expect((await json(page,owner,undefined,{})).request.status).toBe('pending');
+    expect(await json(page,owner + 'request/',command,{})).toEqual(receipt); expect(await facts(page)).toEqual(beforeRetry);
+    expect((await post(page,owner + 'request/',command,{'X-CSRF-Token':''})).status()).toBe(403);
+    expect((await post(page,owner + 'request/',command,{'X-Fictional-Outsider':'1'})).status()).toBe(403);
+    await page.setExtraHTTPHeaders(staff); expect(await (await page.request.get(ids.print)).text()).toBe(ids.originalInvoice);
+    expect(await facts(page)).toEqual(beforeRetry); expect(errors).toEqual([]);
+});
+test('an accepted arrangement recovers its original proof after later cancellation and preserves actual payment coverage',async ({page}) => {
+    const errors = []; page.on('pageerror',error => errors.push(error.message)); const ids = await issued(page);
+    await ownerPlan(page); await request(page); await staffRequest(page); await arrangement(page);
+    const path = `/sis/tuition/plans/bills/${ids.bill}/`; let command, receipt, interrupt = false, attempts = 0;
+    await page.route('**' + path,async route => {
+        if (interrupt) {interrupt = false;return route.fulfill({status:409,json:{error:'Fictional interrupted current arrangement read.'}});}
+        await route.continue();
+    });
+    await page.route('**/sis/tuition/plans/confirm/',async route => {
+        const value = payload(route.request());
+        if (++attempts === 1) {
+            command = value; const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json();
+            const current = await json(page,path), cancel = await json(page,path + 'cancel/',{version:current.version,
+                reason:'Fictional separate cancellation after original arrangement acceptance.'});
+            await json(page,'/sis/tuition/plans/confirm/',{review_token:cancel.review_token}); interrupt = true; return route.fulfill({response});
+        }
+        expect(value).toEqual(command); await route.continue();
+    });
+    await drawer(page).getByRole('button',{name:'Confirm payment plan decision',exact:true}).click();
+    const retry = drawer(page).getByRole('button',{name:'Retry original request',exact:true}); await expect(retry).toBeEnabled();
+    await expect(page.getByLabel('Reason for this payment plan decision',{exact:false})).toBeDisabled();
+    await page.keyboard.press('Escape'); await page.getByRole('button',{name:'Close record',exact:true}).click(); await expect(drawer(page)).toBeVisible();
+    const beforeRetry = await facts(page); await retry.press('Enter'); await expect(drawer(page)).toContainText('Cancelled');
+    expect(attempts).toBe(2); expect(await facts(page)).toEqual(beforeRetry);
+    expect(await json(page,'/sis/tuition/plans/confirm/',command)).toEqual(receipt); expect(await facts(page)).toEqual(beforeRetry);
+    const accountPath = `/sis/accounts/${beforeRetry.account_id}/`, account = await json(page,accountPath);
+    const payment = await json(page,accountPath + 'entries/review/',{type:'payment',amount_minor:15000,currency:'USD',position:account.position,
+        reason:'Fictional received payment after separately cancelled installments.',payment_method:'cash',payment_reference:'FICT-CANCELLED-PLAN'});
+    await json(page,accountPath + 'entries/commit/',{review_token:payment.review_token}); const paid = await facts(page);
+    expect(paid.balance_minor).toBe(25000); expect(paid.credit_id).toBe(beforeRetry.credit_id); expect(paid.enrollment_id).toBe(beforeRetry.enrollment_id);
+    expect(await (await page.request.get(ids.print)).text()).toBe(ids.originalInvoice);
+    await ownerPlan(page); await expect(dialog(page)).toContainText('Cancelled'); await expect(dialog(page)).toContainText('$250.00');
+    expect(await facts(page)).toEqual(paid); expect(errors).toEqual([]);
 });

@@ -32200,3 +32200,39 @@ msgstr ""
 #: resources/views/shared/graduation-labels.php:29
 msgid "Leave this conferral selection and reason? Unsaved working choices will be discarded."
 msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php:8
+msgid "Refresh payment plan details"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php:9
+msgid "Retry payment plan details"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php:10
+msgid "Payment plan details could not be read. Keep your draft and retry."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php:48
+msgid "Saving the original payment plan instruction…"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php:50
+msgid "The result is uncertain. Your original instruction is locked. Retry it to check or complete the same action."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php:52
+msgid "Retry original payment plan decision"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php:53
+msgid "Retry original payment plan request"
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php:54
+msgid "The payment plan context changed. Review the retained draft again before confirming."
+msgstr ""
+
+#: resources/views/shared/payment-plan-labels.php:56
+msgid "The request could not be accepted. Go back to reload the current payment plan before sending another request."
+msgstr ""

@@ -5,6 +5,9 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'refresh' => trans('Refresh payment plan details'),
+    'retry_read' => trans('Retry payment plan details'),
+    'unavailable' => trans('Payment plan details could not be read. Keep your draft and retry.'),
     "title" => trans("Payment plan"),
     "templates" => trans("Payment plan templates"),
     "new" => trans("Create payment plan template"),

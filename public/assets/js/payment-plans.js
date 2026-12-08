@@ -1,74 +1,112 @@
 window.createPaymentPlans = function (ui) {
     "use strict";
     const { node, request, task, labels: L } = ui;
-    const active = body => ui.active(body);
+    let surface = null, generation = 0;
+    function open(title) { generation++; surface = ui.open(title); return surface; }
+    const active = body => window.privateWorkflowActive(body) && ui.active(body);
+    const views = new WeakMap();
+    function recovery(body) {
+        if (!views.has(body)) views.set(body, window.createPrivateDecisionControls({ node, task, root: body,
+            status: node("p", { role: "status", tabindex: "-1", "aria-live": "polite" }),
+            onDenied: () => { body.removeAttribute("data-private-confirmation-pending"); ui.invalidate?.(body); },
+        }));
+        return views.get(body);
+    }
+    const id = value => typeof value === "string" && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const integer = value => Number.isSafeInteger(value) && value >= 0;
+    const date = value => typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value)
+        && Number.isFinite(Date.parse(value + "T00:00:00Z")) && new Date(value + "T00:00:00Z").toISOString().slice(0,10) === value;
+    const label = value => typeof value === "string" && value.length > 0;
+    const validPeriods = rows => Array.isArray(rows) && rows.length > 0 && rows.length <= 12
+        && rows.every(row => Number.isSafeInteger(row.due_day) && integer(row.basis_points));
+    const validSources = rows => Array.isArray(rows) && rows.length <= 100
+        && rows.every(row => id(row.invoice_id) && label(row.name) && integer(row.minor));
+    const validInstallments = rows => Array.isArray(rows) && rows.length > 0 && rows.length <= 12
+        && rows.every(row => date(row.due_on) && integer(row.minor));
+    const invalid = () => { throw Object.assign(new Error(), { status: 403 }); };
     const url = `${ui.staff ? "/sis" : "/portal/api"}/tuition/plans/`;
     const scale = currency => 10 ** new Intl.NumberFormat(undefined, { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
     const money = (v, currency) => new Intl.NumberFormat(undefined, { style: "currency", currency }).format(v / scale(currency));
-    const button = (label, run, icon = "arrow-right") => node("button", { type: "button", class: "btn btn-outline-primary",
-        onclick: e => task(run, e.currentTarget) }, node("i", { class: `bi bi-${icon} me-2`, "aria-hidden": "true" }), label);
+    const button = (label, run, icon = "arrow-right") => {
+        const owner = surface, ticket = generation;
+        return node("button", { type: "button", class: "btn btn-outline-primary",
+        onclick: e => { const control = e.currentTarget;
+            if (ticket === generation && active(owner) && (owner.contains(control) || owner.closest('.offcanvas')?.contains(control))
+                && !control.disabled && !control.closest("[data-private-confirmation-pending]"))
+                return task(run, control);
+        } }, node("i", { class: `bi bi-${icon} me-2`, "aria-hidden": "true" }), label);
+    };
     const text = value => node("p", { class: "form-text text-break" }, value);
     const actions = (...children) => node("div", { class: "d-flex flex-wrap gap-2 mb-3" }, ...children);
     const card = (title, ...children) => node("section", { class: "card bg-white border mb-3" }, node("div", { class: "card-body text-break" },
         node("h3", { class: "h6" }, title), ...children));
     const write = () => ui.staff && ui.can("sis:finance:post");
     const setup = () => write() && ui.can("sis:finance:ledger");
-    async function read(body, path, method = "GET", data) {
+    async function read(body, path, method = "GET", data, verify = () => true) {
         if (!active(body)) return null;
-        try { return await request(url + path, method, data); }
-        catch (error) {
-            if (!active(body)) return null;
-            if ([401, 403, 404].includes(error.status)) {
-                const status = node("p", { role: "alert", tabindex: "-1", class: "alert alert-warning" }, L.denied);
-                body.replaceChildren(status); status.focus();
+        return recovery(body).guard(async () => {
+            try {
+                const result = await request(url + path, method, data);
+                if (!active(body)) return null;
+                if (!verify(result)) invalid();
+                return result;
+            } catch (error) {
+                if (!active(body)) return null;
+                throw Object.assign(new Error([401,403,404].includes(error.status) ? L.denied : L.unavailable), { status: error.status });
             }
-            throw error;
-        }
+        });
     }
-    function reviewed(body, form, send, describe, done) {
-        const preview = node("div", { "aria-live": "polite" }), submit = node("button", { type: "submit", class: "btn btn-primary" }, L.review);
-        const fields = node("fieldset", {}, node("legend", { class: "visually-hidden" }, L.review_title));
-        fields.append(...form.childNodes); form.append(fields);
-        const status = node("p", { role: "status", tabindex: "-1" });
-        let revision = 0, proof = null, reviewing = false, saving = false, uncertain = false;
-        const update = () => { fields.disabled = saving || uncertain; submit.disabled = reviewing || saving || uncertain; };
-        const invalidate = () => {
-            if (saving || uncertain) return;
-            revision++; proof = null; preview.replaceChildren(); status.textContent = "";
-        };
-        form.addEventListener("input", invalidate); form.addEventListener("change", invalidate);
-        for (const field of form.querySelectorAll("textarea")) field.maxLength = 2000;
-        form.append(submit); body.append(form, status, preview);
-        form.addEventListener("submit", e => {
-            e.preventDefault(); if (!active(body) || reviewing || saving || uncertain || !form.reportValidity()) return;
-            task(async () => {
-                invalidate();
-                reviewing = true; update();
-                try {
-                    const seq = revision, result = await send(); if (!active(body) || seq !== revision) return;
-                    proof = result.review_token;
-                    const confirm = button(L.confirm, async () => {
-                        if (!active(body) || !proof || saving || reviewing) return;
-                        saving = true; update();
-                        status.textContent = L.saving;
-                        try {
-                            const r = await read(body, "confirm/", "POST", { review_token: proof });
-                            if (active(body)) { ui.notify?.(L.saved); await done(r); }
-                        } catch (error) {
-                            if (!active(body) || [401, 403, 404].includes(error.status)) return;
-                            status.setAttribute("role", "alert"); status.className = "alert alert-warning";
-                            if ([400, 409, 410, 422].includes(error.status)) {
-                                saving = false; uncertain = false; invalidate(); status.textContent = L.changed;
-                            } else {
-                                uncertain = true; status.textContent = L.uncertain;
-                                confirm.lastChild.textContent = L.retry_decision;
-                            }
-                            status.focus();
-                        } finally { saving = false; if (active(body)) update(); }
-                    }, "check2-circle");
-                    preview.replaceChildren(card(L.review_title, ...describe(result.definition), text(result.reason), confirm)); confirm.focus();
-                } finally { reviewing = false; if (active(body)) update(); }
-            }, submit);
+    const currentBill = (body, bill, original = null) => read(body, `bills/${bill}/`, "GET", undefined,
+        r => r?.bill_id === bill && integer(r.version) && /^[A-Z]{3}$/.test(r.currency) && date(r.today)
+            && typeof r.student_label === "string" && typeof r.term_label === "string"
+            && (ui.staff || id(r.request_operation_id) && typeof r.can_request === "boolean")
+            && (!original || r.currency === original.currency)
+            && (r.request === null || id(r.request?.request_id) && integer(r.request.version)
+                && ["pending","accepted","declined"].includes(r.request.status) && date(r.request.first_due_on))
+            && (r.plan === null || ["active","satisfied","cancelled"].includes(r.plan?.status)
+                && integer(r.plan.scheduled_minor) && integer(r.plan.current_minor)
+                && label(r.plan.name) && validSources(r.plan.sources) && validInstallments(r.plan.installments)
+                && r.plan.installments.every(row => integer(row.outstanding_minor) && integer(row.covered_minor))));
+    const currentTemplate = (body, key) => read(body, `templates/${key}/`, "GET", undefined,
+        r => r?.id === key && integer(r.version) && label(r.definition?.name) && validPeriods(r.definition.periods));
+    const currentAssignment = (body, key) => read(body, `assignment/${key}/`, "GET", undefined, r => r?.schedule_id === key);
+    async function reader(body, fetch, render) {
+        const host = node("div"), status = node("p", { role:"status",tabindex:"-1","aria-live":"polite" });
+        body.append(host); let busy = false;
+        const retry = button(L.retry_read, () => load(true), "arrow-clockwise");
+        async function load(focus = false) {
+            if (!active(body) || !body.contains(host) || busy) return;
+            busy = true; status.textContent = L.loading; status.setAttribute("role","status"); host.replaceChildren(status);
+            try {
+                const result = await fetch(); if (!active(body) || !body.contains(host)) return;
+                host.replaceChildren(); await render(result,host);
+            } catch (error) {
+                if (!active(body) || !body.contains(host) || [401,403,404].includes(error.status)) return;
+                status.textContent = L.unavailable; status.setAttribute("role","alert"); host.replaceChildren(status,retry); status.focus();
+            } finally { busy = false; }
+            if (focus && active(body) && body.contains(host)) {
+                const target = host.querySelector('[role="alert"], h3') || status;
+                if (target.isConnected) { target.tabIndex = -1; target.focus(); }
+            }
+        }
+        await load();
+    }
+    function reviewed(body, form, send, describe, done, options) {
+        window.mountPrivateReviewForm({ node, task, button, root:body, form, controls:recovery(body), labels:L,
+            send: () => recovery(body).guard(async () => {
+                const result = await send();
+                if (active(body) && (typeof result?.review_token !== "string" || !result.definition
+                    || options.bill && result.definition.bill_id !== options.bill
+                    || options.currency && result.definition.currency !== options.currency
+                    || options.kind === "templates" && (!label(result.definition.name) || !validPeriods(result.definition.periods)))) invalid();
+                return result;
+            }),
+            comparison: result => [card(L.review_title,...describe(result.definition),text(result.reason))],
+            commit: proof => read(body,"confirm/","POST",{review_token:proof},r => id(r?.id) && r.kind === options.kind
+                && (!options.expectedId || r.id === options.expectedId)
+                && (options.bill ? r.bill_id === options.bill : r.bill_id === null)),
+            saved: async current => { if (active(body)) { ui.notify?.(L.saved); await done(current); } },
+            capture: () => null, ...options,
         });
     }
     function schedule(rows, currency) {
@@ -76,38 +114,41 @@ window.createPaymentPlans = function (ui) {
             ...(r.outstanding_minor === undefined ? [] : [text(`${L.covered}: ${money(r.covered_minor, currency)}`),
                 text(`${L.outstanding}: ${money(r.outstanding_minor, currency)}`), text(L[r.status])])));
     }
-    async function show(bill, back) {
-        const body = ui.open(L.title); body.append(actions(button(L.back, back, "arrow-left")));
-        const r = await read(body, `bills/${bill}/`); if (!active(body)) return;
-        const again = () => show(bill, back);
-        body.append(card(`${r.student_label} · ${r.term_label}`, text(L.calculation)));
-        if (r.request) {
-            const q = r.request;
-            body.append(card(L.request_title, text(L[q.status]), text(`${L.count}: ${q.installment_count}`), text(`${L.first}: ${q.first_due_on}`),
-                text(q.note), ...(q.decision_note ? [text(q.decision_note)] : [])));
-            if (write() && q.status === "pending") body.append(actions(
-                button(L.accept_request, () => editor(r, again, q), "calendar-check"),
-                button(L.decline_request, () => decline(r, again), "x-circle")));
-        }
-        if (!ui.staff && r.can_request) body.append(button(L.request, () => requestForm(r, again), "calendar-plus"));
-        if (!r.plan) body.append(text(L.empty));
-        else {
-            const p = r.plan;
-            body.append(card(p.name, text(`${L.status}: ${L[p.status]}`), text(`${L.scheduled}: ${money(p.scheduled_minor, r.currency)}`),
-                text(`${L.remaining}: ${money(p.current_minor, r.currency)}`)), text(L.coverage));
-            if (p.outside_plan_minor > 0) body.append(node("p", { class: "alert alert-warning", role: "status" }, L.outside));
-            if (p.unscheduled_minor > 0) body.append(node("p", { class: "alert alert-warning", role: "status" }, L.unscheduled));
-            if (p.status !== "cancelled") body.append(...schedule(p.installments, r.currency));
-            for (const line of p.sources) body.append(card(line.name, text(money(line.minor, r.currency)),
-                ...(ui.openInvoice ? [button(L.open_invoice, () => ui.openInvoice(line.invoice_id, again), "file-earmark-text")] : [])));
-        }
-        if (!ui.staff) body.append(text(L.pay_help));
-        if (write() && r.account_id) body.append(actions(button(r.plan ? L.adjust : L.activate, () => editor(r, again), "calendar-range"),
-            ...(r.plan && r.plan.status !== "cancelled" ? [button(L.cancel, () => cancel(r, again), "x-circle")] : [])));
-        if (write() && !r.account_id) body.append(text(L.no_account));
+    async function show(bill, back, observed = null) {
+        const body = open(L.title); body.append(actions(button(L.back, back, "arrow-left")));
+        await reader(body, () => observed || currentBill(body,bill), async (r, host) => {
+            observed = null;
+            const again = () => show(bill, back);
+            const done = current => show(bill,back,current);
+            host.append(card(`${r.student_label} · ${r.term_label}`, text(L.calculation)));
+            if (r.request) {
+                const q = r.request;
+                host.append(card(L.request_title, text(L[q.status]), text(`${L.count}: ${q.installment_count}`), text(`${L.first}: ${q.first_due_on}`),
+                    text(q.note), ...(q.decision_note ? [text(q.decision_note)] : [])));
+                if (write() && q.status === "pending") host.append(actions(
+                    button(L.accept_request, () => editor(r, done, q), "calendar-check"),
+                    button(L.decline_request, () => decline(r, done), "x-circle")));
+            }
+            if (!ui.staff && r.can_request) host.append(button(L.request, () => requestForm(r, done), "calendar-plus"));
+            if (!r.plan) host.append(text(L.empty));
+            else {
+                const p = r.plan;
+                host.append(card(p.name, text(`${L.status}: ${L[p.status]}`), text(`${L.scheduled}: ${money(p.scheduled_minor, r.currency)}`),
+                    text(`${L.remaining}: ${money(p.current_minor, r.currency)}`)), text(L.coverage));
+                if (p.outside_plan_minor > 0) host.append(node("p", { class: "alert alert-warning", role: "status" }, L.outside));
+                if (p.unscheduled_minor > 0) host.append(node("p", { class: "alert alert-warning", role: "status" }, L.unscheduled));
+                if (p.status !== "cancelled") host.append(...schedule(p.installments, r.currency));
+                for (const line of p.sources) host.append(card(line.name, text(money(line.minor, r.currency)),
+                    ...(ui.openInvoice ? [button(L.open_invoice, () => ui.openInvoice(line.invoice_id, again), "file-earmark-text")] : [])));
+            }
+            if (!ui.staff) host.append(text(L.pay_help));
+            if (write() && r.account_id) host.append(actions(button(r.plan ? L.adjust : L.activate, () => editor(r, done), "calendar-range"),
+                ...(r.plan && r.plan.status !== "cancelled" ? [button(L.cancel, () => cancel(r, done), "x-circle")] : [])));
+            if (write() && !r.account_id) host.append(text(L.no_account));
+        });
     }
     async function requests(back, after = null) {
-        const body = ui.open(L.requests); body.append(button(L.back, back, "arrow-left"));
+        const body = open(L.requests); body.append(button(L.back, back, "arrow-left"));
         const r = await read(body, `requests/${after ? `?after=${encodeURIComponent(after)}` : ""}`); if (!active(body)) return;
         for (const q of r.items) body.append(card(`${q.student_label} · ${q.term_label}`, text(`${q.installment_count} · ${q.first_due_on}`),
             button(L.view, () => show(q.bill_id, () => requests(back, after)), "calendar-range")));
@@ -131,7 +172,7 @@ window.createPaymentPlans = function (ui) {
         return more;
     }
     async function templates(back, after = null) {
-        const body = ui.open(L.templates); body.append(actions(button(L.back, back, "arrow-left"),
+        const body = open(L.templates); body.append(actions(button(L.back, back, "arrow-left"),
             ...(setup() ? [button(L.new, () => template(null, () => templates(back, after)), "plus-circle")] : [])));
         const r = await read(body, `templates/${after ? `?after=${encodeURIComponent(after)}` : ""}`); if (!active(body)) return;
         for (const t of r.items) body.append(card(t.definition.name, text(t.definition.currency),
@@ -140,7 +181,7 @@ window.createPaymentPlans = function (ui) {
         if (r.next_after) body.append(button(L.more, () => templates(back, r.next_after), "chevron-right"));
     }
     async function template(saved, back) {
-        const body = ui.open(saved ? L.edit : L.new); body.append(button(L.back, back, "arrow-left"), text(L.help), text(L.calculation));
+        const body = open(saved ? L.edit : L.new); body.append(button(L.back, back, "arrow-left"), text(L.help), text(L.calculation));
         const sources = ["term_tuition", "term_fee", "section_fee", "credit_fee"];
         const fields = [["name", L.name], ["currency", L.currency, "currency"], ...sources.map(k => [k, L[k], "checkbox"]), ["reason", L.reason, "textarea"]];
         const form = await ui.buildForm(fields, { name: saved?.definition.name || "", currency: saved?.definition.currency || "USD",
@@ -150,12 +191,14 @@ window.createPaymentPlans = function (ui) {
         async function add(p = { due_day: 30, basis_points: 5000 }) {
             if (rows.length >= 12) return;
             const n = ++serial, fields = [[`day_${n}`, L.due_day, "signed"], [`percent_${n}`, L.percent, "hundredths"]];
-            const part = await ui.buildForm(fields, { [`day_${n}`]: p.due_day, [`percent_${n}`]: p.basis_points / 100 }); if (!active(body)) return;
+            const part = await ui.buildForm(fields, { [`day_${n}`]: p.due_day, [`percent_${n}`]: p.basis_points / 100 });
+            if (!active(body) || recovery(body).pending || rows.length >= 12) return;
             const box = node("fieldset", { class: "border rounded bg-white p-3 mb-3" }, node("legend", { class: "h6" }, L.period), ...part.children);
             const row = { fields, box }; rows.push(row); host.append(box);
             box.querySelector(`[name=day_${n}]`).min = "-365"; box.querySelector(`[name=day_${n}]`).max = "3650";
             box.querySelector(`[name=percent_${n}]`).min = "0.01"; box.querySelector(`[name=percent_${n}]`).max = "100";
-            box.append(button(L.remove, () => { rows.splice(rows.indexOf(row), 1); box.remove(); form.dispatchEvent(new Event("change")); }, "trash"));
+            box.append(button(L.remove, () => { if (!rows.includes(row)) return;
+                rows.splice(rows.indexOf(row), 1); box.remove(); form.dispatchEvent(new Event("change")); }, "trash"));
             form.dispatchEvent(new Event("change"));
         }
         form.append(node("h3", { class: "h5" }, L.periods), host);
@@ -163,21 +206,28 @@ window.createPaymentPlans = function (ui) {
         form.append(actions(button(L.add, () => add(), "plus-circle")));
         reviewed(body, form, () => read(body, "template/review/", "POST", { ...ui.formData(form, fields), id: saved?.id || null, version: saved?.version || 0,
             periods: rows.map(r => { const d = ui.formData(form, r.fields); return { due_day: d[r.fields[0][0]], basis_points: d[r.fields[1][0]] }; }) }),
-        d => [text(`${d.name} · ${d.currency}`), ...d.periods.map(p => text(`${L.due_day}: ${p.due_day} · ${p.basis_points / 100}%`))], back);
+        d => [text(`${d.name} · ${d.currency}`), ...d.periods.map(p => text(`${L.due_day}: ${p.due_day} · ${p.basis_points / 100}%`))], back, {
+            kind:"templates", expectedId:saved?.id, current: result => currentTemplate(body,result.id),
+            refresh: async () => { if (saved) saved = await currentTemplate(body,saved.id); else await read(body,"templates/"); },
+        });
     }
     async function assignment(id, back) {
-        const body = ui.open(L.assign); body.append(button(L.back, back, "arrow-left"), text(L.calculation));
-        const r = await read(body, `assignment/${id}/`); if (!active(body)) return;
+        const body = open(L.assign); body.append(button(L.back, back, "arrow-left"), text(L.calculation));
+        let r = await currentAssignment(body,id); if (!active(body)) return;
         const form = await ui.buildForm([["reason", L.reason, "textarea"]]); if (!active(body)) return;
         const select = node("select", { class: "form-select", id: "payment-plan-default" }, node("option", { value: "" }, L.none));
         form.prepend(node("div", { class: "mb-3" }, node("label", { class: "form-label", for: select.id }, L.select), select));
         form.append(await choices(body, select, r.record?.definition.template_id));
         reviewed(body, form, () => read(body, "assignment/review/", "POST", { schedule_id: id, template_id: select.value || null,
-            version: r.record?.version || 0, reason: form.elements.reason.value }), () => [text(r.label), text(select.selectedOptions[0].textContent)], back);
+            version: r.record?.version || 0, reason: form.elements.reason.value }), () => [text(r.label), text(select.selectedOptions[0].textContent)], back, {
+            kind:"assignments", current: () => currentAssignment(body,id),
+            refresh: async () => { r = await currentAssignment(body,id); },
+        });
     }
     async function editor(r, back, pending = null) {
         pending ||= r.request?.status === "pending" ? r.request : null;
-        const body = ui.open(r.plan ? L.adjust : L.activate); body.append(button(L.back, back, "arrow-left"), text(L.calculation), text(L.coverage));
+        const body = open(L.title); body.append(button(L.back, back, "arrow-left"),
+            node("h3", {class:"h6 text-break"}, r.plan ? L.adjust : L.activate), text(L.calculation), text(L.coverage));
         if (pending) body.append(card(L.request_title, text(L.request_warning), text(`${L.count}: ${pending.installment_count}`), text(pending.first_due_on), text(pending.note)));
         const fields = [["selection", L.selection, "choice", ["retained", "default", "template"].filter(v => v !== "retained" || r.has_retained_template)
             .map(value => ({ value, label: L[value] }))], ["reason", L.reason, "textarea"]];
@@ -188,32 +238,52 @@ window.createPaymentPlans = function (ui) {
         selected.hidden = true; form.prepend(selected); form.append(await choices(body, select));
         const host = node("div"), feedback = text(L.load), rows = [];
         const addButton = button(L.add, () => add(), "plus-circle"); addButton.disabled = true; let serial = 0, quote = null, sequence = 0, availableMinor = 0;
-        async function add(value = { due_on: r.today, minor: 1 }) {
+        async function add(value = { due_on: r.today, minor: 1 }, seq = sequence) {
             if (rows.length >= 12) return;
             const n = ++serial, fields = [[`due_${n}`, L.due_on, "date"], [`amount_${n}`, L.amount, "money"]];
             const part = await ui.buildForm(fields, { [`due_${n}`]: value.due_on, [`amount_${n}`]: value.minor / scale(r.currency) });
-            if (!active(body)) return;
+            if (!active(body) || seq !== sequence || recovery(body).pending || rows.length >= 12) return;
             const box = node("fieldset", { class: "border rounded bg-white p-3 mb-3" }, node("legend", { class: "h6" }, L.period), ...part.children);
             const row = { box, fields }; rows.push(row); host.append(box); box.querySelector(`[name=due_${n}]`).min = r.today;
             const amount = box.querySelector(`[name=amount_${n}]`);
             amount.min = String(1 / scale(r.currency)); amount.step = String(1 / scale(r.currency));
             amount.max = String(availableMinor / scale(r.currency));
-            box.append(button(L.remove, () => { rows.splice(rows.indexOf(row), 1); box.remove(); form.dispatchEvent(new Event("change")); }, "trash"));
+            box.append(button(L.remove, () => { if (!rows.includes(row)) return;
+                rows.splice(rows.indexOf(row), 1); box.remove(); form.dispatchEvent(new Event("change")); }, "trash"));
             form.dispatchEvent(new Event("change"));
         }
-        async function load() {
+        const loadButton = button(L.load, () => load(), "arrow-clockwise");
+        async function load(preserve = false, propagate = false) {
             const seq = ++sequence; quote = null; addButton.disabled = true; feedback.textContent = L.loading;
+            form.dispatchEvent(new Event("change"));
             const params = new URLSearchParams({ selection: form.elements.selection.value });
             if (params.get("selection") === "template") params.set("template_id", select.value);
-            const q = await read(body, `bills/${r.bill_id}/quote/?${params}`); if (!active(body) || seq !== sequence) return;
-            host.replaceChildren(); rows.splice(0); availableMinor = q.definition.remaining_minor; feedback.textContent = `${L.remaining}: ${money(q.definition.remaining_minor, r.currency)}`;
-            for (const value of q.definition.installments) await add(value);
-            if (!active(body) || seq !== sequence) return; quote = q; addButton.disabled = false; form.dispatchEvent(new Event("change"));
+            try {
+                const q = await read(body, `bills/${r.bill_id}/quote/?${params}`, "GET", undefined,
+                    q => integer(q?.version) && q.definition?.bill_id === r.bill_id && q.definition.currency === r.currency
+                        && integer(q.definition.remaining_minor) && validInstallments(q.definition.installments));
+                if (!active(body) || seq !== sequence) return;
+                availableMinor = q.definition.remaining_minor; feedback.textContent = `${L.remaining}: ${money(availableMinor,r.currency)}`;
+                if (!preserve) {
+                    host.replaceChildren(); rows.splice(0);
+                    for (const value of q.definition.installments) await add(value,seq);
+                }
+                if (!active(body) || seq !== sequence) return;
+                for (const row of rows) {
+                    row.box.querySelector(`[name=${row.fields[0][0]}]`).min = r.today;
+                    row.box.querySelector(`[name=${row.fields[1][0]}]`).max = String(availableMinor / scale(r.currency));
+                }
+                quote = q; addButton.disabled = false; form.dispatchEvent(new Event("change"));
+            } catch (error) {
+                if (!active(body) || seq !== sequence) return;
+                feedback.textContent = L.unavailable;
+                if (propagate) throw error;
+            }
         }
         function reset() { sequence++; quote = null; addButton.disabled = true; host.replaceChildren(); rows.splice(0); feedback.textContent = L.load;
             selected.hidden = form.elements.selection.value !== "template"; form.dispatchEvent(new Event("change")); }
         form.elements.selection.addEventListener("change", reset); select.addEventListener("change", reset);
-        form.append(actions(button(L.load, load, "arrow-clockwise")), feedback, host, actions(addButton));
+        form.append(actions(loadButton), feedback, host, actions(addButton));
         reviewed(body, form, () => {
             if (!quote) throw new Error(L.load);
             return read(body, `bills/${r.bill_id}/review/`, "POST", { version: quote.version, selection: form.elements.selection.value,
@@ -221,22 +291,41 @@ window.createPaymentPlans = function (ui) {
                 installments: rows.map(row => { const d = ui.formData(form, row.fields); return { due_on: d[row.fields[0][0]], minor: d[row.fields[1][0]] }; }),
                 reason: form.elements.reason.value });
         }, d => [text(d.template.definition.name), text(money(d.remaining_minor, d.currency)),
-            ...d.sources.map(source => card(source.name, text(money(source.minor, d.currency)))), ...schedule(d.installments, d.currency)], back);
+            ...d.sources.map(source => card(source.name, text(money(source.minor, d.currency)))), ...schedule(d.installments, d.currency)], back, {
+                kind:"plans", bill:r.bill_id, currency:r.currency, current: () => currentBill(body,r.bill_id,r),
+                refresh: async () => {
+                    const fresh = await currentBill(body,r.bill_id,r);
+                    if ((fresh.request?.status === "pending" ? fresh.request.request_id : null) !== (pending?.request_id || null))
+                        throw Object.assign(new Error(L.request_changed), { status:409 });
+                    r = fresh; await load(true,true);
+                },
+            });
     }
     async function cancel(r, back) {
-        const body = ui.open(L.cancel); body.append(button(L.back, back, "arrow-left"), text(L.cancel_help));
+        const body = open(L.cancel); body.append(button(L.back, back, "arrow-left"), text(L.cancel_help));
         const form = await ui.buildForm([["reason", L.reason, "textarea"]]); if (!active(body)) return;
         reviewed(body, form, () => read(body, `bills/${r.bill_id}/cancel/`, "POST", { version: r.version, reason: form.elements.reason.value }),
-            d => [text(d.template.definition.name), text(L.cancel_help)], back);
+            d => [text(d.template.definition.name), text(L.cancel_help)], back, {
+                kind:"cancel", bill:r.bill_id, currency:r.currency, current: () => currentBill(body,r.bill_id,r),
+                refresh: async () => { r = await currentBill(body,r.bill_id,r); },
+            });
     }
     async function decline(r, back) {
-        const body = ui.open(L.decline_request); body.append(button(L.back, back, "arrow-left"));
+        const body = open(L.decline_request); body.append(button(L.back, back, "arrow-left"));
         const form = await ui.buildForm([["reason", L.shared_reason, "textarea"]]); if (!active(body)) return;
         reviewed(body, form, () => read(body, `bills/${r.bill_id}/decline/`, "POST", { request_id: r.request.request_id, version: r.request.version,
-            reason: form.elements.reason.value }), () => [text(L.declined)], back);
+            reason: form.elements.reason.value }), () => [text(L.declined)], back, {
+                kind:"decline", bill:r.bill_id, current: () => currentBill(body,r.bill_id,r),
+                refresh: async () => {
+                    const fresh = await currentBill(body,r.bill_id,r);
+                    if (fresh.request?.status !== "pending" || fresh.request.request_id !== r.request.request_id)
+                        throw Object.assign(new Error(L.request_changed), { status:409 });
+                    r = fresh;
+                },
+            });
     }
-    async function requestForm(r, back) {
-        const body = ui.open(L.request); body.append(button(L.back, back, "arrow-left"), text(L.request_help));
+    async function requestForm(r, back, draft = null) {
+        const body = open(L.request); body.append(button(L.back, back, "arrow-left"), text(L.request_help));
         const form = node("form"), fields = {};
         for (const [name, label, type] of [["installment_count", L.count, "number"], ["first_due_on", L.first, "date"], ["note", L.note, "textarea"]]) {
             const id = `payment-plan-request-${name}`, input = node(type === "textarea" ? "textarea" : "input", { id, name, class: "form-control", ...(type === "textarea" ? { rows: 4, maxLength: 2000 } : { type, required: true }) });
@@ -244,37 +333,44 @@ window.createPaymentPlans = function (ui) {
         }
         fields.installment_count.min = "1"; fields.installment_count.max = "12"; fields.installment_count.step = "1"; fields.installment_count.value = "3";
         fields.first_due_on.min = r.today; fields.first_due_on.value = r.today;
+        if (draft) for (const name of Object.keys(fields)) fields[name].value = draft[name];
         const controls = node("fieldset", {}, node("legend", { class: "visually-hidden" }, L.request_title));
         controls.append(...form.childNodes); form.append(controls);
-        const submit = node("button", { class: "btn btn-primary", type: "submit" }, L.submit);
         const status = node("p", { role: "status", tabindex: "-1" });
-        form.append(status, submit); body.append(form);
-        let saving = false, uncertain = false, original = null, rejected = false;
-        form.addEventListener("submit", e => {
-            e.preventDefault(); if (!active(body) || saving || rejected || (!uncertain && !form.reportValidity())) return;
-            original ??= { operation_id: r.request_operation_id, version: r.request?.version || 0,
-                installment_count: Number(fields.installment_count.value), first_due_on: fields.first_due_on.value, note: fields.note.value };
-            task(async () => {
-                saving = true; controls.disabled = true; submit.disabled = true; status.textContent = L.saving;
+        let original = null, saving = false, refused = false;
+        const capture = () => Object.fromEntries(Object.entries(fields).map(([name,input]) => [name,input.value]));
+        const refresh = button(L.refresh, async () => {
+            const draft = capture(), fresh = await currentBill(body,r.bill_id,r);
+            if (!active(body)) return;
+            if (fresh.can_request) return requestForm(fresh,back,draft);
+            status.textContent = L.request_changed; status.setAttribute("role","alert"); status.focus();
+        }, "arrow-clockwise");
+        body.append(refresh,form,status); const guard = recovery(body); guard.protect();
+        const confirm = guard.mount(form, {
+            label:L.submit, revise:[...body.querySelectorAll("button")],
+            beforeConfirm: () => !saving && !refused && (original !== null || form.reportValidity()),
+            commit: () => guard.guard(async () => {
+                original ??= { operation_id:r.request_operation_id,version:r.request?.version || 0,
+                    installment_count:Number(fields.installment_count.value),first_due_on:fields.first_due_on.value,note:fields.note.value };
+                saving = true; controls.disabled = true; body.setAttribute("data-private-confirmation-pending","");
                 try {
-                    await read(body, `bills/${r.bill_id}/request/`, "POST", original);
-                    if (active(body)) { ui.notify?.(L.submitted); await back(); }
+                    await read(body,`bills/${r.bill_id}/request/`,"POST",original,result => result?.status === "submitted");
+                    if (!active(body)) return null;
+                    try { return await currentBill(body,r.bill_id,r); }
+                    catch (error) { if (![401,403,404].includes(error.status)) error.status = 503; throw error; }
                 } catch (error) {
-                    if (!active(body) || [401, 403, 404].includes(error.status)) return;
-                    status.setAttribute("role", "alert"); status.className = "alert alert-warning";
-                    if ([400, 409, 410, 422].includes(error.status)) {
-                        rejected = true; uncertain = false; original = null; status.textContent = L.request_changed;
-                        submit.disabled = true;
-                    } else {
-                        uncertain = true; status.textContent = L.uncertain; submit.textContent = L.retry_request;
+                    if ([400,401,403,404,409,410,422].includes(error.status)) {
+                        refused = true; controls.disabled = false; body.removeAttribute("data-private-confirmation-pending");
                     }
-                    status.focus();
-                } finally {
-                    saving = false;
-                    if (active(body)) { controls.disabled = uncertain; submit.disabled = rejected; }
-                }
-            });
+                    throw error;
+                } finally { saving = false; }
+            }),
+            saved: async current => {
+                body.removeAttribute("data-private-confirmation-pending");
+                if (active(body)) { ui.notify?.(L.submitted); await back(current); }
+            },
         });
+        confirm.type = "submit"; form.addEventListener("submit", event => event.preventDefault());
     }
     return { show, templates, assignment, requests };
 };
