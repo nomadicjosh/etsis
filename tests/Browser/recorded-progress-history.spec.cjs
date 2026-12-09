@@ -107,7 +107,9 @@ test('returning to a saved review rechecks access before showing its private sum
     await page.route(`**/degree-requirements/records/${id(60)}/`, route =>
         route.fulfill({ status: 403, json: { error: 'Saved progress access is no longer available.' } }));
     await page.getByRole('button', { name: 'Back to record', exact: true }).click();
-    await expect(page.locator('dialog.degree-audit-studio')).toContainText('Saved progress access is no longer available.');
+    await expect(page.locator('dialog.degree-audit-studio').getByRole('alert'))
+        .toContainText('These recorded progress details are not available to you.');
+    await expect(page.locator('dialog.degree-audit-studio')).not.toContainText('Saved progress access is no longer available.');
     await expect(page.getByRole('region', { name: 'Recorded progress summary' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Check recorded progress history', exact: true })).toHaveCount(0);
     expect(f.errors).toEqual([]);

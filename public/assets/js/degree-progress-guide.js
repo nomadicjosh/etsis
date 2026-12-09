@@ -1184,9 +1184,9 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
 };
 
 /* Shared private, summary-only recorded progress workflow. Drafts and proofs stay in page memory. */
-window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "btn-outline-primary", checkHistory = null, labels = {}, decisionLabels = {}, onDecision = () => {} }, base, allowRecording = false) {
+window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "btn-outline-primary", checkHistory = null, labels = {}, readLabels = {}, decisionLabels = {}, onDecision = () => {} }, base, allowRecording = false) {
     const element = node("section", { class: "record-section", "aria-label": "Recorded progress reviews" });
-    const notice = node("p", { role: "status", "aria-live": "polite" });
+    const notice = node("p", { role: "status", "aria-live": "polite", tabindex: "-1" });
     const content = node("div");
     element.append(notice, content);
     let generation = 0, reason = "", review = null;
@@ -1194,9 +1194,13 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
         task: action => run(action), onDenied: () => { generation++; reason = ""; review = null; },
     });
     const valid = current => current === generation && window.privateWorkflowActive(element);
+    const id = value => typeof value === "string" && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const first = { after: null, previous: [] };
     const button = (label, action) => {
         const b = node("button", { type: "button", class: `btn ${buttonClass} me-2 mb-2` }, label);
-        b.addEventListener("click", () => run(action, b));
+        b.addEventListener("click", () => {
+            if (!b.disabled && b.isConnected && window.privateWorkflowActive(element)) return run(action, b);
+        });
         return b;
     };
     async function run(action, control) {
@@ -1216,37 +1220,75 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
         finally { if (control?.isConnected) control.disabled = false; }
     }
     const summary = data => window.renderRecordedDegreeProgress({ node }, data);
-    async function page(after = null) {
+    async function read(fetch, render, retry, back = null) {
         const current = ++generation;
-        const data = await request(base + "page/", "POST", after ? { after } : {});
-        if (!valid(current)) return;
-        notice.textContent = "";
-        content.replaceChildren(node("h3", {}, "Recorded progress reviews"),
-            node("p", {}, "These dated reviews preserve earlier results. Open current degree progress for a fresh calculation."));
-        if (allowRecording && data.can_record) content.append(button("Record a new progress review", editor));
-        if (!data.items.length) content.append(node("p", {}, "No progress review has been recorded."));
-        for (const item of data.items) content.append(node("div", {},
-            node("p", {}, `${item.as_of_date} · ${item.component_count} curriculum components · Recorded ${item.recorded_at}`),
-            button(`Open review · ${item.as_of_date}`, () => show(item.id))));
-        if (after) content.append(button("First page", () => page()));
-        if (data.next_after) content.append(button("More recorded reviews", () => page(data.next_after)));
-    }
-    async function show(id, observed = null) {
-        const current = ++generation;
-        const data = observed ?? await request(base + id + "/");
-        if (!valid(current)) return;
-        notice.textContent = "";
-        content.replaceChildren(node("p", {}, `Recorded ${data.recorded_at}`), summary(data.summary), button("Back to recorded reviews", () => page()));
-        if (checkHistory) {
-            const check = button(labels.check_progress || "Check recorded progress history", () => checkHistory(id));
-            check.prepend(node("i", { class: "bi bi-shield-check me-1", "aria-hidden": "true" }));
-            content.append(check);
+        notice.setAttribute("role", "status");
+        notice.textContent = readLabels.loading;
+        content.replaceChildren();
+        notice.focus();
+        try {
+            const data = await fetch();
+            if (!valid(current)) return;
+            notice.textContent = "";
+            render(data);
+        } catch (error) {
+            if (!valid(current)) return;
+            const denied = [401, 403, 404].includes(error.status);
+            notice.setAttribute("role", "alert");
+            notice.textContent = denied ? readLabels.denied : readLabels.failed;
+            content.replaceChildren(...(denied ? [] : [button(readLabels.retry, retry),
+                ...(back ? [button(readLabels.back, back)] : [])]));
+            notice.focus();
         }
-        const heading = content.querySelector("h3");
-        heading.tabIndex = -1;
-        heading.focus();
     }
-    function editor() {
+    async function page(source = first, selected = null) {
+        const { after, previous } = source;
+        return read(() => request(base + "page/", "POST", after ? { after } : {}), data => {
+            if (!Array.isArray(data?.items) || data.items.length > 5 || !data.items.every((item, index) =>
+                id(item?.id) && (index ? item.id < data.items[index - 1].id : !after || item.id < after)
+                && typeof item.as_of_date === "string" && typeof item.recorded_at === "string"
+                && Number.isSafeInteger(item.component_count) && item.component_count >= 0)
+                || (data.next_after !== null && (data.items.length !== 5 || data.next_after !== data.items.at(-1).id))) {
+                throw new Error();
+            }
+            const heading = node("h3", { tabindex: "-1" }, "Recorded progress reviews");
+            let selectedControl = null;
+            content.replaceChildren(heading,
+                node("p", {}, "These dated reviews preserve earlier results. Open current degree progress for a fresh calculation."));
+            if (allowRecording && data.can_record) content.append(button("Record a new progress review", () => editor(source)));
+            if (!data.items.length) content.append(node("p", {}, "No progress review has been recorded."));
+            for (const item of data.items) {
+                const open = button(`Open review · ${item.as_of_date}`, () => show(item.id, null, source));
+                if (item.id === selected) selectedControl = open;
+                content.append(node("div", {},
+                    node("p", {}, `${item.as_of_date} · ${item.component_count} curriculum components · Recorded ${item.recorded_at}`), open));
+            }
+            if (previous.length) content.append(button(readLabels.previous,
+                () => page({ after: previous.at(-1), previous: previous.slice(0, -1) })));
+            if (after) content.append(button("First page", () => page()));
+            if (data.next_after && previous.length < 49) content.append(button("More recorded reviews",
+                () => page({ after: data.next_after, previous: [...previous, after] })));
+            if (data.next_after && previous.length === 49) content.append(node("p", {}, readLabels.limit));
+            if (selected && !selectedControl) notice.textContent = readLabels.missing;
+            (selectedControl || heading).focus();
+        }, () => page(source, selected), after ? () => page() : null);
+    }
+    async function show(id, observed = null, source = first) {
+        const back = () => page(source, id);
+        return read(() => observed ?? request(base + id + "/"), data => {
+            if (!observed && data?.id !== id) throw new Error();
+            content.replaceChildren(node("p", {}, `Recorded ${data.recorded_at}`), summary(data.summary), button(readLabels.back, back));
+            if (checkHistory) {
+                const check = button(labels.check_progress || "Check recorded progress history", () => checkHistory(id, source));
+                check.prepend(node("i", { class: "bi bi-shield-check me-1", "aria-hidden": "true" }));
+                content.append(check);
+            }
+            const heading = content.querySelector("h3");
+            heading.tabIndex = -1;
+            heading.focus();
+        }, () => show(id, observed, source), back);
+    }
+    function editor(source = first) {
         ++generation;
         review = null;
         notice.textContent = "";
@@ -1256,7 +1298,7 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
         input.addEventListener("input", () => { reason = input.value; ++generation; });
         const submit = node("button", { type: "submit", class: "btn btn-primary my-3" }, "Review progress to record");
         const form = node("form", {}, node("label", { for: id, class: "form-label" }, "Reason for recording this review"), input, submit,
-            button("Back to recorded reviews", () => page()));
+            button(readLabels.back, () => page(source)));
         form.addEventListener("submit", event => {
             event.preventDefault();
             if (!form.reportValidity()) return;
@@ -1266,17 +1308,17 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
                 const data = await request(base + "review/", "POST", { reason: submitted });
                 if (!valid(current) || submitted !== reason) return;
                 review = data;
-                confirmation();
+                confirmation(source);
             }, submit);
         });
         content.replaceChildren(form);
         input.focus();
     }
-    function confirmation() {
+    function confirmation(source) {
         ++generation;
         const original = { operation_id: review.operation_id, revision: review.revision,
             reason: review.reason, review_token: review.review_token };
-        const revise = button(decisionLabels.revise_record, () => { if (!controls.pending) editor(); });
+        const revise = button(decisionLabels.revise_record, () => { if (!controls.pending) editor(source); });
         content.replaceChildren(summary(review.summary), node("p", {}, `Staff reason: ${review.reason}`), revise);
         onDecision(element, controls);
         controls.protect();
@@ -1294,11 +1336,11 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
             saved: async result => {
                 if (!window.privateWorkflowActive(element)) return;
                 review = null;
-                await show(result.accepted.operation_id, result.observed);
+                await show(result.accepted.operation_id, result.observed, source);
                 notice.textContent = decisionLabels.recorded;
             },
         });
     }
-    return { element, start: (id = null) => run(() => id ? show(id) : page()) };
+    return { element, start: (id = null, source = first) => run(() => id ? show(id, null, source) : page(source)) };
 };
 window.recordedProgressSequence = 0;

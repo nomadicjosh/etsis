@@ -12874,3 +12874,27 @@ msgstr "No unofficial layouts are available for this selection."
 
 msgid "Your previous layout is unavailable. Choose another layout to create a copy."
 msgstr "Your previous layout is unavailable. Choose another layout to create a copy."
+
+msgid "Loading recorded progress reviews."
+msgstr "Loading recorded progress reviews."
+
+msgid "These recorded progress details are not available to you."
+msgstr "These recorded progress details are not available to you."
+
+msgid "Could not load this recorded progress view."
+msgstr "Could not load this recorded progress view."
+
+msgid "Retry recorded progress read"
+msgstr "Retry recorded progress read"
+
+msgid "Back to recorded reviews"
+msgstr "Back to recorded reviews"
+
+msgid "Previous recorded reviews"
+msgstr "Previous recorded reviews"
+
+msgid "This view can show up to 50 pages of recorded reviews."
+msgstr "This view can show up to 50 pages of recorded reviews."
+
+msgid "That recorded review is no longer on this page."
+msgstr "That recorded review is no longer on this page."

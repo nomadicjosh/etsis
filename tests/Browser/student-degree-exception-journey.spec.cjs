@@ -152,6 +152,54 @@ test('separate waiver and minimum decisions reach current progress and retained 
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
 
+test('students resume the exact recorded review and page after interrupted reads', async ({ page }) => {
+    test.setTimeout(120000);
+    const state = await setup(page);
+    const before = await facts(page);
+    for (let i = 0; i < 6; i++) {
+        const review = await json(state.office, state.records + 'review/', { reason: `Fictional confidential observation ${i}.` });
+        await json(state.office, state.records + 'confirm/', review);
+    }
+    const base = `/portal/api/students/${state.ids.student}/programs/${state.pursuit}/degree-progress-records/`;
+    const first = await json(page, base + 'page/', {}, {});
+    expect(first.items).toHaveLength(5);
+    const next = await json(page, base + 'page/', { after: first.next_after }, {});
+    expect(next.items).toHaveLength(1);
+    const selected = next.items[0].id;
+    const requests = [];
+    await page.route(`**${base}page/`, async route => {
+        const data = payload(route.request()); requests.push(data);
+        if (data.after && requests.filter(item => item.after).length === 1) return route.fulfill({ status: 503 });
+        await route.continue();
+    });
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Recorded reviews ·/ }).click();
+    const section = page.getByRole('region', { name: 'Recorded progress reviews', exact: true });
+    await section.getByRole('button', { name: 'More recorded reviews', exact: true }).click();
+    const retry = section.getByRole('button', { name: 'Retry recorded progress read', exact: true });
+    await expect(section.getByRole('alert')).toBeFocused();
+    await retry.press('Enter');
+    const entry = section.getByRole('button', { name: /^Open review ·/ });
+    await expect(entry).toHaveCount(1);
+    expect(requests).toEqual([{}, { after: first.next_after }, { after: first.next_after }]);
+    await page.route(`**${base}${selected}/`, route => route.fulfill({ status: 503 }), { times: 1 });
+    await entry.press('Enter');
+    await expect(section.getByRole('alert')).toBeFocused();
+    await retry.press('Enter');
+    await expect(section.getByRole('region', { name: 'Recorded progress summary' })).toBeVisible();
+    await expect(section).not.toContainText('confidential');
+    await section.getByRole('button', { name: 'Back to recorded reviews', exact: true }).press('Enter');
+    await expect(entry).toHaveCount(1);
+    await expect(entry).toBeFocused();
+    expect(requests.at(-1)).toEqual({ after: first.next_after });
+    await section.getByRole('button', { name: 'Previous recorded reviews', exact: true }).click();
+    await expect(entry).toHaveCount(5);
+    const denied = await page.request.get(base + selected + '/', { headers: { 'X-Fictional-Outsider': '1' } });
+    expect(denied.status()).toBe(403);
+    expect(denied.headers()['cache-control']).toContain('no-store');
+    expect(preserved(await facts(page))).toEqual(preserved(before));
+});
+
 test('competing exceptions and revoked approval authority refuse unfinished confirmations while fresh revocation preserves original receipts', async ({ page }) => {
     test.setTimeout(180000);
     const state = await setup(page), { office, adjustments } = state;

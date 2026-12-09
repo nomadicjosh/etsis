@@ -1315,7 +1315,8 @@
                     invalidate: guard.denied, task: run => run().catch(() => { if (guard.active()) guard.failed(); }), buttonClass: 'btn campus-button-outline' })
                     .owner(host, `/portal/api/students/${student}/programs/${pursuit}/graduation/`),
                 records: (host, student, pursuit, guard) => {
-                    const records = window.createRecordedDegreeProgress({ node: el, request: scopedRequest(guard, labels.view_failed), buttonClass: 'campus-button-outline' },
+                    const records = window.createRecordedDegreeProgress({ node: el, request: scopedRequest(guard, labels.view_failed, true),
+                        readLabels: config.recorded_progress_read_labels, buttonClass: 'campus-button-outline' },
                         `/portal/api/students/${student}/programs/${pursuit}/degree-progress-records/`);
                     host.replaceChildren(records.element); return records.start();
                 },

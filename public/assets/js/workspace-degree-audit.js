@@ -3035,20 +3035,21 @@ window.createWorkspaceDegreeAudit = function (ui) {
         });
         body.append(form, button("Back to work attribution", back));
     }
-    function recordedProgress(base, back, recordId = null) {
+    function recordedProgress(base, back, recordId = null, source = undefined) {
         const target = screen("Recorded progress reviews");
         const canCheck = ['sis:history:verify', 'sis:audit:read', 'sis:student:read', 'sis:degree-audit:record']
             .every(permission => ui.can?.(permission));
         const records = window.createRecordedDegreeProgress({
             node, request, labels: ui.historyCheckLabels, decisionLabels: exceptionLabels,
+            readLabels: ui.recordedProgressReadLabels,
             onDecision: (root, controls) => { exceptionDecision = { root, controls }; },
-            checkHistory: canCheck ? id => {
+            checkHistory: canCheck ? (id, originalPage) => {
                 close();
-                return ui.historyChecks().open('progress', id, () => recordedProgress(base, back, id));
+                return ui.historyChecks().open('progress', id, () => recordedProgress(base, back, id, originalPage));
             } : null,
         }, base + "records/", true);
         target.append(button("Back to requirements", back), records.element);
-        return records.start(recordId);
+        return records.start(recordId, source);
     }
 
     let degreeReadRecovery = null;
