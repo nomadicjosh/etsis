@@ -57719,3 +57719,23 @@ msgstr "No grade recorded"
 
 #~ msgid "Zoom & Google Meet connections"
 #~ msgstr "Zoom & Google Meet connections"
+
+#: resources/views/shared/registration-drop-labels.php:89
+msgid "View dropped or withdrawn enrollment status for {section}"
+msgstr "View dropped or withdrawn enrollment status for {section}"
+
+#: resources/views/shared/registration-drop-labels.php:90
+msgid "Reading the selected drop confirmation…"
+msgstr "Reading the selected drop confirmation…"
+
+#: resources/views/shared/registration-drop-labels.php:91
+msgid "Retry selected drop confirmation"
+msgstr "Retry selected drop confirmation"
+
+#: resources/views/shared/registration-drop-labels.php:92
+msgid "The selected drop confirmation could not be read."
+msgstr "The selected drop confirmation could not be read."
+
+#: resources/views/shared/registration-drop-labels.php:93
+msgid "Back to grouped drop confirmation"
+msgstr "Back to grouped drop confirmation"

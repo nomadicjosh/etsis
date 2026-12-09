@@ -453,6 +453,21 @@ for (const badReceipt of ['owner', 'operation', 'children']) test(`drop recovery
     expect(s.counts().commits).toBe(1); await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toHaveCount(0);
 });
 
+test('a grouped confirmation cannot open an enrollment from a mismatched child receipt', async ({ page }) => {
+    const s = await recoveryFixture(page, true); await selectDrop(page);
+    let statusReads = 0;
+    await page.route('**/enrollment-outcomes/**', route => { statusReads++; return route.abort(); });
+    await page.route(`**/portal/api/drop-receipts/${id(80)}/`, route => route.fulfill({ json: {
+        operation_id: id(80), student_id: student, section_id: id(6), enrollment_id: enrollment,
+    } }));
+    await page.getByRole('button', { name: 'Confirm selected drops', exact: true }).click();
+    await s.body.getByRole('button', { name: 'View dropped or withdrawn enrollment status for CHEM.101.A', exact: true }).press('Enter');
+    await expect(page.getByRole('alert').filter({ hasText: /Private .*details.*cleared/ }).last()).toBeVisible();
+    await expect(s.body.getByRole('button', { name: /^View dropped or withdrawn enrollment status for / })).toHaveCount(0);
+    expect(statusReads).toBe(0);
+    expect(s.counts().commits).toBe(1);
+});
+
 for (const mode of ['pagehide', 'hidden', 'detached', 'staff_hidden']) test(`drop recovery ${mode} suppresses accepted late results and retained controls`, async ({ page }) => {
     const gate = waitGate(), s = await recoveryFixture(page, mode !== 'staff_hidden', { commitGate: gate }); await selectDrop(page);
     await page.getByRole('button', { name: 'Confirm selected drops', exact: true }).click(); await expect.poll(() => s.counts().commits).toBe(1);

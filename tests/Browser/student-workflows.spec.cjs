@@ -953,6 +953,35 @@ test('drop-plan recovery keeps its original uncertain receipt after a genuine re
     const later = await facts(page); expect(later).toMatchObject({ persons: registered.persons, students: registered.students, credits: 1, balance_minor: 10000 });
     await retry.focus(); await page.keyboard.press('Enter'); await expect(page.locator('.registration-drops')).toContainText('2 removed during drop/add; 0 withdrawn');
     expect(await facts(page)).toEqual(later); expect(commits).toBe(2);
+    const group = page.locator('.registration-drops');
+    const actions = group.getByRole('button', { name: /^View dropped or withdrawn enrollment status for / });
+    await expect(actions).toHaveCount(2);
+    expect(new Set(await actions.allTextContents()).size).toBe(2);
+    for (const [index, row] of receipt.drops.entries()) {
+        const childPath = `/portal/api/drop-receipts/${row.operation_id}/`;
+        const childResponse = await page.request.get(childPath);
+        expect(childResponse.status()).toBe(200);
+        const child = await childResponse.json();
+        expect(child).toMatchObject({ operation_id: row.operation_id, section_id: row.section_id, student_id: ids.student });
+        expect(child.enrollment_id).not.toBe(later.enrollment_id);
+        let childReads = 0;
+        await page.route('**' + childPath, route => ++childReads === 1 && index === 0
+            ? route.fulfill({ status: 409, json: { error: 'Fictional private child receipt error' } }) : route.continue());
+        const status = page.waitForResponse(response => new URL(response.url()).pathname
+            === `/portal/api/students/${ids.student}/enrollment-outcomes/${child.enrollment_id}/`);
+        await actions.nth(index).press('Enter');
+        if (index === 0) {
+            await expect(group.getByRole('alert')).toBeFocused();
+            await expect(group).not.toContainText('Fictional private child receipt error');
+            await group.getByRole('button', { name: 'Retry selected drop confirmation', exact: true }).press('Enter');
+        }
+        expect(await (await status).json()).toMatchObject({ enrollment_id: child.enrollment_id, status: 'dropped' });
+        await expect(group).toContainText('Course dropped');
+        expect(childReads).toBe(index === 0 ? 2 : 1);
+        await group.getByRole('button', { name: 'Back to grouped drop confirmation', exact: true }).press('Enter');
+        await expect(actions.nth(index)).toBeFocused();
+        await page.unroute('**' + childPath);
+    }
     const again = await post(page, '/portal/api/drop-plan/commit/', original); expect(again.status()).toBe(200); expect(await again.json()).toEqual(receipt); expect(await facts(page)).toEqual(later);
     await page.getByRole('button', { name: 'Return to registrations', exact: true }).click(); await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.getByRole('table', { name: 'Your course registrations', exact: true }).getByRole('row')).toHaveCount(2);

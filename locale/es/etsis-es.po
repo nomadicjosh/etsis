@@ -66425,3 +66425,23 @@ msgstr "No se registró ningún final"
 
 #~ msgid "Home"
 #~ msgstr "Hogar"
+
+#: resources/views/shared/registration-drop-labels.php:89
+msgid "View dropped or withdrawn enrollment status for {section}"
+msgstr "Ver el estado de la inscripción dada de baja o retirada de {section}"
+
+#: resources/views/shared/registration-drop-labels.php:90
+msgid "Reading the selected drop confirmation…"
+msgstr "Leyendo la confirmación de baja seleccionada…"
+
+#: resources/views/shared/registration-drop-labels.php:91
+msgid "Retry selected drop confirmation"
+msgstr "Reintentar la lectura de la confirmación de baja seleccionada"
+
+#: resources/views/shared/registration-drop-labels.php:92
+msgid "The selected drop confirmation could not be read."
+msgstr "No se pudo leer la confirmación de baja seleccionada."
+
+#: resources/views/shared/registration-drop-labels.php:93
+msgid "Back to grouped drop confirmation"
+msgstr "Volver a la confirmación de bajas agrupadas"

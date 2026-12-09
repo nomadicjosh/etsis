@@ -155,16 +155,62 @@ window.createRegistrationDrops = function (ui) {
                 && Number.isInteger(data.removed) && data.removed >= 0 && Number.isInteger(data.withdrawn) && data.withdrawn >= 0
                 && data.removed + data.withdrawn === command.section_ids.length && Array.isArray(data.drops) && data.drops.length === command.section_ids.length
                 && new Set(data.drops.map(row => row?.section_id)).size === data.drops.length
+                && new Set(data.drops.map(row => row?.operation_id)).size === data.drops.length
                 && data.drops.every(row => row && command.section_ids.includes(row.section_id) && id(row.operation_id));
         }
         function receipt(data) {
             if (!live()) return;
-            generation++; phase = 'done'; receiptPending = busy = false; controls = null; selected.clear(); plan = null;
+            const labels = new Map(plan.courses.map(row => [row.section_id, row.section_code]));
+            phase = 'done'; receiptPending = busy = false; controls = null; selected.clear(); plan = null;
             releaseProof?.(); releaseProof = null; confirmationControl = check = refresh = null;
             root.removeAttribute('data-private-confirmation-pending');
-            root.replaceChildren(node('h3', { class: 'h5' }, t.done), status,
-                node('p', {}, t.reference, node('code', {}, data.drop_plan_id)), button(t.return, leave, 'btn-primary'));
-            announce(t.result.replace('{removed}', data.removed).replace('{withdrawn}', data.withdrawn)); status.focus({ preventScroll: true });
+            function showReceipt(focusSection = null) {
+                const turn = ++generation;
+                let restore = status;
+                const rows = ui.readDrop && ui.enrollmentOutcome ? data.drops.map(row => {
+                    const action = button(t.view_enrollment.replace('{section}', labels.get(row.section_id)), () => {
+                        if (current(turn)) showEnrollment(row);
+                    });
+                    if (row.section_id === focusSection) restore = action;
+                    return node('li', { class: 'mb-2' }, action);
+                }) : [];
+                root.replaceChildren(node('h3', { class: 'h5' }, t.done), status,
+                    node('p', {}, t.reference, node('code', {}, data.drop_plan_id)),
+                    ...(rows.length ? [node('ul', {}, ...rows)] : []), button(t.return, leave, 'btn-primary'));
+                announce(t.result.replace('{removed}', data.removed).replace('{withdrawn}', data.withdrawn));
+                restore.focus({ preventScroll: true });
+            }
+            function showEnrollment(row) {
+                const turn = ++generation, host = node('div');
+                const retry = button(t.retry_enrollment, read);
+                const backToReceipt = button(t.back_to_receipt, () => {
+                    if (current(turn)) showReceipt(row.section_id);
+                });
+                let loading = false;
+                root.replaceChildren(host, backToReceipt);
+                async function read() {
+                    if (!current(turn) || loading) return;
+                    loading = true; host.replaceChildren(status); announce(t.reading_enrollment);
+                    status.focus({ preventScroll: true });
+                    try {
+                        const child = await ui.readDrop(row.operation_id);
+                        if (!current(turn)) return;
+                        if (child?.operation_id !== row.operation_id || child.student_id !== student
+                            || child.section_id !== row.section_id || !id(child.enrollment_id)
+                            || child.enrollment_id !== child.enrollment_id.toUpperCase()) {
+                            deny(); return;
+                        }
+                        await ui.enrollmentOutcome(host, { student_id: student, enrollment_id: child.enrollment_id },
+                            { navigation: false, focus: document.activeElement === status, active: () => current(turn) });
+                    } catch (error) {
+                        if (!current(turn)) return;
+                        if ([401, 403, 404].includes(error.status)) deny();
+                        else { host.append(retry); announce(t.enrollment_read_failed, true); }
+                    } finally { loading = false; }
+                }
+                void read();
+            }
+            showReceipt();
         }
         function confirm(data) {
             if (!live()) return;

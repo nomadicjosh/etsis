@@ -86,5 +86,10 @@ return [
         '{removed} removed during drop/add; {withdrawn} withdrawn with retained grades and charges.'
     ),
     'reference' => trans_html('Reference: '),
+    'view_enrollment' => trans_html('View dropped or withdrawn enrollment status for {section}'),
+    'reading_enrollment' => trans_html('Reading the selected drop confirmation…'),
+    'retry_enrollment' => trans_html('Retry selected drop confirmation'),
+    'enrollment_read_failed' => trans_html('The selected drop confirmation could not be read.'),
+    'back_to_receipt' => trans_html('Back to grouped drop confirmation'),
     'return' => trans_html('Return to registrations'),
 ];

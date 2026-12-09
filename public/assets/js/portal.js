@@ -1863,6 +1863,7 @@
     const dropPlans = window.createRegistrationDrops({ node: el, request, task, refundLabels: config.tuition_refund_labels, ceuLabels,
         creditLabels: withdrawalLabels, money: amount,
         prefix: '/portal/api/drop-plan/',
+        readDrop: operation => request(`/portal/api/drop-receipts/${operation}/`), enrollmentOutcome,
         context: () => registrationParentActive, onDenied: () => registrationDenied?.(),
         close: () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
         open: title => { const body = el('div'); dialog(title, body); return body; } });

@@ -42669,3 +42669,23 @@ msgstr ""
 #: resources/views/shared/transcript-standing-summary.phtml:69
 msgid "No end recorded"
 msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:89
+msgid "View dropped or withdrawn enrollment status for {section}"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:90
+msgid "Reading the selected drop confirmation…"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:91
+msgid "Retry selected drop confirmation"
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:92
+msgid "The selected drop confirmation could not be read."
+msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:93
+msgid "Back to grouped drop confirmation"
+msgstr ""
