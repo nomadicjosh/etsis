@@ -155,6 +155,8 @@ window.createEnrollmentReinstatement = function (ui) {
                 refresh: () => compare(reviewedReason), returns: [[labels.revise, () => edit(reviewedReason)],
                     [labels.back_history, () => { s.dispose(); return back(); }]],
                 submit: proof => request(base + 'confirm/', 'POST', proof),
+                checkReceipt: proof => request(base + `receipts/${proof.operation_id}/`),
+                checkLabel: labels.check_receipt,
                 validReceipt: (receipt, proof, binding) => receipt && receipt.operation_id === proof.operation_id
                     && receipt.enrollment_id === record.enrollment_id && receipt.status === binding.status
                     && id(receipt.academic_credit_id) && integer(receipt.version) && receipt.version >= 2

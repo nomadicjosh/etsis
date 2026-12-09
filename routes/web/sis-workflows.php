@@ -1008,6 +1008,10 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/students/{student}/sections/{section}/enrollments/{enrollment}/reinstatement/confirm/', [
         $reinstatements, 'confirm',
     ]);
+    $router->get(
+        '/sis/students/{student}/sections/{section}/enrollments/{enrollment}/reinstatement/receipts/{operation}/',
+        [$reinstatements, 'receipt'],
+    );
     $waitlists = \Application\Http\Controller\SisWaitlistController::class;
     $bypasses = \Application\Http\Controller\SisWaitlistBypassController::class;
     $router->get('/sis/sections/{id}/waitlist/bypass/history/', [$bypasses, 'history']);

@@ -90,6 +90,19 @@ final class EnrollmentReinstatementTest extends TestCase
         $f = new EnrollmentReinstatementFixture(selfRegistered: true);
         $s = $f->sis;
         $r = $f->review();
+        $operation = new EntityId($r["operation_id"]);
+        $read = fn () => $s->reinstatements()->receipt(
+            $f->student->id,
+            $f->section->id,
+            $f->enrollment->id,
+            $operation,
+        );
+        try {
+            $read();
+            self::fail("An unconfirmed decision returned a saved receipt.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertTrue(true);
+        }
         $result = $f->confirm($r);
         self::assertSame("N", $result["status"]);
         $s->clock->time = $s->clock->time->modify("+21 minutes");
@@ -104,6 +117,17 @@ final class EnrollmentReinstatementTest extends TestCase
             $d["effective_on"],
         );
         $before = $this->facts($f);
+        self::assertSame($result, $read());
+        $actor = $s->access->actor;
+        $s->access->actor = $s->user();
+        try {
+            $read();
+            self::fail("Another registrar could read the accepted receipt.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertTrue(true);
+        } finally {
+            $s->access->actor = $actor;
+        }
         self::assertSame($result, $f->confirm($r));
         self::assertSame($before, $this->facts($f));
         self::assertSame(

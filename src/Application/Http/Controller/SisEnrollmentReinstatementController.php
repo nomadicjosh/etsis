@@ -31,6 +31,23 @@ final readonly class SisEnrollmentReinstatementController
             ),
         );
     }
+    public function receipt(
+        ServerRequest $request,
+        string $student,
+        string $section,
+        string $enrollment,
+        string $operation,
+    ): ResponseInterface {
+        return new JsonResponse(
+            $this->service->receipt(
+                new EntityId($student),
+                new EntityId($section),
+                new EntityId($enrollment),
+                new EntityId($operation),
+            ),
+        );
+    }
+
     public function confirm(
         ServerRequest $request,
         string $student,

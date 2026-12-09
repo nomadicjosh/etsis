@@ -11,6 +11,7 @@ return [
     'reason' => trans('Reason for reinstating this withdrawal'),
     'review' => trans('Review reinstatement'),
     'confirm' => trans('Confirm reinstatement'),
+    'check_receipt' => trans('Check saved reinstatement'),
     'revise' => trans('Revise reason'),
     'refresh' => trans('Refresh reinstatement review'),
     'back_history' => trans('Back to registration history'),

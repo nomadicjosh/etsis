@@ -16,6 +16,7 @@ use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -96,6 +97,31 @@ final readonly class EnrollmentReinstatementService
             ];
         });
     }
+    /** @return array<string,mixed> */
+    public function receipt(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $operation,
+    ): array {
+        $actor = $this->authorize();
+        if ($this->enrollments->notificationSection($enrollment, $student)?->value !== $section->value) {
+            throw new RecordNotFoundException();
+        }
+        $budget = self::budget();
+        $accepted = $this->enrollments->reinstatementReceipt($enrollment, $operation, $budget);
+        if ($accepted === null || $accepted["actor_id"] !== $actor->value) {
+            throw new RecordNotFoundException();
+        }
+        $facts = $this->enrollments->evaluationFacts($enrollment, $student, $budget)["facts"];
+        if ($facts["section_id"] !== $section->value) {
+            throw new RecordNotFoundException();
+        }
+        $result = $this->verifyReceipt($accepted["result"], $enrollment, $operation, $budget);
+        $this->authorize($actor);
+        return $result;
+    }
+
     public function confirm(
         EntityId $student,
         EntityId $section,
@@ -150,14 +176,7 @@ final readonly class EnrollmentReinstatementService
                 ) {
                     throw new AccessDeniedException();
                 }
-                $r = $accepted["result"];
-                $this->credits->verifyReinstatementReceipt(
-                    new EntityId($r["academic_credit_id"]),
-                    $enrollment,
-                    $operation,
-                    $r["academic_version"],
-                    $budget,
-                );
+                $r = $this->verifyReceipt($accepted["result"], $enrollment, $operation, $budget);
                 $this->authorize($actor);
                 return $r;
             }
@@ -261,6 +280,22 @@ final readonly class EnrollmentReinstatementService
             ];
         });
     }
+    private function verifyReceipt(
+        array $result,
+        EntityId $enrollment,
+        EntityId $operation,
+        HistoryReadBudget $budget,
+    ): array {
+        $this->credits->verifyReinstatementReceipt(
+            new EntityId($result["academic_credit_id"]),
+            $enrollment,
+            $operation,
+            $result["academic_version"],
+            $budget,
+        );
+        return $result;
+    }
+
     private function context(
         EntityId $student,
         EntityId $section,
