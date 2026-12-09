@@ -863,17 +863,51 @@ test('discovery recovery retains the secondary-pursuit draft through read failur
     await page.route('**/portal/api/registration-plan/commit/', async route => {
         const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
         if (++calls === 1) { original = data; const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); return route.abort('failed'); }
-        expect(data).toEqual(original); return route.continue();
+        expect(data).toEqual(original);
+        if (calls === 2) {
+            const response = await route.fetch(); expect(response.status()).toBe(200);
+            const result = await response.json();
+            result.registrations[1].enrollment_id = result.registrations[0].enrollment_id;
+            return route.fulfill({ response, json: result });
+        }
+        return route.continue();
     });
     const confirm = page.getByRole('button', { name: 'Confirm schedule', exact: true }); await confirm.click();
     await expect(page.getByRole('alert').filter({ hasText: 'The schedule confirmation outcome is uncertain.' })).toBeFocused();
     await expect(page.getByRole('button', { name: 'Refresh schedule review', exact: true })).toBeDisabled();
-    await confirm.click(); await expect(page.getByRole('dialog')).toBeHidden(); expect(calls).toBe(2);
     const registered = await facts(page); expect(registered).toMatchObject({ persons: before.persons, students: before.students, credits: 2, balance_minor: 20000 });
     expect(original.assignment_id).toBe(ids.target_pursuit);
-    await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).first().click();
-    await page.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click(); await expect(page.getByRole('dialog')).toBeHidden();
+    const other = await page.context().newPage(); await other.goto('/portal/student/registration/');
+    await other.getByRole('button', { name: 'Drop / withdraw', exact: true }).first().click();
+    const dropReply = other.waitForResponse(response => new URL(response.url()).pathname === '/portal/api/drop/');
+    await other.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
+    const drop = await (await dropReply).json();
+    await expect(other.getByRole('dialog')).toBeHidden();
+    await other.close();
     const dropped = await facts(page); expect(dropped).toMatchObject({ credits: 1, balance_minor: 10000 });
+    const confirmation = page.locator('[data-enrollment-receipt]');
+    await confirm.click();
+    await expect(page.getByRole('alert').filter({ hasText: 'The schedule confirmation outcome is uncertain.' })).toBeFocused();
+    await expect(confirmation).toHaveCount(0);
+    expect(await facts(page)).toEqual(dropped);
+    await confirm.click(); await expect(page.getByRole('dialog')).toBeHidden(); expect(calls).toBe(3);
+    await expect(confirmation.getByRole('status')).toHaveText('2 course sections registered together.');
+    const actions = confirmation.getByRole('button', { name: /^View enrollment status for / });
+    await expect(actions).toHaveCount(2);
+    for (const [index, enrollment] of receipt.registrations.entries()) {
+        const outcomePath = `/portal/api/students/${ids.student}/enrollment-outcomes/${enrollment.enrollment_id}/`;
+        const outcome = page.waitForResponse(response => new URL(response.url()).pathname === outcomePath);
+        const action = actions.nth(index);
+        await action.press('Enter');
+        const removed = enrollment.enrollment_id === drop.enrollment_id;
+        expect(await (await outcome).json()).toMatchObject({
+            enrollment_id: enrollment.enrollment_id, status: removed ? 'dropped' : 'registered',
+        });
+        const modal = page.getByRole('dialog');
+        await expect(modal).toContainText(removed ? 'Course dropped' : 'Course registration accepted');
+        await modal.getByRole('button', { name: 'Close details', exact: true }).click();
+        await expect(action).toBeFocused();
+    }
     const replay = await post(page, '/portal/api/registration-plan/commit/', original); expect(replay.status()).toBe(200);
     expect(await replay.json()).toEqual(receipt); expect(await facts(page)).toEqual(dropped);
     expect(replay.headers()['cache-control']).toContain('no-store'); expect(replay.headers()['phpdebugbar-id']).toBeUndefined();

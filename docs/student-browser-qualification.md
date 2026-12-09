@@ -784,6 +784,8 @@ Harbor, Quad and Horizon plus the staff drawer pass keyboard retry, actual doubl
 
 ## Student registration discovery and pursuit recovery completion bundle
 
+The connected schedule retry opens each original enrollment after one section has already been dropped. The receipt with duplicate enrollment references is refused and remains retryable without changing the accepted schedule or subsequent drop. The valid response shows both current outcomes independently and restores focus to the selected section's action after closing it.
+
 The connected schedule journey also inspects an exact planned section after a failed catalog read. Returning restores focus to its originating row and the last submitted search, without submitting newly typed search text or changing the selected pursuit. The browser test for an unlisted section verifies that the draft and original search remain intact. Inspection has no registration or billing effect.
 
 The December 6, 2026 actual-provider selection in `student-workflows.spec.cjs` connects four continuations: two new discovery recovery journeys and the existing unmet-course/individual secondary-pursuit and uncertain secondary-pursuit schedule journeys. The isolated fixture supplies an existing student, published requirements/course references, two active pursuits with a separate primary choice and two offerings. It creates no enrollment or charge for these cases. Authentication and the fictional clock are injected. Actual HTTP routes, application providers, framework CSRF, eligibility/price reviews and protected academic/financial writers remain active; temporary read failures are deliberately injected at the browser boundary.

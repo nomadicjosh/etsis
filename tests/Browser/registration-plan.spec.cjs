@@ -150,7 +150,8 @@ async function mock(page, options = {}) {
                     json: { error: "Could not confirm the response. Retry this request." },
                 });
             }
-            result = { plan_id: id(9), created: 2, registrations: [] };
+            result = { plan_id: id(9), student_id: student, created: data.section_ids.length,
+                registrations: data.section_ids.map((section_id, i) => ({ section_id, enrollment_id: id(70 + i), status: 'N' })) };
         }
         await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
     });

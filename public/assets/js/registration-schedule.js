@@ -468,6 +468,15 @@ window.createRegistrationPlanReview = function (ui) {
         let state = 'ready';
         const locked = new Map();
         const recovery = node('p', { role: 'status', tabindex: '-1', class: 'form-text' });
+        const validId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+        const sectionLabels = new Map(review.sections.map(row => [row.section.id, row.section.code]));
+        const validReceipt = result => result?.plan_id === review.operation_id && validId(result.plan_id)
+            && result.student_id === student && result.created === sections.length
+            && Array.isArray(result.registrations) && result.registrations.length === sections.length
+            && new Set(result.registrations.map(row => row?.section_id)).size === sections.length
+            && new Set(result.registrations.map(row => row?.enrollment_id)).size === sections.length
+            && result.registrations.every(row => row && sections.includes(row.section_id)
+                && validId(row.enrollment_id) && ['A', 'N'].includes(row.status));
         const confirm = button(
             labels.plan_confirm,
             async () => {
@@ -504,8 +513,15 @@ window.createRegistrationPlanReview = function (ui) {
                     recovery.setAttribute('role', 'alert'); recovery.focus();
                     return;
                 }
+                if (!body.isConnected || !isCurrent()) return;
+                if (!validReceipt(result)) {
+                    state = 'uncertain';
+                    recovery.textContent = labels.plan_uncertain;
+                    recovery.setAttribute('role', 'alert'); recovery.focus();
+                    return;
+                }
                 state = 'complete';
-                if (body.isConnected && isCurrent()) await onComplete(result);
+                await onComplete(result, sectionLabels);
             },
             true,
         );

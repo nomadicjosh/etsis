@@ -1853,8 +1853,8 @@
             onComplete: async receipt => {
                 bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
                 await renderService(null, null, {
-                    student: receipt.student_id, enrollment: receipt.enrollment_id,
-                    message: notificationLabels.section_changed, action: notificationLabels.replacement_enrollment_status,
+                    student: receipt.student_id, message: notificationLabels.section_changed,
+                    entries: [{ enrollment: receipt.enrollment_id, action: notificationLabels.replacement_enrollment_status }],
                 });
             },
         });
@@ -1886,8 +1886,8 @@
                     'Registration-charge account credit recorded: {amount}. No cash refund was issued.')
                     .replace('{amount}', amount(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency)) : '');
             await back({
-                student: receipt.student_id, enrollment: receipt.enrollment_id,
-                message, action: notificationLabels.drop_enrollment_status,
+                student: receipt.student_id, message,
+                entries: [{ enrollment: receipt.enrollment_id, action: notificationLabels.drop_enrollment_status }],
             });
         },
     });
@@ -1927,11 +1927,12 @@
                 { navigation: false, focus: true, active }));
         registrationParentActive = current;
         if (enrollmentReceipt && me.students.some(student => student.id === enrollmentReceipt.student)
-            && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(enrollmentReceipt.enrollment)) {
-            const result = el('div', { class: 'alert alert-info' },
+            && enrollmentReceipt.entries.every(entry => /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(entry.enrollment))) {
+            const actions = enrollmentReceipt.entries.map(entry => registrationButton(entry.action,
+                () => openOutcome(enrollmentReceipt.student, entry.enrollment)));
+            const result = el('div', { class: 'alert alert-info', 'data-enrollment-receipt': '' },
                 el('p', { role: 'status', class: 'mb-2' }, enrollmentReceipt.message),
-                registrationButton(enrollmentReceipt.action,
-                    () => openOutcome(enrollmentReceipt.student, enrollmentReceipt.enrollment)));
+                el('div', { class: 'd-flex flex-wrap gap-2' }, ...actions));
             container.append(result);
         }
         if (!me.students.length) {
@@ -2087,12 +2088,18 @@
                     onRevise: () => {
                         bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
                     },
-                    onComplete: async (result) => {
+                    onComplete: async (result, sectionLabels) => {
                         if (!current()) return;
                         selected.clear();
                         bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
-                        notice(feedbackText('sections_registered', '{count} course sections registered together.').replace('{count}', result.created));
-                        await renderService();
+                        await renderService(null, null, {
+                            student: result.student_id,
+                            message: notificationLabels.sections_registered.replace('{count}', result.created),
+                            entries: result.registrations.map(row => ({
+                                enrollment: row.enrollment_id,
+                                action: notificationLabels.enrollment_row_status.replace('{section}', sectionLabels.get(row.section_id)),
+                            })),
+                        });
                     },
                 });
             },
