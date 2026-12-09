@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { recordAction } = require('./support/workspace-actions.cjs');
-const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const { start, facts, post, register, recoverNoticeAcknowledgment } = require('./student-workflows-helpers.cjs');
 const staff = { 'X-Fictional-Staff': '1' };
 async function json(page, path, data, headers = staff, status = 200) {
     const response = data === undefined ? await page.request.get(path, { headers: { Accept: 'application/json', ...headers } })
@@ -74,10 +74,11 @@ async function standingReview(office, record) {
     await office.getByRole('button', { name: 'Propose from current GPA', exact: true }).click();
     await office.getByRole('button', { name: 'Review changes', exact: true }).click();
 }
-async function notice(page) {
+async function notice(page, interrupted = false) {
     await page.goto('/portal/student/progress/');
     await page.locator('#campus-notifications-open').click();
-    await page.getByRole('button', { name: 'View academic standing', exact: true }).click();
+    if (interrupted) await recoverNoticeAcknowledgment(page, 'standing', 'View academic standing', 'Open this pursuit’s standing');
+    else await page.getByRole('button', { name: 'View academic standing', exact: true }).click();
     const dialog = page.locator('.workspace-notification-dialog');
     await expect(dialog).toContainText('Fictional good standing');
     expect(await dialog.innerText()).not.toContain('Fictional independently reviewed GPA');
@@ -102,7 +103,7 @@ test('recorded load and GPA standing survive registered-credit correction while 
     await office.setViewportSize({ width: 320, height: 1000 });
     expect((await new AxeBuilder({ page: office }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     const standing = await interrupted(office, '**/standing/commit/', 'Confirm changes', 'Keep editing');
-    await notice(page); const afterStanding = await facts(page); expect(preserved(afterStanding)).toEqual(preserved(before));
+    await notice(page, true); const afterStanding = await facts(page); expect(preserved(afterStanding)).toEqual(preserved(before));
     await correctionReview(office, ids.course_code);
     const credits = await interrupted(office, '**/registered-credits/confirm/', 'Confirm registered-credit correction', 'Revise correction');
     await office.getByRole('button', { name: 'Refresh enrollment load', exact: true }).click();

@@ -5,6 +5,8 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'notice_detail_failed' => trans_html('Could not open this update. Try opening the same update again.'),
+    'notice_detail_retry' => trans_html('Retry opening this update'),
     'feed_graduation' => trans_html('Graduation'),
     'graduation_updates' => trans_html('Graduation updates'),
     'graduation_loading' => trans_html('Loading graduation updates…'),

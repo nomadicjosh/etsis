@@ -9,7 +9,7 @@ const notice = (n, status, at) => ({ id: id(n), revision: 1, unread: true, statu
 async function setup(page, portal = false) {
     const f = await fixture(page, { portal });
     const rows = new Map(), posts = [], denied = new Set();
-    let failSource = null, detailsDenied = false, staleEnrollment = false;
+    let failSource = null, detailsDenied = false, staleEnrollment = false, detailRevision = 1;
     await page.route('**/portal/api/*-updates/**', async route => {
         const req = route.request(), url = new URL(req.url());
         const [, kind, ref, action] = url.pathname.match(/\/([a-z]+)-updates\/(?:([^/]+)\/)?(?:([^/]+)\/)?/) || [];
@@ -36,7 +36,16 @@ async function setup(page, portal = false) {
                 credential: { proposal: { title: 'Fictional <b>Graduate</b>', awarded_on: '2026-11-26', honors: 'With distinction' },
                     program: { code: 'ARTS', title: 'Fictional retained arts' } }, eligibility: null,
             } });
-            return route.fulfill({ json: { notice_id: ref, notice_revision: 1, notice_status: 'posted', credit_id: id(90),
+            if (kind === 'standing') return route.fulfill({ json: {
+                notice_id: ref, revision: detailRevision, status: 'recorded', student_id: id(91), pursuit_id: id(92),
+                pursuit_status: 'active', as_of: '2026-11-26', program_code: 'ARTS', program_title: 'Fictional arts',
+                items: [{ code: 'GOOD', title: 'Fictional good standing', starts_on: '2026-11-26', ends_on: null }],
+            } });
+            if (kind === 'transcript') return route.fulfill({ json: {
+                notice_id: ref, revision: detailRevision, status: 'ready', request_id: id(93), delivery: 'pickup',
+                requested_at: '2026-11-26T11:00:00Z',
+            } });
+            return route.fulfill({ json: { notice_id: ref, notice_revision: detailRevision, notice_status: 'posted', credit_id: id(90),
                 course_code: 'HIST.101', course_title: 'Fictional <b>History</b>',
                 grade: 'B', term_code: 'FALL26', status: 'A', completed_milli: 3000, private_reason: 'Never display staff evidence' } });
         }
@@ -50,7 +59,8 @@ async function setup(page, portal = false) {
         await expect(page.getByRole('button', { name: 'Refresh notifications', exact: true })).toBeEnabled();
     };
     return { ...f, rows, posts, denied, open, fail: source => { failSource = source; },
-        denyDetails: () => { detailsDenied = true; }, staleEnrollment: () => { staleEnrollment = true; } };
+        denyDetails: () => { detailsDenied = true; }, staleEnrollment: () => { staleEnrollment = true; },
+        replaceDetail: () => { detailRevision++; } };
 }
 
 for (const portal of [false, true]) test(`${portal ? 'portal' : 'workspace'} has one account feed with detail return and permanent deletion`, async ({ page }) => {
@@ -160,6 +170,32 @@ test('a malformed graduation acknowledgment cannot show the credential and an ou
     await expect(dialog.getByRole('alert')).toContainText('This update changed or is unavailable');
     await expect(retry).toHaveCount(0);
     expect(f.posts).toEqual([]);
+});
+
+for (const [kind, status, open, handoff] of [
+    ['academic', 'posted', 'View academic record', 'Open this academic record'],
+    ['standing', 'recorded', 'View academic standing', 'Open this pursuit’s standing'],
+    ['transcript', 'ready', 'View transcript request', 'Open this transcript request'],
+]) test(`${kind} does not open a stale notice after its acknowledgment is interrupted`, async ({ page }) => {
+    const f = await setup(page, true);
+    f.rows.set(kind, [{ ...notice(1, status), program_code: 'ARTS', program_title: 'Fictional arts',
+        delivery: 'pickup', requested_at: '2026-11-26T11:00:00Z' }]);
+    await page.route(`**/portal/api/${kind}-updates/${id(1)}/read/`,
+        route => route.fulfill({ status: 503, json: { error: 'Fictional private diagnostic' } }), { times: 1 });
+    await f.open();
+    await page.getByRole('button', { name: open, exact: true }).press('Enter');
+    const dialog = page.locator('.workspace-notification-dialog');
+    const retry = dialog.getByRole('button', { name: 'Retry opening this update', exact: true });
+    await expect(dialog.getByRole('alert')).toBeFocused();
+    await expect(dialog).not.toContainText('Fictional private diagnostic');
+    await expect(dialog.getByRole('link', { name: handoff, exact: true })).toHaveCount(0);
+    f.replaceDetail();
+    await retry.press('Enter');
+    await expect(dialog.getByRole('alert')).toContainText('This update changed or is unavailable');
+    await expect(retry).toHaveCount(0);
+    await expect(dialog.getByRole('link', { name: handoff, exact: true })).toHaveCount(0);
+    expect(f.posts).toEqual([]);
+    expect(f.errors).toEqual([]);
 });
 
 test('a detached graduation reply cannot acknowledge or restore its private credential', async ({ page }) => {

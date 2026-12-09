@@ -73,4 +73,30 @@ async function admit(page, ids) {
     return (await (await page.request.get('/portal/api/me/')).json());
 }
 
-module.exports = { start, facts, post, register, admit };
+async function recoverNoticeAcknowledgment(page, source, openLabel, linkLabel) {
+    const pattern = `**/portal/api/${source}-updates/*/read/`;
+    const acknowledgments = [];
+    await page.route(pattern, async route => {
+        const sent = route.request();
+        acknowledgments.push({ url: sent.url(), body: sent.postData() });
+        if (acknowledgments.length === 1) {
+            const accepted = await route.fetch();
+            expect(accepted.status()).toBe(200);
+            expect(accepted.headers()['cache-control']).toContain('no-store');
+            return route.abort('failed');
+        }
+        await route.continue();
+    });
+    const dialog = page.locator('.workspace-notification-dialog');
+    await dialog.getByRole('button', { name: openLabel, exact: true }).press('Enter');
+    await expect(dialog.getByRole('alert')).toBeFocused();
+    const target = dialog.getByRole('link', { name: linkLabel, exact: true });
+    await expect(target).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Retry opening this update', exact: true }).press('Enter');
+    await expect(target).toBeVisible();
+    expect(acknowledgments).toHaveLength(2);
+    expect(acknowledgments[1]).toEqual(acknowledgments[0]);
+    await page.unroute(pattern);
+}
+
+module.exports = { start, facts, post, register, admit, recoverNoticeAcknowledgment };

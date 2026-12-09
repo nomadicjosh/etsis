@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { recordAction, workspaceTool } = require('./support/workspace-actions.cjs');
-const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const { start, facts, post, register, recoverNoticeAcknowledgment } = require('./student-workflows-helpers.cjs');
 const officer = { 'X-Fictional-Staff': '1' }, approver = { 'X-Fictional-Grade-Approver': '1' };
 const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
 async function json(page, path, data, headers = {}, status = 200) {
@@ -78,9 +78,10 @@ async function ownerRecord(page, code, credits) {
     if (credits) await expect(page.getByRole('dialog')).toContainText(credits);
     expect(await page.getByRole('dialog').innerText()).not.toMatch(/confidential|review_token|actor_id/);
 }
-async function ownerNotice(page, expected) {
+async function ownerNotice(page, expected, interrupted = false) {
     await page.goto('/portal/student/'); await page.locator('#campus-notifications-open').click();
-    await page.getByRole('button', { name: 'View academic record', exact: true }).click();
+    if (interrupted) await recoverNoticeAcknowledgment(page, 'academic', 'View academic record', 'Open this academic record');
+    else await page.getByRole('button', { name: 'View academic record', exact: true }).click();
     const dialog = page.locator('.workspace-notification-dialog');
     await expect(dialog).toContainText('Current final grade');
     await expect(dialog.getByText(expected, { exact: true })).toBeVisible();
@@ -101,7 +102,7 @@ test('final grading and combined correction reach independent approval and priva
     const initial = await gradeReview(state, 'B');
     const initialAccepted = await recover(office, '**/final-grades/commit/', 'Confirm final grade');
     const graded = await facts(page); expect(preserved(graded)).toEqual(preserved(state.registered));
-    await ownerNotice(page, 'B');
+    await ownerNotice(page, 'B', true);
     const api = `/portal/api/academic-records/${graded.credit_id}/`;
     const savedPath = `/portal/student/grades/records/${graded.credit_id}/`;
     const shortcut = page.getByRole('link', { name: 'Open this academic record', exact: true });

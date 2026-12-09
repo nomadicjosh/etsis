@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
-const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const { start, facts, post, register, recoverNoticeAcknowledgment } = require('./student-workflows-helpers.cjs');
 const staff = { 'X-Fictional-Staff': '1' };
 const recipient = 'fictional.records@example.invalid';
 const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
@@ -74,7 +74,7 @@ test('the owner recovers one original electronic request and reads an accepted c
     const statusPath = `/portal/api/transcripts/${fresh.id}/owner-status/`;
     await page.locator('#campus-notifications-open').click();
     const bell = page.locator('.workspace-notification-dialog');
-    await bell.getByRole('button', { name: 'View transcript request', exact: true }).click();
+    await recoverNoticeAcknowledgment(page, 'transcript', 'View transcript request', 'Open this transcript request');
     const shortcut = bell.getByRole('link', { name: 'Open this transcript request', exact: true });
     await expect(shortcut).toHaveAttribute('href', target);
     const reads = [];
