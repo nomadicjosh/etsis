@@ -384,6 +384,76 @@ test('a lost single-registration reply recovers the exact enrollment after a lat
     expect(await facts(page)).toEqual(dropped);
 });
 
+test('a student reopens a course-registration receipt after tab loss and a later drop', async ({ page, context }) => {
+    const ids = await start(page);
+    await page.goto('/portal/student/registration/');
+    const changing = await context.newPage();
+    await changing.goto('/portal/student/registration/');
+    const reviewRead = changing.waitForResponse(response => new URL(response.url()).pathname === '/portal/api/registration/review/');
+    await changing.getByRole('button', { name: 'Review & register', exact: true }).click();
+    const reviewed = await (await reviewRead).json();
+    const dialog = changing.getByRole('dialog');
+    const panel = dialog.getByRole('region', { name: 'Registration reference' });
+    const reference = await panel.locator('code').textContent();
+    expect(reference).toBe(reviewed.operation_id);
+    await expect(panel).toContainText('A reference by itself does not mean the decision was saved.');
+    await expect(dialog).not.toContainText(reviewed.review_token);
+    const path = `/portal/api/students/${ids.student}/registration-receipts/${reference}/`;
+    const headers = { Accept: 'application/json' };
+    expect((await page.request.get(path, { headers })).status()).toBe(404);
+    let saved, writes = 0;
+    await changing.route('**/portal/api/register/', async route => {
+        writes++;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        saved = await response.json();
+        await route.abort('failed');
+    });
+    await dialog.getByRole('button', { name: 'Confirm registration', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    await changing.close();
+    await page.reload();
+    await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    const later = await facts(page);
+    expect(later).toMatchObject({ credits: 0, balance_minor: 0 });
+    expect((await page.request.get(path, { headers: { ...headers, 'X-Fictional-Outsider': '1' } })).status()).toBe(404);
+    await page.getByText('Find your saved course registration', { exact: true }).press('Enter');
+    const field = page.getByLabel('Registration reference', { exact: true });
+    await field.fill(reference);
+    let reads = 0;
+    await page.route('**' + path, route => ++reads === 1
+        ? route.fulfill({ status: 409, json: { error: 'Fictional unavailable original registration.' } }) : route.continue());
+    const check = page.getByRole('button', { name: 'Check saved registration', exact: true });
+    await check.press('Enter');
+    await expect(page.getByRole('alert').filter({ hasText: 'The saved registration could not be read.' })).toBeFocused();
+    await expect(field).toHaveValue(reference);
+    const recovered = page.waitForResponse(response => new URL(response.url()).pathname === path);
+    await check.press('Enter');
+    const receipt = await recovered;
+    expect(receipt.request().method()).toBe('GET');
+    expect(receipt.headers()['cache-control']).toContain('no-store');
+    expect(receipt.headers()['phpdebugbar-id']).toBeUndefined();
+    const { status, ...expected } = saved;
+    expect(status).toBe('registered');
+    expect(await receipt.json()).toEqual(expected);
+    const panelAfter = page.locator('[data-enrollment-receipt]').filter({ hasText: reference });
+    await expect(panelAfter.getByRole('status')).toBeFocused();
+    await expect(panelAfter).toContainText('The original confirmation registered you for this course.');
+    const action = panelAfter.getByRole('button', { name: 'View saved enrollment status', exact: true });
+    const outcome = page.waitForResponse(response => new URL(response.url()).pathname
+        === `/portal/api/students/${ids.student}/enrollment-outcomes/${saved.registrations[0].enrollment_id}/`);
+    await action.press('Enter');
+    expect(await (await outcome).json()).toMatchObject({ enrollment_id: saved.registrations[0].enrollment_id, status: 'dropped' });
+    await page.getByRole('dialog').getByRole('button', { name: 'Close details', exact: true }).press('Enter');
+    await expect(action).toBeFocused();
+    expect(reads).toBe(2);
+    expect(writes).toBe(1);
+    expect(await facts(page)).toEqual(later);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
 test('owner registration, billing, early drop and re-registration share actual protected decisions', async ({ page }) => {
     const ids = await start(page, '?registration=withdrawal');
     const errors = [];

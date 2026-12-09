@@ -825,6 +825,28 @@ final readonly class RegistrationBatchService
         return $receipt["result"];
     }
 
+    /** @return array<string,mixed> */
+    public function ownerReceipt(EntityId $student, EntityId $operation): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $person = $this->admissions->student($student)->personId;
+        if ($this->admissions->person($person)->ownerUserId?->value !== $actor->value) {
+            throw new AccessDeniedException("The student account does not belong to this user.");
+        }
+        $receipt = $this->batches->receipt($operation);
+        $result = $receipt["result"] ?? [];
+        if (
+            ($receipt["actor_id"] ?? null) !== $actor->value || ($result["batch_id"] ?? null) !== $operation->value
+            || !is_array($result["registrations"] ?? null) || count($result["registrations"]) !== 1
+            || ($result["registrations"][0]["student_id"] ?? null) !== $student->value
+        ) {
+            throw new RecordNotFoundException("Registration receipt not found.");
+        }
+        $selection = new RegistrationBatchSelection(new EntityId($result["section_id"]), $student);
+        $this->actor($actor, $selection, false);
+        return $result;
+    }
+
     /** @param array{actor_id: string, request_hash: string, result: array<string, mixed>} $receipt
      * @return array<string, mixed>
      */

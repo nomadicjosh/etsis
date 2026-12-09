@@ -199,6 +199,13 @@ final readonly class CampusService
         );
     }
 
+    /** @return array<string,mixed> */
+    public function registrationReceipt(EntityId $student, EntityId $operation): array
+    {
+        $this->repository->ownedStudent($this->access->authenticatedUserId(), $student);
+        return $this->registrations->ownerReceipt($student, $operation);
+    }
+
     public function drop(EntityId $student, EntityId $section): void
     {
         $this->repository->ownedStudent($this->access->authenticatedUserId(), $student);

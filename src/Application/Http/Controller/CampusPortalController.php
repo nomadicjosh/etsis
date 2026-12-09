@@ -359,6 +359,11 @@ final readonly class CampusPortalController
         );
     }
 
+    public function registrationReceipt(string $student, string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->registrationReceipt(new EntityId($student), new EntityId($id)));
+    }
+
     public function reviewRegistrationPlan(ServerRequest $request): ResponseInterface
     {
         return new JsonResponse(

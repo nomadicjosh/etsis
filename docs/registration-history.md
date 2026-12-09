@@ -69,6 +69,12 @@ This alpha API change requires clients to review before browser/API confirmation
 
 No migration or new event store is needed. Completed results reuse `sis_registration_batches` as operation support containing registration identifiers/statuses; authoritative academic, registration and financial decisions remain in the same protected journal. Fictional tests cover prices, one-time fees, zero-credit work, account/definition drift, expiry, role/owner separation, scope tampering, accepted retries after drops, late responses and atomic rollback. Real framework HTTP checks exercise private CSRF-protected staff/group and student entry. Browser accessibility, competing live-server transactions and large-institution acceptance remain open. The configured application database was inspected read-only at migration `20261118000003` (20 journal events, no enrollments, registration receipts or student accounts); no live rows or schema were changed.
 
+### Reopen a saved course registration
+
+A confirmable course registration review shows a **Registration reference** before submission. If the tab closes before you see the result, use **Find your saved course registration** in Course registration and enter that reference. The reference does not prove acceptance or grant access. The lookup is limited to the current student owner and the account that submitted that one-student registration, and it does not expose group receipts.
+
+A recovered receipt distinguishes a new enrollment from an existing registration kept by the original confirmation. **View saved enrollment status** checks only the exact attempt from the receipt. If the course was later dropped, the receipt still describes the original registration and the current status shows the drop. Failed lookups can retry the same reference without another confirmation, enrollment, or charge.
+
 ## Select a pursuit in student self-service
 
 The portal registration form now requires **Program pursuit for this registration**, chosen from the signed-in owner's active pursuits. Choices use the existing private twenty-record degree-program pages. A sole choice is selected automatically only after the final page; multiple choices require a deliberate selection. Loading or changing the context clears confirmation and its earlier proof. Denied reads clear private choices and focus an accessible error; detached or older replies cannot replace the current selection.

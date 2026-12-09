@@ -521,6 +521,9 @@ return static function (Psr7Router $router): void {
         ->map(["POST"], "/portal/api/payments/checkout/", [Payments::class, "checkout"])
         ->name("portal.payments.checkout");
     $router->map(["POST"], "/portal/api/register/", [Portal::class, "register"])->name("portal.register");
+    $router->get('/portal/api/students/{student}/registration-receipts/{id}/', [
+        Portal::class, 'registrationReceipt',
+    ]);
     $router->post('/portal/api/section-changes/choices/', [
         \Application\Http\Controller\SectionChangeController::class, 'studentChoices',
     ]);

@@ -1860,6 +1860,24 @@
 
     const registrationChangeLabels = JSON.parse(one('#registration-change-labels').textContent);
     const enrollmentReference = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    function validSingleRegistrationReceipt(result, student, operation) {
+        const item = result?.registrations?.[0];
+        return result?.batch_id === operation && enrollmentReference(result.section_id)
+            && Array.isArray(result.registrations) && result.registrations.length === 1
+            && item?.student_id === student && typeof item.created === 'boolean'
+            && result.created === Number(item.created) && result.existing === Number(!item.created)
+            && enrollmentReference(item.enrollment_id) && ['standard', 'audit'].includes(item.basis ?? 'standard')
+            && ['A', 'N'].includes(item.status);
+    }
+    function singleRegistrationOutcome(result, section = null) {
+        const item = result.registrations[0], labels = registrationChangeLabels;
+        return {
+            student: item.student_id, reference: result.batch_id, referenceLabel: labels.registration_reference,
+            message: item.created ? labels.registration_receipt_created : labels.registration_receipt_existing,
+            entries: [{ enrollment: item.enrollment_id, action: section === null ? labels.registration_receipt_status
+                : notificationLabels.enrollment_row_status.replace('{section}', section) }],
+        };
+    }
     function sectionChangeOutcome(receipt) {
         return {
             student: receipt.student_id, reference: receipt.change_id, message: notificationLabels.section_changed,
@@ -1993,14 +2011,43 @@
         }
         function findRegistrationReceipt(student, kind) {
             const labels = registrationChangeLabels;
-            const drop = kind === 'drop';
-            const notFound = drop ? labels.owner_drop_not_found : labels.owner_change_not_found;
+            const types = {
+                registration: {
+                    title: labels.owner_registration_find, reference: labels.registration_reference,
+                    check: labels.registration_check, loading: labels.registration_lookup_loading,
+                    missing: labels.registration_lookup_missing, failed: labels.registration_lookup_failed,
+                    path: id => `/portal/api/students/${student}/registration-receipts/${id}/`,
+                    matches: (saved, id) => validSingleRegistrationReceipt(saved, student, id),
+                    outcome: singleRegistrationOutcome,
+                },
+                drop: {
+                    title: labels.owner_drop_find, reference: labels.drop_reference, check: labels.owner_drop_lookup,
+                    loading: labels.checking, missing: labels.owner_drop_not_found, failed: labels.owner_drop_read_failed,
+                    path: id => `/portal/api/drop-receipts/${id}/`,
+                    matches: (saved, id) => saved?.student_id === student && enrollmentReference(saved.enrollment_id)
+                        && saved.operation_id === id && window.validRegistrationDropCharge(saved)
+                        && (saved.academic_records_removed || typeof saved.grade_code === 'string'
+                            && saved.grade_code.length > 0 && saved.grade_code.length <= 100),
+                    outcome: ownerDropOutcome,
+                },
+                'section-change': {
+                    title: labels.owner_change_find, reference: labels.change_reference, check: labels.change_check,
+                    loading: labels.owner_change_loading, missing: labels.owner_change_not_found, failed: labels.owner_change_read_failed,
+                    path: id => `/portal/api/students/${student}/section-change-receipts/${id}/`,
+                    matches: (saved, id) => saved?.student_id === student && enrollmentReference(saved.enrollment_id)
+                        && saved.change_id === id && saved.cash_refund_issued === false
+                        && enrollmentReference(saved.removed_enrollment_id) && saved.removed_enrollment_id !== saved.enrollment_id
+                        && window.validSavedSectionChangeCharges(saved.financial),
+                    outcome: sectionChangeOutcome,
+                },
+            };
+            const type = types[kind];
             const field = el('input', { id: `${kind}-reference-${student}`, class: 'form-control',
                 maxlength: 26, required: true, autocomplete: 'off', spellcheck: 'false' });
-            const check = el('button', { type: 'submit', class: 'btn campus-button-outline mt-2' }, drop ? labels.owner_drop_lookup : labels.change_check);
+            const check = el('button', { type: 'submit', class: 'btn campus-button-outline mt-2' }, type.check);
             const form = el('form', { class: 'my-2' },
-                el('label', { for: field.id, class: 'form-label' }, drop ? labels.drop_reference : labels.change_reference), field, check);
-            const summary = el('summary', {}, drop ? labels.owner_drop_find : labels.owner_change_find);
+                el('label', { for: field.id, class: 'form-label' }, type.reference), field, check);
+            const summary = el('summary', {}, type.title);
             const status = el('p', { role: 'status', tabindex: '-1' });
             const result = el('div');
             const lookup = el('details', { class: 'my-2' }, summary, form, status, result);
@@ -2018,31 +2065,21 @@
                 if (!enrollmentReference(id)) { say(labels.receipt_invalid_reference, true); return; }
                 field.value = id;
                 check.disabled = field.disabled = true;
-                say(drop ? labels.checking : labels.owner_change_loading);
+                say(type.loading);
                 try {
-                    const saved = await request(drop ? `/portal/api/drop-receipts/${id}/`
-                        : `/portal/api/students/${student}/section-change-receipts/${id}/`);
+                    const saved = await request(type.path(id));
                     if (!live()) return;
-                    const matches = saved?.student_id === student && enrollmentReference(saved.enrollment_id)
-                        && (drop ? saved.operation_id === id && window.validRegistrationDropCharge(saved)
-                            && (saved.academic_records_removed || typeof saved.grade_code === 'string'
-                                && saved.grade_code.length > 0 && saved.grade_code.length <= 100)
-                            : saved.change_id === id && saved.cash_refund_issued === false
-                                && enrollmentReference(saved.removed_enrollment_id)
-                                && saved.removed_enrollment_id !== saved.enrollment_id
-                                && window.validSavedSectionChangeCharges(saved.financial));
-                    if (!matches) {
-                        form.remove(); say(notFound, true); return;
+                    if (!type.matches(saved, id)) {
+                        form.remove(); say(type.missing, true); return;
                     }
                     say('');
                     if (enrollmentReceipt?.student === student && enrollmentReceipt.reference === id) immediateReceipt?.remove();
-                    result.replaceChildren(receiptPanel(drop ? ownerDropOutcome(saved) : sectionChangeOutcome(saved)));
+                    result.replaceChildren(receiptPanel(type.outcome(saved)));
                     result.querySelector('[role="status"]').focus();
                 } catch (error) {
                     if (!live()) return;
                     if ([401, 403].includes(error.status)) form.remove();
-                    say([401, 403, 404].includes(error.status) ? notFound
-                        : drop ? labels.owner_drop_read_failed : labels.owner_change_read_failed, true);
+                    say([401, 403, 404].includes(error.status) ? type.missing : type.failed, true);
                 } finally {
                     check.disabled = field.disabled = false;
                     if (!lookup.open && current()) say('');
@@ -2080,7 +2117,8 @@
                     registrationButton('Drop selected courses', () => dropPlans.start(student.id, changed)),
                     registrationButton(dropPlanLabels.saved_find,
                         () => dropPlans.recover(student.id, changed)),
-                    waitlistHistory, findRegistrationReceipt(student.id, 'drop'), findRegistrationReceipt(student.id, 'section-change'),
+                    waitlistHistory, findRegistrationReceipt(student.id, 'registration'),
+                    findRegistrationReceipt(student.id, 'drop'), findRegistrationReceipt(student.id, 'section-change'),
                     student.enrollments.length
                         ? table(
                               ['Course', 'Section', ceuLabels.accepted_title || 'Accepted offered CEUs', ceuLabels.earned_title || 'Earned CEUs', 'Status', 'Actions'],
@@ -2387,12 +2425,20 @@
             creditControl = result.students[0]?.enrollment_id ? null : window.createRegistrationCreditInput({ node: el }, result.section,
                 creditsMilli ?? result.students[0]?.credits_milli, () => {
                     ++serial; reviewed = null; confirmation.disabled = true;
+                    schedulePanel.querySelector('[data-registration-reference]')?.remove();
                 });
             schedulePanel.replaceChildren(...[creditControl?.card, presenter.registration(result, amount)].filter(Boolean));
             if (graduateRegistration && result.students[0]?.readiness?.some(check => check.code.startsWith('graduate_')))
                 schedulePanel.append(button(config.graduate_registration_labels.open_approvals,
                     () => graduateRegistration.open(selected, course.id, () => confirmRegistration(course, selected, basis.value), result.students[0].assignment_id)));
-            confirmation.disabled = !presenter.canConfirm(result);
+            confirmation.disabled = !presenter.canConfirm(result) || !enrollmentReference(result.operation_id);
+            if (!confirmation.disabled) {
+                const labels = registrationChangeLabels;
+                schedulePanel.append(el('section', { 'aria-label': labels.registration_reference, 'data-registration-reference': '' },
+                    el('h3', { class: 'h6' }, labels.registration_reference),
+                    el('p', { class: 'text-break' }, el('code', {}, result.operation_id)),
+                    el('p', {}, labels.receipt_reference_help)));
+            }
         }
         basis.addEventListener('change', () => { if (!currentForm()) return; creditControl = null; creditsMilli = null; task(checkSchedule); });
         student.addEventListener('change', () => { if (currentForm()) pursuitChoices.load(); });
@@ -2459,23 +2505,15 @@
                     return;
                 } finally { saving = false; }
                 if (!currentForm()) return;
-                const item = result?.registrations?.[0];
-                if (result?.batch_id !== original.operation_id || result.section_id !== original.section_id
-                    || !Array.isArray(result.registrations) || result.registrations.length !== 1
-                    || item?.student_id !== original.student_id || typeof item.created !== 'boolean'
-                    || result.created !== Number(item.created) || result.existing !== Number(!item.created)
-                    || typeof item.enrollment_id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(item.enrollment_id)
-                    || (item.basis ?? 'standard') !== original.basis || !['A', 'N'].includes(item.status)) {
+                if (!validSingleRegistrationReceipt(result, original.student_id, original.operation_id)
+                    || result.section_id !== original.section_id
+                    || (result.registrations[0].basis ?? 'standard') !== original.basis) {
                     uncertain(); return;
                 }
                 const section = reviewed.section.code;
                 unlock();
                 bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
-                await renderService(null, null, {
-                    student: item.student_id, message: notificationLabels.registered,
-                    entries: [{ enrollment: item.enrollment_id,
-                        action: notificationLabels.enrollment_row_status.replace('{section}', section) }],
-                });
+                await renderService(null, null, { ...singleRegistrationOutcome(result, section), message: notificationLabels.registered });
             });
         });
         dialog('A new possibility, on your schedule.', form);

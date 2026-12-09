@@ -54,6 +54,17 @@ return [
     'saved_change_charges' => trans_html('Charge outcome at the original section change'),
     'change_no_cash_refund' => trans_html('This section change did not issue a cash refund.'),
     'unknown' => trans_html('Needs review'),
+    'owner_registration_find' => trans_html('Find your saved course registration'),
+    'registration_reference' => trans_html('Registration reference'),
+    'registration_check' => trans_html('Check saved registration'),
+    'registration_lookup_loading' => trans_html('Reading the original registration confirmation…'),
+    'registration_lookup_failed' => trans_html(
+        'The saved registration could not be read. Check the same reference to retry.'
+    ),
+    'registration_lookup_missing' => trans_html('No saved registration matches this reference for your account.'),
+    'registration_receipt_created' => trans_html('The original confirmation registered you for this course.'),
+    'registration_receipt_existing' => trans_html('The original confirmation kept an existing registration.'),
+    'registration_receipt_status' => trans_html('View saved enrollment status'),
     'owner_change_find' => trans_html('Find your saved section change'),
     'change_reference' => trans_html('Section change reference'),
     'owner_drop_find' => trans_html('Find your saved course drop or withdrawal'),
