@@ -324,6 +324,11 @@ final readonly class CampusPortalController
         return new JsonResponse($this->service->applications());
     }
 
+    public function currentContact(string $person): ResponseInterface
+    {
+        return new JsonResponse($this->service->currentContact(new EntityId($person)));
+    }
+
     public function contact(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);

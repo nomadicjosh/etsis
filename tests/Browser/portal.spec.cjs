@@ -65,6 +65,35 @@ async function accessible(page) {
     expect(scan.violations.map(item => ({ id: item.id, nodes: item.nodes.map(node => ({ target: node.target, summary: node.failureSummary })) }))).toEqual([]);
 }
 
+for (const mismatch of [false, true]) test(`contact conflict ${mismatch ? 'clears a mismatched private comparison' : 'uses the current managed mailing values without posting'}`, async ({ page }) => {
+    await mockServices(page);
+    let saves = 0;
+    await page.route('**/portal/api/contact/', route => {
+        saves++;
+        return route.fulfill({ status: 409, json: { error: 'Contact information changed.' } });
+    });
+    await page.route(`**/portal/api/contact/${person}/`, route => route.fulfill({ json: {
+        person_id: mismatch ? id(99) : person, contact: { preferred_name: 'Alex', phone: 'Fictional saved phone',
+            address: 'Fictional managed mailing address', mailing_managed: true, version: 1 },
+    } }));
+    await page.goto('/portal/student/profile/');
+    const address = page.getByLabel('Mailing address', { exact: true });
+    await address.fill('Fictional unsaved mailing text');
+    await page.getByRole('button', { name: 'Save personal information', exact: true }).click();
+    await page.getByRole('button', { name: 'Compare saved contact information', exact: true }).press('Enter');
+    if (mismatch) {
+        await expect(page.getByText('Your contact details have been cleared because access could not be verified.')).toBeFocused();
+        await expect(address).toHaveCount(0);
+        await expect(page.getByText('Fictional managed mailing address', { exact: true })).toHaveCount(0);
+    } else {
+        await expect(address).toHaveValue('Fictional unsaved mailing text');
+        await page.getByRole('button', { name: 'Use saved values', exact: true }).press('Enter');
+        await expect(address).toHaveValue('Fictional managed mailing address');
+        await expect(address).not.toBeEditable();
+    }
+    expect(saves).toBe(1);
+});
+
 async function mockServices(page, options = {}) {
     let emergency = { contacts: [], version: 0 };
     let rejectEmergency = options.rejectEmergency === true;
@@ -360,7 +389,7 @@ test('owners order and clear emergency contacts using the shared accessible edit
     await page.getByRole('button', { name: 'Move earlier: contact 2', exact: true }).press('Enter');
     await expect(page.locator('[data-emergency-list] fieldset').first().getByLabel('Name', { exact: true })).toHaveValue('Fictional Friend');
     await page.getByRole('button', { name: 'Save emergency contacts', exact: true }).click();
-    await expect(page.locator('#campus-service-content').getByRole('alert')).toContainText('This record changed');
+    await expect(page.locator('#campus-service-content').getByRole('alert').filter({ hasText: 'This record changed' })).toBeVisible();
     await expect(page.locator('[data-emergency-list] fieldset').first().getByLabel('Phone number', { exact: true })).toHaveValue('005678');
     await page.getByRole('button', { name: 'Save emergency contacts', exact: true }).click();
     await expect.poll(() => mutations.filter(item => item.path === '/portal/api/emergency-contacts/').length).toBe(2);

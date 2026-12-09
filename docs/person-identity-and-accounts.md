@@ -148,6 +148,10 @@ Contact projection, attributed history and required audit commit together under 
 
 The staff contact form loads details only when opened. It stays in the person workspace, keeps entered values on a rejected save, supports explicit clearing and preserves phone leading zeros. The current sign-in email/password and security grants use their separate existing controls. Dated address setup and mailing-source selection use the shared workflow below.
 
+If another edit lands before your portal save, choose **Compare saved contact information**. A failed comparison leaves your draft in place. **Keep my edits** preserves fields you changed and takes saved values for the others. **Use saved values** discards the draft. Neither choice saves anything. If dated addresses now control your mailing address, the saved address stays read-only whichever choice you make. The comparison reads contact fields for your own person record, and clears the editor if access cannot be verified.
+
+The connected profile journey verifies a staff edit followed by a stale owner save, an interrupted comparison and a fresh owner save. The newer staff name and the owner's intended phone change coexist under the same person. An unrelated account cannot read the comparison, and neither the comparison nor the contact save changes enrollment, credit or charges.
+
 ## Dated addresses
 
 Owners open **Portal → Personal information → Manage addresses**; authorized staff open **People → Contact information → Manage addresses**. One shared editor supports up to ten entries with mailing, home, billing, campus or other purposes. Enter street/postal lines and country, plus optional locality, region and postal code. Postal codes remain text, preserving leading zeros and international formats. Country labels use the installed internationalization support; no address data is sent to a provider.

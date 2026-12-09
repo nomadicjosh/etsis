@@ -489,6 +489,7 @@ return static function (Psr7Router $router): void {
     $router->map(["GET"], "/portal/api/applications/", [Portal::class, "applications"])
         ->name("portal.applications");
     $router->map(["POST"], "/portal/api/contact/", [Portal::class, "contact"])->name("portal.contact");
+    $router->get('/portal/api/contact/{person}/', [Portal::class, 'currentContact'])->name('portal.contact.current');
     $activity = \Application\Http\Controller\PaymentActivityController::class;
     $plans = \Application\Http\Controller\PaymentPlanController::class;
     $router->map(['POST'], '/portal/api/tuition/plans/bills/{id}/request/', [$plans, 'submitRequest'])

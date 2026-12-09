@@ -131,6 +131,12 @@ final readonly class CampusService
         return $this->repository->applications($this->access->authenticatedUserId());
     }
 
+    /** @return array{person_id:string,contact:array{preferred_name:string,phone:string,address:string,version:int,mailing_managed:bool}} */
+    public function currentContact(EntityId $person): array
+    {
+        return ["person_id" => $person->value, "contact" => $this->contacts->view($person)];
+    }
+
     public function saveContact(string $preferredName, string $phone, string $address, int $version): void
     {
         $this->contacts->save($preferredName, $phone, $address, $version);

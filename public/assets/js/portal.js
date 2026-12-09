@@ -678,29 +678,103 @@
         const addressHelp = el('p', { class: 'campus-muted', hidden: !me.contact.mailing_managed },
             'This mailing address comes from dated addresses. Use Manage addresses to change it.');
         form.append(addressHelp);
-        form.append(
-            el(
-                'button',
-                { class: 'btn campus-button', type: 'submit' },
-                'Save personal information',
-            ),
-        );
-        const contactWriter = window.createPrivateProfileAction({ root: form, request, task });
+        const saveContact = el('button', { class: 'btn campus-button', type: 'submit' }, 'Save personal information');
+        const compare = el('section', { class: 'mt-3 text-break', hidden: true });
+        const contactLabels = config.contact_recovery_labels;
+        const contactNotice = el('p');
+        const contactFields = ['preferred_name', 'phone', 'address'];
+        const owner = me.person.id;
+        let conflict = false, comparing = false;
+        const contactActive = () => !pageLeaving && form.isConnected;
+        form.append(saveContact, contactNotice, compare);
+        function contactLayout(current) {
+            address.readOnly = !!current.mailing_managed;
+            addressHelp.hidden = !current.mailing_managed;
+        }
+        function showContactConflict() {
+            conflict = true; saveContact.disabled = true; compare.hidden = false;
+            const feedback = el('p', { role: 'status', tabindex: '-1' }, contactLabels.compare_help);
+            const refresh = el('button', { class: 'btn campus-button-outline text-wrap', type: 'button',
+                onclick: async () => {
+                    if (!contactActive() || comparing || !conflict) return;
+                    comparing = true; refresh.disabled = true;
+                    const fields = contactFields.map(key => form.elements[key]);
+                    fields.forEach(field => { field.readOnly = true; });
+                    feedback.setAttribute('role', 'status'); feedback.textContent = contactLabels.loading; feedback.focus();
+                    try {
+                        const result = await request(`/portal/api/contact/${encodeURIComponent(owner)}/`);
+                        if (!contactActive()) return;
+                        const current = result?.contact;
+                        if (result?.person_id !== owner || !Number.isSafeInteger(current?.version)
+                            || current.version < me.contact.version || typeof current.mailing_managed !== 'boolean'
+                            || !contactFields.every(key => typeof current[key] === 'string' && current[key].length <= 2000)) {
+                            throw Object.assign(new Error(), { status: 403 });
+                        }
+                        const baseline = me.contact;
+                        const draft = Object.fromEntries(contactFields.map(key => [key, form.elements[key].value]));
+                        const adopt = keep => {
+                            if (!contactActive() || !conflict || comparing) return;
+                            for (const key of contactFields) {
+                                const edited = keep && draft[key] !== baseline[key] && !(key === 'address' && current.mailing_managed);
+                                form.elements[key].value = edited ? draft[key] : current[key];
+                            }
+                            me.contact = current;
+                            fields.forEach(field => { field.readOnly = false; });
+                            contactLayout(current);
+                            conflict = false; saveContact.disabled = false;
+                            compare.replaceChildren(); compare.hidden = true;
+                            contactNotice.textContent = ''; contactNotice.setAttribute('role', 'status');
+                            saveContact.focus();
+                        };
+                        const values = el('dl', { class: 'record-summary record-summary-paired' },
+                            ...contactFields.map(key => el('div', {}, el('dt', {}, contactLabels[key]),
+                                el('dd', {}, current[key] || contactLabels.empty))));
+                        const apply = (label, keep) => el('button', { type: 'button',
+                            class: 'btn campus-button-outline text-wrap', onclick: () => adopt(keep) }, label);
+                        feedback.textContent = contactLabels.ready;
+                        compare.replaceChildren(feedback, values,
+                            ...(current.mailing_managed ? [el('p', {}, contactLabels.managed)] : []),
+                            el('div', { class: 'd-flex flex-wrap gap-2' },
+                                apply(contactLabels.keep, true), apply(contactLabels.use_current, false)));
+                        feedback.focus();
+                    } catch (error) {
+                        if (!contactActive()) return;
+                        if ([401, 403, 404].includes(error.status)) {
+                            feedback.setAttribute('role', 'alert'); feedback.textContent = contactLabels.denied;
+                            form.replaceChildren(feedback);
+                        } else {
+                            fields.forEach(field => { field.readOnly = false; });
+                            contactLayout(me.contact);
+                            refresh.disabled = false;
+                            feedback.setAttribute('role', 'alert'); feedback.textContent = contactLabels.failed;
+                        }
+                        feedback.focus();
+                    } finally { comparing = false; }
+                },
+            }, contactLabels.refresh);
+            compare.replaceChildren(feedback, refresh);
+        }
+        const contactWriter = window.createPrivateProfileAction({
+            root: form, request, task, status: contactNotice, onConflict: showContactConflict,
+        });
         form.addEventListener('submit', event => {
             event.preventDefault();
-            if (!form.reportValidity()) return;
+            if (conflict || !form.reportValidity()) return;
             contactWriter.submit({ ...Object.fromEntries(new FormData(form)), version: me.contact.version },
-                one('[type="submit"]', form), async original => {
+                saveContact, async original => {
                     await request('/portal/api/contact/', 'POST', original);
-                    return { submitted: original, saved: await request('/portal/api/me/') };
+                    try { return { submitted: original, saved: await request('/portal/api/me/') }; }
+                    catch (error) {
+                        if (![401, 403, 404].includes(error.status)) throw Object.assign(new Error(), { status: 503 });
+                        throw error;
+                    }
                 }, ({ submitted, saved }) => {
                     if (pageLeaving || !form.isConnected) return;
                     me = saved;
                     for (const key of ['preferred_name', 'phone', 'address']) {
                         if (form.elements[key].value === submitted[key]) form.elements[key].value = me.contact[key];
                     }
-                    address.readOnly = !!me.contact.mailing_managed;
-                    addressHelp.hidden = !me.contact.mailing_managed;
+                    contactLayout(me.contact);
                     notice(feedbackText('contact_saved', 'Your contact information is up to date.'));
                 });
         });
@@ -730,6 +804,7 @@
         addresses.append(el('button', { type: 'button', class: 'btn campus-button', onclick: event => task(() =>
             window.createPersonAddresses({ node: el, request, task, notify: notice })
                 .open(addresses, '/portal/api/addresses/', saved => {
+                    if (conflict) return;
                     const revision = saved.contact_revision;
                     if (revision && revision.preferred_name === me.contact.preferred_name && revision.phone === me.contact.phone) {
                         me.contact.version = revision.version;

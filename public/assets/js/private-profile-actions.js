@@ -2,7 +2,7 @@
 (() => {
     'use strict';
     let sequence = 0;
-    window.createPrivateProfileAction = ({ root, request, task, status = null, onDenied = () => {} }) => {
+    window.createPrivateProfileAction = ({ root, request, task, status = null, onDenied = () => {}, onConflict = () => {} }) => {
         const recovery = window.createPrivateWorkflowAction({ root });
         const live = () => window.privateWorkflowActive(root);
         const notice = status || document.createElement('p');
@@ -22,7 +22,7 @@
                 buttons ||= new Map([...root.querySelectorAll('button')].map(button => [button, button.disabled]));
                 busy = true; notice.textContent = ''; notice.setAttribute('role', 'status');
                 return task(async () => {
-                    let settled = false;
+                    let settled = false, conflicted = false;
                     try {
                         const result = await recovery.submit(data, send, control);
                         if (!live()) return;
@@ -45,8 +45,10 @@
                             }
                         }
                         notice.setAttribute('role', 'alert'); notice.focus();
+                        conflicted = error.status === 409;
                     } finally {
                         busy = false; restore(); if (settled) buttons = null; recovery.sync();
+                        if (conflicted) onConflict();
                     }
                 });
             },

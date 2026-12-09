@@ -12937,3 +12937,42 @@ msgstr "The original payment cannot be matched in this statement."
 
 msgid "These are recorded account entries. They do not confirm when money reached a bank account."
 msgstr "These are recorded account entries. They do not confirm when money reached a bank account."
+
+msgid "Your edits are still here. Check the saved contact information before saving again."
+msgstr "Your edits are still here. Check the saved contact information before saving again."
+
+msgid "Compare saved contact information"
+msgstr "Compare saved contact information"
+
+msgid "Checking your saved contact information…"
+msgstr "Checking your saved contact information…"
+
+msgid "The saved contact information could not be checked. Your edits are still here."
+msgstr "The saved contact information could not be checked. Your edits are still here."
+
+msgid "Review these saved values. Keeping your edits also takes the latest values for fields you did not edit."
+msgstr "Review these saved values. Keeping your edits also takes the latest values for fields you did not edit."
+
+msgid "Keep my edits"
+msgstr "Keep my edits"
+
+msgid "Use saved values"
+msgstr "Use saved values"
+
+msgid "Your contact details have been cleared because access could not be verified."
+msgstr "Your contact details have been cleared because access could not be verified."
+
+msgid "Saved preferred name"
+msgstr "Saved preferred name"
+
+msgid "Saved phone number"
+msgstr "Saved phone number"
+
+msgid "Saved mailing address"
+msgstr "Saved mailing address"
+
+msgid "Not entered"
+msgstr "Not entered"
+
+msgid "Dated addresses now control the mailing address. An unsaved mailing edit cannot replace it."
+msgstr "Dated addresses now control the mailing address. An unsaved mailing edit cannot replace it."
