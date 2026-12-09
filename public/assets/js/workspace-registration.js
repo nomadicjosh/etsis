@@ -53,27 +53,32 @@ window.createWorkspaceRegistration = function (ui) {
         open: (title) => openRegistration(title, "REVIEWED SECTION CHANGE"),
     });
     async function changeSection(student, from, back) {
+        const labels = JSON.parse(document.getElementById('registration-change-labels').textContent);
+        function saved(result, selected = null) {
+            const body = openRegistration("Section changed", "REGISTRATION RECEIPT");
+            const links = [
+                [result.removed_enrollment_id, labels.staff_change_original_history],
+                [result.enrollment_id, labels.staff_change_replacement_history],
+            ].map(([attempt, label]) => button(label, () => {
+                if (!body.isConnected) return;
+                return history(student, () => saved(result, attempt), '', [], attempt, attempt,
+                    { backLabel: labels.staff_change_back_receipt });
+            }));
+            body.append(
+                node("p", { role: "status" }, "The original registration and replacement were saved together."),
+                node("p", {}, `Account change: ${money(result.financial.net_change_minor, result.financial.currency)}`),
+                node("p", {}, "Reference: ", node("code", {}, result.change_id)),
+                node("div", { class: "d-flex flex-wrap gap-2" }, ...links, button("Back to student", back)),
+            );
+            if (selected !== null) links[selected === result.removed_enrollment_id ? 0 : 1].focus({ preventScroll: true });
+        }
         await change({
             student,
             from,
             baseUrl: "/sis/section-changes/",
             onBack: back,
-            onComplete: async (result) => {
-                const body = openRegistration("Section changed", "REGISTRATION RECEIPT");
-                body.append(
-                    node(
-                        "p",
-                        { role: "status" },
-                        "The original registration and replacement were saved together.",
-                    ),
-                    node(
-                        "p",
-                        {},
-                        `Account change: ${money(result.financial.net_change_minor, result.financial.currency)}`,
-                    ),
-                    node("p", {}, "Reference: ", node("code", {}, result.change_id)),
-                    button("Back to student", back),
-                );
+            onComplete: async result => {
+                saved(result);
                 await refreshDirectory();
             },
         });

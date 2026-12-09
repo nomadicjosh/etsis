@@ -125,6 +125,8 @@ From a saved grouped drop, the same action appears inside each section's verifie
 
 On a saved reinstatement, choose **View reinstated attempt history** to read that exact enrollment, including a later withdrawal if one occurred. **Back to saved reinstatement** restores the original receipt. **View registration history** still returns to the originating list page. The exact view is read-only and does not open another reinstatement.
 
+On a registrar’s saved **Section changed** confirmation, **View removed enrollment history** and **View replacement enrollment history** open the two separate attempts from that receipt. Each button makes an independently authorized exact read and retries only that attempt if the read fails. **Back to saved section change** restores focus to the selected button, with the original account change and receipt reference still displayed. These are read-only views and do not repeat the section change.
+
 ### Review the policy recorded at closure
 
 An **Early drop** or **Late drop / withdrawal** decision displays the add/drop deadline and revision recorded on that decision, not today's policy. A known deadline can appear without a recorded published revision. If the evidence is absent, the history says so instead of filling it from the current term. The recorded revision is not a policy-document link or a claim about a refund, credit, or charge balance.

@@ -2119,3 +2119,79 @@ test('staff recovers a first SAP outcome, replaces it, and voids the current not
     }
     expect(await facts(page)).toEqual(after);
 });
+
+test('registrar recovers a saved section change and inspects each exact attempt independently', async ({ page }) => {
+    const ids = await start(page, '?registration_change=1&staff_drop_plan=1');
+    await page.goto('/portal/student/registration/');
+    const selection = { student_id: ids.student, section_id: ids.section };
+    const reviewed = await post(page, '/portal/api/registration/review/', selection);
+    expect(reviewed.status()).toBe(200);
+    const { operation_id, revision, review_token } = await reviewed.json();
+    expect((await post(page, '/portal/api/register/', { ...selection, operation_id, revision, review_token })).status()).toBe(200);
+    const original = await facts(page);
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders({ 'X-Fictional-Staff': '1' });
+    await office.goto('/admin/');
+    await office.locator('.workspace-nav-link[data-workspace="students"]').click();
+    await office.locator('#directory-search').fill('Browser Student');
+    await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    const drawer = office.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await button('Change section').click();
+    await button(`Review ${ids.replacement_section_code}`).click();
+    let receipt, proof, writes = 0;
+    const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
+    await office.route('**/sis/section-changes/commit/', async route => {
+        if (++writes === 1) {
+            proof = payload(route.request());
+            const accepted = await route.fetch();
+            expect(accepted.status()).toBe(200);
+            receipt = await accepted.json();
+            return route.abort('failed');
+        }
+        expect(payload(route.request())).toEqual(proof);
+        return route.continue();
+    });
+    await button('Confirm section change').click();
+    await expect(button('Retry original request')).toBeVisible();
+    await button('Retry original request').press('Enter');
+    await expect(drawer).toContainText('The original registration and replacement were saved together.');
+    const changed = await facts(page);
+    expect(receipt.removed_enrollment_id).toBe(original.enrollment_id);
+    const outcome = await page.request.get(`/portal/api/students/${ids.student}/enrollment-outcomes/${receipt.enrollment_id}/`);
+    expect(outcome.status()).toBe(200);
+    expect(await outcome.json()).toMatchObject({
+        enrollment_id: receipt.enrollment_id, section_code: ids.replacement_section_code, status: 'registered',
+    });
+    expect(changed).toMatchObject({ credits: 1, balance_minor: 15000 });
+    const reads = [];
+    await office.route(`**/sis/students/${ids.student}/registration-history/`, route => {
+        reads.push(payload(route.request()));
+        return reads.length === 1 ? route.fulfill({ status: 409, json: { error: 'Fictional history outage.' } }) : route.continue();
+    });
+    const removed = button('View removed enrollment history');
+    const replacement = button('View replacement enrollment history');
+    await removed.press('Enter');
+    await button('Retry registration history page').press('Enter');
+    await expect(drawer).toContainText(`Enrollment reference: ${receipt.removed_enrollment_id}`);
+    await expect(drawer).toContainText('Early drop');
+    await expect(drawer).not.toContainText(receipt.enrollment_id);
+    await expect(button('Find enrollment in history')).toHaveCount(0);
+    await button('Back to saved section change').press('Enter');
+    await expect(removed).toBeFocused();
+    await expect(drawer).toContainText(receipt.change_id);
+    await replacement.press('Enter');
+    await expect(drawer).toContainText(`Enrollment reference: ${receipt.enrollment_id}`);
+    await expect(drawer).not.toContainText(receipt.removed_enrollment_id);
+    await expect(drawer).not.toContainText('Early drop');
+    await button('Back to saved section change').press('Enter');
+    await expect(replacement).toBeFocused();
+    expect(reads).toEqual([
+        { enrollment_id: receipt.removed_enrollment_id },
+        { enrollment_id: receipt.removed_enrollment_id },
+        { enrollment_id: receipt.enrollment_id },
+    ]);
+    expect(writes).toBe(2);
+    expect(await facts(page)).toEqual(changed);
+});
