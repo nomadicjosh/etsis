@@ -1095,7 +1095,7 @@ async function registerDropPair(page, staffPlan = false) {
 }
 
 test('registrar grouped drop recovers each original charge outcome without another submission', async ({ page, context }) => {
-    const { registered } = await registerDropPair(page, true);
+    const { ids, registered } = await registerDropPair(page, true);
     const office = await context.newPage();
     await office.setExtraHTTPHeaders({ 'X-Fictional-Staff': '1' });
     await office.goto('/admin/');
@@ -1136,6 +1136,27 @@ test('registrar grouped drop recovers each original charge outcome without anoth
         await expect(group).toContainText('The original course charge was reversed.');
         await expect(group).toContainText('This decision did not issue a cash refund.');
         expect(reads).toBe(index === 0 ? 2 : 1);
+        const childResponse = await office.request.get(path, { headers: { 'X-Fictional-Staff': '1' } });
+        expect(childResponse.status()).toBe(200);
+        const acceptedChild = await childResponse.json();
+        const historyPath = `/sis/students/${ids.student}/registration-history/`;
+        if (index === 0) await office.route('**' + historyPath, route => route.fulfill({
+            status: 409, json: { error: 'Fictional interrupted history read' },
+        }), { times: 1 });
+        const historyRead = office.waitForRequest(req => new URL(req.url()).pathname === historyPath);
+        await group.getByRole('button', { name: 'View this enrollment in registration history', exact: true }).press('Enter');
+        const query = await historyRead;
+        expect(JSON.parse(new URLSearchParams(query.postData()).get('_workspace_json')))
+            .toEqual({ enrollment_id: acceptedChild.enrollment_id });
+        if (index === 0) {
+            await expect(group.getByRole('alert')).toBeFocused();
+            const retryHistory = office.waitForRequest(req => new URL(req.url()).pathname === historyPath);
+            await group.getByRole('button', { name: 'Retry registration history page', exact: true }).press('Enter');
+            expect((await retryHistory).postData()).toBe(query.postData());
+        }
+        await expect(group.locator(`[data-enrollment-history="${acceptedChild.enrollment_id}"]`)).toBeFocused();
+        await expect(group.locator('[data-enrollment-history]')).toHaveCount(1);
+        await expect(group.getByRole('button', { name: 'Find enrollment in history', exact: true })).toHaveCount(0);
         await office.getByRole('button', { name: 'Back to grouped drop confirmation', exact: true }).press('Enter');
         await expect(actions.nth(index)).toBeFocused();
         expect((await page.request.get(path)).status()).toBe(403);

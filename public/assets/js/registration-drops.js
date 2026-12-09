@@ -205,7 +205,18 @@ window.createRegistrationDrops = function (ui) {
                         if (!ui.enrollmentOutcome) {
                             const retainFocus = document.activeElement === status;
                             const heading = node('h3', { class: 'h5 text-break', tabindex: '-1' }, labels.get(row.section_id));
-                            host.replaceChildren(heading, ui.dropChargeEvidence(child));
+                            const openHistory = ui.openDropHistory ? button(ui.dropHistoryLabel, () => {
+                                if (!current(turn)) return;
+                                const historyTurn = ++generation, historyHost = node('div');
+                                root.replaceChildren(historyHost);
+                                return ui.openDropHistory(student, child.enrollment_id, () => {
+                                    if (current(historyTurn)) showReceipt(row.section_id);
+                                }, {
+                                    host: historyHost, active: () => current(historyTurn), denied: deny,
+                                    backLabel: t.back_to_receipt,
+                                });
+                            }) : null;
+                            host.replaceChildren(heading, ui.dropChargeEvidence(child), ...(openHistory ? [openHistory] : []));
                             if (retainFocus) heading.focus();
                             return;
                         }

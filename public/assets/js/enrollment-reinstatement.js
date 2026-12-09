@@ -50,11 +50,13 @@ window.createEnrollmentReinstatement = function (ui) {
         return typeof value === 'object' && Object.keys(value).length <= 1000 && Object.values(value).every(item => bounded(item, depth + 1, budget));
     }
     let session = null;
-    function start(title, eyebrow = labels.eyebrow) {
+    function start(title, eyebrow = labels.eyebrow, inline = null) {
         if (session && !session.beforeLeave()) return null;
         session?.dispose();
         session = window.createRegistrationChangeSession({ node, request, task,
-            open: title => openDrawer(title, eyebrow),
+            open: title => inline?.host ?? openDrawer(title, eyebrow),
+            isCurrent: inline?.active,
+            onDenied: inline?.denied,
             labels: { ...common, refresh: labels.refresh, loading: labels.loading, read_failed: labels.read_failed,
                 fresh: labels.fresh, pending: labels.pending, saved: labels.saved, return: labels.view_history } }, title);
         return session;

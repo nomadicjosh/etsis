@@ -18,9 +18,9 @@ window.createEnrollmentHistory = function (ui) {
             revision: policy.version === null ? t.history_closure_unversioned : format('window_version', { version: policy.version }) }));
     };
     const schedule = window.createRegistrationSchedule({ node });
-    return function history(student, back, after = '', stack = [], focus = null, enrollment = null) {
+    return function history(student, back, after = '', stack = [], focus = null, enrollment = null, inline = null) {
         if (!id(student) || after !== '' && !id(after) || stack.length > 49 || enrollment !== null && !id(enrollment)) return;
-        const s = start(t.history_title, t.history_eyebrow); if (!s) return;
+        const s = start(t.history_title, t.history_eyebrow, inline); if (!s) return;
         const search = node('input', { id: 'enrollment-history-reference', type: 'text', class: 'form-control',
             maxlength: '26', required: true, autocomplete: 'off', spellcheck: 'false', value: enrollment || '' });
         const form = node('form', { class: 'record-section' },
@@ -72,9 +72,10 @@ window.createEnrollmentHistory = function (ui) {
             position = { cursor, previous };
             const restoreFocus = focusPage || s.root.contains(document.activeElement);
             const retry = controls(turn, t.history_retry, () => page(cursor, previous, selected, exact, true)); retry.hidden = true;
-            const returnButton = back ? controls(turn, t.back_student, () => { s.dispose(); return back(); }) : null;
-            const returnPage = exact ? controls(turn, t.history_back_results, () => page(cursor, previous, null, null, true)) : null;
-            s.root.replaceChildren(form, s.status, retry, ...(returnPage ? [returnPage] : []),
+            const returnButton = back ? controls(turn, inline?.backLabel ?? t.back_student, () => { s.dispose(); return back(); }) : null;
+            const returnPage = exact && !inline ? controls(turn, t.history_back_results, () => page(cursor, previous, null, null, true)) : null;
+            const prefix = inline ? [node('h3', { class: 'h5' }, t.history_title)] : [form];
+            s.root.replaceChildren(...prefix, s.status, retry, ...(returnPage ? [returnPage] : []),
                 ...(returnButton ? [returnButton] : [])); s.announce(t.history_loading);
             if (restoreFocus) s.status.focus({ preventScroll: true });
             try {
@@ -112,7 +113,7 @@ window.createEnrollmentHistory = function (ui) {
                             item.section_sequence ?? t.unknown, item.effective_at ?? t.unknown, item.recorded_at,
                         ]), t.decisions)));
                     for (const item of record.items) if (item.offering_changes?.length) panel.append(ui.changes(item.offering_changes, item.recorded_at));
-                    if (record.status === 'W' && !record.earlier_history_unknown && ui.can('sis:registration:reinstate') && ui.can('sis:gradebook:closed'))
+                    if (!inline && record.status === 'W' && !record.earlier_history_unknown && ui.can('sis:registration:reinstate') && ui.can('sis:gradebook:closed'))
                         panel.append(controls(turn, t.open_withdrawal, () => ui.open(student, record,
                             () => history(student, back, cursor, previous, record.enrollment_id, exact))));
                     return panel;
@@ -122,7 +123,7 @@ window.createEnrollmentHistory = function (ui) {
                 if (!exact && result.next_after !== null && previous.length < 49) nav.append(controls(turn, t.history_next, () => page(result.next_after, [...previous, cursor])));
                 if (returnPage) nav.append(returnPage);
                 nav.append(controls(turn, t.history_refresh, () => exact ? page(cursor, previous, selected, exact) : page('', [])));
-                s.root.replaceChildren(form, s.status, paragraph(t.history_help), ...cards,
+                s.root.replaceChildren(...prefix, s.status, paragraph(t.history_help), ...cards,
                     ...cards.length || exact ? [] : [paragraph(t.history_empty)],
                     ...result.next_after !== null && previous.length >= 49 ? [paragraph(t.history_limit)] : [], nav,
                     ...returnButton ? [returnButton] : []);

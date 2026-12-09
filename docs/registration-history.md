@@ -121,6 +121,8 @@ Enter the **Enrollment reference** from an authorized confirmation or history ca
 
 On a registrar's **Saved course drop**, choose **View this enrollment in registration history** to verify the exact attempt without copying a reference. The history read is independently authorized, including when the receipt was recovered after a lost reply.
 
+From a saved grouped drop, the same action appears inside each section's verified charge outcome. This is a read-only view of that attempt. **Back to grouped drop confirmation** restores the selected section without rereading or resubmitting the saved group.
+
 ### Review the policy recorded at closure
 
 An **Early drop** or **Late drop / withdrawal** decision displays the add/drop deadline and revision recorded on that decision, not today's policy. A known deadline can appear without a recorded published revision. If the evidence is absent, the history says so instead of filling it from the current term. The recorded revision is not a policy-document link or a claim about a refund, credit, or charge balance.

@@ -406,6 +406,7 @@ window.createWorkspaceCourseDrops = function (ui) {
     const plans = window.createRegistrationDrops({ node, request, task, refundLabels: ui.refundLabels, ceuLabels: ui.ceuLabels,
         creditLabels, money: ui.money,
         readDrop: operation => request(`/sis/course-drops/${operation}/`),
+        openDropHistory: ui.openHistory, dropHistoryLabel: dropLabels.staff_drop_history,
         dropChargeEvidence: receipt => node('p', { class: 'text-break' },
             window.describeRegistrationDropCharge(receipt, dropLabels, ui.money)),
         open: title => openDrawer(title, 'REGISTRATION'), prefix: '/sis/drop-plans/' });
