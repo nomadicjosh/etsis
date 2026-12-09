@@ -32,11 +32,17 @@ async function publication(s,title = 'Fictional enrollment agreement') {
     await b(p,'Review agreement decision').click();expect((await response).status()).toBe(200);await b(p,'Confirm agreement decision').click();
     await expect(body(p)).toContainText(title);await b(p,'Back').click();
 }
-async function assign(s,deadline = null,term = s.ids.term,version = 1) {
+async function assign(s,deadline = null,term = s.ids.term,version = 1,retryTerm = false) {
     const p = s.office;await b(p,'Assign enrollment agreement').click();
     const options = body(p).getByLabel('Published agreement',{exact:true}).locator('option');await expect(options).toHaveCount(2);
     await expect(options.last()).toContainText(`Published version ${version}`);
     const value = await options.last().getAttribute('value');await body(p).getByLabel('Published agreement',{exact:true}).selectOption(value);
+    if (retryTerm) {
+        await body(p).getByLabel('Private reason for this agreement decision',{exact:true}).fill(reason);
+        await b(p,'Retry choices for Agreement term').press('Enter');
+        await expect(body(p).getByLabel('Published agreement',{exact:true})).toHaveValue(value);
+        await expect(body(p).getByLabel('Private reason for this agreement decision',{exact:true})).toHaveValue(reason);
+    }
     await body(p).getByLabel('Agreement term',{exact:true}).selectOption(term);
     if (deadline) await body(p).getByLabel('Signing deadline (optional)',{exact:true}).fill(deadline);
     await body(p).getByLabel('Private reason for this agreement decision',{exact:true}).fill(reason);
@@ -105,7 +111,15 @@ test('published enrollment terms reach the actual owner, recover signing, retain
     expect(await (await page.request.get(htmlPath)).text()).toBe(html);expect(await (await page.request.get(pdfPath)).body()).toEqual(pdf);
     await s.office.unroute('**/sis/agreements/confirm/');
     await b(s.office,'Back').click();
-    const next = await assign(s, null, s.ids.agreement_next_term, 2);
+    const termReads = [];
+    await s.office.route('**/sis/agreements/terms/', route => {
+        termReads.push(route.request().url());
+        return termReads.length === 1
+            ? route.fulfill({status:409,json:{error:'Fictional unavailable term choices.'}}) : route.continue();
+    });
+    const next = await assign(s, null, s.ids.agreement_next_term, 2, true);
+    expect(termReads).toHaveLength(2);
+    expect(termReads[0]).toBe(termReads[1]);
     await page.goto('/portal/student/agreements/');
     await page.getByRole('button',{name:/^Review agreement and respond.*2027SP/}).click();
     await expect(body(page)).toContainText(revisedTerms);

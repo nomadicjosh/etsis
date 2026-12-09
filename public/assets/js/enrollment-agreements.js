@@ -209,18 +209,53 @@ window.createEnrollmentAgreements = function (ui) {
             async () => {if (saved) saved = await template(body,saved.id);else await call(body,endpoint + 'templates/');},back,
             result => template(body,result.id,result.version));
     }
-    async function choices(body,host,select,path,label,filter,validateRow) {
-        let after = null, pages = 0;
-        const more = button(body,L.more_choices,load), feedback = node('p',{role:'status','aria-live':'polite'});host.append(feedback,more);
-        async function load() {
+    async function choices(body,host,select,path,fieldLabel,label,filter,validateRow,preferred = null) {
+        let after = null, pages = 0, failed = false, busy = false;
+        const cursors = new Set(), accepted = new Set();
+        const feedback = node('p',{role:'status',tabindex:'-1','aria-live':'polite'});
+        const more = button(body,L.more_named_choices.replace('{field}',fieldLabel),() => load(true));
+        const retry = button(body,L.retry_named_choices.replace('{field}',fieldLabel),() => load(true));
+        more.hidden = retry.hidden = true;
+        host.append(feedback,more,retry);
+        async function load(focus = false) {
+            if (busy || !active(body) || !host.isConnected || pages >= 50) return;
+            const review = focus ? select.form?.querySelector('button[type="submit"]') : null;
+            if (review?.disabled) return;
+            if (review) {
+                select.dispatchEvent(new Event('change',{bubbles:true}));
+                review.disabled = true;
+            }
+            const cursor = after;
+            busy = true; more.hidden = retry.hidden = true;
+            feedback.setAttribute('role','status');feedback.textContent = L.loading;
+            if (focus) feedback.focus();
             try {
-                const r = await call(body,path + (after ? '?after=' + after : ''),'GET',undefined,
-                    r => page(r) && r.items.every(validateRow) && (r.next_after === null || r.next_after !== after));
+                const r = await call(body,path + (cursor ? '?after=' + cursor : ''),'GET',undefined,
+                    r => page(r) && r.items.length <= 20
+                        && (r.after === undefined || r.after === cursor)
+                        && new Set(r.items.map(row => row?.id)).size === r.items.length
+                        && r.items.every(row => validateRow(row) && !accepted.has(row.id))
+                        && (r.next_after === null || r.items.length > 0 && r.next_after !== cursor && !cursors.has(r.next_after)));
                 if (!active(body)) return;
-                for (const row of r.items) if (filter(row) && ![...select.options].some(option => option.value === row.id))
-                    select.append(node('option',{value:row.id},label(row)));
-                after = r.next_after;pages++;more.hidden = !after || pages >= 50;feedback.textContent = after && pages >= 50 ? L.bound : '';
-            } catch (error) {if (active(body) && ![401,403,404].includes(error.status)) feedback.textContent = L.failed;}
+                for (const row of r.items) {
+                    accepted.add(row.id);
+                    if (filter(row)) select.append(node('option',{value:row.id},label(row)));
+                }
+                if (!select.value && preferred && [...select.options].some(option => option.value === preferred)) select.value = preferred;
+                cursors.add(cursor); after = r.next_after; pages++; failed = false;
+                more.hidden = !after || pages >= 50;
+                feedback.textContent = after && pages >= 50 ? L.bound : '';
+                if (focus && document.activeElement === feedback) select.focus();
+            } catch (error) {
+                if (!active(body) || [401,403,404].includes(error.status)) return;
+                failed = true; feedback.setAttribute('role','alert');feedback.textContent = L.failed;
+            } finally {
+                busy = false;
+                if (active(body)) {
+                    retry.hidden = !failed;
+                    if (review?.isConnected) review.disabled = false;
+                }
+            }
         }
         await load();
     }
@@ -228,16 +263,19 @@ window.createEnrollmentAgreements = function (ui) {
         const body = ui.open(L.assign),form = node('form');body.append(button(body,L.back,back));
         if (replacement) body.append(text(L.replace_help));
         const selects = {};
+        const readers = [];
+        body.append(form);
         for (const [name,label,path,describe,filter,validateRow] of [
             ['template_id',L.template,endpoint + 'templates/',r => `${r.definition.title} · ${publicationVersion(r)}`,
                 r => r.definition.active,published],
             ['term_id',L.term,endpoint + 'terms/',r => r.code,() => true,r => key(r?.id) && typeof r.code === 'string']]) {
             const id = 'agreement-choice-' + ++serial, select = node('select',{id,name,class:'form-select',required:true},node('option',{value:''},L.choose));
             const host = node('div',{class:'mb-3'},node('label',{for:id,class:'form-label'},label),select);form.append(host);selects[name] = select;
-            body.append(form);await choices(body,host,select,path,describe,filter,validateRow);
-            if (!active(body)) return;
+            readers.push(choices(body,host,select,path,label,describe,filter,validateRow,
+                name === 'term_id' ? replacement?.definition.term_id : null));
         }
-        if (replacement) selects.term_id.value = replacement.definition.term_id;
+        await Promise.all(readers);
+        if (!active(body)) return;
         const deadline = field(form,'deadline',L.deadline,'date','',false);const reason = field(form,'reason',L.reason,'textarea');
         const input = () => ({student_id:student,term_id:selects.term_id.value,template_id:selects.template_id.value,
             deadline:deadline.value || null,replaces_id:replacement?.id || null});

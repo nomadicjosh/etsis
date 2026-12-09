@@ -57879,3 +57879,11 @@ msgstr "Back to saved reinstatement"
 #: resources/views/shared/enrollment-agreement-labels.php:64
 msgid "Published version {version}"
 msgstr "Published version {version}"
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "Load more choices for {field}"
+msgstr "Load more choices for {field}"
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "Retry choices for {field}"
+msgstr "Retry choices for {field}"

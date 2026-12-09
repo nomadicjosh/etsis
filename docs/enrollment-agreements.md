@@ -22,6 +22,10 @@ Choose **Assign enrollment agreement**, an available publication and the student
 
 Lists read twenty records at a time. Previous/next pages and additional publication/term choices are bounded to fifty pages per discovery. Return to start a new discovery when the bound is reached. Unavailable initial reads offer **Retry agreement read**; private access loss clears the work.
 
+### Recover assignment choices
+
+If published agreements or terms cannot load, use that field's **Retry choices** action. A retry repeats the same page and preserves the other selection and draft. A failed later page does not remove choices from earlier verified pages. **Load more choices** requests the next page explicitly. A malformed, repeated or denied result clears the private view.
+
 ## Carry revised terms into a later term
 
 Revise a publication to create a new version, then select that published version and the later term when assigning the agreement. The selection, review and assigned record identify the version. The new term has a separate unsigned assignment and requires its own signature. Publishing a new version alone does not replace an existing assignment.

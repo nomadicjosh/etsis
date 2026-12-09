@@ -5,6 +5,28 @@ const body = page => page.locator('#drawer-body, #agreement-test-body').filter({
 const b = (page,name) => body(page).getByRole('button',{name,exact:true});
 const single = '  Fictional retained single-line name or title.  ';
 const raw = '  Fictional private retained working text.\nKeep both lines.  ';
+test('agreement choice recovery retries only the failed continuation and refuses a repeated cursor', async ({ page }) => {
+    const s = await fixture(page,{owner:false});
+    const cursors = [];
+    await page.route('**/sis/agreements/terms/**', route => {
+        const after = new URL(route.request().url()).searchParams.get('after');
+        cursors.push(after);
+        if (cursors.length === 2) return route.fulfill({status:409,json:{error:'Fictional private term error.'}});
+        const item = after ? {id:id(5),code:'Fictional later term'} : {id:id(4),code:'Fictional original term'};
+        return route.fulfill({json:{items:[item],next_after:id(4)}});
+    });
+    await b(page,'Assign enrollment agreement').click();
+    const term = body(page).getByLabel('Agreement term',{exact:true});
+    await term.selectOption(id(4));
+    await b(page,'Load more choices for Agreement term').press('Enter');
+    await expect(term).toHaveValue(id(4));
+    await expect(body(page)).not.toContainText('Fictional private term error.');
+    await b(page,'Retry choices for Agreement term').press('Enter');
+    await expect(body(page).getByRole('alert').filter({hasText:/Private workflow details have been cleared/})).toBeVisible();
+    await expect(term).toHaveCount(0);
+    expect(cursors).toEqual([null,id(4),id(4)]);
+    expect(s.calls.filter(c => c.stage === 'review')).toHaveLength(0);
+});
 async function setup(page,action) {
     const s = await fixture(page,{owner:['sign','decline'].includes(action)});
     if (action === 'publish') {

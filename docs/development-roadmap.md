@@ -658,6 +658,7 @@ Authoring, exception inputs and [paged academic-work review](student-academic-wo
   - [ ] Optional: This features should be optional; each institution should be able to enable/disable, control policy, text, etc. for Enrollment Agreements (institution-wide with ability for overrides under each campus/site)
   - [ ] Optional: Gatekeeper - it acts as a registration hold that automatically clears upon signature.
   - [x] [Publish revised terms for another term without changing signed originals](enrollment-agreements.md#carry-revised-terms-into-a-later-term). Show the publication version at selection, review and on the assigned record. Earlier signed HTML/PDF remain immutable through later publication and signing. Institutional retention and backup custody remain release gates.
+  - [x] [Recover agreement assignment choices](enrollment-agreements.md#recover-assignment-choices). Retry a failed term or publication page independently, preserve the accepted choices and draft, and refuse mismatched or cycling pages before review.
   - [ ] If a student is a minor (under 18), the system needs a workflow to route the agreement to a parent/legal guardian for a co-signature before the registration hold is lifted.
   - [ ] For legal validity, each signature must log the user ID (both primary key ID, and institution ID), timestamp, IP addresss, and the specific version/text of the agreement displayed at the exact moment.
 
