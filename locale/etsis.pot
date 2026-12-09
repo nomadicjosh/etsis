@@ -42778,22 +42778,30 @@ msgstr ""
 msgid "Charge outcome at the original drop or withdrawal"
 msgstr ""
 
-#: resources/views/shared/notification-labels.php
+#: resources/views/shared/registration-change-labels.php
 msgid "The original course charge was reversed."
 msgstr ""
 
-#: resources/views/shared/notification-labels.php
+#: resources/views/shared/registration-change-labels.php
 msgid "There was no course charge to reverse."
 msgstr ""
 
-#: resources/views/shared/notification-labels.php
+#: resources/views/shared/registration-change-labels.php
 msgid "The withdrawal did not reverse a course charge."
 msgstr ""
 
-#: resources/views/shared/notification-labels.php
+#: resources/views/shared/registration-change-labels.php
 msgid "Registration-charge account credit recorded: {amount}."
 msgstr ""
 
-#: resources/views/shared/notification-labels.php
+#: resources/views/shared/registration-change-labels.php
 msgid "This decision did not issue a cash refund."
+msgstr ""
+
+#: resources/views/shared/registration-change-labels.php
+msgid "Course removed."
+msgstr ""
+
+#: resources/views/shared/registration-change-labels.php
+msgid "Course withdrawn with grade {grade}."
 msgstr ""

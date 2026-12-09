@@ -6,6 +6,12 @@ window.validRegistrationDropCharge = receipt => receipt && typeof receipt.academ
         && Number.isSafeInteger(receipt.withdrawal_credit.minor) && receipt.withdrawal_credit.minor >= 0
         && receipt.withdrawal_credit.minor <= 2000000000 && typeof receipt.withdrawal_credit.currency === 'string'
         && /^[A-Z]{3}$/.test(receipt.withdrawal_credit.currency));
+window.describeRegistrationDropCharge = (receipt, labels, money) => [
+    labels[`drop_charge_${receipt.course_charge}`],
+    ...(receipt.withdrawal_credit?.minor > 0 ? [labels.drop_charge_credit
+        .replace('{amount}', money(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency))] : []),
+    labels.drop_no_cash_refund,
+].join(' ');
 window.createRegistrationChangeSession = function (ui, title) {
     'use strict';
     const { node, request, task } = ui;

@@ -52,10 +52,13 @@ return [
     'charge' => trans_html('Replacement charges: {amount}'),
     'net' => trans_html('Account change: {amount}'),
     'unknown' => trans_html('Needs review'),
-    'staff_removed' => trans_html(
-        'Course removed. Its course charge was reversed if present; cash refunds require a separate review.'
-    ),
-    'staff_withdrawn' => trans_html('Course withdrawn with grade {grade}. Course charge retained.'),
+    'staff_removed' => trans_html('Course removed.'),
+    'staff_withdrawn' => trans_html('Course withdrawn with grade {grade}.'),
+    'drop_charge_reversed' => trans_html('The original course charge was reversed.'),
+    'drop_charge_none' => trans_html('There was no course charge to reverse.'),
+    'drop_charge_kept' => trans_html('The withdrawal did not reverse a course charge.'),
+    'drop_charge_credit' => trans_html('Registration-charge account credit recorded: {amount}.'),
+    'drop_no_cash_refund' => trans_html('This decision did not issue a cash refund.'),
     'change_effects' => trans_html(
         'One confirmation removes the original current registration and academic credit, reverses its course charges, '
         . 'and registers the replacement. Term-wide fees stay in place. Restricted history is retained. '

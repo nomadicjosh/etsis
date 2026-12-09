@@ -1860,12 +1860,8 @@
         });
     }
 
-    function originalDropCharge(receipt) {
-        return [notificationLabels[`drop_charge_${receipt.course_charge}`],
-            ...(receipt.withdrawal_credit?.minor > 0 ? [notificationLabels.drop_charge_credit
-                .replace('{amount}', amount(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency))] : []),
-            notificationLabels.drop_no_cash_refund].join(' ');
-    }
+    const registrationChangeLabels = JSON.parse(one('#registration-change-labels').textContent);
+    const originalDropCharge = receipt => window.describeRegistrationDropCharge(receipt, registrationChangeLabels, amount);
     const dropPlans = window.createRegistrationDrops({ node: el, request, task, refundLabels: config.tuition_refund_labels, ceuLabels,
         creditLabels: withdrawalLabels, money: amount,
         prefix: '/portal/api/drop-plan/',
@@ -1881,7 +1877,7 @@
         context: () => registrationParentActive, onDenied: () => registrationDenied?.(),
         open: title => { const body = el('div'); dialog(title, body); return body; },
         close: () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
-        confirmLabel: JSON.parse(document.getElementById('registration-change-labels').textContent).owner_drop_confirm,
+        confirmLabel: registrationChangeLabels.owner_drop_confirm,
         reviewPath: () => '/portal/api/drop-review/', commitPath: '/portal/api/drop/',
         receiptPath: operation => `/portal/api/drop-receipts/${operation}/`,
         authorized: async student => (await request('/portal/api/me/'))?.students?.some(row => row.id === student) === true,

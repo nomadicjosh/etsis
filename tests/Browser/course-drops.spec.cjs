@@ -58,8 +58,8 @@ async function fixture(page, late = false, courseCharge = late ? 'kept' : 'rever
     return { sent, errors, plan };
 }
 
-test('registrar reviews early removal and recovers a committed drop without another write', async ({ page }) => {
-    const f = await fixture(page);
+for (const charge of ['reversed', 'none']) test(`registrar recovers a committed early drop with charge outcome ${charge} without another write`, async ({ page }) => {
+    const f = await fixture(page, false, charge);
     await page.goto('/admin/registration-plan-fixture/');
     await page.locator('.workspace-nav-link[data-workspace="students"]').click();
     await page.locator('#directory-search').fill('a');
@@ -73,6 +73,9 @@ test('registrar reviews early removal and recovers a committed drop without anot
     await expect(page.getByRole('alert').filter({ hasText: 'The result is uncertain.' })).toBeFocused();
     await page.getByRole('button', { name: 'Check saved drop' }).click();
     await expect(page.locator('#workspace-status')).toContainText('Course removed');
+    await expect(page.locator('#workspace-status')).toContainText(charge === 'reversed'
+        ? 'The original course charge was reversed.' : 'There was no course charge to reverse.');
+    await expect(page.locator('#workspace-status')).toContainText('This decision did not issue a cash refund.');
     expect(f.sent.filter(r => r.path === '/sis/registrations/drop/')).toHaveLength(1);
     expect(f.sent.find(r => r.path === '/sis/registrations/drop/')).toMatchObject({ csrf: 'fictional-test-token', data: { enrollment_id: enrollment, operation_id: operation, revision: 'a'.repeat(64), effective_on: '2026-08-10', version: 0 } });
     expect(f.errors).toEqual([]);
@@ -195,6 +198,11 @@ test('staff see that a late withdrawal preserves separately recorded CEUs', asyn
     await page.setViewportSize({ width: 320, height: 812 });
     await page.addStyleTag({ content: 'html { font-size: 200%; }' });
     await accessible(page);
+    await page.getByRole('button', { name: 'Confirm course drop', exact: true }).click();
+    await page.getByRole('button', { name: 'Check saved drop', exact: true }).click();
+    await expect(page.locator('#workspace-status')).toContainText('The withdrawal did not reverse a course charge.');
+    await expect(page.locator('#workspace-status')).toContainText('Registration-charge account credit recorded: $50.01.');
+    await expect(page.locator('#workspace-status')).toContainText('This decision did not issue a cash refund.');
     expect(f.errors).toEqual([]);
 });
 

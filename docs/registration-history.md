@@ -772,6 +772,8 @@ The single-course confirmation and each selected grouped-drop result explain wha
 
 For a grouped result, the historical charge explanation is displayed only after the exact child receipt and owner enrollment read both succeed. A denied current read removes it. Re-registration does not replace the recorded outcome with the new charge.
 
+The registrar's single-course confirmation uses the same wording from the registrar's own verified receipt. After a lost response, **Check saved drop** reads the original receipt without submitting another drop. This does not grant access to another actor's receipt or to the student's broader account activity.
+
 ## Recover individual drops and section changes
 
 Students and staff now share the individual **Drop / withdraw** review and the same private confirmation recovery used by **Change section**. Review failures stay in the current task with **Refresh review**; failed replacement choices have their own **Retry replacement sections**. Errors use curated translated guidance. Replacement searches retry the exact submitted search/cursor while retaining unsubmitted search text. **Choose another section** returns to the same search/page; **Previous sections** restores earlier pages and explicit credit choices. Twenty-row choice pages stop at fifty manual pages; a narrower search can continue. Repeated/cyclic cursors and malformed sources are refused before partial choices appear. The section-change HTTP reader now accepts the initial empty search through the bounded search parser, rather than treating it as a missing required field.

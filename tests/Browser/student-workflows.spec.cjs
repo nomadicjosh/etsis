@@ -527,6 +527,22 @@ test('owner registration, billing, early drop and re-registration share actual p
     expect((await post(page, historyPath, { enrollment_id: first.enrollment_id })).status()).toBe(403);
     expect((await post(office, historyPath, { enrollment_id: first.enrollment_id }, { 'X-CSRF-Token': '' })).status()).toBe(403);
     expect(await facts(page)).toEqual(second);
+    await drawer.getByRole('button', { name: 'Back to student', exact: true }).click();
+    await office.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
+    let dropWrites = 0;
+    await office.route('**/sis/registrations/drop/', async route => {
+        dropWrites++;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        expect(await response.json()).toMatchObject({ enrollment_id: second.enrollment_id, course_charge: 'reversed' });
+        return route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Confirm course drop', exact: true }).click();
+    await office.getByRole('button', { name: 'Check saved drop', exact: true }).click();
+    await expect(office.locator('#workspace-status')).toContainText('The original course charge was reversed.');
+    await expect(office.locator('#workspace-status')).toContainText('This decision did not issue a cash refund.');
+    expect(dropWrites).toBe(1);
+    expect(await facts(page)).toMatchObject({ enrollment_id: null, credits: 0, balance_minor: 0 });
     await office.close();
 });
 

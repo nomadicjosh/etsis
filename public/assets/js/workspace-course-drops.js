@@ -27,10 +27,8 @@ window.createWorkspaceCourseDrops = function (ui) {
         done: async (receipt, back) => {
             notify((receipt.academic_records_removed
                 ? dropLabels.staff_removed
-                : dropLabels.staff_withdrawn.replace('{grade}', receipt.grade_code)) +
-                (receipt.withdrawal_credit?.minor > 0 ? ' ' + creditText('saved',
-                    'Registration-charge account credit recorded: {amount}. No cash refund was issued.')
-                    .replace('{amount}', ui.money(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency)) : ''));
+                : dropLabels.staff_withdrawn.replace('{grade}', receipt.grade_code)) + ' '
+                + window.describeRegistrationDropCharge(receipt, dropLabels, ui.money));
             await back();
         },
     });
