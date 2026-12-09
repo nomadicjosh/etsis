@@ -13261,3 +13261,15 @@ msgstr "Enrollment status"
 
 msgid "View enrollment status for {section}"
 msgstr "View enrollment status for {section}"
+
+#: resources/views/shared/waitlist-labels.php
+msgid "This request was completed by registration. Its enrollment status may have changed since then."
+msgstr "This request was completed by registration. Its enrollment status may have changed since then."
+
+#: resources/views/shared/waitlist-labels.php
+msgid "View resulting enrollment"
+msgstr "View resulting enrollment"
+
+#: resources/views/shared/waitlist-labels.php
+msgid "Back to waitlist request"
+msgstr "Back to waitlist request"

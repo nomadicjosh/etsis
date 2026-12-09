@@ -2129,7 +2129,7 @@
     }
 
     function waitlistUi() {
-        return window.createSectionWaitlist({ node: el, request, table, button, task, portal: true,
+        return window.createSectionWaitlist({ node: el, request, table, button, task, enrollmentOutcome, portal: true,
             context: () => registrationParentActive, onDenied: () => registrationDenied?.(),
             close: () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
             register: (student, section) => confirmRegistration({ id: section }, student),
@@ -2601,6 +2601,7 @@
                     || !Number.isFinite(Date.parse(data.effective_at))) deny();
                 const title = el('h2', { class: 'h5 text-break', tabindex: '-1' },
                     `${data.course_code} · ${data.course_title} · ${data.section_code} · ${data.term_code}`);
+                const restoreFocus = focus && document.activeElement === status;
                 root.replaceChildren(title, el('p', {}, t('enrollment_current_help')),
                     el('dl', { class: 'record-summary record-summary-paired' },
                         el('div', {}, el('dt', {}, t('enrollment_current_status')), el('dd', {}, t(`enrollment_${data.status}`))),
@@ -2608,7 +2609,7 @@
                             new Date(data.effective_at).toLocaleString(undefined, {
                                 year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
                             }))))), refresh);
-                if (focus && document.activeElement === status) title.focus();
+                if (restoreFocus) title.focus();
             } catch (error) {
                 if (!active()) return;
                 const denied = [401, 403, 404].includes(error.status);

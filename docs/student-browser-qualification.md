@@ -96,6 +96,8 @@ The owner transcript remains empty after revocation and removal, the original ac
 
 The owner can distinguish previous requests for the same section by the acceptance time and open each request by its exact identity. A refused or unavailable read does not substitute current section options. An active detail whose request is later replaced refuses to open options for the replacement. Completed request details describe the historical registration decision even after a later drop.
 
+The connected FIFO journey follows the exact resulting enrollment after an early drop from both the request dialog and the saved waitlist outcome. It retries a temporary status read failure and restores focus to the same request and row. The handoff changes neither recorded decision.
+
 Connected fictional journeys verify a withdrawn request alongside a genuine rejoin, actual FIFO allocation to one charged enrollment, a later reversal, and a replacement recorded while the owner is viewing the old detail. The authorized detail and page reads preserve academic, finance and waitlist facts. Focused browser checks qualify exact continuation retry and row focus, stale or mismatched details, late replies and doubled-text reflow. See [student waitlist request details](registration-history.md#view-a-specific-waitlist-request).
 
 ## Privacy choice and received-record recovery

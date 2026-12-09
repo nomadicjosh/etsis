@@ -290,10 +290,14 @@ final readonly class WaitlistService
         $section = new EntityId($row["section_id"]);
         $root = $this->ledger->load($section, WaitlistLedger::budget());
         $item = $this->ownerEntry($row, $student, $person, $section, $root);
+        $entry = $root->entries()[$id->value];
         $details = $item + [
             "student_id" => $student->value,
-            "status_at" => $root->entries()[$id->value]["changed_at"],
+            "status_at" => $entry["changed_at"],
         ];
+        if ($item["status"] === "registered") {
+            $details["enrollment_id"] = $entry["enrollment_id"];
+        }
         $this->recheckOwner($student, $person, $actor);
         return $details;
     }

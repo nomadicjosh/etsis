@@ -47,8 +47,10 @@ return [
     'status_at' => trans('Outcome recorded'),
     'current_labels' => trans('Course and section labels are current.'),
     'historical_completion' => trans(
-        'This request was completed by registration. Check your registered sections for your current enrollment.'
+        'This request was completed by registration. Its enrollment status may have changed since then.'
     ),
+    'view_enrollment' => trans('View resulting enrollment'),
+    'back_request' => trans('Back to waitlist request'),
     'waiting' => trans('Waiting · current place {rank}'),
     'cancelled' => trans('Withdrawn from waitlist'),
     'removed' => trans('Removed by registrar review'),

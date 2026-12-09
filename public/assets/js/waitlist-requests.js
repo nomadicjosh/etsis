@@ -20,7 +20,10 @@ window.createWaitlistRequests = function (ui) {
     });
     const time = value => node('time', {datetime:value}, formatter.format(new Date(value)));
     const validRequest = (result, student, entry) => validEntry(result) && result.student_id === student
-        && result.entry_id === entry && date(result.status_at) && Date.parse(result.status_at) >= Date.parse(result.requested_at);
+        && result.entry_id === entry && date(result.status_at) && Date.parse(result.status_at) >= Date.parse(result.requested_at)
+        && (result.status === 'registered'
+            ? id(result.enrollment_id) && result.enrollment_id === result.enrollment_id.toUpperCase()
+            : !Object.hasOwn(result, 'enrollment_id'));
     const outcomeFacts = result => [
         node('p', { class: 'text-break fw-semibold' }, `${result.course_code} · ${result.section_code}`),
         node('p', {}, t.current_labels),
@@ -137,6 +140,16 @@ window.createWaitlistRequests = function (ui) {
                             if (s.current(turn)) {
                                 showPlace(item.section_id, () => showRequest(item,position), true, undefined, item.entry_id);
                             }
+                        })] : []),
+                        ...(result.status === 'registered' ? [s.button(t.view_enrollment, () => {
+                            if (!s.current(turn) || !s.beforeLeave()) return;
+                            const enrollmentTurn = s.next();
+                            const host = node('div');
+                            s.root.replaceChildren(host, s.button(t.back_request, () => {
+                                if (s.current(enrollmentTurn)) showRequest(item, position);
+                            }));
+                            void ui.enrollmentOutcome(host, { student_id: student, enrollment_id: result.enrollment_id },
+                                { navigation: false, focus: true, active: () => s.current(enrollmentTurn) });
                         })] : []),
                         s.button(t.refresh_request, () => { if (s.current(turn)) showRequest(item,position); }), returnButton);
                     s.announce(''); heading.focus();
@@ -257,7 +270,9 @@ window.createWaitlistRequests = function (ui) {
                 if (!validRequest(result, target.student_id, target.entry_id)
                     || !['registered', 'removed'].includes(result.status)) deny();
                 const facts = node('div', { tabindex: '-1' }, ...outcomeFacts(result));
-                root.replaceChildren(facts, control(t.refresh_request, load));
+                root.replaceChildren(facts, ...(result.status === 'registered' ? [node('p', {}, node('a', {
+                    href: `/portal/student/${result.student_id}/enrollments/${result.enrollment_id}/`,
+                }, t.view_enrollment))] : []), control(t.refresh_request, load));
                 if (focus) facts.focus();
             } catch (error) {
                 if (!current()) return;

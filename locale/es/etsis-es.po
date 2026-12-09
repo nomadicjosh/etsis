@@ -23336,3 +23336,15 @@ msgstr "Estado de la inscripción"
 
 msgid "View enrollment status for {section}"
 msgstr "Ver el estado de la inscripción en {section}"
+
+#: resources/views/shared/waitlist-labels.php
+msgid "This request was completed by registration. Its enrollment status may have changed since then."
+msgstr "Esta solicitud se completó con una inscripción. El estado de esa inscripción puede haber cambiado desde entonces."
+
+#: resources/views/shared/waitlist-labels.php
+msgid "View resulting enrollment"
+msgstr "Ver la inscripción resultante"
+
+#: resources/views/shared/waitlist-labels.php
+msgid "Back to waitlist request"
+msgstr "Volver a la solicitud de lista de espera"

@@ -124,6 +124,7 @@ test('a saved outcome clears earlier details when refresh returns a different re
     let status = 'registered', entry = id(300);
     await page.route('**' + exact, route => route.fulfill({ json: { entry_id: entry, student_id: id(7), section_id: id(3),
         course_code: 'HIST.100', section_code: 'Fictional section', status, rank: status === 'active' ? 1 : null,
+        ...(status === 'registered' ? { enrollment_id: id(310) } : {}),
         requested_at: '2026-11-20T11:00:00Z', status_at: '2026-11-23T12:00:00Z' } }));
     const path = `/portal/student/${id(7)}/waitlists/${id(300)}/`;
     const content = page.locator('#campus-service-content');
@@ -134,6 +135,7 @@ test('a saved outcome clears earlier details when refresh returns a different re
     await refresh.press('Enter');
     await expect(content.getByRole('alert')).toHaveText('This waitlist outcome is unavailable to you.');
     await expect(content).not.toContainText('Fictional section');
+    await expect(content.getByRole('link', { name: 'View resulting enrollment' })).toHaveCount(0);
     entry = id(300); status = 'active';
     await page.goto(path);
     await expect(content.getByRole('alert')).toHaveText('This waitlist outcome is unavailable to you.');

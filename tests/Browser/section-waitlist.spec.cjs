@@ -166,6 +166,7 @@ async function ownerFixture(page, variable = false, options = {}) {
             result = {student_id:student,entry_id:selected,section_id:section,course_code:'HIST 101',
                 section_code:'HIST 101.A',status:'registered',rank:null,credits_milli:0,
                 requested_at:'2026-08-10T10:00:00-07:00',status_at:'2026-08-12T13:30:00-07:00',...options.detail};
+            if (result.status === 'registered') result.enrollment_id = id(610);
         } else if (path.includes("/waitlists/") && path.endsWith("/review/")) {
             ++reviews;
             if (options.reviewGate) await options.reviewGate;
@@ -834,7 +835,7 @@ test('owner request detail retries the exact request on a continuation and resto
     delete options.detailStatus;
     await root.getByRole('button', { name: 'Retry waitlist request read', exact: true }).press('Enter');
     await expect(root.getByRole('heading', { name: 'Waitlist request details', exact: true })).toBeFocused();
-    await expect(root).toContainText('Check your registered sections for your current enrollment.');
+    await expect(root).toContainText('Its enrollment status may have changed since then.');
     expect(await root.locator('time').evaluateAll(items => items.map(item => item.dateTime)))
         .toEqual(['2026-08-10T10:00:00-07:00', '2026-08-12T13:30:00-07:00']);
     await expect(root.getByRole('button', { name: 'Waitlist options', exact: true })).toHaveCount(0);

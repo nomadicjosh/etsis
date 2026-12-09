@@ -33158,8 +33158,16 @@ msgstr ""
 msgid "Course and section labels are current."
 msgstr ""
 
-#: resources/views/shared/waitlist-labels.php:47
-msgid "This request was completed by registration. Check your registered sections for your current enrollment."
+#: resources/views/shared/waitlist-labels.php:50
+msgid "This request was completed by registration. Its enrollment status may have changed since then."
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:52
+msgid "View resulting enrollment"
+msgstr ""
+
+#: resources/views/shared/waitlist-labels.php:53
+msgid "Back to waitlist request"
 msgstr ""
 
 #: resources/views/shared/ceu-labels.php:34

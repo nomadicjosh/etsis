@@ -138,6 +138,8 @@ test('a portal waitlist withdrawal and rejoin retain facts and respect accepted 
     const oldRow = dialog.locator(`[data-waitlist-entry="${first.entry_id}"]`);
     const originalRequest = await json(page, requestPath + first.entry_id + '/');
     expect(originalRequest).toMatchObject({ status: 'cancelled', rank: null, section_id: ids.section, student_id: ids.student });
+    expect(originalRequest).not.toHaveProperty('enrollment_id');
+    expect(history.items.every(item => !Object.hasOwn(item, 'enrollment_id'))).toBe(true);
     await json(page, requestPath + later.entry_id + '/', undefined, {}, 404);
     await json(page, requestPath + first.entry_id + '/', undefined, { 'X-Fictional-Outsider': '1' }, 403);
     let reads = 0;
@@ -155,11 +157,11 @@ test('a portal waitlist withdrawal and rejoin retain facts and respect accepted 
     await expect(oldRow.locator('h3')).toBeFocused();
     const completedRow = dialog.locator(`[data-waitlist-entry="${rejoined.entry_id}"]`);
     await completedRow.getByRole('button', { name: 'View request details', exact: true }).click();
-    await expect(dialog).toContainText('Check your registered sections for your current enrollment.');
+    await expect(dialog).toContainText('Its enrollment status may have changed since then.');
     const completed = await json(page, requestPath + rejoined.entry_id + '/');
-    expect(completed.status).toBe('registered');
-    expect(Object.keys(completed).sort()).toEqual(['course_code', 'entry_id', 'rank', 'requested_at', 'section_code',
-        'section_id', 'status', 'status_at', 'student_id']);
+    expect(completed).toMatchObject({ status: 'registered', enrollment_id: registered.enrollment_id });
+    expect(Object.keys(completed).sort()).toEqual(['course_code', 'enrollment_id', 'entry_id', 'rank', 'requested_at',
+        'section_code', 'section_id', 'status', 'status_at', 'student_id']);
     expect(await facts(page)).toEqual(registered);
     await page.setViewportSize({ width: 320, height: 900 });
     expect((await new AxeBuilder({ page }).include('#campus-dialog')
@@ -186,7 +188,7 @@ test('a portal waitlist withdrawal and rejoin retain facts and respect accepted 
     await expect(content.getByRole('alert')).toContainText('could not be read');
     await content.getByRole('button', { name: 'Retry waitlist request read', exact: true }).press('Enter');
     await expect(content).toContainText('Completed by registration');
-    await expect(content).toContainText('Check your registered sections for your current enrollment.');
+    await expect(content).toContainText('Its enrollment status may have changed since then.');
     expect(apiReads.filter(path => path === exact)).toHaveLength(2);
     expect(apiReads).not.toContain('/portal/api/me/');
     expect(apiReads).not.toContain(`/portal/api/waitlists/${ids.student}/`);
@@ -207,11 +209,34 @@ test('a portal waitlist withdrawal and rejoin retain facts and respect accepted 
     const dropped = await facts(page);
     expect(dropped).toMatchObject({ student_credits: 0, balance_minor: 0 });
     expect(await json(page, requestPath + rejoined.entry_id + '/')).toEqual(completed);
+    const enrollmentPage = `/portal/student/${ids.student}/enrollments/${completed.enrollment_id}/`;
+    const enrollmentRead = `/portal/api/students/${ids.student}/enrollment-outcomes/${completed.enrollment_id}/`;
+    let enrollmentReads = 0;
+    await page.route('**' + enrollmentRead, route => ++enrollmentReads === 1
+        ? route.fulfill({ status: 409, json: { error: 'Fictional private enrollment error' } }) : route.continue());
+    await page.getByRole('button', { name: 'Your waitlist requests', exact: true }).click();
+    await completedRow.getByRole('button', { name: 'View request details', exact: true }).press('Enter');
+    await dialog.getByRole('button', { name: 'View resulting enrollment', exact: true }).press('Enter');
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(dialog).not.toContainText('Fictional private enrollment error');
+    await dialog.getByRole('button', { name: 'Refresh enrollment status', exact: true }).press('Enter');
+    await expect(dialog).toContainText('Course dropped');
+    await expect(dialog.getByRole('heading', { level: 2 }).last()).toBeFocused();
+    expect(enrollmentReads).toBe(2);
+    await dialog.getByRole('button', { name: 'Back to waitlist request', exact: true }).press('Enter');
+    await expect(dialog.getByRole('heading', { name: 'Waitlist request details', exact: true })).toBeFocused();
+    await expect(dialog).toContainText('Completed by registration');
+    await dialog.getByRole('button', { name: 'Back to your waitlist requests', exact: true }).press('Enter');
+    await expect(completedRow.locator('h3')).toBeFocused();
     const shell = await page.goto(outcome);
     expect(shell.headers()['referrer-policy']).toBe('no-referrer');
     expect(shell.headers()['cache-control']).toContain('no-store');
     await expect(content).toContainText('Completed by registration');
     await expect(content.getByRole('button', { name: 'Review registration and fees', exact: true })).toHaveCount(0);
+    const resultingEnrollment = content.getByRole('link', { name: 'View resulting enrollment', exact: true });
+    await expect(resultingEnrollment).toHaveAttribute('href', enrollmentPage);
+    await resultingEnrollment.click();
+    await expect(content).toContainText('Course dropped');
     expect(await facts(page)).toEqual(dropped);
 });
 
