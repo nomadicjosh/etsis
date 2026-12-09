@@ -4,6 +4,32 @@
     const keys = Object.freeze(['key', 'institution', 'institution_code', 'start_date', 'end_date',
         'major', 'degree', 'conferred_date', 'gpa', 'gpa_max']);
     const details = entries => entries.map(entry => Object.fromEntries(keys.map(key => [key, entry[key] || ''])));
+    const equal = (a, b) => !a || !b ? a === b : keys.every(key => (a[key] || '') === (b[key] || ''));
+    const valid = (value, version = 0) => Number.isSafeInteger(value?.version) && value.version >= version
+        && Array.isArray(value.entries) && value.entries.length <= 20
+        && new Set(value.entries.map(row => row?.key)).size === value.entries.length
+        && value.entries.every(row => row && typeof row.key === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(row.key)
+            && typeof row.institution === 'string' && row.institution.trim()
+            && keys.every(key => row[key] === undefined || typeof row[key] === 'string' && row[key].length <= 382)
+            && (row.feedback === undefined || typeof row.feedback === 'string' && row.feedback.length <= 2000));
+    function combine(baseline, draft, current) {
+        const byKey = values => new Map(values.map(row => [row.key, row]));
+        const before = byKey(baseline), local = byKey(draft), saved = byKey(current);
+        const entries = [], clashes = [];
+        for (const key of new Set([...saved.keys(), ...local.keys(), ...before.keys()])) {
+            const old = before.get(key), edit = local.get(key), fresh = saved.get(key);
+            if (equal(old, edit) || equal(edit, fresh)) {
+                if (fresh) entries.push(fresh);
+            } else if (equal(old, fresh) && (edit || (old?.review_status === fresh?.review_status
+                && old?.feedback === fresh?.feedback))) {
+                if (edit) entries.push({ ...fresh, ...details([edit])[0] });
+            } else {
+                clashes.push({ edit, fresh });
+                if (fresh) entries.push(fresh);
+            }
+        }
+        return { entries, clashes };
+    }
     window.createPersonEducationDraft = record => {
         const baseline = JSON.stringify(details(record.entries));
         const version = record.version;
@@ -13,7 +39,7 @@
         });
     };
     let sequence = 0;
-    window.createPersonEducation = ({ node, request, task, notify }) => ({
+    window.createPersonEducation = ({ node, request, task, notify, labels: L }) => ({
         mount(container, endpoint, { canReview = false, open = false, requestUpdate = null } = {}) {
             const identity = `education-editor-${++sequence}`;
             const content = node('section', { id: identity, hidden: true, 'aria-label': 'Institutions attended editor' });
@@ -33,20 +59,29 @@
             };
             async function load() {
                 const ticket = ++serial;
-                show(); content.replaceChildren(node('p', { role: 'status' }, 'Loading educational background…'));
+                const notice = node('p', { role: 'status', tabindex: '-1' }, L.loading);
+                show(); content.replaceChildren(notice); notice.focus();
                 try {
                     const result = await request(endpoint);
                     if (!current(ticket)) return;
+                    if (!valid(result)) throw Object.assign(new Error(), { status: 403 });
                     record = result; draw();
+                    (content.querySelector('summary') || content.querySelector('button') || toggle).focus();
                 } catch (error) {
                     if (!current(ticket)) return;
-                    content.replaceChildren(node('p', { role: 'alert', class: 'alert alert-danger' },
-                        'Educational background could not be loaded. Close this panel and try again.'));
-                    throw error;
+                    const denied = [401, 403, 404].includes(error.status);
+                    notice.setAttribute('role', 'alert'); notice.textContent = denied ? L.denied : L.load_failed;
+                    if (!denied) content.append(node('button', { type: 'button', class: 'btn btn-outline-primary',
+                        onclick: () => { if (current(ticket)) return load(); },
+                    }, L.retry));
+                    notice.focus();
                 }
             }
-            function draw(focusKey = null) {
-                let entries = record.entries.map(entry => ({ ...entry }));
+            function draw(focusKey = null, retained = null) {
+                let entries = (retained?.entries || record.entries).map(entry => ({ ...entry }));
+                const feedbackDrafts = retained?.messages || new Map();
+                const openCards = retained?.openCards || new Set();
+                const openReviews = retained?.openReviews || new Set();
                 draft = window.createPersonEducationDraft(record);
                 const form = node('form', { class: 'record-form mt-3' });
                 const controls = node('fieldset');
@@ -55,18 +90,89 @@
                 const reasonId = `${identity}-reason`;
                 const reason = node('textarea', { id: reasonId, name: 'reason', class: 'form-control',
                     rows: '2', maxlength: '1000', required: record.version > 0 });
+                reason.value = retained?.reason || '';
                 const save = node('button', { type: 'submit', class: 'btn btn-primary' }, 'Save background');
                 const add = node('button', { type: 'button', class: 'btn btn-outline-primary' }, 'Add institution');
+                const comparison = node('section', { hidden: true, class: 'mt-3 text-break' });
+                let conflict = false, comparing = false;
                 const writer = window.createPrivateProfileAction({ root: form, request, task, status,
                     onDenied: () => { record = null; draft = null; leave = () => true; },
+                    onConflict: showConflict,
                 });
                 recoveryPending = () => writer.pending;
                 function read() {
                     return entries.map(entry => ({ ...entry, ...Object.fromEntries(keys.filter(key => key !== 'key')
                         .map(key => [key, list.querySelector(`[data-entry="${entry.key}"] [data-field="${key}"]`).value])) }));
                 }
+                function showConflict() {
+                    conflict = true; save.disabled = true; comparison.hidden = false;
+                    list.querySelectorAll('[data-education-review]').forEach(button => { button.disabled = true; });
+                    const ticket = serial;
+                    const active = () => current(ticket) && form.isConnected;
+                    const message = node('p', { role: 'status', tabindex: '-1' }, L.compare_help);
+                    const control = (label, run) => node('button', { type: 'button', class: 'btn btn-outline-primary text-wrap',
+                        onclick: event => { if (active() && event.currentTarget.isConnected) return run(); },
+                    }, label);
+                    const refresh = control(L.compare, async () => {
+                        if (comparing || pending) return;
+                        comparing = true; toggle.disabled = true; controls.disabled = true; refresh.disabled = true;
+                        message.setAttribute('role', 'status'); message.textContent = L.loading; message.focus();
+                        try {
+                            const saved = await request(endpoint);
+                            if (!active()) return;
+                            if (!valid(saved, record.version)) throw Object.assign(new Error(), { status: 403 });
+                            const reviewed = combine(record.entries, read(), saved.entries);
+                            const describe = (entry, fields = keys.slice(1)) => entry
+                                ? node('ul', { class: 'mb-2' }, ...fields.filter(key => entry[key])
+                                    .map(key => node('li', {}, node('span', { class: 'fw-semibold' }, L[key]), ' · ', entry[key])))
+                                : node('p', {}, L.removed);
+                            const clashes = reviewed.clashes.map(({ edit, fresh }) => {
+                                const changed = keys.slice(1).filter(key => (edit?.[key] || '') !== (fresh?.[key] || ''));
+                                return node('li', {}, node('p', { class: 'fw-semibold' }, fresh?.institution || edit?.institution),
+                                    node('p', {}, L.draft), describe(edit, changed),
+                                    node('p', {}, L.saved_entry), describe(fresh, changed));
+                            });
+                            const adopt = keep => {
+                                if (!active() || comparing) return;
+                                const visible = [...list.querySelectorAll('details[data-entry]')];
+                                const retained = keep ? {
+                                    entries: reviewed.entries, reason: reason.value,
+                                    messages: new Map(visible.map(card => [card.dataset.entry, card.querySelector('textarea')?.value])),
+                                    openCards: new Set(visible.filter(card => card.open).map(card => card.dataset.entry)),
+                                    openReviews: new Set(visible.filter(card => card.querySelector('details')?.open)
+                                        .map(card => card.dataset.entry)),
+                                } : null;
+                                record = saved; draw(null, retained);
+                                content.querySelector('button[type="submit"]')?.focus();
+                            };
+                            message.textContent = reviewed.clashes.length ? L.clashes_help : L.ready;
+                            const names = saved.entries.length ? node('ul', { 'aria-label': L.saved },
+                                ...saved.entries.map(entry => node('li', {}, entry.institution))) : node('p', {}, L.empty);
+                            comparison.replaceChildren(message, names,
+                                ...(clashes.length ? [node('ul', { 'aria-label': L.clashes }, ...clashes)] : []),
+                                ...(reviewed.entries.length > 20 ? [node('p', {}, L.limit)] : []),
+                                node('div', { class: 'd-flex flex-wrap gap-2' },
+                                    ...(reviewed.entries.length <= 20 ? [control(L.keep, () => adopt(true))] : []),
+                                    control(L.use_saved, () => adopt(false)), control(L.edit, () => {
+                                        controls.disabled = false; showConflict(); (list.querySelector('summary') || add).focus();
+                                    })));
+                            message.focus();
+                        } catch (error) {
+                            if (!active()) return;
+                            message.setAttribute('role', 'alert');
+                            if ([401, 403, 404].includes(error.status)) {
+                                record = null; draft = null; leave = () => true;
+                                content.replaceChildren(message); message.textContent = L.denied;
+                            } else {
+                                controls.disabled = false; refresh.disabled = false; message.textContent = L.compare_failed;
+                            }
+                            message.focus();
+                        } finally { comparing = false; if (current(ticket)) toggle.disabled = false; }
+                    });
+                    comparison.replaceChildren(message, refresh);
+                }
                 async function write(path, payload, control) {
-                    if (pending) return;
+                    if (pending || conflict) return;
                     const ticket = serial;
                     let refreshed = false;
                     pending = true; toggle.disabled = true;
@@ -74,7 +180,14 @@
                         await writer.submit(payload, control, async original => {
                             await request(path, 'POST', original);
                             if (!current(ticket)) return null;
-                            return request(endpoint);
+                            try {
+                                const result = await request(endpoint);
+                                if (!valid(result, original.version)) throw Object.assign(new Error(), { status: 403 });
+                                return result;
+                            } catch (error) {
+                                if (![401, 403, 404].includes(error.status)) throw Object.assign(new Error(), { status: 503 });
+                                throw error;
+                            }
                         }, saved => {
                             if (!current(ticket)) return;
                             record = saved; draw(); refreshed = true;
@@ -91,7 +204,8 @@
                 function paint(focus = null) {
                     list.replaceChildren();
                     entries.forEach((entry, index) => {
-                        const card = node('details', { class: 'border rounded p-3 mb-3', open: focus === entry.key || !entry.institution,
+                        const card = node('details', { class: 'border rounded p-3 mb-3',
+                            open: focus === entry.key || !entry.institution || openCards.has(entry.key),
                             'data-entry': entry.key });
                         const summary = node('summary', { class: 'fw-semibold mb-3' }, entry.institution || `Institution ${index + 1}`);
                         card.append(summary);
@@ -137,16 +251,21 @@
                             } }, node('i', { class: 'bi bi-trash', 'aria-hidden': 'true' }), node('span', { class: 'visually-hidden' }, 'Remove institution')));
                         card.append(actions);
                         if (canReview) {
-                            const review = node('details', { class: 'mt-3' }, node('summary', {}, 'Review entry'));
+                            const review = node('details', { class: 'mt-3', open: openReviews.has(entry.key) }, node('summary', {}, 'Review entry'));
                             const messageId = `${identity}-${++sequence}`;
                             const message = node('textarea', { id: messageId, class: 'form-control mt-2', rows: '2', maxlength: '1000' });
-                            message.addEventListener('input', () => message.setCustomValidity(''));
+                            message.value = feedbackDrafts.get(entry.key) || '';
+                            message.addEventListener('input', () => {
+                                message.setCustomValidity('');
+                                feedbackDrafts.set(entry.key, message.value);
+                            });
                             review.append(node('label', { for: messageId, class: 'form-label mt-2' }, 'Message to applicant'), message,
                                 node('p', { class: 'form-text' }, 'This message is visible to the applicant. Reviewed does not verify a credential or award credit.'));
                             const reviewActions = node('div', { class: 'd-flex flex-wrap gap-2' });
                             for (const [label, outcome] of [['Mark reviewed', 'reviewed'], ['Request changes', 'changes_requested']]) {
-                                const button = node('button', { type: 'button', class: 'btn btn-sm btn-outline-primary', onclick: () => {
-                                    if (pending) return;
+                                const button = node('button', { type: 'button', class: 'btn btn-sm btn-outline-primary',
+                                    disabled: conflict, 'data-education-review': '', onclick: () => {
+                                    if (pending || conflict) return;
                                     if (draft.changed(read())) {
                                         status.textContent = 'Save background changes before reviewing an institution.';
                                         save.focus(); return;
@@ -165,7 +284,7 @@
                     });
                     if (!entries.length) list.append(node('p', { class: 'form-text' }, 'No institutions have been provided.'));
                     add.disabled = entries.length >= 20;
-                    status.textContent = `${entries.length} of 20 institutions`;
+                    if (!conflict) status.textContent = `${entries.length} of 20 institutions`;
                     if (focus) list.querySelector(`[data-entry="${focus}"] input`)?.focus();
                 }
                 add.addEventListener('click', () => {
@@ -176,7 +295,7 @@
                 });
                 form.addEventListener('submit', event => {
                     event.preventDefault();
-                    if (pending) return;
+                    if (pending || conflict) return;
                     // Expand entries before native validation so every invalid control can receive focus.
                     list.querySelectorAll('details[data-entry]').forEach(card => { card.open = true; });
                     if (!form.reportValidity()) return;
@@ -194,6 +313,7 @@
                 }, 'Request an education update'));
                 leave = () => {
                     if (pending || recoveryPending()) { status.textContent = 'Wait for the current save before starting another task.'; return false; }
+                    if (conflict) { comparison.querySelector('button:not(:disabled)')?.focus(); return false; }
                     const changed = draft.changed(read());
                     const unfinished = [...form.querySelectorAll('textarea')].find(input => input.value.trim());
                     if (changed || unfinished) {
@@ -203,7 +323,7 @@
                     }
                     return true;
                 };
-                form.append(controls); content.replaceChildren(form); paint(focusKey);
+                form.append(controls, comparison); content.replaceChildren(form); paint(focusKey);
             }
             toggle.addEventListener('click', () => {
                 if (pending || recoveryPending()) return;

@@ -377,7 +377,7 @@ window.createWorkspacePeople = function (ui) {
             return followUp;
         }
         requests.append(button('Education update requests', openRequests));
-        editor = window.createPersonEducation({ node, request, task, notify }).mount(
+        editor = window.createPersonEducation({ node, request, task, notify, labels: ui.educationRecoveryLabels }).mount(
             area, `/sis/ui/people/${id}/education/`, {
                 canReview: can('sis:admissions:manage'), open,
                 requestUpdate: () => openRequests().compose('education'),

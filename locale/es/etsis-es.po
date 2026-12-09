@@ -23153,3 +23153,75 @@ msgstr "Usar las direcciones guardadas"
 
 msgid "Edit draft before comparing again"
 msgstr "Editar el borrador antes de comparar de nuevo"
+
+msgid "Loading educational background…"
+msgstr "Cargando los antecedentes educativos…"
+
+msgid "Educational background could not be loaded."
+msgstr "No se pudieron cargar los antecedentes educativos."
+
+msgid "Retry educational background read"
+msgstr "Volver a cargar los antecedentes educativos"
+
+msgid "Educational background is not available for this account."
+msgstr "Los antecedentes educativos no están disponibles para esta cuenta."
+
+msgid "Compare the saved background before saving again. Your draft is still here."
+msgstr "Compare los antecedentes guardados antes de volver a guardar. Su borrador sigue aquí."
+
+msgid "Compare saved educational background"
+msgstr "Comparar los antecedentes educativos guardados"
+
+msgid "Saved educational background could not be checked. Your draft is still here."
+msgstr "No se pudieron consultar los antecedentes educativos guardados. Su borrador sigue aquí."
+
+msgid "Saved institutions in current order"
+msgstr "Instituciones guardadas en el orden actual"
+
+msgid "No institutions are saved."
+msgstr "No hay instituciones guardadas."
+
+msgid "Institutions changed in both versions"
+msgstr "Instituciones modificadas en ambas versiones"
+
+msgid "Keeping independent edits uses saved values for conflicts and keeps the saved order. Nothing is submitted."
+msgstr "Si conserva los cambios independientes, se usarán los valores guardados en caso de conflicto y se mantendrá el orden guardado. No se envía nada."
+
+msgid "Keeping independent edits takes the saved order and latest review results. Nothing is submitted."
+msgstr "Si conserva los cambios independientes, se mantendrán el orden guardado y los resultados de revisión más recientes. No se envía nada."
+
+msgid "Combining the lists would exceed twenty institutions. Edit the draft or use the saved list."
+msgstr "Combinar las listas superaría el límite de veinte instituciones. Edite el borrador o use la lista guardada."
+
+msgid "Keep independent education edits"
+msgstr "Conservar los cambios educativos independientes"
+
+msgid "Use saved educational background"
+msgstr "Usar los antecedentes educativos guardados"
+
+msgid "Edit education draft before comparing again"
+msgstr "Editar el borrador educativo antes de comparar de nuevo"
+
+msgid "Institution name"
+msgstr "Nombre de la institución"
+
+msgid "School code"
+msgstr "Código de la institución"
+
+msgid "Attended from"
+msgstr "Asistió desde"
+
+msgid "Attended through"
+msgstr "Asistió hasta"
+
+msgid "Qualification awarded"
+msgstr "Título obtenido"
+
+msgid "Awarded on"
+msgstr "Fecha de obtención"
+
+msgid "Reported GPA"
+msgstr "Promedio declarado"
+
+msgid "Original GPA maximum"
+msgstr "Máximo de la escala original"

@@ -188,6 +188,37 @@ test('owner education follow-up opens the existing draft and keeps edits separat
     expect(f.errors).toEqual([]);
 });
 
+for (const denied of [false, true]) test(`education comparison ${denied ? 'clears denied details' : 'adopts a saved removal without posting the draft'}`, async ({ page }) => {
+    const f = await fixture(page, true, { area: 'education' });
+    await f.panel.getByRole('button', { name: 'Open educational background', exact: true }).click();
+    const editor = page.getByRole('region', { name: 'Institutions attended editor', exact: true });
+    await editor.getByText('Fictional School', { exact: true }).click();
+    await editor.getByLabel('Attended through', { exact: true }).fill('2024-06-01');
+    await editor.getByLabel('Reason for update', { exact: true }).fill('Fictional unsent education reason.');
+    let writes = 0;
+    await page.route('**/portal/api/education/', route => {
+        if (route.request().method() === 'POST') {
+            writes++;
+            return route.fulfill({ status: 409, json: { error: 'Background changed.' } });
+        }
+        return denied ? route.fulfill({ status: 403, json: { error: 'Fictional private diagnostic' } })
+            : route.fulfill({ json: { entries: [], version: 2 } });
+    });
+    await editor.getByRole('button', { name: 'Save background', exact: true }).click();
+    await editor.getByRole('button', { name: 'Compare saved educational background', exact: true }).press('Enter');
+    if (denied) {
+        await expect(editor.getByRole('alert')).toBeFocused();
+        await expect(editor).not.toContainText('Fictional private diagnostic');
+        await expect(editor.getByRole('textbox')).toHaveCount(0);
+    } else {
+        await expect(editor.getByRole('list', { name: 'Institutions changed in both versions' })).toContainText('Entry removed');
+        await editor.getByRole('button', { name: 'Use saved educational background', exact: true }).press('Enter');
+        await expect(editor).toContainText('No institutions have been provided.');
+        await expect(editor.getByLabel('Reason for update', { exact: true })).toHaveValue('');
+    }
+    expect(writes).toBe(1);
+});
+
 test('denied education-request refresh clears private instructions and unfinished replies', async ({page}) => {
     const f=await fixture(page,true,{area:'education',denyRefresh:true});
     await f.panel.getByLabel('Update for staff',{exact:true}).fill('Fictional private draft');

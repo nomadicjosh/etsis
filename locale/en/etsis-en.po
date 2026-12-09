@@ -13075,3 +13075,78 @@ msgstr "Use saved addresses"
 
 msgid "Edit draft before comparing again"
 msgstr "Edit draft before comparing again"
+
+msgid "Loading educational background…"
+msgstr "Loading educational background…"
+
+msgid "Educational background could not be loaded."
+msgstr "Educational background could not be loaded."
+
+msgid "Retry educational background read"
+msgstr "Retry educational background read"
+
+msgid "Educational background is not available for this account."
+msgstr "Educational background is not available for this account."
+
+msgid "Compare the saved background before saving again. Your draft is still here."
+msgstr "Compare the saved background before saving again. Your draft is still here."
+
+msgid "Compare saved educational background"
+msgstr "Compare saved educational background"
+
+msgid "Saved educational background could not be checked. Your draft is still here."
+msgstr "Saved educational background could not be checked. Your draft is still here."
+
+msgid "Saved institutions in current order"
+msgstr "Saved institutions in current order"
+
+msgid "No institutions are saved."
+msgstr "No institutions are saved."
+
+msgid "Institutions changed in both versions"
+msgstr "Institutions changed in both versions"
+
+msgid "Keeping independent edits uses saved values for conflicts and keeps the saved order. Nothing is submitted."
+msgstr "Keeping independent edits uses saved values for conflicts and keeps the saved order. Nothing is submitted."
+
+msgid "Keeping independent edits takes the saved order and latest review results. Nothing is submitted."
+msgstr "Keeping independent edits takes the saved order and latest review results. Nothing is submitted."
+
+msgid "Combining the lists would exceed twenty institutions. Edit the draft or use the saved list."
+msgstr "Combining the lists would exceed twenty institutions. Edit the draft or use the saved list."
+
+msgid "Keep independent education edits"
+msgstr "Keep independent education edits"
+
+msgid "Use saved educational background"
+msgstr "Use saved educational background"
+
+msgid "Edit education draft before comparing again"
+msgstr "Edit education draft before comparing again"
+
+msgid "Institution name"
+msgstr "Institution name"
+
+msgid "School code"
+msgstr "School code"
+
+msgid "Attended from"
+msgstr "Attended from"
+
+msgid "Attended through"
+msgstr "Attended through"
+
+msgid "Field of study"
+msgstr "Field of study"
+
+msgid "Qualification awarded"
+msgstr "Qualification awarded"
+
+msgid "Awarded on"
+msgstr "Awarded on"
+
+msgid "Reported GPA"
+msgstr "Reported GPA"
+
+msgid "Original GPA maximum"
+msgstr "Original GPA maximum"

@@ -825,7 +825,7 @@
                 .open(emergency, '/portal/api/emergency-contacts/'), event.currentTarget) }, 'Manage emergency contacts'));
         container.append(surface('Emergency contacts', emergency));
         const education = el('div');
-        const educationEditor = window.createPersonEducation({ node: el, request, task, notify: notice })
+        const educationEditor = window.createPersonEducation({ node: el, request, task, notify: notice, labels: config.education_recovery_labels })
             .mount(education, '/portal/api/education/');
         const profileRequests = el('section', { 'aria-label': 'Profile update requests' });
         container.append(surface('Requested updates', profileRequests));
@@ -967,7 +967,7 @@
                 } }, labels.identity_requests));
             container.append(surface(labels.identity_requests, identity));
             const education = el('div');
-            const editor = window.createPersonEducation({ node: el, request, task, notify: notice })
+            const editor = window.createPersonEducation({ node: el, request, task, notify: notice, labels: config.education_recovery_labels })
                 .mount(education, '/portal/api/education/');
             const updates = el('section', { 'aria-label': 'Education update requests' });
             const open = el('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => {
