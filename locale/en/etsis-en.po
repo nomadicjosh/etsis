@@ -13216,3 +13216,21 @@ msgstr "Review or remove the changed and unavailable selections before continuin
 
 msgid "Load the current file choices before reviewing this decision."
 msgstr "Load the current file choices before reviewing this decision."
+
+msgid "The offer could not be loaded. Retry this application’s offer."
+msgstr "The offer could not be loaded. Retry this application’s offer."
+
+msgid "Retry admission offer read"
+msgstr "Retry admission offer read"
+
+msgid "Loading the document list for this application…"
+msgstr "Loading the document list for this application…"
+
+msgid "The document list could not be read. Retry this application’s document list."
+msgstr "The document list could not be read. Retry this application’s document list."
+
+msgid "Open this application’s documents"
+msgstr "Open this application’s documents"
+
+msgid "Check this application’s admission offer"
+msgstr "Check this application’s admission offer"

@@ -20,6 +20,8 @@ Issuing, replacing, cancelling and accepting/declining an offer retain the origi
 
 A definite stale, expired or validation refusal disables the earlier confirmation. Choose **Revise** to read the current offer before reviewing again. An access refusal clears the private letter and draft. Reopen after authority is restored. Initial reads, review failures and failed revision reads show local generic errors, without server diagnostics. A delayed result cannot restore a closed/replaced task or begin a current-offer read there. Proofs, letter drafts and reasons remain in page memory, without browser storage.
 
+An applicant can also open the letter from **Next steps** for the same application. If the initial read or an independent refresh fails, **Retry admission offer read** checks the current letter without presenting the previous letter as actionable. This reads the offer only; responding still requires a separate review and confirmation.
+
 The [connected withdrawal/return bundle](student-browser-qualification.md#applicant-withdrawal-return-and-fresh-offer-bundle) verifies actual lost issue/acceptance replies, paused matriculation during applicant withdrawal, a fresh letter after a new admissions decision, revoked offer authority and original receipts preserving a later charged registration. Returning an application to review, admissions acceptance, the applicant's offer acceptance and matriculation remain separately authorized actions. Institution-specific approval, delivery, retention and independent acceptance remain open.
 
 ### Refresh the offer before revising

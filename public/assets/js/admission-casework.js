@@ -457,7 +457,11 @@
                         data.items.length > 30 || data.items.some(item => typeof item.label !== 'string' || typeof item.instructions !== 'string' ||
                             !['pending', 'received', 'complete', 'not_needed'].includes(item.status) || typeof item.needed !== 'boolean' ||
                             typeof item.due_on !== 'string')) throw Object.assign(new Error(), { status: 403 });
-                    guidance(content, data); content.append(reload); reload.disabled = false;
+                    guidance(content, data);
+                    content.append(node('div', { class: 'd-flex flex-wrap gap-2' },
+                        button(L.guidance_documents, () => active() && documentEditor.open()),
+                        button(L.guidance_offer, () => active() && offerEditor.open()), reload));
+                    reload.disabled = false;
                     const heading = content.querySelector('h3'); heading.tabIndex = -1; heading.focus({ preventScroll: true });
                 } catch (error) {
                     if (ticket !== generation || !active()) return;

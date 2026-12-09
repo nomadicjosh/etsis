@@ -148,6 +148,8 @@ This slice adds no migration, new event, case store, report engine or automatic 
 
 Applicants open **Start your application → Your applications → Next steps** for the relevant program/term. The read happens on demand and preserves a new application being edited on the same page. It shows the office, applicant next step and only the checklist items staff marked visible, including instructions, progress and due dates. It excludes private notes, internal tasks, assignee identities, work status and revision metadata. Staff privileges do not override ownership on this portal endpoint.
 
+From that guidance, **Open this application’s documents** and **Check this application’s admission offer** open the existing panels for the same application. Each reads independently when opened and offers an in-place retry if the read fails. Returning to an already open panel preserves any file selection or response draft. These actions do not upload a file, change the checklist, or respond to an offer.
+
 If staff have not added guidance, the portal directs the applicant to contact admissions. Checklist progress alone is not an admission approval or registration confirmation. Reading next steps neither changes the application nor writes an event/audit. Closing it or refreshing the application list prevents detached viewers from restoring late results.
 
 Withdrawn applications are paused in the follow-up queue without changing their working case, unless an applicant correction request still needs a response. Returning one to review restores its unfinished tasks; this is separate from changing a student record or closing a person account. See [application withdrawal](admissions-decisions.md#withdraw-an-application-or-return-it-to-review).

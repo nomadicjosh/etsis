@@ -128,12 +128,12 @@
                 'aria-expanded': 'false', 'aria-controls': `admission-documents-${++sequence}` }, 'Documents');
             content.id = toggle.getAttribute('aria-controls');
             if (label) toggle.setAttribute('aria-label', `Documents for ${label}`);
-            let serial = 0, expanded = false, pending = false, leave = () => true;
+            let serial = 0, expanded = false, pending = false, opening = null, leave = () => true;
             const alive = ticket => ticket === serial && (window.privateWorkflowActive?.(container) ?? container.isConnected);
-            async function load(uploaded = null) {
+            async function load(uploaded = null, announce = true) {
                 const ticket = serial;
                 const loading = node('p', { role: 'status', class: 'form-text' }, 'Loading application documents…');
-                content.append(loading);
+                if (announce) content.append(loading);
                 try {
                     const data = await request(base);
                     if (!alive(ticket)) return;
@@ -153,6 +153,22 @@
                     }
                     throw error;
                 } finally { loading.remove(); }
+            }
+            async function readPanel() {
+                if (!expanded || opening === serial || !alive(serial)) return;
+                const ticket = serial;
+                opening = ticket;
+                const activity = node('p', { role: 'status', tabindex: '-1', class: 'form-text' }, uploadLabels.loading_list);
+                content.replaceChildren(activity); activity.focus();
+                try { await load(null, false); }
+                catch {
+                    if (!alive(ticket)) return;
+                    const retry = node('button', { type: 'button', class: 'btn btn-outline-primary text-wrap',
+                        onclick: () => { if (alive(ticket)) return task(readPanel); },
+                    }, uploadLabels.retry_inventory);
+                    activity.setAttribute('role', 'alert'); activity.textContent = uploadLabels.list_failed;
+                    content.replaceChildren(activity, retry); activity.focus();
+                } finally { if (opening === ticket) opening = null; }
             }
             function draw(data, ticket, uploaded = null) {
                 const status = node('p', { role: 'status', 'aria-atomic': 'true', class: 'form-text' });
@@ -431,15 +447,24 @@
                     status.tabIndex = -1; status.focus();
                 } else controls.querySelector('legend')?.focus();
             }
+            function open() {
+                if (!alive(serial)) return;
+                if (expanded) {
+                    (content.querySelector('input[type="file"]:not(:disabled)') ||
+                        content.querySelector('[role="alert"], legend, [tabindex="-1"]'))?.focus();
+                    return;
+                }
+                expanded = true; serial++; content.hidden = false; toggle.setAttribute('aria-expanded', 'true');
+                return task(readPanel, toggle);
+            }
             toggle.addEventListener('click', () => {
                 if (pending || (expanded && !leave())) return;
-                expanded = !expanded; serial++; content.hidden = !expanded;
-                toggle.setAttribute('aria-expanded', String(expanded));
-                if (expanded) task(load, toggle); else content.replaceChildren();
+                if (!expanded) return open();
+                expanded = false; serial++; content.hidden = true; toggle.setAttribute('aria-expanded', 'false'); content.replaceChildren();
             });
             if (toggleTarget) { toggleTarget.append(toggle); container.replaceChildren(content); }
             else container.replaceChildren(toggle, content);
-            return { beforeLeave: () => !expanded || leave() };
+            return { open, beforeLeave: () => !expanded || leave() };
         },
     });
 })();

@@ -5,6 +5,8 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'loading_list' => trans_html('Loading the document list for this application…'),
+    'list_failed' => trans_html('The document list could not be read. Retry this application’s document list.'),
     'refused' => trans_html(
         'The upload was refused. Check the selected file and your current access before trying again.',
     ),

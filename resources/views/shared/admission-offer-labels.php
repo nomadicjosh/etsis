@@ -13,7 +13,8 @@ return [
     'optional' => trans('Applicant acceptance is optional under this offer’s policy.'),
     'deadline' => trans('Respond by: {date}'),
     'loading' => trans('Loading admission offer…'),
-    'load_error' => trans('The offer could not be loaded. Close and reopen it to try again.'),
+    'load_error' => trans('The offer could not be loaded. Retry this application’s offer.'),
+    'retry_read' => trans('Retry admission offer read'),
     'refresh' => trans('Refresh admission offer'),
     'refresh_error' => trans(
         'The current offer is unavailable. Your draft is retained; refresh before reviewing again.'

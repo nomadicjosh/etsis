@@ -23291,3 +23291,21 @@ msgstr "Revise o quite las selecciones modificadas o no disponibles antes de con
 
 msgid "Load the current file choices before reviewing this decision."
 msgstr "Cargue las opciones de archivos actuales antes de revisar esta decisión."
+
+msgid "The offer could not be loaded. Retry this application’s offer."
+msgstr "No se pudo cargar la oferta. Vuelva a intentar consultar la oferta de esta solicitud."
+
+msgid "Retry admission offer read"
+msgstr "Volver a consultar la oferta de admisión"
+
+msgid "Loading the document list for this application…"
+msgstr "Cargando la lista de documentos de esta solicitud…"
+
+msgid "The document list could not be read. Retry this application’s document list."
+msgstr "No se pudo consultar la lista de documentos. Vuelva a cargar la lista de esta solicitud."
+
+msgid "Open this application’s documents"
+msgstr "Abrir los documentos de esta solicitud"
+
+msgid "Check this application’s admission offer"
+msgstr "Consultar la oferta de admisión de esta solicitud"

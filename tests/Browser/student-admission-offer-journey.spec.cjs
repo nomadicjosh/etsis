@@ -72,7 +72,26 @@ async function matriculate(page, s) {
 test('staff issue and owner acceptance recover original proofs through required reads before one matriculation and charged registration', async ({ page }) => {
     test.setTimeout(180000); const s = await setup(page); await issueReview(s.office, 'Fictional original reviewed offer');
     const issued = await recover(s.office, s.base); await expect(region(s.office)).toContainText('Offer pending');
-    const afterIssue = await facts(page); expect(afterIssue.students).toBe(0); await openOwner(page);
+    const afterIssue = await facts(page); expect(afterIssue.students).toBe(0);
+    await page.goto('/portal/student/applications/');
+    await page.getByRole('button', { name: /^Next steps for / }).click();
+    const opens = [];
+    await page.route(`**${s.owner}`, route => {
+        opens.push(new URL(route.request().url()).pathname);
+        if (opens.length === 1) return route.fulfill({ status: 503, json: { error: 'Fictional private read detail' } });
+        return route.continue();
+    });
+    await page.getByRole('region', { name: 'Application next steps', exact: true })
+        .getByRole('button', { name: 'Check this application’s admission offer', exact: true }).press('Enter');
+    await expect(region(page).getByRole('alert')).toBeFocused();
+    await expect(region(page)).not.toContainText('Fictional private read detail');
+    await expect(button(page, 'Accept offer')).toHaveCount(0);
+    await button(page, 'Retry admission offer read').press('Enter');
+    await expect(region(page).getByRole('heading', { name: 'Admission offer', exact: true })).toBeFocused();
+    await expect(region(page)).toContainText('Fictional original reviewed offer');
+    expect(opens).toEqual([s.owner, s.owner]);
+    await page.unroute(`**${s.owner}`);
+    expect(await facts(page)).toEqual(afterIssue);
     await button(page, 'Accept offer').click(); await button(page, 'Review').click(); const accepted = await recover(page, s.owner);
     await expect(region(page)).toContainText('Offer accepted'); expect((await facts(page)).students).toBe(0);
     expect((await json(page, s.owner)).offer.id).toBe(issued.receipt.offer.id);

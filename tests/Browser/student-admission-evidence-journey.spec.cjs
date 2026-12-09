@@ -53,11 +53,27 @@ async function completeChecklist(office) {
     await expect(casework(office)).toContainText('The saved checklist is ready');
 }
 async function upload(page, name, internal = false, blocked = false, interrupted = false) {
-    if (!await files(page).isVisible()) await page.getByRole('button', { name: internal ? 'Documents' : /^Documents for /, exact: internal }).click();
+    const pattern = '**/portal/api/applications/*/documents/';
+    const guidance = page.getByRole('region', { name: 'Application next steps', exact: true });
+    const fromGuidance = guidance.getByRole('button', { name: 'Open this application’s documents', exact: true });
+    if (interrupted) {
+        await page.getByRole('button', { name: /^Next steps for / }).click();
+        await page.route(pattern, route => route.fulfill({ status: 503, json: { error: 'Fictional withheld read detail' } }), { times: 1 });
+        await fromGuidance.press('Enter');
+        await expect(files(page).getByRole('alert')).toBeFocused();
+        await expect(files(page)).not.toContainText('Fictional withheld read detail');
+        await files(page).getByRole('button', { name: 'Retry document list', exact: true }).press('Enter');
+    } else if (!await files(page).isVisible()) {
+        await page.getByRole('button', { name: internal ? 'Documents' : /^Documents for /, exact: internal }).click();
+    }
     const input = files(page).getByLabel('Choose a document', { exact: true });
     await input.setInputFiles({ name, mimeType: 'application/pdf',
         buffer: Buffer.from(PDF + (blocked ? '\nFictional refused scan fixture.' : '')) });
-    const pattern = '**/portal/api/applications/*/documents/';
+    if (interrupted) {
+        await fromGuidance.press('Enter');
+        await expect(input).toBeFocused();
+        expect(await input.evaluate(control => control.files.length)).toBe(1);
+    }
     const uploads = [];
     let failRead = false;
     if (interrupted) await page.route(pattern, async route => {
@@ -221,7 +237,6 @@ test('saved checklist readiness and separately scanned evidence reach admission,
     await recoverDocumentHolds(page, office, application);
     expect(await facts(page)).toEqual(baseline);
     expect((await post(office, base + '/decision/review/', { decision: 'accept', reason: 'Fictional received is not verified.', documents: [] }, staff)).status()).toBe(422);
-    await page.getByRole('button', { name: /^Next steps for / }).click();
     await expect(page.getByRole('region', { name: /Application next steps/ })).toContainText('Fictional required record');
     expect(await page.locator('main').innerText()).not.toContain('Fictional restricted review note.');
     await completeChecklist(office); expect(await facts(page)).toEqual(baseline);

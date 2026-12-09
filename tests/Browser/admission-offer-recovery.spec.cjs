@@ -113,6 +113,27 @@ test('offer refresh respects an unfinished policy editor before replacing its pr
     await button(page, 'Refresh admission offer').click(); await expect(region(page)).toContainText('Fictional unfinished institutional policy');
     expect(await calls(page, 'current')).toHaveLength(before); expect(s.errors).toEqual([]);
 });
+test('a failed independent offer refresh retires the earlier letter and offers a read-only retry', async ({ page }) => {
+    const s = await fixture(page);
+    await open(page);
+    await page.evaluate(() => {
+        window.offerState.faults.current = 503;
+        return window.offerEditor.refresh();
+    });
+    await expect(region(page).getByRole('alert')).toBeFocused();
+    await expect(region(page)).not.toContainText('Fictional original letter');
+    await expect(button(page, 'Accept offer')).toHaveCount(0);
+    await page.evaluate(() => {
+        delete window.offerState.faults.current;
+        window.offerState.data.offer.title = 'Fictional current replacement letter';
+    });
+    await button(page, 'Retry admission offer read').press('Enter');
+    await expect(region(page)).toContainText('Fictional current replacement letter');
+    await expect(button(page, 'Accept offer')).toBeVisible();
+    expect(await calls(page, 'review')).toEqual([]);
+    expect(await calls(page, 'commit')).toEqual([]);
+    expect(s.errors).toEqual([]);
+});
 test('uncertain owner response has keyboard recovery and 320-pixel reflow at twice the text size', async ({ page }) => {
     const s = await fixture(page); await draft(page, 'accept', 'Accept offer', false); await review(page);
     await page.evaluate(() => { window.offerState.faults.current = 409; }); await button(page, 'Confirm').click(); const retry = button(page, 'Retry original request');

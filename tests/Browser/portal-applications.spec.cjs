@@ -333,6 +333,22 @@ test('applicant next steps load on demand without replacing an unfinished applic
     await expect(steps).toContainText('Requested for review');
     await expect(steps).toContainText('<img src=x onerror=alert(1)>');
     await expect(steps.locator('img')).toHaveCount(0);
+    const base = new URL(requests[0]).pathname.replace(/next-steps\/$/, '');
+    const handoffs = [];
+    await page.route('**/portal/api/applications/*/documents/', route => {
+        handoffs.push(new URL(route.request().url()).pathname);
+        return route.fulfill({ json: { items: [], enabled: false } });
+    });
+    await page.route('**/portal/api/applications/*/offer/', route => {
+        handoffs.push(new URL(route.request().url()).pathname);
+        return route.fulfill({ json: { application_status: 'submitted', response_open: false, offer: null } });
+    });
+    await steps.getByRole('button', { name: 'Open this application’s documents', exact: true }).press('Enter');
+    await expect(page.getByRole('region', { name: 'Application documents', exact: true })).toContainText('No documents have been uploaded.');
+    expect(handoffs).toEqual([base + 'documents/']);
+    await steps.getByRole('button', { name: 'Check this application’s admission offer', exact: true }).press('Enter');
+    await expect(page.getByRole('region', { name: 'Admission offer', exact: true }).getByRole('heading', { name: 'Admission offer', exact: true })).toBeFocused();
+    expect(handoffs).toEqual([base + 'documents/', base + 'offer/']);
     await expect(page.getByRole('textbox', { name: 'New application note', exact: true })).toHaveValue('Unsaved fictional new answer.');
     expect(requests).toHaveLength(1); expect(state.writes).toEqual([]); expect(state.errors).toEqual([]);
     await accessible(page);

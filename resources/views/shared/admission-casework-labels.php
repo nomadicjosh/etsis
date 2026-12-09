@@ -104,6 +104,8 @@ return [
     "guidance_reload" => trans(
         "Reload next steps",
     ),
+    "guidance_documents" => trans("Open this application’s documents"),
+    "guidance_offer" => trans("Check this application’s admission offer"),
     "guidance_failed" => trans(
         "Application next steps could not be loaded. Reload this private guidance to try again.",
     ),

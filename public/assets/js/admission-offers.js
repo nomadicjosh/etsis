@@ -53,11 +53,17 @@
                 return data;
             }
             async function load() {
-                const ticket = ++generation; busy = true; toggle.disabled = true; message(L.loading);
+                const ticket = ++generation; busy = true; toggle.disabled = true;
+                body.replaceChildren(); message(L.loading); status.focus();
                 try {
                     const data = await decisions.guard(current); if (!alive(ticket) || !data) return;
                     render(data); message(''); body.querySelector('h2')?.focus();
-                } catch { if (alive(ticket)) message(L.load_error, true); }
+                } catch {
+                    if (alive(ticket)) {
+                        body.replaceChildren(button(L.retry_read, load));
+                        message(L.load_error, true);
+                    }
+                }
                 finally { if (alive(ticket)) { busy = false; toggle.disabled = false; } }
             }
             const availableIn = (data, action) => data.application_status === 'accepted' && ({
@@ -187,13 +193,25 @@
                 if (alive(generation) && (confirming || decisions.pending)) { event.preventDefault(); event.returnValue = ''; }
             };
             document.addEventListener('click', navigating, true); window.addEventListener('beforeunload', unloading);
+            function open() {
+                if (!window.privateWorkflowActive(container)) return;
+                if (expanded) {
+                    const target = dirty || decisions.pending
+                        ? body.querySelector('textarea:not(:disabled), input:not(:disabled)') || status
+                        : body.querySelector('h2, button') || status;
+                    target.focus(); return;
+                }
+                expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true');
+                if (!protectedView) { decisions.protect(); protectedView = true; }
+                return task(load);
+            }
             toggle.addEventListener('click', () => {
                 if (!leave()) return;
                 if (expanded) { generation++; dirty = false; expanded = false; body.replaceChildren(); content.hidden = true; toggle.setAttribute('aria-expanded', 'false'); return; }
-                expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true');
-                if (!protectedView) { decisions.protect(); protectedView = true; } task(load);
+                return open();
             });
-            return { beforeLeave: leave, refresh: () => expanded && !busy && !dirty && !confirming && !decisions.pending && !policyPanel ? load() : Promise.resolve() };
+            return { open, beforeLeave: leave,
+                refresh: () => expanded && !busy && !dirty && !confirming && !decisions.pending && !policyPanel ? load() : Promise.resolve() };
         },
     });
 })();
