@@ -679,7 +679,36 @@ test('a registrar reinstates the same late withdrawal with current duties, lost-
     const base = `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${original.enrollment_id}/reinstatement/`;
     await json(page, `${base}review/`, { reason: 'Fictional owner cannot reinstate.' }, {}, 403);
     const outcomePath = `/portal/student/${ids.student}/enrollments/${original.enrollment_id}/`;
+    const outcomeApi = `/portal/api/students/${ids.student}/enrollment-outcomes/${original.enrollment_id}/`;
     const outcome = page.locator('#campus-service-content');
+    const registrationTable = page.getByRole('table', { name: 'Your course registrations', exact: true });
+    await expect(registrationTable.getByText('Withdrawn', { exact: true })).toBeVisible();
+    const rowStatus = registrationTable.getByRole('button', { name: /^View enrollment status for / });
+    const modal = page.getByRole('dialog');
+    const unsent = page.getByLabel('Course code or title', { exact: true });
+    await unsent.fill('Fictional unsent registration search');
+    const modalReads = [];
+    await page.route(`**${outcomeApi}`, route => {
+        modalReads.push(new URL(route.request().url()).pathname);
+        if (modalReads.length === 1) return route.fulfill({ status: 409, json: { error: 'Fictional private read diagnostic' } });
+        return route.continue();
+    });
+    await rowStatus.press('Enter');
+    await expect(modal.getByRole('alert')).toBeFocused();
+    await modal.getByRole('button', { name: 'Refresh enrollment status', exact: true }).press('Enter');
+    await expect(modal).toContainText('Course withdrawal recorded');
+    await expect(modal).not.toContainText('Fictional private read diagnostic');
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect((await new AxeBuilder({ page }).include('#campus-dialog')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await modal.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await modal.getByRole('button', { name: 'Close details', exact: true }).press('Enter');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(rowStatus).toBeFocused();
+    await expect(unsent).toHaveValue('Fictional unsent registration search');
+    expect(modalReads).toEqual([outcomeApi, outcomeApi]);
+    await page.unroute(`**${outcomeApi}`);
+    expect(await facts(page)).toEqual(withdrawn);
     await page.locator('#campus-notifications-open').click();
     await page.locator('.workspace-notification-dialog').getByRole('button', { name: 'View enrollment status' }).click();
     await expect(page).toHaveURL(new RegExp(outcomePath + '$'));
@@ -716,6 +745,10 @@ test('a registrar reinstates the same late withdrawal with current duties, lost-
     await expect(outcome).not.toContainText('Course withdrawal recorded');
     await page.goto('/portal/student/registration/');
     await expect(page.getByRole('table', { name: 'Your course registrations' })).toContainText('Registered');
+    await rowStatus.press('Enter');
+    await expect(modal).toContainText('Course registration reinstated');
+    await modal.getByRole('button', { name: 'Close details', exact: true }).press('Enter');
+    await expect(rowStatus).toBeFocused();
     const grades = await json(page, `/portal/api/students/${ids.student}/transcript/`);
     expect(grades.items[0].grade_code).toBeNull();
     await drop(page);

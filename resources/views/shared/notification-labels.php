@@ -149,6 +149,8 @@ return [
     'enrollment_denied_status' => trans_html('This enrollment status is unavailable to you.'),
     'enrollment_failed_status' => trans_html('The enrollment status could not be loaded. Retry this enrollment.'),
     'enrollment_link' => trans_html('View enrollment status'),
+    'enrollment_dialog' => trans_html('Enrollment status'),
+    'enrollment_row_status' => trans_html('View enrollment status for {section}'),
     'admissions_updates' => trans_html('Admissions updates'),
     'admissions_loading' => trans_html('Loading admissions updates...'),
     'admissions_help' => trans_html(

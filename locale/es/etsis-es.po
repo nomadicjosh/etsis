@@ -23330,3 +23330,9 @@ msgstr "Regrese a su horario para conservarla o quitarla. No se cambió ninguna 
 
 msgid "Back to planned schedule"
 msgstr "Volver al horario planificado"
+
+msgid "Enrollment status"
+msgstr "Estado de la inscripción"
+
+msgid "View enrollment status for {section}"
+msgstr "Ver el estado de la inscripción en {section}"

@@ -709,6 +709,30 @@ for (const stale of ['success', 'denied']) test(`grade reader discards a closed 
     expect(await dialog.innerText()).not.toMatch(/obsolete|cleared|old refusal/);
 });
 
+test('registration status does not show a mismatched enrollment or clear an unrelated schedule draft', async ({ page }) => {
+    const enrollment = id(91);
+    await mockServices(page, { me: me => ({ ...me, students: me.students.map(learner => ({
+        ...learner, enrollments: learner.enrollments.map(row => ({ ...row, id: enrollment })),
+    })) }) });
+    const path = `/portal/api/students/${student}/enrollment-outcomes/${enrollment}/`;
+    await page.route(`**${path}`, route => route.fulfill({ json: {
+        student_id: student, enrollment_id: id(92), course_code: 'PRIVATE', course_title: 'Fictional mismatched record',
+        section_code: course.section_code, term_code: course.term_code, status: 'registered', effective_at: '2026-08-10T12:00:00Z',
+    } }));
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Add to schedule', exact: true }).click();
+    const opener = page.getByRole('button', { name: `View enrollment status for ${course.section_code}`, exact: true });
+    await opener.press('Enter');
+    const modal = page.getByRole('dialog');
+    await expect(modal.getByRole('alert')).toHaveText('This enrollment status is unavailable to you.');
+    await expect(modal.getByRole('alert')).toBeFocused();
+    await expect(modal).not.toContainText('Fictional mismatched record');
+    await expect(modal.getByRole('button', { name: 'Refresh enrollment status', exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(opener).toBeFocused();
+    await expect(page.getByRole('region', { name: 'Your planned schedule', exact: true })).toContainText('1 of 10 sections selected');
+});
+
 test('registration coursework ignores a closed reader’s late scores and preserves the draft after access is refused', async ({ page }) => {
     await mockServices(page);
     const old = gate();

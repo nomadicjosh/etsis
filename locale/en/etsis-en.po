@@ -13255,3 +13255,9 @@ msgstr "Return to your schedule to keep or remove it. No selection was changed."
 
 msgid "Back to planned schedule"
 msgstr "Back to planned schedule"
+
+msgid "Enrollment status"
+msgstr "Enrollment status"
+
+msgid "View enrollment status for {section}"
+msgstr "View enrollment status for {section}"
