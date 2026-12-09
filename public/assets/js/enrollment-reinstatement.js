@@ -91,31 +91,77 @@ window.createEnrollmentReinstatement = function (ui) {
                 && id(ceus.award.section_version_id) && date(ceus.award.completed_on))
             && validChanges(plan.offering_changes);
     }
+    const receiptBase = (student, record) =>
+        `/sis/students/${student}/sections/${record.section_id}/enrollments/${record.enrollment_id}/reinstatement/`;
+    const validReceipt = (receipt, record, operation, status = null) => receipt && receipt.operation_id === operation
+        && receipt.enrollment_id === record.enrollment_id && (status ? receipt.status === status : ['A', 'N'].includes(receipt.status))
+        && id(receipt.academic_credit_id) && integer(receipt.version) && receipt.version >= 2
+        && integer(receipt.academic_version) && receipt.academic_version > 0;
+    function showSaved(student, receipt, back, savedSession, restore = false, reopen = null) {
+        const turn = savedSession.next(); if (turn === null) return;
+        const exact = savedSession.button(labels.view_attempt, () => {
+            if (!savedSession.current(turn)) return;
+            savedSession.dispose();
+            return history(student, () => {
+                if (reopen) return reopen();
+                const resumed = start(labels.title);
+                resumed?.begin(() => showSaved(student, receipt, back, resumed, true));
+            }, '', [], receipt.enrollment_id, receipt.enrollment_id, { backLabel: labels.back_saved });
+        });
+        savedSession.root.replaceChildren(savedSession.status, paragraph(labels.original_result),
+            node('dl', { class: 'row' }, node('dt', { class: 'col-sm-4' }, labels.enrollment_reference),
+                node('dd', { class: 'col-sm-8 text-break' }, receipt.enrollment_id),
+                node('dt', { class: 'col-sm-4' }, labels.credit_reference), node('dd', { class: 'col-sm-8 text-break' }, receipt.academic_credit_id),
+                node('dt', { class: 'col-sm-4' }, labels.receipt_reference),
+                node('dd', { class: 'col-sm-8 text-break' }, receipt.operation_id)),
+            exact, savedSession.button(labels.view_history, () => {
+                if (savedSession.current(turn)) { savedSession.dispose(); return back(); }
+            }));
+        savedSession.announce(labels.saved);
+        (restore ? exact : savedSession.status).focus({ preventScroll: true });
+    }
+    function lookup(student, record, back, savedReference = '', restore = false) {
+        if (!id(student) || !id(record.section_id) || !id(record.enrollment_id)) return;
+        const s = start(labels.find_receipt); if (!s) return;
+        s.begin(() => {
+            const turn = s.next(); if (turn === null) return;
+            const field = node('input', { id: 'reinstatement-receipt-reference', class: 'form-control',
+                maxlength: 26, required: true, autocomplete: 'off', spellcheck: 'false' });
+            field.value = savedReference;
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary mt-2' }, labels.check_receipt);
+            const form = node('form', { class: 'record-section' },
+                node('label', { for: field.id, class: 'form-label' }, labels.receipt_reference), field, submit);
+            s.root.replaceChildren(s.status, form, s.button(labels.back_history, () => {
+                if (s.current(turn)) { s.dispose(); return back(); }
+            }));
+            field.focus({ preventScroll: true });
+            async function read(restoreFocus = false) {
+                if (!s.current(turn) || submit.disabled) return;
+                const operation = field.value.trim().toUpperCase();
+                if (!id(operation)) { s.announce(labels.receipt_invalid, true); return; }
+                field.value = operation;
+                field.disabled = submit.disabled = true;
+                s.announce(labels.checking_receipt);
+                try {
+                    const receipt = await request(receiptBase(student, record) + `receipts/${operation}/`);
+                    if (!s.current(turn)) return;
+                    if (!validReceipt(receipt, record, operation)) { s.deny(); return; }
+                    showSaved(student, receipt, back, s, restoreFocus, () => lookup(student, record, back, operation, true));
+                } catch (error) {
+                    if (!s.current(turn)) return;
+                    if ([401, 403].includes(error.status)) s.deny();
+                    else s.announce(error.status === 404 ? labels.receipt_missing : labels.receipt_failed, true);
+                } finally { field.disabled = submit.disabled = false; }
+            }
+            form.addEventListener('submit', event => { event.preventDefault(); void read(); });
+            if (restore) void read(true);
+        });
+    }
     function open(student, record, back) {
         if (!id(student) || !id(record.section_id) || !id(record.enrollment_id)) return;
         const s = start(labels.title); if (!s) return;
-        const base = `/sis/students/${student}/sections/${record.section_id}/enrollments/${record.enrollment_id}/reinstatement/`;
+        const base = receiptBase(student, record);
         const checks = window.createRegistrationSchedule({ node });
-        function showSaved(receipt, savedSession = s, restore = false) {
-            const turn = savedSession.next(); if (turn === null) return;
-            const exact = savedSession.button(labels.view_attempt, () => {
-                if (!savedSession.current(turn)) return;
-                savedSession.dispose();
-                return history(student, () => {
-                    const resumed = start(labels.title);
-                    resumed?.begin(() => showSaved(receipt, resumed, true));
-                }, '', [], receipt.enrollment_id, receipt.enrollment_id, { backLabel: labels.back_saved });
-            });
-            savedSession.root.replaceChildren(savedSession.status, paragraph(labels.original_result),
-                node('dl', { class: 'row' }, node('dt', { class: 'col-sm-4' }, labels.enrollment_reference),
-                    node('dd', { class: 'col-sm-8 text-break' }, receipt.enrollment_id),
-                    node('dt', { class: 'col-sm-4' }, labels.credit_reference), node('dd', { class: 'col-sm-8 text-break' }, receipt.academic_credit_id)),
-                exact, savedSession.button(labels.view_history, () => {
-                    if (savedSession.current(turn)) { savedSession.dispose(); return back(); }
-                }));
-            savedSession.announce(labels.saved);
-            (restore ? exact : savedSession.status).focus({ preventScroll: true });
-        }
         function edit(draft = '') {
             const turn = s.next(); if (turn === null || !s.live()) return;
             const reason = node('textarea', { id: 'enrollment-reinstatement-reason', name: 'reason', class: 'form-control', required: true, maxlength: 1000, rows: 4 });
@@ -148,7 +194,10 @@ window.createEnrollmentReinstatement = function (ui) {
                         checks.readiness(plan.student.readiness), checks.panel(plan.student.schedule),
                         checks.prerequisites(plan.student.prerequisites, plan.section.prerequisite_courses),
                         checks.corequisites(plan.student.corequisites, plan.section.corequisite_courses),
-                        ...plan.can_confirm ? [] : [paragraph(labels.blocked)], paragraph(plan.reason), paragraph(labels.expiry)].filter(Boolean);
+                        ...plan.can_confirm ? [] : [paragraph(labels.blocked)], paragraph(plan.reason), paragraph(labels.expiry),
+                        ...(plan.can_confirm ? [paragraph(labels.receipt_help),
+                            paragraph(format('history_reference_value', { reference: record.enrollment_id })),
+                            paragraph(format('receipt_reference_value', { reference: plan.operation_id }))] : [])].filter(Boolean);
                 },
                 command: plan => ({ operation_id: plan.operation_id, revision: plan.revision, reason: plan.reason, review_token: plan.review_token }),
                 binding: plan => ({ status: plan.restored_status }),
@@ -157,15 +206,12 @@ window.createEnrollmentReinstatement = function (ui) {
                 submit: proof => request(base + 'confirm/', 'POST', proof),
                 checkReceipt: proof => request(base + `receipts/${proof.operation_id}/`),
                 checkLabel: labels.check_receipt,
-                validReceipt: (receipt, proof, binding) => receipt && receipt.operation_id === proof.operation_id
-                    && receipt.enrollment_id === record.enrollment_id && receipt.status === binding.status
-                    && id(receipt.academic_credit_id) && integer(receipt.version) && receipt.version >= 2
-                    && integer(receipt.academic_version) && receipt.academic_version > 0,
-                done: receipt => showSaved(receipt),
+                validReceipt: (receipt, proof, binding) => validReceipt(receipt, record, proof.operation_id, binding.status),
+                done: receipt => showSaved(student, receipt, back, s),
             });
         }
         s.begin(() => edit());
     }
-    const history = window.createEnrollmentHistory({ ...ui, labels, start, open, changes: offeringChanges, id, text, integer, instant, bounded, validChanges });
+    const history = window.createEnrollmentHistory({ ...ui, labels, start, open, lookup, changes: offeringChanges, id, text, integer, instant, bounded, validChanges });
     return { open, changes: offeringChanges, history };
 };

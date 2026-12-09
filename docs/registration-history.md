@@ -717,6 +717,14 @@ A missing result leaves **Retry original request** available with the original p
 authority clears the private drawer. The receipt includes neither the reviewed reason nor the proof.
 Later withdrawals or restorations remain separate, and the read cannot change enrollment, credits or money.
 
+Before confirming, keep the enrollment and reinstatement references shown in the review. After closing
+the tab, open the same student’s **Registration history**, locate the exact enrollment (use its reference
+if it is not on the current page), then choose **Find saved reinstatement** and enter the reinstatement
+reference. The lookup does not require or store the reason or confirmation proof. Retry a failed read
+without changing the reference. **View reinstated attempt history** reads the original attempt’s current
+history, and returning from it rechecks the receipt. **View registration history** returns focus to the
+lookup on that attempt. The lookup does not reinstate anything or alter later decisions.
+
 An uncertain **Confirm reinstatement** offers **Retry original request** with its original operation, revision, reason and proof. Refresh, revision, promoted returns, ordinary dismissal and navigation cannot replace an unresolved confirmation. A definite refusal disables that command and requires deliberate fresh comparison. Completion verifies the original operation/enrollment/status and supported academic-credit/version references, then explains that this is the earlier accepted result. **View registration history** reads current history separately. A later withdrawal or another reviewed restoration is not undone by retrying an older accepted command. A failed return read cannot send reinstatement again.
 
 Private 403/404 refusals and malformed/mismatched sources/results clear task details and proofs; an ended session follows the existing 401 sign-in redirect. Temporary failures use translated local guidance instead of raw source errors. Hidden, detached, replaced and exited work suppresses late replies and retained controls. Forced browser exit does not reverse an accepted server decision. Drafts/proofs use no browser storage. The history service also rechecks current registrar authority and the same actor after its required audit, inside the existing transaction. A changed/denied final read returns no private history and rolls its audit back while preserving all protected facts.

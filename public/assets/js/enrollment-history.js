@@ -18,7 +18,7 @@ window.createEnrollmentHistory = function (ui) {
             revision: policy.version === null ? t.history_closure_unversioned : format('window_version', { version: policy.version }) }));
     };
     const schedule = window.createRegistrationSchedule({ node });
-    return function history(student, back, after = '', stack = [], focus = null, enrollment = null, inline = null) {
+    return function history(student, back, after = '', stack = [], focus = null, enrollment = null, inline = null, focusLookup = false) {
         if (!id(student) || after !== '' && !id(after) || stack.length > 49 || enrollment !== null && !id(enrollment)) return;
         const s = start(t.history_title, t.history_eyebrow, inline); if (!s) return;
         const search = node('input', { id: 'enrollment-history-reference', type: 'text', class: 'form-control',
@@ -113,6 +113,13 @@ window.createEnrollmentHistory = function (ui) {
                             item.section_sequence ?? t.unknown, item.effective_at ?? t.unknown, item.recorded_at,
                         ]), t.decisions)));
                     for (const item of record.items) if (item.offering_changes?.length) panel.append(ui.changes(item.offering_changes, item.recorded_at));
+                    if (!inline && record.items.some(item => item.action === 'late_drop')
+                        && ui.can('sis:registration:manage') && ui.can('sis:registration:reinstate') && ui.can('sis:gradebook:closed')) {
+                        const find = controls(turn, t.find_receipt, () => ui.lookup(student, record,
+                            () => history(student, back, cursor, previous, record.enrollment_id, exact, null, true)));
+                        find.setAttribute('data-reinstatement-lookup', record.enrollment_id);
+                        panel.append(find);
+                    }
                     if (!inline && record.status === 'W' && !record.earlier_history_unknown && ui.can('sis:registration:reinstate') && ui.can('sis:gradebook:closed'))
                         panel.append(controls(turn, t.open_withdrawal, () => ui.open(student, record,
                             () => history(student, back, cursor, previous, record.enrollment_id, exact))));
@@ -129,7 +136,11 @@ window.createEnrollmentHistory = function (ui) {
                     ...returnButton ? [returnButton] : []);
                 s.announce(exact && !cards.length ? t.history_reference_missing : '');
                 if (exact && !cards.length) s.status.focus({ preventScroll: true });
-                if (selected) s.root.querySelector(`[data-enrollment-history="${selected}"]`)?.focus({ preventScroll: true });
+                if (selected) {
+                    const heading = s.root.querySelector(`[data-enrollment-history="${selected}"]`);
+                    const target = focusLookup ? s.root.querySelector(`[data-reinstatement-lookup="${selected}"]`) || heading : heading;
+                    target?.focus({ preventScroll: true });
+                }
                 else if (restoreFocus) (s.root.querySelector('[data-enrollment-history]') || s.status).focus({ preventScroll: true });
             } catch (error) {
                 if (!s.current(turn)) return;

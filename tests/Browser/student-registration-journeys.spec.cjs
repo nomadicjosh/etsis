@@ -794,6 +794,70 @@ test('reinstatement recovery preserves a later withdrawal and newer restoration 
     expect(await facts(page)).toEqual(later);
 });
 
+test('reinstatement recovery reopens the original receipt after the confirmation tab is closed', async ({ page }) => {
+    const { original, office, base } = await withdrawnAttempt(page);
+    await openReinstatement(office);
+    const referenceText = await office.getByText(/^Reinstatement reference: /).textContent();
+    const operation = referenceText.split(' ').at(-1);
+    const path = base + 'receipts/' + operation + '/';
+    await json(office, path, undefined, staff, 404);
+    let receipt;
+    await office.route('**/reinstatement/confirm/', async route => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        receipt = await response.json();
+        return route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Confirm reinstatement', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    expect(receipt.operation_id).toBe(operation);
+    await office.close();
+
+    await page.goto('/portal/student/registration/'); await drop(page);
+    const withdrawn = await facts(page);
+    expect(withdrawn).toMatchObject({ enrollment_status: 'W', credit_id: original.credit_id, financial_digest: original.financial_digest });
+    const fresh = await page.context().newPage();
+    await fresh.setExtraHTTPHeaders(staff);
+    fresh.on('pageerror', error => diagnostics.get(page).push(error.message));
+    let confirmations = 0;
+    fresh.on('request', req => { if (req.url().endsWith('/reinstatement/confirm/')) confirmations++; });
+    await openHistoryOnly(fresh);
+    await fresh.getByLabel('Enrollment reference', { exact: true }).fill(original.enrollment_id);
+    await fresh.getByRole('button', { name: 'Find enrollment in history', exact: true }).press('Enter');
+    const finder = fresh.getByRole('button', { name: 'Find saved reinstatement', exact: true });
+    await finder.press('Enter');
+    const field = fresh.getByLabel('Reinstatement reference', { exact: true });
+    await expect(field).toBeFocused();
+    await field.fill(operation.toLowerCase());
+    await fresh.route('**/reinstatement/receipts/**', route => route.fulfill({ status: 409, json: {} }), { times: 1 });
+    const check = fresh.getByRole('button', { name: 'Check saved reinstatement', exact: true });
+    await check.press('Enter');
+    await expect(fresh.locator('#drawer-body')).toContainText('Check the same reference again');
+    await expect(field).toHaveValue(operation);
+    await check.press('Enter');
+    const drawer = fresh.locator('#drawer-body');
+    await expect(drawer).toContainText(operation);
+    await expect(drawer).toContainText(original.enrollment_id);
+    await expect(drawer).not.toContainText('Fictional registrar withdrawal correction.');
+    const exact = fresh.getByRole('button', { name: 'View reinstated attempt history', exact: true });
+    const backToReceipt = fresh.getByRole('button', { name: 'Back to saved reinstatement', exact: true });
+    await exact.press('Enter');
+    const reread = fresh.waitForResponse(response => response.url().endsWith(path));
+    await backToReceipt.press('Enter');
+    expect(await (await reread).json()).toEqual(receipt);
+    await expect(exact).toBeFocused();
+    await fresh.getByRole('button', { name: 'View registration history', exact: true }).press('Enter');
+    await expect(finder).toBeFocused();
+    await finder.press('Enter');
+    await field.fill(operation);
+    await page.request.post('/fixture/reinstatement-authority/');
+    await check.press('Enter');
+    await expect(drawer).toContainText('Private workflow details have been cleared');
+    await expect(field).toHaveCount(0);
+    expect(confirmations).toBe(0);
+    expect(await facts(page)).toEqual(withdrawn);
+});
+
 test('reinstatement recovery retries a failed review and clears a genuinely revoked accepted-result retry', async ({ page }) => {
     const { office, base } = await withdrawnAttempt(page); await openReinstatement(office); const before = await facts(page);
     let first = true;

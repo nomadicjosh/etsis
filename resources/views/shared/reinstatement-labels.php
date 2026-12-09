@@ -12,6 +12,17 @@ return [
     'review' => trans('Review reinstatement'),
     'confirm' => trans('Confirm reinstatement'),
     'check_receipt' => trans('Check saved reinstatement'),
+    'find_receipt' => trans('Find saved reinstatement'),
+    'receipt_reference' => trans('Reinstatement reference'),
+    'receipt_reference_value' => trans('Reinstatement reference: {reference}'),
+    'receipt_help' => trans(
+        'Keep both references to find the receipt after closing this tab. Find the enrollment in '
+        . 'the same student’s registration history, then enter the reinstatement reference.'
+    ),
+    'checking_receipt' => trans('Checking for the original reinstatement receipt…'),
+    'receipt_invalid' => trans('Enter a valid 26-character reinstatement reference.'),
+    'receipt_missing' => trans('No saved reinstatement was found for this attempt and reference.'),
+    'receipt_failed' => trans('The receipt could not be read. Check the same reference again.'),
     'revise' => trans('Revise reason'),
     'refresh' => trans('Refresh reinstatement review'),
     'back_history' => trans('Back to registration history'),
