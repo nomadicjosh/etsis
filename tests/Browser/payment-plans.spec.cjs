@@ -1,6 +1,45 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const {fixture,ownerFixture,openRequest,arrangement,id,drawer} = require('./support/payment-plan-fixture.cjs');
+test('owner invoice navigation groups sources, restores the exact invoice button and handles a removed source', async ({ page }) => {
+    const first = { invoice_id: id(5), name: 'Fictional tuition', minor: 12000 };
+    const second = { invoice_id: id(6), name: 'Fictional section fee', minor: 15000 };
+    let sources = [first, { ...first, name: 'Fictional credit fee', minor: 3000 }, second];
+    const state = await ownerFixture(page, state => {
+        state.alter.bill = bill => ({ ...bill, plan: { name: 'Fictional schedule', status: 'active',
+            scheduled_minor: 30000, current_minor: 25000, sources,
+            installments: [{ due_on: '2026-09-01', minor: 30000, covered_minor: 5000, outstanding_minor: 25000, status: 'upcoming' }] } });
+    });
+    const invoicePath = `/portal/api/tuition/invoices/${id(6)}/`;
+    await page.route(`**${invoicePath}`, route => route.fulfill({ json: {
+        id: id(6), bill_id: id(2), reference: 'INV-SECOND', currency: 'USD', recipient: { name: 'Fictional Student' },
+        term_label: 'Fictional August', issued_at: '2026-08-10T12:00:00Z', due_on: '2026-08-31',
+        total_minor: 18000, lines: [{ name: second.name, minor: 18000 }],
+    } }));
+    const dialog = page.locator('#campus-dialog');
+    const buttons = dialog.getByRole('button', { name: 'Open original invoice', exact: true });
+    await expect(buttons).toHaveCount(2);
+    await expect(buttons.nth(1)).toHaveAccessibleDescription(/Fictional section fee/);
+    await expect(dialog).toContainText('Fictional credit fee');
+    await buttons.nth(1).click();
+    await expect(dialog).toContainText('INV-SECOND');
+    await dialog.getByRole('button', { name: 'Back to payment plan', exact: true }).click();
+    await expect(buttons.nth(1)).toBeFocused();
+    await buttons.nth(1).click();
+    await expect(dialog).toContainText('INV-SECOND');
+    sources = [first];
+    await dialog.getByRole('button', { name: 'Back to payment plan', exact: true }).click();
+    const missing = dialog.getByRole('status').filter({ hasText: 'That invoice is no longer listed' });
+    await expect(missing).toBeFocused();
+    await expect(buttons).toHaveCount(1);
+    await expect(dialog).not.toContainText('INV-SECOND');
+    await page.setViewportSize({ width: 320, height: 850 });
+    expect(await dialog.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy();
+    const axe = await new AxeBuilder({ page }).include('#campus-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+    expect(axe.violations).toEqual([]);
+    expect(state.errors).toEqual([]);
+});
+
 test('staff accepts a request with an adjusted schedule and connected original invoice return', async ({ page }) => {
     const state = await fixture(page); await openRequest(page);
     await expect(drawer(page)).toContainText('Fictional note <script>'); await expect(drawer(page).locator('script')).toHaveCount(0);

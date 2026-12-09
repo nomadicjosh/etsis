@@ -66,7 +66,9 @@ Recalculation schedules the currently outstanding eligible amount as a new arran
 
 **Cancel payment plan** records a reviewed, reasoned cancellation. It leaves the original invoice, charges, payments and account balance unchanged. Staff can later review a new arrangement. Cancellation does not resolve a separate pending student request; staff must accept or decline that request explicitly.
 
-Use **Open original invoice** to inspect a retained charge source; **Back to payment plan** returns to the arrangement. Normal **Back** navigation returns to the term bill or request queue.
+Use **Open original invoice** to inspect the issued document behind one or more plan charges. The student view groups charges from the same invoice. It shows the amounts included in the plan separately from the amounts and due date on the original invoice.
+
+**Back to payment plan** reloads the arrangement and restores keyboard focus to the invoice button you used. If the read is temporarily unavailable, retry it from the plan screen. If the invoice is no longer a plan source, the current plan explains that change without showing an obsolete link. Normal **Back** navigation returns to the term bill or request queue.
 
 ## Authorization and historical protection
 

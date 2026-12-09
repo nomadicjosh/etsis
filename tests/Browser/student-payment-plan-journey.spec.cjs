@@ -125,6 +125,27 @@ test('an owner request becomes a reviewed arrangement with exact recovery and co
     expect(JSON.stringify(plan)).not.toContain('Fictional reviewed two-installment arrangement.');
     await expect(dialog(page)).toContainText('$250.00');
     await expect(dialog(page)).toContainText('Covered by account activity');
+    await expect(dialog(page)).toContainText('The original invoice may show different amounts and due dates.');
+    const openInvoice = dialog(page).getByRole('button', { name: 'Open original invoice', exact: true });
+    const invoicePath = `/portal/api/tuition/invoices/${plan.plan.sources[0].invoice_id}/`;
+    const invoiceRead = page.waitForResponse(r => new URL(r.url()).pathname === invoicePath);
+    await openInvoice.focus();
+    await page.keyboard.press('Enter');
+    const originalRead = await invoiceRead;
+    expect(originalRead.headers()['cache-control']).toContain('no-store');
+    expect(await originalRead.json()).toMatchObject({ bill_id: ids.bill, total_minor: 40000, due_on: '2026-08-31' });
+    await expect(dialog(page)).toContainText('$400.00');
+    const planPath = `/portal/api/tuition/plans/bills/${ids.bill}/`;
+    await page.route(`**${planPath}`, route => route.fulfill({ status: 503 }), { times: 1 });
+    await dialog(page).getByRole('button', { name: 'Back to payment plan', exact: true }).click();
+    const retryRead = dialog(page).getByRole('button', { name: /retry/i });
+    await expect(retryRead).toBeVisible();
+    await expect(dialog(page)).not.toContainText('$400.00');
+    await retryRead.focus();
+    await page.keyboard.press('Enter');
+    await expect(openInvoice).toBeFocused();
+    await expect(dialog(page)).toContainText('$250.00');
+    expect((await page.request.get(invoicePath, { headers: { 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
     expect(await facts(page)).toEqual(paid);
     const outsider = await page.request.get(`/portal/api/tuition/plans/bills/${ids.bill}/`,
         { headers: { 'X-Fictional-Outsider': '1' } });

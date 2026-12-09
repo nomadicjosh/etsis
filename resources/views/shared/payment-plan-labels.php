@@ -93,6 +93,11 @@ return [
     ),
     "open_invoice" => trans("Open original invoice"),
     "back_plan" => trans("Back to payment plan"),
+    "invoice_sources" => trans("Charges included in the payment plan"),
+    "invoice_source_help" => trans(
+        "These are amounts included in the plan. The original invoice may show different amounts and due dates.",
+    ),
+    "invoice_source_missing" => trans("That invoice is no longer listed as a source in this payment plan."),
     "status" => trans("Status"),
     "request" => trans("Request a payment plan"),
     "request_title" => trans("Your payment plan request"),

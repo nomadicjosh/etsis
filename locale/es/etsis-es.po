@@ -22940,3 +22940,12 @@ msgstr "Abrir menú"
 #: resources/views/shared/enrollment-agreement-labels.php:51
 msgid "Your decision was recorded. Retry reading the current agreement. This will not submit the decision again."
 msgstr "Su decisión quedó registrada. Vuelva a intentar leer el acuerdo vigente. Esto no volverá a enviar su decisión."
+
+msgid "Charges included in the payment plan"
+msgstr "Cargos incluidos en el plan de pagos"
+
+msgid "These are amounts included in the plan. The original invoice may show different amounts and due dates."
+msgstr "Estos importes están incluidos en el plan. La factura original puede mostrar otros importes y fechas de vencimiento."
+
+msgid "That invoice is no longer listed as a source in this payment plan."
+msgstr "Esa factura ya no figura como origen de cargos en este plan de pagos."

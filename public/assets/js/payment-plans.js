@@ -77,14 +77,15 @@ window.createPaymentPlans = function (ui) {
         async function load(focus = false) {
             if (!active(body) || !body.contains(host) || busy) return;
             busy = true; status.textContent = L.loading; status.setAttribute("role","status"); host.replaceChildren(status);
+            let restored = false;
             try {
                 const result = await fetch(); if (!active(body) || !body.contains(host)) return;
-                host.replaceChildren(); await render(result,host);
+                host.replaceChildren(); restored = await render(result,host);
             } catch (error) {
                 if (!active(body) || !body.contains(host) || [401,403,404].includes(error.status)) return;
                 status.textContent = L.unavailable; status.setAttribute("role","alert"); host.replaceChildren(status,retry); status.focus();
             } finally { busy = false; }
-            if (focus && active(body) && body.contains(host)) {
+            if (focus && !restored && active(body) && body.contains(host)) {
                 const target = host.querySelector('[role="alert"], h3') || status;
                 if (target.isConnected) { target.tabIndex = -1; target.focus(); }
             }
@@ -114,11 +115,11 @@ window.createPaymentPlans = function (ui) {
             ...(r.outstanding_minor === undefined ? [] : [text(`${L.covered}: ${money(r.covered_minor, currency)}`),
                 text(`${L.outstanding}: ${money(r.outstanding_minor, currency)}`), text(L[r.status])])));
     }
-    async function show(bill, back, observed = null) {
+    async function show(bill, back, observed = null, invoice = null) {
         const body = open(L.title); body.append(actions(button(L.back, back, "arrow-left")));
-        await reader(body, () => observed || currentBill(body,bill), async (r, host) => {
+        await reader(body, () => observed || currentBill(body,bill), (r, host) => {
             observed = null;
-            const again = () => show(bill, back);
+            let sourceControl = null;
             const done = current => show(bill,back,current);
             host.append(card(`${r.student_label} · ${r.term_label}`, text(L.calculation)));
             if (r.request) {
@@ -138,13 +139,43 @@ window.createPaymentPlans = function (ui) {
                 if (p.outside_plan_minor > 0) host.append(node("p", { class: "alert alert-warning", role: "status" }, L.outside));
                 if (p.unscheduled_minor > 0) host.append(node("p", { class: "alert alert-warning", role: "status" }, L.unscheduled));
                 if (p.status !== "cancelled") host.append(...schedule(p.installments, r.currency));
-                for (const line of p.sources) host.append(card(line.name, text(money(line.minor, r.currency)),
-                    ...(ui.openInvoice ? [button(L.open_invoice, () => ui.openInvoice(line.invoice_id, again), "file-earmark-text")] : [])));
+                if (ui.openInvoice && p.sources.length) {
+                    const groups = new Map();
+                    for (const line of p.sources) {
+                        if (!groups.has(line.invoice_id)) groups.set(line.invoice_id, []);
+                        groups.get(line.invoice_id).push(line);
+                    }
+                    host.append(node("h3", { class: "h6" }, L.invoice_sources), text(L.invoice_source_help));
+                    for (const [key, entries] of groups) {
+                        const control = button(L.open_invoice, () => ui.openInvoice(key, () => show(bill, back, null, key)),
+                            "file-earmark-text");
+                        if (key === invoice) sourceControl = control;
+                        const detailsId = `plan-invoice-charges-${key}`;
+                        control.setAttribute("aria-describedby", detailsId);
+                        const details = node("dl", { id: detailsId });
+                        for (const line of entries) details.append(node("dt", {}, line.name),
+                            node("dd", {}, money(line.minor, r.currency)));
+                        const group = node("div", { class: "card bg-white border mb-3" },
+                            node("div", { class: "card-body text-break" }, details, control));
+                        host.append(group);
+                    }
+                } else {
+                    for (const line of p.sources) host.append(card(line.name, text(money(line.minor, r.currency))));
+                }
             }
             if (!ui.staff) host.append(text(L.pay_help));
             if (write() && r.account_id) host.append(actions(button(r.plan ? L.adjust : L.activate, () => editor(r, done), "calendar-range"),
                 ...(r.plan && r.plan.status !== "cancelled" ? [button(L.cancel, () => cancel(r, done), "x-circle")] : [])));
             if (write() && !r.account_id) host.append(text(L.no_account));
+            if (invoice !== null) {
+                if (!sourceControl) {
+                    sourceControl = node("p", { class: "alert alert-warning", role: "status", tabindex: "-1" }, L.invoice_source_missing);
+                    host.prepend(sourceControl);
+                }
+                sourceControl.focus();
+                return true;
+            }
+            return false;
         });
     }
     async function requests(back, after = null) {

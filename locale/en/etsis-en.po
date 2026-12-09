@@ -12859,3 +12859,12 @@ msgstr ""
 #: resources/views/shared/enrollment-agreement-labels.php:51
 msgid "Your decision was recorded. Retry reading the current agreement. This will not submit the decision again."
 msgstr "Your decision was recorded. Retry reading the current agreement. This will not submit the decision again."
+
+msgid "Charges included in the payment plan"
+msgstr "Charges included in the payment plan"
+
+msgid "These are amounts included in the plan. The original invoice may show different amounts and due dates."
+msgstr "These are amounts included in the plan. The original invoice may show different amounts and due dates."
+
+msgid "That invoice is no longer listed as a source in this payment plan."
+msgstr "That invoice is no longer listed as a source in this payment plan."
