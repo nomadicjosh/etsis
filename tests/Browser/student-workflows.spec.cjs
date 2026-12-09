@@ -338,6 +338,8 @@ test('an owner confirms a secondary-pursuit schedule and recovers the exact acce
     await expect(page.getByRole('alert').filter({ hasText: 'The saved schedule could not be read.' })).toBeFocused();
     await expect(confirm).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Refresh schedule review', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeVisible();
     const receiptRead = page.waitForResponse(response => new URL(response.url()).pathname === receiptPath);
     await check.press('Enter');
     const saved = await receiptRead;

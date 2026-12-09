@@ -489,8 +489,14 @@ window.createRegistrationPlanReview = function (ui) {
         body.replaceChildren(presenter.plan(review, money));
         if (assignment) body.prepend(node('p', { class: 'form-text' },
             `${labels.plan_pursuit}: ${assignmentLabel}`));
-        let state = 'ready';
+        let state = 'ready', frozen = null, protection = null;
         const locked = new Map();
+        function unlock() {
+            frozen = null;
+            body.removeAttribute('data-private-confirmation-pending');
+            for (const [control, disabled] of locked) control.disabled = disabled;
+            locked.clear();
+        }
         const recovery = node('p', { role: 'status', tabindex: '-1', class: 'form-text' });
         const validId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
         const sectionLabels = new Map(review.sections.map(row => [row.section.id, row.section.code]));
@@ -501,6 +507,7 @@ window.createRegistrationPlanReview = function (ui) {
                 node('p', { class: 'text-break' }, node('code', {}, review.operation_id)),
                 node('p', {}, recoveryOptions.labels.receipt_reference_help)) : null;
         function clearDenied() {
+            unlock();
             state = 'denied';
             recovery.textContent = labels.plan_denied; recovery.setAttribute('role', 'alert');
             body.replaceChildren(recovery, button(labels.plan_revise, onRevise));
@@ -513,16 +520,17 @@ window.createRegistrationPlanReview = function (ui) {
             recovery.setAttribute('role', 'alert'); recovery.focus();
         }
         async function finish(result) {
+            unlock();
             state = 'complete';
             await onComplete(result, sectionLabels);
         }
         const checkSaved = recoveryOptions ? button(recoveryOptions.labels.schedule_check, async () => {
-            if (!body.isConnected || !isCurrent() || state !== 'uncertain') return;
+            if (!body.isConnected || !isCurrent() || state !== 'uncertain' || frozen === null) return;
             state = 'checking'; checkSaved.disabled = confirm.disabled = true;
             recovery.setAttribute('role', 'status'); recovery.textContent = recoveryOptions.labels.schedule_lookup_loading;
             let result;
             try {
-                result = await request(recoveryOptions.path(review.operation_id));
+                result = await request(recoveryOptions.path(frozen.operation_id));
             } catch (error) {
                 if (!body.isConnected || !isCurrent()) return;
                 if ([401, 403].includes(error.status)) { clearDenied(); return; }
@@ -540,27 +548,31 @@ window.createRegistrationPlanReview = function (ui) {
             async () => {
                 if (!body.isConnected || !isCurrent() || !['ready', 'uncertain'].includes(state)) return;
                 state = 'confirming';
-                for (const control of body.querySelectorAll('input, select, textarea, button')) {
-                    if (control === confirm || control === checkSaved) continue;
-                    if (!locked.has(control)) locked.set(control, control.disabled);
-                    control.disabled = true;
+                if (frozen === null) {
+                    frozen = structuredClone({ ...command, operation_id: review.operation_id,
+                        revision: review.revision, review_token: review.review_token });
+                    if (protection === null) {
+                        protection = window.createPrivateDecisionControls({ node, task: ui.task, root: body, status: recovery });
+                        protection.protect(() => frozen === null, { navigation: true });
+                    }
+                    for (const control of body.querySelectorAll('input, select, textarea, button')) {
+                        if (control === confirm || control === checkSaved) continue;
+                        locked.set(control, control.disabled); control.disabled = true;
+                    }
+                    body.setAttribute('data-private-confirmation-pending', '');
                 }
                 if (checkSaved) checkSaved.disabled = true;
+                recovery.setAttribute('role', 'status'); recovery.textContent = labels.plan_saving;
                 let result;
                 try {
-                    result = await request(commitUrl, "POST", {
-                        ...command,
-                        operation_id: review.operation_id,
-                        revision: review.revision,
-                        review_token: review.review_token,
-                    });
+                    result = await request(commitUrl, "POST", frozen);
                 } catch (error) {
                     if (!body.isConnected || !isCurrent()) return;
                     if ([401, 403, 404].includes(error.status)) { clearDenied(); return; }
-                    if ([400, 409, 422].includes(error.status)) {
+                    if ([400, 409, 410, 422].includes(error.status)) {
+                        unlock();
                         state = 'stale'; confirm.hidden = true; reference?.remove();
                         if (checkSaved) checkSaved.hidden = true;
-                        for (const [control, disabled] of locked) control.disabled = disabled;
                         recovery.textContent = labels.plan_stale;
                         recovery.setAttribute('role', 'alert'); recovery.focus();
                     } else uncertain();
@@ -591,7 +603,7 @@ window.createRegistrationPlanReview = function (ui) {
                     return reviewPlan({ student, sections, reviewUrl, commitUrl, onComplete, onRevise,
                         creditChoices: choices(), assignment, assignmentLabel, onDenied, recoveryOptions });
                 }),
-                button(labels.plan_revise, onRevise),
+                button(labels.plan_revise, () => { if (frozen === null) return onRevise(); }),
             ),
             recovery,
             node(

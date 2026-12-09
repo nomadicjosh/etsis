@@ -29,8 +29,9 @@ return [
     'plan_revise' => trans_html('Revise selection'),
     'plan_confirm' => trans_html('Confirm schedule'),
     'plan_refresh' => trans_html('Refresh schedule review'),
+    'plan_saving' => trans_html('Saving the original schedule confirmation…'),
     'plan_retry' => trans_html(
-        'If confirmation is interrupted, retry Confirm schedule to check the same request. '
+        'If confirmation is interrupted, check the saved schedule or retry Confirm schedule to send the same request. '
         . 'Previously accepted requests cannot add duplicate registrations or charges.',
     ),
     'pursuit_loading' => trans_html('Loading your program pursuits…'),

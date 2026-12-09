@@ -224,7 +224,7 @@ test('a portal waitlist withdrawal and rejoin retain facts and respect accepted 
     await expect(dialog.getByRole('heading', { level: 2 }).last()).toBeFocused();
     expect(enrollmentReads).toBe(2);
     await dialog.getByRole('button', { name: 'Back to waitlist request', exact: true }).press('Enter');
-    await expect(dialog.getByRole('heading', { name: 'Waitlist request details', exact: true })).toBeFocused();
+    await expect(dialog.getByRole('button', { name: 'View resulting enrollment', exact: true })).toBeFocused();
     await expect(dialog).toContainText('Completed by registration');
     await dialog.getByRole('button', { name: 'Back to your waitlist requests', exact: true }).press('Enter');
     await expect(completedRow.locator('h3')).toBeFocused();
@@ -235,8 +235,38 @@ test('a portal waitlist withdrawal and rejoin retain facts and respect accepted 
     await expect(content.getByRole('button', { name: 'Review registration and fees', exact: true })).toHaveCount(0);
     const resultingEnrollment = content.getByRole('link', { name: 'View resulting enrollment', exact: true });
     await expect(resultingEnrollment).toHaveAttribute('href', enrollmentPage);
-    await resultingEnrollment.click();
+    await page.route('**' + enrollmentRead, route => route.fulfill({ status: 409, json: {} }), { times: 1 });
+    await resultingEnrollment.press('Enter');
+    await expect(content.getByRole('alert')).toBeFocused();
+    const exactEnrollment = page.waitForResponse(response => new URL(response.url()).pathname === enrollmentRead);
+    await content.getByRole('button', { name: 'Refresh enrollment status', exact: true }).press('Enter');
+    expect(await (await exactEnrollment).json()).toMatchObject({ enrollment_id: completed.enrollment_id, status: 'dropped' });
     await expect(content).toContainText('Course dropped');
+    await expect(page).toHaveURL(new RegExp(outcome + '$'));
+    const back = content.getByRole('button', { name: 'Back to waitlist request', exact: true });
+    const exactRequest = page.waitForResponse(response => new URL(response.url()).pathname === exact);
+    await back.press('Enter');
+    expect(await (await exactRequest).json()).toEqual(completed);
+    await expect(resultingEnrollment).toBeFocused();
+    let release, entered;
+    const held = new Promise(resolve => { release = resolve; });
+    const reached = new Promise(resolve => { entered = resolve; });
+    await page.route('**' + enrollmentRead, async route => {
+        const response = await route.fetch();
+        entered();
+        await held;
+        return route.fulfill({ response });
+    }, { times: 1 });
+    await resultingEnrollment.press('Enter');
+    await reached;
+    await back.press('Enter');
+    await expect(resultingEnrollment).toBeFocused();
+    const late = page.waitForResponse(response => new URL(response.url()).pathname === enrollmentRead);
+    release();
+    await late;
+    await expect(content).toContainText('Completed by registration');
+    await expect(content).not.toContainText('Course dropped');
+    await expect(resultingEnrollment).toBeFocused();
     expect(await facts(page)).toEqual(dropped);
 });
 

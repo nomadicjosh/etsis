@@ -198,6 +198,29 @@ test("staff selects a schedule, revises it and confirms one accessible private r
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(f.errors).toEqual([]);
 });
+test('registrar cannot leave or revise an unresolved schedule and can retry its exact confirmation', async ({ page }) => {
+    const f = await staffPlan(page, { uncertain: true });
+    const drawer = page.locator('#record-drawer');
+    await drawer.getByRole('button', { name: 'Review schedule', exact: true }).click();
+    const confirm = drawer.getByRole('button', { name: 'Confirm schedule', exact: true });
+    await confirm.click();
+    await expect(drawer.getByRole('alert').filter({ hasText: 'The schedule confirmation outcome is uncertain.' })).toBeFocused();
+    await expect(drawer.getByRole('button', { name: 'Revise selection', exact: true })).toBeDisabled();
+    await expect(drawer.getByRole('button', { name: 'Refresh schedule review', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole('button', { name: 'Check saved schedule', exact: true })).toBeEnabled();
+    await confirm.press('Enter');
+    await expect(drawer).toContainText('2 registrations created together.');
+    const commits = f.calls.filter(call => call.path.endsWith('/registration-plans/commit/'));
+    expect(commits).toHaveLength(2);
+    expect(commits[0]).toEqual(commits[1]);
+    await expect(drawer.locator('[data-private-confirmation-pending]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    expect(f.errors).toEqual([]);
+});
+
 test("student builds the same reviewed schedule and retries an uncertain confirmation with the original proof", async ({
     page,
 }) => {
@@ -232,6 +255,8 @@ test("student builds the same reviewed schedule and retries an uncertain confirm
     await expect(page.getByRole('button', { name: 'Refresh schedule review', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Revise selection', exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Confirm schedule", exact: true })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
     const commits = f.calls.filter((c) => c.path.endsWith("/registration-plan/commit/"));
@@ -344,6 +369,8 @@ for (const status of [403, 409]) test(`schedule confirmation ${status} clears de
         await expect(page.getByLabel('Program pursuit for this schedule', { exact: true })).toHaveCount(0);
     } else {
         await expect(page.getByRole('alert').filter({ hasText: 'This schedule review is no longer valid.' })).toBeFocused();
+        await expect(page.getByRole('region', { name: 'Schedule reference' })).toHaveCount(0);
+        await expect(page.locator('#campus-dialog-body [data-private-confirmation-pending]')).toHaveCount(0);
         await page.getByRole('button', { name: 'Refresh schedule review', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Confirm schedule', exact: true })).toBeEnabled();
     }

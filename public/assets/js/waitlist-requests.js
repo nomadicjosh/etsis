@@ -120,7 +120,7 @@ window.createWaitlistRequests = function (ui) {
             }
             void read();
         }
-        function showRequest(item, position) {
+        function showRequest(item, position, returnFromEnrollment = false) {
             if (!s.live() || !s.beforeLeave()) return;
             const turn = s.next();
             const back = () => { if (s.current(turn)) history(position, item.entry_id); };
@@ -138,24 +138,25 @@ window.createWaitlistRequests = function (ui) {
                         s.deny(); return;
                     }
                     const heading = node('h3', { class:'h5', tabindex:'-1' }, t.request_heading);
+                    const enrollmentAction = result.status === 'registered' ? s.button(t.view_enrollment, () => {
+                        if (!s.current(turn) || !s.beforeLeave()) return;
+                        const enrollmentTurn = s.next();
+                        const host = node('div');
+                        s.root.replaceChildren(host, s.button(t.back_request, () => {
+                            if (s.current(enrollmentTurn)) showRequest(item, position, true);
+                        }));
+                        void ui.enrollmentOutcome(host, { student_id: student, enrollment_id: result.enrollment_id },
+                            { navigation: false, focus: true, active: () => s.current(enrollmentTurn) });
+                    }) : null;
                     s.root.replaceChildren(heading, ...outcomeFacts(result), s.status,
                         ...(result.status === 'active' ? [s.button(t.options, () => {
                             if (s.current(turn)) {
                                 showPlace(item.section_id, () => showRequest(item,position), true, undefined, item.entry_id);
                             }
                         })] : []),
-                        ...(result.status === 'registered' ? [s.button(t.view_enrollment, () => {
-                            if (!s.current(turn) || !s.beforeLeave()) return;
-                            const enrollmentTurn = s.next();
-                            const host = node('div');
-                            s.root.replaceChildren(host, s.button(t.back_request, () => {
-                                if (s.current(enrollmentTurn)) showRequest(item, position);
-                            }));
-                            void ui.enrollmentOutcome(host, { student_id: student, enrollment_id: result.enrollment_id },
-                                { navigation: false, focus: true, active: () => s.current(enrollmentTurn) });
-                        })] : []),
+                        ...(enrollmentAction ? [enrollmentAction] : []),
                         s.button(t.refresh_request, () => { if (s.current(turn)) showRequest(item,position); }), returnButton);
-                    s.announce(''); heading.focus();
+                    s.announce(''); (returnFromEnrollment && enrollmentAction ? enrollmentAction : heading).focus();
                 } catch (error) {
                     if (!s.current(turn)) return;
                     if ([401,403,404].includes(error.status)) s.deny();
@@ -258,11 +259,12 @@ window.createWaitlistRequests = function (ui) {
         const current = () => ui.active() && root.isConnected && host.contains(root);
         const control = (message, run) => node('button', { type: 'button', class: 'btn campus-button-outline',
             onclick: () => void run(true) }, message);
-        let busy = false;
+        let busy = false, generation = 0;
         const registration = '/portal/student/registration/';
         host.replaceChildren(node('p', {}, node('a', { href: registration }, t.back)), root);
-        async function load(focus = false) {
+        async function load(focus = false, returnFromEnrollment = false) {
             if (!current() || busy) return;
+            const turn = ++generation;
             busy = true; status.setAttribute('role', 'status'); status.textContent = t.request_loading;
             root.replaceChildren(status);
             if (focus) status.focus();
@@ -270,16 +272,28 @@ window.createWaitlistRequests = function (ui) {
             try {
                 if (!id(target?.student_id) || !id(target?.entry_id)) deny();
                 const result = await request(`/portal/api/waitlists/${target.student_id}/requests/${target.entry_id}/`);
-                if (!current()) return;
+                if (!current() || turn !== generation) return;
                 if (!validRequest(result, target.student_id, target.entry_id)
                     || !['registered', 'removed'].includes(result.status)) deny();
                 const facts = node('div', { tabindex: '-1' }, ...outcomeFacts(result));
-                root.replaceChildren(facts, ...(result.status === 'registered' ? [node('p', {}, node('a', {
+                const enrollment = result.status === 'registered' ? node('a', {
                     href: `/portal/student/${result.student_id}/enrollments/${result.enrollment_id}/`,
-                }, t.view_enrollment))] : []), node('p', {}, node('a', {
+                }, t.view_enrollment) : null;
+                if (enrollment && ui.enrollmentOutcome) enrollment.addEventListener('click', event => {
+                    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
+                        || !current() || turn !== generation) return;
+                    event.preventDefault();
+                    const selection = ++generation, child = node('div');
+                    root.replaceChildren(child, control(t.back_request, () => {
+                        if (current() && selection === generation) return load(true, true);
+                    }));
+                    void ui.enrollmentOutcome(child, { student_id: result.student_id, enrollment_id: result.enrollment_id },
+                        { navigation: false, focus: true, active: () => current() && selection === generation });
+                });
+                root.replaceChildren(facts, ...(enrollment ? [node('p', {}, enrollment)] : []), node('p', {}, node('a', {
                     href: `${registration}#waitlist-${result.student_id}-${result.entry_id}`,
                 }, t.back_requests)), control(t.refresh_request, load));
-                if (focus) facts.focus();
+                if (focus) (returnFromEnrollment && enrollment ? enrollment : facts).focus();
             } catch (error) {
                 if (!current()) return;
                 const denied = [401, 403, 404].includes(error.status);

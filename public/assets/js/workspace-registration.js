@@ -503,7 +503,7 @@ window.createWorkspaceRegistration = function (ui) {
         }
         const reviewSchedule = window.createRegistrationPlanReview({
             node,
-            request,
+            request, task,
             money,
             open: (title) => openRegistration(title, "REVIEWED REGISTRATION"),
             button: (label, action, primary) =>

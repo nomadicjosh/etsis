@@ -146,3 +146,34 @@ test('a saved outcome clears earlier details when refresh returns a different re
     await expect(content.getByRole('alert')).toHaveText('This waitlist outcome is unavailable to you.');
     await expect(content.getByRole('button', { name: 'Withdraw waitlist request' })).toHaveCount(0);
 });
+
+test('returning from a resulting enrollment refuses a mismatched waitlist request', async ({ page }) => {
+    await fixture(page);
+    const student = id(7), exact = id(300), enrollment = id(310);
+    let entry = exact, requestReads = 0, enrollmentReads = 0;
+    await page.route(`**/portal/api/waitlists/${student}/requests/${exact}/`, route => {
+        requestReads++;
+        return route.fulfill({ json: { entry_id: entry, student_id: student, section_id: id(3),
+            course_code: 'HIST.100', section_code: 'Fictional waitlist section', status: 'registered', rank: null,
+            enrollment_id: enrollment, requested_at: '2026-11-20T11:00:00Z', status_at: '2026-11-23T12:00:00Z' } });
+    });
+    await page.route(`**/portal/api/students/${student}/enrollment-outcomes/${enrollment}/`, route => {
+        enrollmentReads++;
+        return route.fulfill({ json: { enrollment_id: enrollment, student_id: student, course_code: 'HIST.100',
+            course_title: 'Fictional enrollment course', section_code: 'Fictional enrollment section',
+            term_code: 'FALL26', status: 'dropped', effective_at: '2026-11-25T12:00:00Z' } });
+    });
+    await page.goto(`/portal/student/${student}/waitlists/${exact}/`);
+    const content = page.locator('#campus-service-content');
+    await content.getByRole('link', { name: 'View resulting enrollment', exact: true }).press('Enter');
+    await expect(content).toContainText('Course dropped');
+    entry = id(301);
+    await content.getByRole('button', { name: 'Back to waitlist request', exact: true }).press('Enter');
+    await expect(content.getByRole('alert')).toBeFocused();
+    await expect(content.getByRole('alert')).toHaveText('This waitlist outcome is unavailable to you.');
+    await expect(content).not.toContainText('Fictional enrollment section');
+    await expect(content).not.toContainText('Fictional waitlist section');
+    await expect(content.getByRole('link', { name: 'View resulting enrollment', exact: true })).toHaveCount(0);
+    expect(requestReads).toBe(2);
+    expect(enrollmentReads).toBe(1);
+});

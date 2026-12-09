@@ -2235,7 +2235,7 @@
         let planContext = null;
         const reviewSchedule = window.createRegistrationPlanReview({
             node: el,
-            request,
+            request, task,
             money: amount,
             button: registrationButton,
             open: (title) => {
@@ -3109,7 +3109,7 @@
             return;
         }
         if (config.section === 'waitlistoutcome') {
-            await window.createWaitlistRequests({ node: el, request, active: () => !pageLeaving })
+            await window.createWaitlistRequests({ node: el, request, enrollmentOutcome, active: () => !pageLeaving })
                 .outcome(container, config.waitlist_outcome_target);
             return;
         }
