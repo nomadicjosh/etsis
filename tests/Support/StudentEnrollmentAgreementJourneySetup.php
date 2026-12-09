@@ -23,7 +23,15 @@ final class StudentEnrollmentAgreementJourneySetup
         $sis->access->actor = $registrar->ownerUserId;
         StudentJourneyStaffSetup::grant($sis, ['admin:dashboard', 'sis:student:read', 'sis:person:manage',
             'sis:agreements:read', 'sis:agreements:manage', 'sis:agreements:publish']);
-        return ['checked_authority' => true];
+        $nextTerm = EntityId::generate();
+        $sis->sql->insert('sis_terms', [
+            'id' => $nextTerm->value,
+            'code' => '2027SP',
+            'starts_on' => '2027-01-11',
+            'ends_on' => '2027-05-21',
+            'add_drop_ends_on' => '2027-01-22',
+        ]);
+        return ['checked_authority' => true, 'agreement_next_term' => $nextTerm->value];
     }
 
     private static function account(SisFixture $sis, string $surname, string $username): Person

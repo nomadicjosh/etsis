@@ -42825,3 +42825,7 @@ msgstr ""
 #: resources/views/shared/reinstatement-labels.php
 msgid "Back to saved reinstatement"
 msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php:64
+msgid "Published version {version}"
+msgstr ""

@@ -88,8 +88,10 @@ window.createEnrollmentAgreements = function (ui) {
     function terms(d) {
         const definition = d.template?.definition || d;
         return card(node('h3',{class:'h5'},definition.title),text(definition.body),
+            ...(Number.isSafeInteger(d.template?.version) ? [text(publicationVersion(d.template))] : []),
             node('h4',{class:'h6'},L.consent),text(definition.consent),text(definition.paper_instructions));
     }
+    const publicationVersion = record => L.publication_version.replace('{version}', record.version);
     function field(form,name,label,type = 'text',value = '',required = true,maximum = 2000) {
         const id = 'agreement-field-' + ++serial;
         const input = node(type === 'textarea' ? 'textarea' : 'input',{id,name,class:'form-control',required,
@@ -186,6 +188,7 @@ window.createEnrollmentAgreements = function (ui) {
         async (r,host) => {
             if (!r.items.length) host.append(text(L.empty_templates));
             for (const row of r.items) host.append(card(node('h3',{class:'h6'},row.definition.title),
+                text(publicationVersion(row)),
                 button(body,L.edit,() => publish(row,again))));
             if (trail.length) host.append(button(body,L.previous,() => templates(back,trail.at(-1),trail.slice(0,-1))));
             if (r.next_after && trail.length < 49) host.append(button(body,L.next,() => templates(back,r.next_after,[...trail,after])));
@@ -206,13 +209,13 @@ window.createEnrollmentAgreements = function (ui) {
             async () => {if (saved) saved = await template(body,saved.id);else await call(body,endpoint + 'templates/');},back,
             result => template(body,result.id,result.version));
     }
-    async function choices(body,host,select,path,label,filter = () => true) {
+    async function choices(body,host,select,path,label,filter,validateRow) {
         let after = null, pages = 0;
         const more = button(body,L.more_choices,load), feedback = node('p',{role:'status','aria-live':'polite'});host.append(feedback,more);
         async function load() {
             try {
                 const r = await call(body,path + (after ? '?after=' + after : ''),'GET',undefined,
-                    r => page(r) && r.items.every(row => key(row.id)) && (r.next_after === null || r.next_after !== after));
+                    r => page(r) && r.items.every(validateRow) && (r.next_after === null || r.next_after !== after));
                 if (!active(body)) return;
                 for (const row of r.items) if (filter(row) && ![...select.options].some(option => option.value === row.id))
                     select.append(node('option',{value:row.id},label(row)));
@@ -225,11 +228,13 @@ window.createEnrollmentAgreements = function (ui) {
         const body = ui.open(L.assign),form = node('form');body.append(button(body,L.back,back));
         if (replacement) body.append(text(L.replace_help));
         const selects = {};
-        for (const [name,label,path,describe,filter] of [['template_id',L.template,endpoint + 'templates/',r => r.definition.title,r => r.definition.active],
-            ['term_id',L.term,endpoint + 'terms/',r => r.code,() => true]]) {
+        for (const [name,label,path,describe,filter,validateRow] of [
+            ['template_id',L.template,endpoint + 'templates/',r => `${r.definition.title} · ${publicationVersion(r)}`,
+                r => r.definition.active,published],
+            ['term_id',L.term,endpoint + 'terms/',r => r.code,() => true,r => key(r?.id) && typeof r.code === 'string']]) {
             const id = 'agreement-choice-' + ++serial, select = node('select',{id,name,class:'form-select',required:true},node('option',{value:''},L.choose));
             const host = node('div',{class:'mb-3'},node('label',{for:id,class:'form-label'},label),select);form.append(host);selects[name] = select;
-            body.append(form);await choices(body,host,select,path,describe,filter);
+            body.append(form);await choices(body,host,select,path,describe,filter,validateRow);
             if (!active(body)) return;
         }
         if (replacement) selects.term_id.value = replacement.definition.term_id;

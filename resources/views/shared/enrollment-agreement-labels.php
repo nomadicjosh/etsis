@@ -61,6 +61,7 @@ return [
     'review_title' => trans('Review the exact terms and decision'),
     'reason' => trans('Private reason for this agreement decision'),
     'publication_title' => trans('Agreement title'),
+    'publication_version' => trans('Published version {version}'),
     'body' => trans('Exact agreement terms'),
     'consent' => trans('Electronic records consent and access requirements'),
     'paper' => trans('Paper-copy, alternative-signing and consent-withdrawal instructions'),

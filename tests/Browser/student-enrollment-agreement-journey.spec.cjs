@@ -32,14 +32,16 @@ async function publication(s,title = 'Fictional enrollment agreement') {
     await b(p,'Review agreement decision').click();expect((await response).status()).toBe(200);await b(p,'Confirm agreement decision').click();
     await expect(body(p)).toContainText(title);await b(p,'Back').click();
 }
-async function assign(s,deadline = null) {
+async function assign(s,deadline = null,term = s.ids.term,version = 1) {
     const p = s.office;await b(p,'Assign enrollment agreement').click();
     const options = body(p).getByLabel('Published agreement',{exact:true}).locator('option');await expect(options).toHaveCount(2);
+    await expect(options.last()).toContainText(`Published version ${version}`);
     const value = await options.last().getAttribute('value');await body(p).getByLabel('Published agreement',{exact:true}).selectOption(value);
-    await body(p).getByLabel('Agreement term',{exact:true}).selectOption(s.ids.term);
+    await body(p).getByLabel('Agreement term',{exact:true}).selectOption(term);
     if (deadline) await body(p).getByLabel('Signing deadline (optional)',{exact:true}).fill(deadline);
     await body(p).getByLabel('Private reason for this agreement decision',{exact:true}).fill(reason);
-    await b(p,'Review agreement decision').click();const result = p.waitForResponse(r => r.url().endsWith('/sis/agreements/confirm/'));
+    await b(p,'Review agreement decision').click();await expect(body(p)).toContainText(`Published version ${version}`);
+    const result = p.waitForResponse(r => r.url().endsWith('/sis/agreements/confirm/'));
     await b(p,'Confirm agreement decision').click();const receipt = await (await result).json();await expect(body(p)).toContainText('Awaiting your decision');return receipt;
 }
 async function owner(page) {
@@ -101,6 +103,29 @@ test('published enrollment terms reach the actual owner, recover signing, retain
     await page.unroute('**/portal/api/agreements/confirm/');
     expect(await json(page,'/portal/api/agreements/confirm/',command,{})).toEqual(receipt);
     expect(await (await page.request.get(htmlPath)).text()).toBe(html);expect(await (await page.request.get(pdfPath)).body()).toEqual(pdf);
+    await s.office.unroute('**/sis/agreements/confirm/');
+    await b(s.office,'Back').click();
+    const next = await assign(s, null, s.ids.agreement_next_term, 2);
+    await page.goto('/portal/student/agreements/');
+    await page.getByRole('button',{name:/^Review agreement and respond.*2027SP/}).click();
+    await expect(body(page)).toContainText(revisedTerms);
+    await expect(body(page)).toContainText('Published version 2');
+    await sign(page);
+    await b(page,'Confirm agreement decision').click();
+    await expect(body(page)).toContainText('Electronically signed');
+    const newHtml = await (await page.request.get(`/portal/api/agreements/${next.id}/copy/html/`)).text();
+    expect(newHtml).toContain(revisedTerms);
+    expect(newHtml).not.toContain(terms);
+    const third = await json(s.office, '/sis/agreements/review/', {
+        action: 'publish', id: revision.id, version: 2, reason,
+        input: { title: 'Fictional enrollment agreement', body: 'Fictional third publication.',
+            consent, paper_instructions: paper, active: true },
+    });
+    const republished = await json(s.office, '/sis/agreements/confirm/', { command: third.command });
+    expect(republished.version).toBe(3);
+    expect(await (await page.request.get(htmlPath)).text()).toBe(html);
+    expect(await (await page.request.get(pdfPath)).body()).toEqual(pdf);
+    expect(await (await page.request.get(`/portal/api/agreements/${next.id}/copy/html/`)).text()).toBe(newHtml);
     const latest = await json(s.office,`/sis/agreements/${assigned.id}/`), withdrawn = await json(s.office,'/sis/agreements/review/',{
         action:'withdraw',id:assigned.id,version:latest.version,input:{},reason});await json(s.office,'/sis/agreements/confirm/',{command:withdrawn.command});
     expect((await json(page,`/portal/api/agreements/${assigned.id}/`,undefined,{})).definition.status).toBe('withdrawn');

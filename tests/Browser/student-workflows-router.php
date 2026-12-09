@@ -704,7 +704,7 @@ try {
                 'calculation_level',
                 'prior_pursuit', 'current_pursuit', 'prior_credit', 'pursuit', 'target_pursuit', 'primary_pursuit',
                 'required_course', 'planning_section', 'target_program', 'target_term', 'deferred_term',
-                'replacement_section', 'replacement_section_code', 'timetable_date',
+                'replacement_section', 'replacement_section_code', 'timetable_date', 'agreement_next_term',
                 'equivalency', 'institution', 'course_version', 'next_program', 'cohort_a', 'cohort_b',
                 'specialization_a', 'specialization_b', 'specialization_catalog', 'specialization_template',
                 'specialization_requirements_1', 'specialization_requirements_2', 'prior_credits', 'advisor_person',

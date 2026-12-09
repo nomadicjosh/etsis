@@ -66581,3 +66581,7 @@ msgstr "Ver historial del intento restablecido"
 #: resources/views/shared/reinstatement-labels.php
 msgid "Back to saved reinstatement"
 msgstr "Volver al restablecimiento guardado"
+
+#: resources/views/shared/enrollment-agreement-labels.php:64
+msgid "Published version {version}"
+msgstr "Versión publicada {version}"

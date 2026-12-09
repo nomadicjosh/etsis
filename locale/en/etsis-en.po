@@ -57875,3 +57875,7 @@ msgstr "View reinstated attempt history"
 #: resources/views/shared/reinstatement-labels.php
 msgid "Back to saved reinstatement"
 msgstr "Back to saved reinstatement"
+
+#: resources/views/shared/enrollment-agreement-labels.php:64
+msgid "Published version {version}"
+msgstr "Published version {version}"

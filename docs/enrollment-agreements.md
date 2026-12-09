@@ -22,6 +22,12 @@ Choose **Assign enrollment agreement**, an available publication and the student
 
 Lists read twenty records at a time. Previous/next pages and additional publication/term choices are bounded to fifty pages per discovery. Return to start a new discovery when the bound is reached. Unavailable initial reads offer **Retry agreement read**; private access loss clears the work.
 
+## Carry revised terms into a later term
+
+Revise a publication to create a new version, then select that published version and the later term when assigning the agreement. The selection, review and assigned record identify the version. The new term has a separate unsigned assignment and requires its own signature. Publishing a new version alone does not replace an existing assignment.
+
+The signed HTML and PDF for the earlier term remain exact retained originals after the later term is signed. Site and institution controls, signature-based registration holds, guardian co-signature and institution-led records retention remain separate.
+
 ## Read, sign, decline and keep a copy
 
 **My campus → Enrollment agreements** opens a private list of the signed-in student's assignments. Use **Review agreement and respond** for a pending agreement within its deadline, **View agreement and signed copies** for a recorded signature, or **View recorded agreement** for other retained records. A passed deadline is shown separately from the recorded status. It does not turn a pending agreement into a decline or remove its terms. The institution must arrange an alternative or a new assignment.
