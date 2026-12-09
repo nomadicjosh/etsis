@@ -120,13 +120,27 @@ test('final grading and combined correction reach independent approval and priva
     const content = page.locator('#campus-service-content');
     const grade = code => content.getByText(code, { exact: true });
     const refresh = content.getByRole('button', { name: 'Refresh academic record', exact: true });
+    const openGrades = content.getByRole('link', { name: 'Open Grades & academic status', exact: true });
     await expect(content.getByRole('alert')).toContainText('could not be loaded');
+    await expect(openGrades).toHaveAttribute('href', '/portal/student/grades/');
     await refresh.press('Enter');
     await expect(grade('B')).toBeVisible();
     expect(paths.filter(path => path === api)).toHaveLength(2);
     expect(paths).not.toContain('/portal/api/me/');
     page.off('request', track);
     await page.unroute(`**${api}`);
+    await expect(openGrades).toHaveAttribute('href', `/portal/student/grades/#credit-${graded.credit_id}`);
+    await page.route(`**/portal/api/students/${ids.student}/transcript/`, route => route.fulfill({
+        status: 409, json: { error: 'Fictional record list error.' },
+    }), { times: 1 });
+    await openGrades.press('Enter');
+    const table = content.getByRole('table', { name: 'Your unofficial academic record', exact: true });
+    await content.getByRole('button', { name: 'Retry academic record', exact: true }).press('Enter');
+    const returned = table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'B', exact: true }) });
+    const focusedCourse = returned.getByRole('cell').first().locator('[tabindex="-1"]');
+    await expect(focusedCourse).toBeFocused();
+    await expect(page).toHaveURL(/\/portal\/student\/grades\/$/);
+    await page.goto(savedPath);
     await page.locator('#campus-notifications-open').click();
     await page.getByRole('button', { name: 'View academic record', exact: true }).click();
     await page.locator('.workspace-notification-dialog').getByRole('button', { name: 'Delete notification', exact: true }).click();
@@ -158,6 +172,12 @@ test('final grading and combined correction reach independent approval and priva
     await expect(grade('A')).toBeVisible();
     await expect(content).toContainText('1.5');
     await expect(content).not.toContainText('Fictional confidential independent institutional review.');
+    await openGrades.press('Enter');
+    const corrected = table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'A', exact: true }) });
+    await expect(corrected.getByRole('cell').first().locator('[tabindex="-1"]')).toBeFocused();
+    await expect(corrected.getByRole('cell', { name: '1.5', exact: true }).first()).toBeVisible();
+    await page.goto(savedPath);
+    await expect(grade('A')).toBeVisible();
     const denied = await page.request.get(api, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } });
     expect(denied.status()).toBe(403);
     await page.setViewportSize({ width: 320, height: 900 });

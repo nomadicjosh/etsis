@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use function Codefy\Framework\Helpers\trans;
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
@@ -314,7 +315,7 @@ return [
     'academic_credits' => trans_html('Completed academic credits'),
     'academic_ungraded' => trans_html('No current final grade'),
     'academic_open_exact' => trans_html('Open this academic record'),
-    'academic_open_grades' => trans_html('Open Grades & academic status'),
+    'academic_open_grades' => trans('Open Grades & academic status'),
     'academic_refresh_record' => trans_html('Refresh academic record'),
     'academic_reading_record' => trans_html('Reading the current academic record…'),
     'academic_record_unavailable' => trans_html('This academic record is unavailable to you.'),

@@ -26,6 +26,7 @@ return [
     'retry_record' => trans_html('Retry academic record'),
     'record_title' => trans_html('Your unofficial academic record'),
     'record_empty' => trans_html('No academic work is recorded yet.'),
+    'record_return_missing' => trans_html('That academic attempt is not listed in your current record.'),
     'course' => trans_html('Course'),
     'course_title' => trans_html('Title'),
     'attempted' => trans_html('Attempted credits'),

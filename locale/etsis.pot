@@ -42713,3 +42713,7 @@ msgstr ""
 #: resources/views/shared/academic-timetable-labels.php:122
 msgid "The previous class could not be selected in your timetable."
 msgstr ""
+
+#: resources/views/shared/student-grades-labels.php:29
+msgid "That academic attempt is not listed in your current record."
+msgstr ""

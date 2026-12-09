@@ -247,6 +247,25 @@ test('denied initial pursuit choices clear the private registration workspace be
     expect(mutations.some(item => item.path.endsWith('/register/'))).toBe(false);
 });
 
+test('a Grades return selects the exact attempt without substituting another attempt for the same course', async ({ page }) => {
+    await mockServices(page);
+    const items = [{ ...transcript[0], id: id(65), grade_code: 'B' }, { ...transcript[0], id: id(66), grade_code: 'A' }];
+    let detailReads = 0;
+    await page.route('**/academic-records/**', route => { detailReads++; return route.abort(); });
+    await page.route('**/transcript/', route => route.fulfill({ json: { items } }));
+    await page.goto(`/portal/student/grades/#credit-${id(65)}`);
+    const table = page.getByRole('table', { name: 'Your unofficial academic record', exact: true });
+    const target = table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'B', exact: true }) });
+    await expect(target.getByRole('cell').first().locator('[tabindex="-1"]')).toBeFocused();
+    await expect(page).toHaveURL(/\/portal\/student\/grades\/$/);
+    await page.goto(`/portal/student/grades/#credit-${id(67)}`);
+    await page.reload();
+    const missing = page.getByRole('status').filter({ hasText: 'That academic attempt is not listed in your current record.' });
+    await expect(missing).toBeFocused();
+    await expect(table.getByRole('row')).toHaveCount(3);
+    expect(detailReads).toBe(0);
+});
+
 test('an unrecognized enrollment return hint never starts a status read', async ({ page }) => {
     await mockServices(page, { me: data => {
         data.students[0].enrollments[0].id = id(19);

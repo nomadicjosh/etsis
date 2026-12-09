@@ -76,6 +76,7 @@
             const status = () => node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', tabindex: '-1', class: 'form-text text-break' });
             const message = status();
             let disposed = false, contextJob = null, generation = 0, owners = [], scores = null;
+            let returnHint = /^#credit-([0-7][0-9A-HJKMNP-TV-Z]{25})$/.exec(window.location.hash);
             const live = () => !disposed && active() && window.privateWorkflowActive(root) && !root.closest('[hidden], [inert]');
             const say = (target, value, alert = false) => { target.textContent = value; target.setAttribute('role', alert ? 'alert' : 'status'); if (alert) target.focus({ preventScroll: true }); };
             const button = (label, run) => {
@@ -107,6 +108,25 @@
                     && quantity(item.attempted_milli) && quantity(item.completed_milli) && (item.grade_code === null || text(item.grade_code)));
             }
             function discardOwners() { generation++; for (const owner of owners) owner.job = null; owners = []; body.replaceChildren(); }
+            function consumeReturn() {
+                const hint = returnHint;
+                returnHint = null;
+                if (!hint || window.location.hash !== hint[0]) return false;
+                window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+                return true;
+            }
+            function restoreRecordPosition() {
+                if (!returnHint || owners.some(owner => !owner.recordReady) || !consumeReturn()) return false;
+                const targets = owners.flatMap(owner => owner.returnTargets);
+                let target = targets[0];
+                if (targets.length !== 1) {
+                    target = node('p', { class: 'alert alert-info', role: 'status', tabindex: '-1' }, t.record_return_missing);
+                    body.prepend(target);
+                }
+                const focused = document.activeElement;
+                if (focused === document.body || focused === message || owners.some(owner => focused === owner.status)) target.focus();
+                return true;
+            }
             function closeScores(context = scores, clear = true) {
                 if (!context) return;
                 if (scores === context) scores = null;
@@ -120,6 +140,7 @@
                 }
             }
             function deny(context = scores) {
+                consumeReturn();
                 contextJob = null; discardOwners(); refresh.disabled = false; retryContext.hidden = true;
                 say(message, t.denied, !context?.host.isConnected);
                 if (context?.host.isConnected && window.privateWorkflowActive(context.host)) {
@@ -145,12 +166,16 @@
             function render(data) {
                 if (!live()) return;
                 discardOwners();
-                if (!data.students.length) { body.append(node('h2', {}, t.no_student), node('p', {}, t.no_student_help)); return; }
+                if (!data.students.length) {
+                    body.append(node('h2', {}, t.no_student), node('p', {}, t.no_student_help));
+                    restoreRecordPosition(); return;
+                }
                 const today = new Date().toISOString().slice(0, 10);
                 const restrictions = data.restrictions.filter(item => item.starts_on <= today && (!item.ends_on || item.ends_on >= today));
                 for (const student of data.students) {
                     const meta = describe(student), output = node('div'), recordStatus = status();
-                    const owner = { student, output, status: recordStatus, job: null, ticket: generation, enrolled: [] };
+                    const owner = { student, output, status: recordStatus, job: null, ticket: generation, enrolled: [],
+                        recordReady: false, returnTargets: [] };
                     owner.retry = button(t.retry_record, () => readRecord(owner)); owner.retry.hidden = true;
                     const box = node('section', { class: 'surface portal-progress-card mb-4' }, node('h2', {}, meta.title),
                         node('p', { class: 'campus-muted' }, `${Number(student.active) ? t.active : t.inactive} · ${t.entry_term} ${meta.term}`),
@@ -181,14 +206,23 @@
                     const data = await request(`/portal/api/students/${key(owner)}/transcript/`);
                     if (!ownerCurrent(owner) || owner.job !== job) return;
                     if (!validRecord(data)) { deny(); return; }
+                    owner.returnTargets = [];
                     owner.output.replaceChildren(data.items.length ? table([t.course, t.course_title, t.attempted, t.earned_credits, t.grade], data.items.map(item => [
-                        item.course_code, item.course_title, item.attempted_milli === null ? t.unknown : item.attempted_milli / 1000,
+                        recordCode(owner, item), item.course_title, item.attempted_milli === null ? t.unknown : item.attempted_milli / 1000,
                         item.completed_milli === null ? t.unknown : item.completed_milli / 1000, item.grade_code || t.not_graded,
-                    ]), t.record_title) : node('p', { role: 'status' }, t.record_empty)); say(owner.status, ''); focusResult(owner.output, owner.status);
+                    ]), t.record_title) : node('p', { role: 'status' }, t.record_empty));
+                    owner.recordReady = true; say(owner.status, '');
+                    if (!restoreRecordPosition() && !returnHint) focusResult(owner.output, owner.status);
                 } catch (error) {
                     if (!ownerCurrent(owner) || owner.job !== job) return;
                     if ([401, 403, 404].includes(error.status)) deny(); else { owner.retry.hidden = false; say(owner.status, t.record_failed, true); }
                 } finally { if (owner.job === job) owner.job = null; }
+            }
+            function recordCode(owner, item) {
+                if (!returnHint || item.id !== returnHint[1]) return item.course_code;
+                const target = node('span', { tabindex: '-1' }, item.course_code);
+                owner.returnTargets.push(target);
+                return target;
             }
             function showScores(owner, item) {
                 if (!ownerCurrent(owner) || !owner.enrolled.includes(item)) return;

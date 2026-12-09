@@ -2757,12 +2757,15 @@
         const target = config.grade_credit_target;
         const root = el('div');
         const status = el('p', { role: 'status', tabindex: '-1' });
-        container.replaceChildren(el('p', {}, el('a', { href: '/portal/student/grades/' }, t('academic_open_grades'))), root);
+        const gradesUrl = '/portal/student/grades/';
+        const openGrades = el('a', { href: gradesUrl }, t('academic_open_grades'));
+        container.replaceChildren(el('p', {}, openGrades), root);
         const current = () => !pageLeaving && root.isConnected && container.contains(root);
         let busy = false;
         const load = async (focus = false) => {
             if (busy || !current()) return;
             busy = true;
+            openGrades.href = gradesUrl;
             const retry = el('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => void load(true) },
                 t('academic_refresh_record'));
             status.setAttribute('role', 'status');
@@ -2775,6 +2778,7 @@
                 const record = await request(`/portal/api/academic-records/${target}/`);
                 if (!current()) return;
                 if (!valid(record) || record.credit_id !== target) deny();
+                openGrades.href = `${gradesUrl}#credit-${record.credit_id}`;
                 const title = el('h2', { class: 'h5 text-break', tabindex: '-1' }, `${record.course_code} · ${record.course_title}`);
                 root.replaceChildren(title, el('p', { class: 'form-text' }, t('academic_current_help')),
                     ...(record.status === 'W' ? [el('p', {}, t('academic_record_withdrawn'))] : []),

@@ -66469,3 +66469,7 @@ msgstr "La solicitud original no figura en esta página."
 #: resources/views/shared/academic-timetable-labels.php:122
 msgid "The previous class could not be selected in your timetable."
 msgstr "No se pudo seleccionar la clase anterior en tu horario."
+
+#: resources/views/shared/student-grades-labels.php:29
+msgid "That academic attempt is not listed in your current record."
+msgstr "Ese intento académico no figura en tu expediente actual."

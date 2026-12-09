@@ -57763,3 +57763,7 @@ msgstr "The original request is not listed on this page."
 #: resources/views/shared/academic-timetable-labels.php:122
 msgid "The previous class could not be selected in your timetable."
 msgstr "The previous class could not be selected in your timetable."
+
+#: resources/views/shared/student-grades-labels.php:29
+msgid "That academic attempt is not listed in your current record."
+msgstr "That academic attempt is not listed in your current record."
