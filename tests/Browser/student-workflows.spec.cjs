@@ -543,6 +543,15 @@ test('owner registration, billing, early drop and re-registration share actual p
     await expect(office.locator('#workspace-status')).toContainText('This decision did not issue a cash refund.');
     expect(dropWrites).toBe(1);
     expect(await facts(page)).toMatchObject({ enrollment_id: null, credits: 0, balance_minor: 0 });
+    await office.unroute('**' + historyPath);
+    const exactHistory = office.waitForRequest(req => new URL(req.url()).pathname === historyPath);
+    await office.getByRole('button', { name: 'View this enrollment in registration history', exact: true }).press('Enter');
+    const historyRequest = await exactHistory;
+    expect(JSON.parse(new URLSearchParams(historyRequest.postData()).get('_workspace_json')))
+        .toEqual({ enrollment_id: second.enrollment_id });
+    await expect(drawer.locator(`[data-enrollment-history="${second.enrollment_id}"]`)).toBeFocused();
+    await expect(drawer.locator(`[data-enrollment-history="${first.enrollment_id}"]`)).toHaveCount(0);
+    expect(dropWrites).toBe(1);
     await office.close();
 });
 

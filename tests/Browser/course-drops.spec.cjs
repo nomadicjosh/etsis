@@ -76,6 +76,8 @@ for (const charge of ['reversed', 'none']) test(`registrar recovers a committed 
     await expect(page.locator('#workspace-status')).toContainText(charge === 'reversed'
         ? 'The original course charge was reversed.' : 'There was no course charge to reverse.');
     await expect(page.locator('#workspace-status')).toContainText('This decision did not issue a cash refund.');
+    await expect(page.locator('#drawer-body').getByRole('heading', { name: 'Saved course drop' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'View this enrollment in registration history' })).toBeVisible();
     expect(f.sent.filter(r => r.path === '/sis/registrations/drop/')).toHaveLength(1);
     expect(f.sent.find(r => r.path === '/sis/registrations/drop/')).toMatchObject({ csrf: 'fictional-test-token', data: { enrollment_id: enrollment, operation_id: operation, revision: 'a'.repeat(64), effective_on: '2026-08-10', version: 0 } });
     expect(f.errors).toEqual([]);

@@ -42809,3 +42809,11 @@ msgstr ""
 #: resources/views/shared/registration-drop-labels.php:90
 msgid "View original charge outcome for {section}"
 msgstr ""
+
+#: resources/views/shared/registration-change-labels.php
+msgid "Saved course drop"
+msgstr ""
+
+#: resources/views/shared/registration-change-labels.php
+msgid "View this enrollment in registration history"
+msgstr ""

@@ -25,11 +25,19 @@ window.createWorkspaceCourseDrops = function (ui) {
         authorized: async student => (await request(`/sis/students/${student}/record/`))?.id === student,
         linked: (...args) => plans.start(...args),
         done: async (receipt, back) => {
-            notify((receipt.academic_records_removed
+            const result = (receipt.academic_records_removed
                 ? dropLabels.staff_removed
                 : dropLabels.staff_withdrawn.replace('{grade}', receipt.grade_code)) + ' '
-                + window.describeRegistrationDropCharge(receipt, dropLabels, ui.money));
-            await back();
+                + window.describeRegistrationDropCharge(receipt, dropLabels, ui.money);
+            notify(result);
+            const body = openDrawer(dropLabels.staff_drop_receipt, 'REGISTRATION');
+            const heading = node('h3', { class: 'h5', tabindex: '-1' }, dropLabels.staff_drop_receipt);
+            body.append(heading, node('p', { class: 'text-break' }, result),
+                button(dropLabels.staff_drop_history, () => {
+                    if (body.isConnected) return ui.openHistory(receipt.student_id, receipt.enrollment_id, back);
+                }),
+                button(dropLabels.staff_drop_back, () => { if (body.isConnected) return back(); }));
+            heading.focus();
         },
     });
     const review = (student, section, back) => drops.start(student, section, back);

@@ -66565,3 +66565,11 @@ msgstr "Curso retirado con la calificación {grade}."
 #: resources/views/shared/registration-drop-labels.php:90
 msgid "View original charge outcome for {section}"
 msgstr "Ver el resultado del cargo original de {section}"
+
+#: resources/views/shared/registration-change-labels.php
+msgid "Saved course drop"
+msgstr "Baja de curso guardada"
+
+#: resources/views/shared/registration-change-labels.php
+msgid "View this enrollment in registration history"
+msgstr "Ver esta inscripción en el historial de inscripciones"
