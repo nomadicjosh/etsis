@@ -51,6 +51,19 @@ Denied or missing private sources clear CEU comparisons, drafts, decision contro
 
 The [connected CEU bundle](student-browser-qualification.md#independent-ceu-records-removal-and-reinstatement-bundle) follows ungraded owner registration through separate CEU records, explicit zero, revocation, early removal/charge reversal and tracked late-withdrawal reinstatement. Removed-attempt reconciliation and wider institutional policies remain separate work.
 
+### Recover a CEU receipt after closing the tab
+
+Keep the **Enrollment attempt reference** and **CEU decision reference** shown before confirmation.
+In a new tab, open the same student’s **Earned CEU records** and match the enrollment reference.
+If the attempt was removed after revocation, use **Removed attempts with CEU history**. Choose
+**Find saved CEU decision** on that attempt and enter the decision reference. A failed or missing
+read leaves the reference available to check again. **Return to CEU evidence** reloads the selected
+attempt, including current revocation or removal, and returns focus to the lookup.
+
+The receipt confirms only the original acceptance. It does not re-award units, reverse removal,
+or change academic or financial facts. The lookup uses the original decision-maker’s current duties
+and does not store the reference, reason, or proof in the browser.
+
 ## Correct or revoke an award
 
 Open the same attempt and record a new reasoned decision. A corrected value retains the original award. **Revoke the recorded CEU award** explicitly records no earned units; it does not erase history. Zero is a recorded numeric quantity and remains distinct from both revocation and no earlier CEU decision.

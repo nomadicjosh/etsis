@@ -162,6 +162,22 @@ return [
     'earned_return' => trans_html('Return to CEU decision'),
     'earned_reload' => trans_html('Reload current academic evidence'),
     'earned_check_receipt' => trans_html('Check saved CEU decision'),
+    'earned_find_receipt' => trans_html('Find saved CEU decision'),
+    'earned_attempt_reference' => trans_html('Enrollment attempt reference'),
+    'earned_receipt_reference' => trans_html('CEU decision reference'),
+    'earned_receipt_position' => trans_html('Original decision position'),
+    'earned_receipt_keep' => trans_html(
+        'Keep these references to find the receipt on this attempt in Earned CEU records. '
+        . 'If the attempt was removed, look under Removed attempts with CEU history.'
+    ),
+    'earned_receipt_back' => trans_html('Return to CEU evidence'),
+    'earned_receipt_invalid' => trans_html('Enter a valid 26-character CEU decision reference.'),
+    'earned_receipt_missing' => trans_html('No saved CEU decision was found for this reference and attempt.'),
+    'earned_receipt_failed' => trans_html('The receipt could not be read. Check the same reference again.'),
+    'earned_receipt_found' => trans_html('The original CEU decision is confirmed.'),
+    'earned_receipt_original' => trans_html(
+        'This is the original acceptance receipt. Any later CEU decisions or removal remain unchanged.'
+    ),
     'earned_saved' => trans_html('Earned CEU decision recorded. Earlier decisions remain in protected history.'),
     'earned_before' => trans_html('Previously recorded CEUs'),
     'earned_after' => trans_html('Reviewed earned CEUs'),

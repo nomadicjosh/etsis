@@ -22,9 +22,11 @@ window.createEarnedCeus = function (ui) {
         && nullableDate(value.completed_on) && integer(value.expected_version) && integer(value.expected_position) && value.expected_position > 0;
     const validView = value => summary(value) && date(value.today) && typeof value.can_manage === 'boolean' && typeof value.can_record === 'boolean'
         && (!value.can_record || value.can_manage && milli(value.offered_milli));
-    const validReceipt = (value, command) => value && value.operation_id === command.operation_id
-        && value.first_version === command.expected_position + 1 && value.last_version === value.first_version
+    const savedReceipt = (value, operation) => value && value.operation_id === operation
+        && integer(value.first_version) && value.first_version > 0 && value.last_version === value.first_version
         && Array.isArray(value.event_ids) && value.event_ids.length === 1 && id(value.event_ids[0]);
+    const validReceipt = (value, command) => savedReceipt(value, command.operation_id)
+        && value.first_version === command.expected_position + 1;
     const quantity = value => window.earnedCeuText(value, L);
     const time = value => value === null ? L.earned_date_unknown : new Intl.DateTimeFormat(undefined, {
         year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -83,38 +85,89 @@ window.createEarnedCeus = function (ui) {
             [L.earned_title, quantity(evidence.earned_ceus)],
             [L.earned_previous_completion, evidence.earned_ceus?.completed_on || L.earned_date_unknown],
         ]), evidence.withdrawn ? node('p', { class: 'alert alert-info' }, L.earned_withdrawn) : null);
-        function load(saved = false) {
+        const attemptReference = () => details([[L.earned_attempt_reference, enrollment]]);
+        const findReceipt = turn => {
+            const button = action(s, turn, L.earned_find_receipt, () => lookup());
+            button.setAttribute('data-ceu-receipt-lookup', '');
+            return button;
+        };
+        function lookup(reference = '') {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const field = node('input', { id: 'earned-ceu-receipt-reference', class: 'form-control', maxlength: 26,
+                required: true, autocomplete: 'off', spellcheck: 'false' });
+            field.value = reference;
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary mt-2' }, L.earned_check_receipt);
+            const form = node('form', { class: 'record-section' },
+                node('label', { for: field.id, class: 'form-label' }, L.earned_receipt_reference), field, submit);
+            const returnToEvidence = () => load(false, true);
+            s.root.replaceChildren(s.status, heading(L.earned_find_receipt), attemptReference(), form,
+                action(s, turn, L.earned_receipt_back, returnToEvidence));
+            s.announce('');
+            field.focus({ preventScroll: true });
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!s.current(turn) || submit.disabled) return;
+                const operation = field.value.trim().toUpperCase();
+                if (!id(operation)) { s.announce(L.earned_receipt_invalid, true); return; }
+                field.value = operation;
+                field.disabled = submit.disabled = true;
+                s.announce(L.earned_loading);
+                void task(async () => {
+                    try {
+                        const receipt = await request(base + `receipts/${operation}/`);
+                        if (!s.current(turn)) return;
+                        if (!savedReceipt(receipt, operation)) { s.deny(); return; }
+                        const result = s.next(); if (result === null) return;
+                        s.root.replaceChildren(s.status, heading(L.earned_find_receipt),
+                            paragraph(L.earned_receipt_original), details([
+                                [L.earned_attempt_reference, enrollment],
+                                [L.earned_receipt_reference, receipt.operation_id],
+                                [L.earned_receipt_position, String(receipt.first_version)],
+                            ]), actions(action(s, result, L.earned_receipt_back, returnToEvidence),
+                                action(s, result, L.earned_find_receipt, () => lookup(operation))));
+                        s.announce(L.earned_receipt_found);
+                        s.status.focus({ preventScroll: true });
+                    } catch (error) {
+                        if (!s.current(turn)) return;
+                        if ([401, 403].includes(error.status)) s.deny();
+                        else s.announce(error.status === 404 ? L.earned_receipt_missing : L.earned_receipt_failed, true);
+                    } finally { field.disabled = submit.disabled = false; }
+                }, submit);
+            });
+        }
+        function load(saved = false, focusLookup = false) {
             if (removed) return read(s, base + 'view/', { removed: true }, result => summary(result)
                 && archivedScope(result) && result.withdrawn === false && result.can_record === false && result.can_manage === false
                 && result.earned_ceus?.earned_milli === null, (result, turn) => {
                     evidence = result;
                     const title = heading(titleLabel);
                     s.root.replaceChildren(s.status, title, paragraph(L.earned_removed_scope),
-                        paragraph(`${result.course_code} · ${result.course_title}`), details([
+                        paragraph(`${result.course_code} · ${result.course_title}`), attemptReference(), details([
                             [L.earned_removed_final, L.earned_removed_revoked],
                             [L.earned_previous_completion, result.earned_ceus.completed_on],
                         ]), actions(action(s, turn, L.earned_history, () => history()),
-                            action(s, turn, L.earned_reload, () => load()), backAction(turn)));
-                    title.focus();
-                }, () => load(), [[returnLabel, leave]]);
+                            findReceipt(turn), action(s, turn, L.earned_reload, () => load()), backAction(turn)));
+                    (focusLookup ? s.root.querySelector('[data-ceu-receipt-lookup]') : title).focus();
+                }, () => load(false, focusLookup), [[returnLabel, leave]]);
             return read(s, base + 'view/', {}, validView, result => {
                 if (evidence?.can_manage && !result.can_manage) { s.deny(); return; }
                 evidence = result;
                 draft ??= { mode: 'value', value: result.earned_ceus?.earned_milli == null ? '' : String(result.earned_ceus.earned_milli / 1000),
                     completion: result.earned_ceus?.completed_on || result.completed_on || '', effective: result.today, reason: '', acknowledged: false };
-                edit(saved);
-            }, () => load(saved), [[returnLabel, leave]]);
+                edit(saved, focusLookup);
+            }, () => load(saved, focusLookup), [[returnLabel, leave]]);
         }
-        function edit(saved = false) {
+        function edit(saved = false, focusLookup = false) {
             const turn = s.next(); if (turn === null || !s.live()) return;
             const title = heading(L.earned_title);
             s.root.replaceChildren(s.status, title, ...(saved ? [node('p', { role: 'status', class: 'alert alert-success' }, L.earned_saved), paragraph(L.earned_current_help)] : []),
-                context(), node('p', { class: 'form-text' }, L.earned_help));
-            const navigation = actions(...(evidence.can_manage ? [action(s, turn, L.earned_history, () => history())] : []),
+                context(), ...(evidence.can_manage ? [attemptReference()] : []), node('p', { class: 'form-text' }, L.earned_help));
+            const navigation = actions(...(evidence.can_manage ? [action(s, turn, L.earned_history, () => history()), findReceipt(turn)] : []),
                 action(s, turn, L.earned_reload, () => load()), backAction(turn));
             if (!evidence.can_record) {
                 s.root.append(node('p', { role: 'status', class: 'alert alert-info' }, evidence.can_manage ? L.earned_unavailable
-                    : evidence.withdrawn ? L.earned_withdrawn_read_only : L.earned_read_only), navigation); title.focus(); return;
+                    : evidence.withdrawn ? L.earned_withdrawn_read_only : L.earned_read_only), navigation);
+                (focusLookup && s.root.querySelector('[data-ceu-receipt-lookup]') || title).focus(); return;
             }
             const field = (label, input) => node('div', { class: 'mb-3' }, node('label', { for: input.id, class: 'form-label' }, label), input);
             const mode = node('select', { id: 'earned-ceu-mode', class: 'form-select', required: true }, node('option', { value: 'value' }, L.earned_value_mode),
@@ -139,7 +192,8 @@ window.createEarnedCeus = function (ui) {
                 const amount = draft.mode === 'revoke' ? null : Number(whole) * 1000 + Number(fraction.padEnd(3, '0'));
                 task(() => { if (s.current(turn)) return review(amount); }, submit);
             });
-            s.root.append(form, navigation); title.focus();
+            s.root.append(form, navigation);
+            (focusLookup && s.root.querySelector('[data-ceu-receipt-lookup]') || title).focus();
         }
         async function accepted(original, readReceipt) {
             const receipt = await readReceipt();
@@ -166,7 +220,8 @@ window.createEarnedCeus = function (ui) {
                     [L.earned_before, quantity(plan.command.previous_award)], [L.earned_previous_completion, plan.command.previous_award?.completed_on || L.earned_date_unknown],
                     [L.earned_after, quantity(plan.command.award)], [L.earned_ceu_completion, plan.command.award.completed_on],
                     [L.earned_effective, plan.command.effective_on], [L.earned_reason, plan.command.reason],
-                ])],
+                    [L.earned_attempt_reference, enrollment], [L.earned_receipt_reference, plan.command.operation_id],
+                ]), paragraph(L.earned_receipt_keep)],
                 returns: [[L.earned_edit, () => load()], [L.earned_history, () => history()], [returnLabel, leave]], label: L.earned_confirm,
                 submit: original => accepted(original,
                     () => request(base + 'confirm/', 'POST', original)),
@@ -227,7 +282,11 @@ window.createEarnedCeus = function (ui) {
                     for (const item of result.items) {
                         const control = action(s, turn, `${item.course_code} · ${item.course_title}`, () => open(student, item.section_id, item.enrollment_id,
                             () => records(student, back, cursor, [...previous], item.id, removed),
-                            L.earned_back_records, removed)); control.dataset.ceuRecord = item.id; s.root.append(control);
+                            L.earned_back_records, removed)); control.dataset.ceuRecord = item.id;
+                        const reference = node('p', { id: `ceu-attempt-${item.enrollment_id}`, class: 'form-text text-break' },
+                            L.earned_attempt_reference + ' ', node('code', {}, item.enrollment_id));
+                        control.setAttribute('aria-describedby', reference.id);
+                        s.root.append(control, reference);
                     }
                     s.root.append(...(!result.items.length ? [paragraph(removed ? L.earned_removed_empty : L.earned_records_empty)] : []), actions(
                         ...(previous.length ? [action(s, turn, L.earned_records_previous, () => listing(previous.at(-1), previous.slice(0, -1)))] : []),
