@@ -313,19 +313,46 @@ test('a definite single-registration refusal requires a fresh review', async ({ 
     await page.getByRole('button', { name: 'Review & register', exact: true }).click();
     const dialog = page.getByRole('dialog');
     const confirm = dialog.getByRole('button', { name: 'Confirm registration', exact: true });
+    const reference = dialog.getByRole('region', { name: 'Registration reference' });
+    await expect(reference.locator('code')).toHaveText(id(31));
     await confirm.click();
     await expect(dialog.getByRole('alert').filter({ hasText: 'This review is no longer current.' })).toBeFocused();
     await expect(confirm).toBeDisabled();
+    await expect(reference).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Retry original request', exact: true })).toHaveCount(0);
     const refresh = dialog.getByRole('button', { name: 'Refresh review', exact: true });
     await refresh.press('Enter');
     await expect(confirm).toBeEnabled();
+    await expect(reference.locator('code')).toHaveText(id(32));
     await confirm.press('Enter');
     await expect(dialog).toBeHidden();
     const reviews = mutations.filter(call => call.path === '/portal/api/registration/review/');
     expect(reviews).toHaveLength(2);
     expect(mutations.find(call => call.path === '/portal/api/register/').data.operation_id).toBe(id(32));
 });
+
+for (const outcome of ['mismatched section', 'revoked access']) {
+    test(`checking an uncertain registration clears private details on ${outcome}`, async ({ page }) => {
+        await mockServices(page);
+        await page.route('**/portal/api/register/', route => route.abort('failed'));
+        await page.route('**/registration-receipts/**', route => {
+            expect(route.request().method()).toBe('GET');
+            expect(route.request().postData()).toBeNull();
+            expect(new URL(route.request().url()).search).toBe('');
+            if (outcome === 'revoked access') return route.fulfill({ status: 403, json: {} });
+            return route.fulfill({ json: { batch_id: id(16), section_id: id(90), created: 1, existing: 0,
+                registrations: [{ student_id: student, enrollment_id: id(91), created: true, status: 'A' }] } });
+        });
+        await page.goto('/portal/student/registration/');
+        await page.getByRole('button', { name: 'Review & register', exact: true }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByRole('button', { name: 'Confirm registration', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Check saved registration', exact: true }).click();
+        await expect(dialog.getByRole('alert').filter({ hasText: /Private registration details.*cleared/ })).toBeFocused();
+        await expect(dialog.getByRole('region', { name: 'Registration reference' })).toHaveCount(0);
+        await expect(dialog.getByRole('button', { name: 'Retry original request', exact: true })).toHaveCount(0);
+    });
+}
 
 test('three academic themes, public news and course discovery are responsive and accessible', async ({ page }) => {
     const errors = []; page.on('pageerror', error => errors.push(error.message));

@@ -73,6 +73,8 @@ No migration or new event store is needed. Completed results reuse `sis_registra
 
 A confirmable course registration review shows a **Registration reference** before submission. If the tab closes before you see the result, use **Find your saved course registration** in Course registration and enter that reference. The reference does not prove acceptance or grant access. The lookup is limited to the current student owner and the account that submitted that one-student registration, and it does not expose group receipts.
 
+If the tab is still open after an interrupted confirmation, choose **Check saved registration** to read the original receipt without sending the confirmation again. A missing or temporarily unavailable receipt keeps the result unresolved and leaves **Retry original request** available. A mismatched receipt or revoked access clears the private review. If the confirmation is definitively refused or the review inputs change, the old reference is removed and a fresh review shows its own reference.
+
 A recovered receipt distinguishes a new enrollment from an existing registration kept by the original confirmation. **View saved enrollment status** checks only the exact attempt from the receipt. If the course was later dropped, the receipt still describes the original registration and the current status shows the drop. Failed lookups can retry the same reference without another confirmation, enrollment, or charge.
 
 ## Select a pursuit in student self-service

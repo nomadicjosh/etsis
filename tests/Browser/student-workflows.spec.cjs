@@ -371,8 +371,25 @@ test('a lost single-registration reply recovers the exact enrollment after a lat
     await retry.press('Enter'); await expect(uncertain).toBeFocused();
     const confirmation = page.locator('[data-enrollment-receipt]');
     await expect(confirmation).toHaveCount(0);
-    await retry.press('Enter'); await expect(dialog).toBeHidden();
-    expect(commits).toBe(3);
+    const receiptPath = `/portal/api/students/${ids.student}/registration-receipts/${original.operation_id}/`;
+    let reads = 0;
+    await page.route('**' + receiptPath, route => ++reads === 1
+        ? route.fulfill({ status: 404, json: { error: 'Fictional unavailable receipt.' } }) : route.continue());
+    const check = dialog.getByRole('button', { name: 'Check saved registration', exact: true });
+    await check.press('Enter');
+    await expect(dialog.getByRole('alert').filter({ hasText: 'The saved registration could not be verified yet.' })).toBeFocused();
+    await expect(dialog.getByRole('button', { name: 'Refresh review', exact: true })).toBeDisabled();
+    await expect(retry).toBeEnabled();
+    const accepted = page.waitForResponse(response => new URL(response.url()).pathname === receiptPath);
+    await check.press('Enter');
+    const response = await accepted;
+    expect(response.request().method()).toBe('GET');
+    const { status, ...saved } = receipt;
+    expect(status).toBe('registered');
+    expect(await response.json()).toEqual(saved);
+    await expect(dialog).toBeHidden();
+    expect(commits).toBe(2);
+    expect(reads).toBe(2);
     const action = confirmation.getByRole('button', { name: /^View enrollment status for / });
     const current = page.waitForResponse(response => new URL(response.url()).pathname
         === `/portal/api/students/${ids.student}/enrollment-outcomes/${registered.enrollment_id}/`);

@@ -57,6 +57,9 @@ return [
     'owner_registration_find' => trans_html('Find your saved course registration'),
     'registration_reference' => trans_html('Registration reference'),
     'registration_check' => trans_html('Check saved registration'),
+    'registration_check_uncertain' => trans_html(
+        'The saved registration could not be verified yet. Check again or retry the original request.'
+    ),
     'registration_lookup_loading' => trans_html('Reading the original registration confirmation…'),
     'registration_lookup_failed' => trans_html(
         'The saved registration could not be read. Check the same reference to retry.'

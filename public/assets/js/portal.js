@@ -2363,6 +2363,8 @@
         const schedulePanel = el('div');
         const confirmLabel = notificationLabels.registration_confirm;
         const confirmation = el('button', { class: 'btn campus-button', type: 'submit', disabled: true }, confirmLabel);
+        const checkSaved = el('button', { type: 'button', class: 'btn campus-button-outline', hidden: true },
+            registrationChangeLabels.registration_check);
         const recovery = el('p', { role: 'status', tabindex: '-1', class: 'form-text' });
         const protection = window.createPrivateDecisionControls({ node: el, task, root: form, status: recovery });
         let original = null, locked = [], saving = false;
@@ -2376,9 +2378,13 @@
         if (course.auditing?.self_service) form.append(
             el('label', { for: basis.id, class: 'form-label' }, auditLabels.basis), basis);
         let creditControl = null, creditsMilli = null;
+        function invalidateReview() {
+            serial++; reviewed = null; confirmation.disabled = true;
+            schedulePanel.querySelector('[data-registration-reference]')?.remove();
+        }
         const pursuitChoices = window.createRegistrationPursuitChoices({ node: el, request, labels: registrationLabels,
             eligibility: pursuitLabels, select: pursuit, status: pursuitNote, more: pursuitMore,
-            student: () => student.value, active: currentForm, changed: () => { if (currentForm()) task(checkSchedule); },
+            student: () => student.value, active: currentForm, changed: () => { if (currentForm() && !original) { invalidateReview(); task(checkSchedule); } },
             denied: () => {
                 confirmation.disabled = true; reviewed = null; schedulePanel.replaceChildren();
                 if (parentDenied) parentDenied();
@@ -2423,10 +2429,7 @@
             reviewedPursuit = selectedPursuit;
             reviewed = result;
             creditControl = result.students[0]?.enrollment_id ? null : window.createRegistrationCreditInput({ node: el }, result.section,
-                creditsMilli ?? result.students[0]?.credits_milli, () => {
-                    ++serial; reviewed = null; confirmation.disabled = true;
-                    schedulePanel.querySelector('[data-registration-reference]')?.remove();
-                });
+                creditsMilli ?? result.students[0]?.credits_milli, invalidateReview);
             schedulePanel.replaceChildren(...[creditControl?.card, presenter.registration(result, amount)].filter(Boolean));
             if (graduateRegistration && result.students[0]?.readiness?.some(check => check.code.startsWith('graduate_')))
                 schedulePanel.append(button(config.graduate_registration_labels.open_approvals,
@@ -2440,16 +2443,22 @@
                     el('p', {}, labels.receipt_reference_help)));
             }
         }
-        basis.addEventListener('change', () => { if (!currentForm()) return; creditControl = null; creditsMilli = null; task(checkSchedule); });
-        student.addEventListener('change', () => { if (currentForm()) pursuitChoices.load(); });
+        basis.addEventListener('change', () => {
+            if (!currentForm() || original) return;
+            invalidateReview(); creditControl = null; creditsMilli = null; task(checkSchedule);
+        });
+        student.addEventListener('change', () => {
+            if (currentForm() && !original) { invalidateReview(); pursuitChoices.load(); }
+        });
         form.append(
             schedulePanel,
             el('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: (event) => task(checkSchedule, event.currentTarget) }, 'Refresh review'),
-            confirmation,
+            confirmation, checkSaved,
             recovery,
         );
         function unlock() {
             original = null;
+            checkSaved.hidden = true;
             form.removeAttribute('data-private-confirmation-pending');
             for (const [field, disabled] of locked) field.disabled = disabled;
             locked = [];
@@ -2459,11 +2468,63 @@
             recovery.setAttribute('role', alert ? 'alert' : 'status');
             if (alert) recovery.focus();
         }
-        function uncertain() {
+        function uncertain(message = notificationLabels.registration_uncertain) {
             confirmation.textContent = protection.labels.retry;
             confirmation.disabled = false;
-            announce(notificationLabels.registration_uncertain, true);
+            checkSaved.hidden = false;
+            checkSaved.disabled = false;
+            announce(message, true);
         }
+        function denyRegistrationReceipt() {
+            unlock(); pursuitChoices.dispose();
+            if (parentDenied) parentDenied();
+            else { form.replaceChildren(recovery); announce(registrationLabels.denied, true); }
+        }
+        function matches(result) {
+            return original && validSingleRegistrationReceipt(result, original.student_id, original.operation_id)
+                && result.section_id === original.section_id
+                && (result.registrations[0].basis ?? 'standard') === original.basis;
+        }
+        async function finish(result) {
+            const section = reviewed.section.code;
+            unlock();
+            bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
+            const outcome = singleRegistrationOutcome(result, section);
+            if (result.registrations[0].created) outcome.message = notificationLabels.registered;
+            await renderService(null, null, outcome);
+        }
+        checkSaved.addEventListener('click', () => {
+            if (saving || !original || !currentForm() || !window.privateWorkflowActive(form)) return;
+            void task(async () => {
+                if (saving || !original || !currentForm()) return;
+                saving = true; confirmation.disabled = checkSaved.disabled = true;
+                announce(registrationChangeLabels.registration_lookup_loading);
+                let result;
+                try {
+                    result = await request(`/portal/api/students/${original.student_id}/registration-receipts/${original.operation_id}/`);
+                } catch (error) {
+                    if (!currentForm()) return;
+                    if ([401, 403].includes(error.status)) { denyRegistrationReceipt(); return; }
+                    if (error.status === 404) {
+                        try {
+                            const current = await request('/portal/api/me/');
+                            if (!currentForm()) return;
+                            if (!current?.students?.some(row => row.id === original.student_id)) {
+                                denyRegistrationReceipt(); return;
+                            }
+                        } catch (denial) {
+                            if (!currentForm()) return;
+                            if ([401, 403, 404].includes(denial.status)) { denyRegistrationReceipt(); return; }
+                        }
+                    }
+                    uncertain(registrationChangeLabels.registration_check_uncertain);
+                    return;
+                } finally { saving = false; }
+                if (!currentForm()) return;
+                if (!matches(result)) { denyRegistrationReceipt(); return; }
+                await finish(result);
+            });
+        });
         form.addEventListener('submit', (event) => {
             event.preventDefault();
             if (saving || confirmation.disabled || !currentForm() || !window.privateWorkflowActive(form)) return;
@@ -2481,12 +2542,12 @@
                         revision: reviewed.revision,
                         review_token: reviewed.review_token,
                     };
-                    locked = [...form.querySelectorAll('input, select, textarea, button')].filter(field => field !== confirmation)
+                    locked = [...form.querySelectorAll('input, select, textarea, button')].filter(field => field !== confirmation && field !== checkSaved)
                         .map(field => [field, field.disabled]);
                     for (const [field] of locked) field.disabled = true;
                     form.setAttribute('data-private-confirmation-pending', '');
                 }
-                saving = true; confirmation.disabled = true;
+                saving = true; confirmation.disabled = checkSaved.disabled = true;
                 announce(protection.labels.confirmation_saving);
                 let result;
                 try {
@@ -2494,26 +2555,17 @@
                 } catch (error) {
                     if (!currentForm()) return;
                     if ([401, 403, 404].includes(error.status)) {
-                        unlock(); pursuitChoices.dispose();
-                        if (parentDenied) parentDenied();
-                        else { form.replaceChildren(recovery); announce(registrationLabels.denied, true); }
+                        denyRegistrationReceipt();
                     } else if ([400, 409, 410, 422].includes(error.status)) {
-                        unlock(); reviewed = null;
+                        unlock(); invalidateReview();
                         confirmation.textContent = confirmLabel;
                         announce(protection.labels.review_changed, true);
                     } else uncertain();
                     return;
                 } finally { saving = false; }
                 if (!currentForm()) return;
-                if (!validSingleRegistrationReceipt(result, original.student_id, original.operation_id)
-                    || result.section_id !== original.section_id
-                    || (result.registrations[0].basis ?? 'standard') !== original.basis) {
-                    uncertain(); return;
-                }
-                const section = reviewed.section.code;
-                unlock();
-                bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
-                await renderService(null, null, { ...singleRegistrationOutcome(result, section), message: notificationLabels.registered });
+                if (!matches(result)) { uncertain(); return; }
+                await finish(result);
             });
         });
         dialog('A new possibility, on your schedule.', form);
