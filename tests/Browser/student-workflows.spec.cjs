@@ -2241,6 +2241,16 @@ test('registrar recovers a saved section change and inspects each exact attempt 
     expect(originalReceipt.status()).toBe(200);
     expect(await originalReceipt.json()).toEqual(receipt);
     await expect(drawer).toContainText('The original registration and replacement were saved together.');
+    const charges = drawer.getByRole('region', { name: 'Charge outcome at the original section change' });
+    async function expectOriginalCharges() {
+        for (const line of [
+            'Original course-charge credit: $100.00',
+            'Replacement charges: $150.00',
+            'Account change: $50.00',
+            'This section change did not issue a cash refund.',
+        ]) await expect(charges).toContainText(line);
+    }
+    await expectOriginalCharges();
     const changed = await facts(page);
     expect(receipt.removed_enrollment_id).toBe(original.enrollment_id);
     const outcome = await page.request.get(`/portal/api/students/${ids.student}/enrollment-outcomes/${receipt.enrollment_id}/`);
@@ -2277,6 +2287,18 @@ test('registrar recovers a saved section change and inspects each exact attempt 
         { enrollment_id: receipt.enrollment_id },
     ]);
     expect(await facts(page)).toEqual(changed);
+    const dropReview = await post(page, '/portal/api/drop-review/', {
+        student_id: ids.student, section_id: ids.replacement_section,
+    });
+    expect(dropReview.status()).toBe(200);
+    const drop = await dropReview.json();
+    expect(drop.enrollment_id).toBe(receipt.enrollment_id);
+    const laterDrop = await post(page, '/portal/api/drop/', Object.fromEntries(
+        ['student_id', 'section_id', 'enrollment_id', 'version', 'operation_id', 'revision', 'effective_on'].map(key => [key, drop[key]])
+    ));
+    expect(laterDrop.status()).toBe(200);
+    const later = await facts(page);
+    expect(later).toMatchObject({ credits: 0, balance_minor: 0 });
     const staff = { 'X-Fictional-Staff': '1', Accept: 'application/json' };
     expect((await page.request.get(lookup, { headers: { Accept: 'application/json' } })).status()).toBe(403);
     const wrongStudent = lookup.replace(ids.student, ids.section);
@@ -2307,11 +2329,20 @@ test('registrar recovers a saved section change and inspects each exact attempt 
     expect(response.headers()['phpdebugbar-id']).toBeUndefined();
     expect(await response.json()).toEqual(receipt);
     await expect(drawer.getByRole('status').filter({ hasText: 'The original registration and replacement were saved together.' })).toBeFocused();
+    await expectOriginalCharges();
     await replacement.press('Enter');
     await expect(drawer).toContainText(`Enrollment reference: ${receipt.enrollment_id}`);
+    await expect(drawer).toContainText('Early drop');
+    await expect(charges).toHaveCount(0);
     await button('Back to saved section change').press('Enter');
     await expect(replacement).toBeFocused();
+    await expectOriginalCharges();
+    await office.setViewportSize({ width: 320, height: 800 });
+    await office.addStyleTag({ content: 'html { font-size: 200%; }' });
+    expect(await charges.evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1)).toBe(true);
+    expect((await new AxeBuilder({ page: office }).include('#drawer-body')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(lookups).toBe(2);
     expect(writes).toBe(1);
-    expect(await facts(page)).toEqual(changed);
+    expect(await facts(page)).toEqual(later);
 });

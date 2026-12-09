@@ -12,6 +12,15 @@ window.describeRegistrationDropCharge = (receipt, labels, money) => [
         .replace('{amount}', money(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency))] : []),
     labels.drop_no_cash_refund,
 ].join(' ');
+window.validSavedSectionChangeCharges = financial => financial && /^[A-Z]{3}$/.test(financial.currency ?? '')
+    && [financial.credit_minor, financial.new_charge_minor, financial.net_change_minor].every(Number.isSafeInteger)
+    && financial.credit_minor >= 0 && financial.new_charge_minor >= 0;
+window.describeSavedSectionChangeCharges = (financial, labels, money) => [
+    labels.credit.replace('{amount}', money(financial.credit_minor, financial.currency)),
+    labels.charge.replace('{amount}', money(financial.new_charge_minor, financial.currency)),
+    labels.net.replace('{amount}', money(financial.net_change_minor, financial.currency)),
+    labels.change_no_cash_refund,
+];
 window.createRegistrationChangeSession = function (ui, title) {
     'use strict';
     const { node, request, task } = ui;

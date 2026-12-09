@@ -68,7 +68,10 @@ window.createWorkspaceRegistration = function (ui) {
         const status = node("p", { role: "status", tabindex: "-1" }, labels.staff_change_together);
         body.append(
             status,
-            node("p", {}, labels.net.replace('{amount}', money(result.financial.net_change_minor, result.financial.currency))),
+            node('section', { 'aria-label': labels.saved_change_charges },
+                node('h3', { class: 'h6' }, labels.saved_change_charges),
+                node('ul', {}, ...window.describeSavedSectionChangeCharges(result.financial, labels, money)
+                    .map(line => node('li', {}, line)))),
             node("p", {}, labels.change_reference, " ", node("code", {}, result.change_id)),
             node("div", { class: "d-flex flex-wrap gap-2" }, ...links, button(labels.staff_drop_back, back)),
         );
@@ -106,8 +109,7 @@ window.createWorkspaceRegistration = function (ui) {
                     if (result?.change_id !== id || result.student_id !== student
                         || !receiptId(result.removed_enrollment_id) || !receiptId(result.enrollment_id)
                         || result.removed_enrollment_id === result.enrollment_id
-                        || result.cash_refund_issued !== false || !/^[A-Z]{3}$/.test(result.financial?.currency ?? '')
-                        || !Number.isSafeInteger(result.financial.net_change_minor)) {
+                        || result.cash_refund_issued !== false || !window.validSavedSectionChangeCharges(result.financial)) {
                         form.remove(); failure(labels.staff_change_not_found); return;
                     }
                     savedSectionChange(result, back, null, true);

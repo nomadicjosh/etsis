@@ -1861,15 +1861,9 @@
     const registrationChangeLabels = JSON.parse(one('#registration-change-labels').textContent);
     const enrollmentReference = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
     function sectionChangeOutcome(receipt) {
-        const { credit_minor, new_charge_minor, net_change_minor, currency } = receipt.financial;
         return {
             student: receipt.student_id, reference: receipt.change_id, message: notificationLabels.section_changed,
-            breakdown: [
-                registrationChangeLabels.credit.replace('{amount}', amount(credit_minor, currency)),
-                registrationChangeLabels.charge.replace('{amount}', amount(new_charge_minor, currency)),
-                registrationChangeLabels.net.replace('{amount}', amount(net_change_minor, currency)),
-                registrationChangeLabels.change_no_cash_refund,
-            ],
+            breakdown: window.describeSavedSectionChangeCharges(receipt.financial, registrationChangeLabels, amount),
             entries: [
                 { enrollment: receipt.removed_enrollment_id, action: notificationLabels.removed_enrollment_status },
                 { enrollment: receipt.enrollment_id, action: notificationLabels.replacement_enrollment_status },
@@ -2023,12 +2017,10 @@
                 try {
                     const saved = await request(`/portal/api/students/${student}/section-change-receipts/${id}/`);
                     if (!live()) return;
-                    const financial = saved?.financial;
                     if (saved?.change_id !== id || saved.student_id !== student || saved.cash_refund_issued !== false
                         || !enrollmentReference(saved.removed_enrollment_id) || !enrollmentReference(saved.enrollment_id)
-                        || saved.removed_enrollment_id === saved.enrollment_id || !/^[A-Z]{3}$/.test(financial?.currency ?? '')
-                        || ![financial.credit_minor, financial.new_charge_minor, financial.net_change_minor].every(Number.isSafeInteger)
-                        || financial.credit_minor < 0 || financial.new_charge_minor < 0) {
+                        || saved.removed_enrollment_id === saved.enrollment_id
+                        || !window.validSavedSectionChangeCharges(saved.financial)) {
                         form.remove(); say(labels.owner_change_not_found, true); return;
                     }
                     say('');
