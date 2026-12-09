@@ -52,33 +52,84 @@ window.createWorkspaceRegistration = function (ui) {
             button(label, action, primary ? "btn-primary" : "btn-outline-primary"),
         open: (title) => openRegistration(title, "REVIEWED SECTION CHANGE"),
     });
-    async function changeSection(student, from, back) {
-        const labels = JSON.parse(document.getElementById('registration-change-labels').textContent);
-        function saved(result, selected = null) {
-            const body = openRegistration("Section changed", "REGISTRATION RECEIPT");
-            const links = [
-                [result.removed_enrollment_id, labels.staff_change_original_history],
-                [result.enrollment_id, labels.staff_change_replacement_history],
-            ].map(([attempt, label]) => button(label, () => {
-                if (!body.isConnected) return;
-                return history(student, () => saved(result, attempt), '', [], attempt, attempt,
-                    { backLabel: labels.staff_change_back_receipt });
-            }));
-            body.append(
-                node("p", { role: "status" }, "The original registration and replacement were saved together."),
-                node("p", {}, `Account change: ${money(result.financial.net_change_minor, result.financial.currency)}`),
-                node("p", {}, "Reference: ", node("code", {}, result.change_id)),
-                node("div", { class: "d-flex flex-wrap gap-2" }, ...links, button("Back to student", back)),
-            );
-            if (selected !== null) links[selected === result.removed_enrollment_id ? 0 : 1].focus({ preventScroll: true });
+    const sectionChangeLabels = () => JSON.parse(document.getElementById('registration-change-labels').textContent);
+    const receiptId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    function savedSectionChange(result, back, selected = null, recovered = false) {
+        const labels = sectionChangeLabels();
+        const body = openRegistration(labels.staff_change_saved, "REGISTRATION RECEIPT");
+        const links = [
+            [result.removed_enrollment_id, labels.staff_change_original_history],
+            [result.enrollment_id, labels.staff_change_replacement_history],
+        ].map(([attempt, label]) => button(label, () => {
+            if (!window.privateWorkflowActive(body)) return;
+            return history(result.student_id, () => savedSectionChange(result, back, attempt), '', [], attempt, attempt,
+                { backLabel: labels.staff_change_back_receipt });
+        }));
+        const status = node("p", { role: "status", tabindex: "-1" }, labels.staff_change_together);
+        body.append(
+            status,
+            node("p", {}, labels.net.replace('{amount}', money(result.financial.net_change_minor, result.financial.currency))),
+            node("p", {}, labels.staff_change_reference, " ", node("code", {}, result.change_id)),
+            node("div", { class: "d-flex flex-wrap gap-2" }, ...links, button(labels.staff_drop_back, back)),
+        );
+        if (selected !== null) links[selected === result.removed_enrollment_id ? 0 : 1].focus({ preventScroll: true });
+        else if (recovered) status.focus({ preventScroll: true });
+    }
+    function findSectionChange(student, back) {
+        const labels = sectionChangeLabels();
+        const body = openRegistration(labels.staff_change_find, "REGISTRATION RECEIPT");
+        const reference = node('input', { id: 'section-change-reference', type: 'text', class: 'form-control',
+            maxlength: 26, required: true, autocomplete: 'off', spellcheck: 'false' });
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, labels.staff_change_check);
+        const form = node('form', { class: 'record-form' },
+            node('label', { for: reference.id, class: 'form-label' }, labels.staff_change_reference), reference, submit);
+        const status = node('p', { role: 'status', tabindex: '-1' });
+        body.append(form, status, button(labels.staff_drop_back, back));
+        const active = () => window.privateWorkflowActive(body);
+        function failure(message) {
+            status.setAttribute('role', 'alert');
+            status.textContent = message; status.focus({ preventScroll: true });
         }
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            if (submit.disabled || !active()) return;
+            const id = reference.value.trim().toUpperCase();
+            if (!receiptId(id)) { failure(labels.staff_change_invalid); return; }
+            reference.value = id;
+            submit.disabled = reference.disabled = true;
+            status.setAttribute('role', 'status');
+            status.textContent = labels.loading;
+            void task(async () => {
+                try {
+                    const result = await request(`/sis/students/${student}/section-change-receipts/${id}/`);
+                    if (!active()) return;
+                    if (result?.change_id !== id || result.student_id !== student
+                        || !receiptId(result.removed_enrollment_id) || !receiptId(result.enrollment_id)
+                        || result.removed_enrollment_id === result.enrollment_id
+                        || result.cash_refund_issued !== false || !/^[A-Z]{3}$/.test(result.financial?.currency ?? '')
+                        || !Number.isSafeInteger(result.financial.net_change_minor)) {
+                        form.remove(); failure(labels.staff_change_not_found); return;
+                    }
+                    savedSectionChange(result, back, null, true);
+                } catch (error) {
+                    if (!active()) return;
+                    if ([401, 403].includes(error.status)) form.remove();
+                    failure([401, 403, 404].includes(error.status)
+                        ? labels.staff_change_not_found : labels.staff_change_read_failed);
+                } finally {
+                    submit.disabled = reference.disabled = false;
+                }
+            });
+        });
+    }
+    async function changeSection(student, from, back) {
         await change({
             student,
             from,
             baseUrl: "/sis/section-changes/",
             onBack: back,
             onComplete: async result => {
-                saved(result);
+                savedSectionChange(result, back);
                 await refreshDirectory();
             },
         });
@@ -1005,5 +1056,5 @@ window.createWorkspaceRegistration = function (ui) {
     }
     const reinstatement = window.createEnrollmentReinstatement(ui);
     const history = (...args) => reinstatement.history(...args);
-    return { single, plan, changeSection, policy, windowPolicy, start, history };
+    return { single, plan, changeSection, findSectionChange, policy, windowPolicy, start, history };
 };

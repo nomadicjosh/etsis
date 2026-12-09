@@ -2224,6 +2224,43 @@ test('registrar recovers a saved section change and inspects each exact attempt 
         { enrollment_id: receipt.removed_enrollment_id },
         { enrollment_id: receipt.enrollment_id },
     ]);
+    expect(await facts(page)).toEqual(changed);
+    const lookup = `/sis/students/${ids.student}/section-change-receipts/${receipt.change_id}/`;
+    const staff = { 'X-Fictional-Staff': '1', Accept: 'application/json' };
+    expect((await page.request.get(lookup, { headers: { Accept: 'application/json' } })).status()).toBe(403);
+    const wrongStudent = lookup.replace(ids.student, ids.section);
+    const foreign = await office.request.get(wrongStudent, { headers: staff });
+    const unknown = await office.request.get(lookup.replace(receipt.change_id, ids.section), { headers: staff });
+    expect(foreign.status()).toBe(404);
+    expect(unknown.status()).toBe(404);
+    expect(await foreign.json()).toEqual(await unknown.json());
+    await office.reload();
+    await office.locator('.workspace-nav-link[data-workspace="students"]').click();
+    await office.locator('#directory-search').fill('Browser Student');
+    await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await button('Find saved section change').click();
+    const search = drawer.getByLabel('Section change reference', { exact: true });
+    await search.fill(receipt.change_id);
+    let lookups = 0;
+    await office.route('**' + lookup, route => ++lookups === 1
+        ? route.fulfill({ status: 409, json: { error: 'Fictional unavailable receipt.' } }) : route.continue());
+    await button('Check saved section change').press('Enter');
+    await expect(drawer.getByRole('alert')).toBeFocused();
+    await expect(search).toHaveValue(receipt.change_id);
+    const recovered = office.waitForResponse(response => new URL(response.url()).pathname === lookup);
+    await button('Check saved section change').press('Enter');
+    const response = await recovered;
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await response.json()).toEqual(receipt);
+    await expect(drawer.getByRole('status').filter({ hasText: 'The original registration and replacement were saved together.' })).toBeFocused();
+    await replacement.press('Enter');
+    await expect(drawer).toContainText(`Enrollment reference: ${receipt.enrollment_id}`);
+    await button('Back to saved section change').press('Enter');
+    await expect(replacement).toBeFocused();
+    expect(lookups).toBe(2);
     expect(writes).toBe(2);
     expect(await facts(page)).toEqual(changed);
 });

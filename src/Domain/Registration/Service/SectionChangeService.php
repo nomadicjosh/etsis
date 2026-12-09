@@ -15,6 +15,7 @@ use Domain\Registration\ValueObject\SectionChangeSelection;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -42,6 +43,23 @@ final readonly class SectionChangeService
         private Clock $clock,
         private ReviewProof $proofs,
     ) {
+    }
+
+    /** @return array<string,mixed> */
+    public function staffReceipt(EntityId $student, EntityId $operation): array
+    {
+        $actor = $this->authorize($student, true);
+        $receipt = $this->receipts->receipt($operation);
+        $result = $receipt['result'] ?? [];
+        if (
+            ($receipt['actor_id'] ?? null) !== $actor->value
+            || ($result['change_id'] ?? null) !== $operation->value
+            || ($result['student_id'] ?? null) !== $student->value
+        ) {
+            throw new RecordNotFoundException();
+        }
+        $this->sameActor($student, true, $actor);
+        return $result;
     }
 
     /** Current setup choices only; exact publication, eligibility and seats are checked on review.

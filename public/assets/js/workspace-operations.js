@@ -295,6 +295,8 @@ window.createWorkspaceOperations = function (ui) {
             );
         if (ui.graduate && (can('sis:registration:graduate-advisor-approve') || can('sis:registration:graduate-override')))
             actions.append(button(ui.graduateLabels.open_approvals, () => ui.graduate().choose(row.id, null, back)));
+        const changeLabels = JSON.parse(document.getElementById('registration-change-labels')?.textContent || '{}');
+        if (changeLabels.staff_change_find) actions.append(button(changeLabels.staff_change_find, () => ui.batchRegistration().findSectionChange(row.id, back)));
         actions.append(button("Drop selected courses", () => ui.courseDrops().plan(row.id, back)));
         await paged(actions, "enrollments", row.id, (rows) =>
             scrollTable(

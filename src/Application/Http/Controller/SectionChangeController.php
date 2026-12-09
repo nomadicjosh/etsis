@@ -7,6 +7,7 @@ namespace Application\Http\Controller;
 use Application\Http\FormInput;
 use Domain\Registration\Service\SectionChangeService;
 use Domain\Registration\ValueObject\SectionChangeSelection;
+use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
@@ -46,6 +47,11 @@ final readonly class SectionChangeController
     public function studentCommit(ServerRequest $request): ResponseInterface
     {
         return $this->commit($request, false);
+    }
+
+    public function staffReceipt(string $student, string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->staffReceipt(new EntityId($student), new EntityId($id)));
     }
 
     private function choices(ServerRequest $request, bool $byStaff): ResponseInterface

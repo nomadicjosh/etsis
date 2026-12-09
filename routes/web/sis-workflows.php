@@ -74,6 +74,9 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/section-changes/commit/', [
         \Application\Http\Controller\SectionChangeController::class, 'staffCommit',
     ]);
+    $router->get('/sis/students/{student}/section-change-receipts/{id}/', [
+        \Application\Http\Controller\SectionChangeController::class, 'staffReceipt',
+    ]);
     $router->post('/sis/registration-plans/review/', [SisRegistrationBatchController::class, 'reviewPlan']);
     $router->post('/sis/registration-plans/commit/', [SisRegistrationBatchController::class, 'commitPlan']);
 

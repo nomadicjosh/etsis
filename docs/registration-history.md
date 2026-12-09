@@ -127,6 +127,8 @@ On a saved reinstatement, choose **View reinstated attempt history** to read tha
 
 On a registrar’s saved **Section changed** confirmation, **View removed enrollment history** and **View replacement enrollment history** open the two separate attempts from that receipt. Each button makes an independently authorized exact read and retries only that attempt if the read fails. **Back to saved section change** restores focus to the selected button, with the original account change and receipt reference still displayed. These are read-only views and do not repeat the section change.
 
+To reopen a receipt after leaving the drawer, use **Find saved section change** in that student’s Registration panel. Enter the **Section change reference** and choose **Check saved section change**. This reads the original receipt for that student and the account that submitted the change, while that account still has registration-management authority. Unknown references and references for another student or account do not return a receipt. A temporary failure leaves the same reference ready for retry. No review or confirmation is sent, and the two exact history links work the same way on the recovered receipt.
+
 ### Review the policy recorded at closure
 
 An **Early drop** or **Late drop / withdrawal** decision displays the add/drop deadline and revision recorded on that decision, not today's policy. A known deadline can appear without a recorded published revision. If the evidence is absent, the history says so instead of filling it from the current term. The recorded revision is not a policy-document link or a claim about a refund, credit, or charge balance.

@@ -54,6 +54,18 @@ return [
     'saved_change_charges' => trans_html('Charge outcome at the original section change'),
     'change_no_cash_refund' => trans_html('This section change did not issue a cash refund.'),
     'unknown' => trans_html('Needs review'),
+    'staff_change_find' => trans_html('Find saved section change'),
+    'staff_change_reference' => trans_html('Section change reference'),
+    'staff_change_check' => trans_html('Check saved section change'),
+    'staff_change_invalid' => trans_html('Enter a valid 26-character section change reference.'),
+    'staff_change_not_found' => trans_html(
+        'No saved section change matches this reference for this student and account.'
+    ),
+    'staff_change_read_failed' => trans_html(
+        'The saved section change could not be read. Check the same reference to retry.'
+    ),
+    'staff_change_saved' => trans_html('Section changed'),
+    'staff_change_together' => trans_html('The original registration and replacement were saved together.'),
     'staff_change_original_history' => trans_html('View removed enrollment history'),
     'staff_change_replacement_history' => trans_html('View replacement enrollment history'),
     'staff_change_back_receipt' => trans_html('Back to saved section change'),

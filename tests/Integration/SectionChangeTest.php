@@ -7,6 +7,7 @@ namespace Tests\Integration;
 use Domain\Registration\ValueObject\SectionChangeSelection;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -100,6 +101,38 @@ final class SectionChangeTest extends TestCase
             "sis_terms",
             "sis_registration_policy",
         ]);
+    }
+
+    public function testSavedReceiptRequiresExactStudentSubmittingActorAndCurrentRegistrationDuty(): void
+    {
+        [$f, $selection] = $this->fixture();
+        $service = $f->sectionChanges();
+        $review = $service->review($selection, true);
+        $saved = $this->commit($f, $selection, $review);
+        $id = new EntityId($saved["change_id"]);
+        $actor = $f->access->actor;
+        $before = $this->snapshot($f);
+        self::assertSame($saved, $service->staffReceipt($selection->student, $id));
+
+        $f->access->actor = $f->user();
+        try {
+            $service->staffReceipt($selection->student, $id);
+            self::fail("A different registrar must not receive the saved receipt.");
+        } catch (RecordNotFoundException) {
+            $f->access->actor = $actor;
+        }
+        try {
+            $service->staffReceipt(EntityId::generate(), $id);
+            self::fail("A different student must not match the saved receipt.");
+        } catch (RecordNotFoundException) {
+            $f->access->staff = false;
+        }
+        try {
+            $service->staffReceipt($selection->student, $id);
+            self::fail("A registrar who lost the registration duty must not receive the saved receipt.");
+        } catch (AccessDeniedException) {
+            self::assertSame($before, $this->snapshot($f));
+        }
     }
 
     public function testOneConfirmationReplacesEnrollmentAndReversesOriginalCourseCharges(): void
