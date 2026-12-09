@@ -678,7 +678,9 @@ test('individual-change recovery preserves a later real drop when retrying an un
     await page.getByRole('button', { name: `Review ${ids.replacement_section_code}`, exact: true }).click();
     await expect(page.getByRole('dialog')).toContainText('$150.00');
     lost = false;
+    let confirmations = 0;
     await page.route('**/portal/api/section-changes/commit/', async route => {
+        confirmations++;
         const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
         if (!lost) {
             lost = true; original = command; const reply = await route.fetch(); expect(reply.status()).toBe(200); accepted = await reply.json();
@@ -703,6 +705,28 @@ test('individual-change recovery preserves a later real drop when retrying an un
     await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Drop / withdraw', exact: true })).toHaveCount(0);
+    const confirmation = page.getByRole('region', { name: 'Charge outcome at the original section change' });
+    await expect(confirmation).toContainText('Original course-charge credit: $100.00');
+    await expect(confirmation).toContainText('Replacement charges: $150.00');
+    await expect(confirmation).toContainText('Account change: $50.00');
+    await expect(confirmation).toContainText('This section change did not issue a cash refund.');
+    const originalStatus = page.getByRole('button', { name: 'View original enrollment status', exact: true });
+    const originalPath = `/portal/api/students/${ids.student}/enrollment-outcomes/${before.enrollment_id}/`;
+    expect(accepted.removed_enrollment_id).toBe(before.enrollment_id);
+    let originalReads = 0;
+    await page.route('**' + originalPath, route => ++originalReads === 1
+        ? route.fulfill({ status: 409, json: { error: 'Fictional unavailable enrollment status.' } })
+        : route.continue());
+    await originalStatus.press('Enter');
+    const statusDialog = page.getByRole('dialog');
+    await expect(statusDialog.getByRole('alert')).toBeFocused();
+    const originalOutcome = page.waitForResponse(response => new URL(response.url()).pathname === originalPath);
+    await statusDialog.getByRole('button', { name: 'Refresh enrollment status', exact: true }).press('Enter');
+    expect(await (await originalOutcome).json()).toMatchObject({ enrollment_id: before.enrollment_id, status: 'dropped' });
+    await expect(statusDialog).toContainText('Course dropped');
+    await statusDialog.getByRole('button', { name: 'Close details', exact: true }).press('Enter');
+    await expect(originalStatus).toBeFocused();
+    expect(originalReads).toBe(2);
     const replacementStatus = page.getByRole('button', { name: 'View replacement enrollment status', exact: true });
     await expect(replacementStatus).toBeVisible();
     const outcomePath = `/portal/api/students/${ids.student}/enrollment-outcomes/${accepted.enrollment_id}/`;
@@ -714,6 +738,14 @@ test('individual-change recovery preserves a later real drop when retrying an un
     await expect(page.getByRole('dialog')).toContainText('Course dropped');
     await page.getByRole('dialog').getByRole('button', { name: 'Close details', exact: true }).click();
     await expect(replacementStatus).toBeFocused();
+    await expect(confirmation).toContainText('Account change: $50.00');
+    expect(confirmations).toBe(2);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    const receiptPanel = page.locator('[data-enrollment-receipt]');
+    expect(await receiptPanel.evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('[data-enrollment-receipt]')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await facts(page)).toEqual(later);
     const retried = await post(page, '/portal/api/section-changes/commit/', original);
     expect(retried.status()).toBe(200); expect(await retried.json()).toEqual(accepted); expect(await facts(page)).toEqual(later);

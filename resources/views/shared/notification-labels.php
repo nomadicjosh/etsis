@@ -462,6 +462,7 @@ return [
     'section_changed' => trans_html(
         'Your section was changed. The original course charges were reversed and replacement charges applied together.',
     ),
+    'removed_enrollment_status' => trans_html('View original enrollment status'),
     'replacement_enrollment_status' => trans_html('View replacement enrollment status'),
     'drop_enrollment_status' => trans_html('View dropped or withdrawn enrollment status'),
     'course_removed' => trans_html('Your course was removed.'),

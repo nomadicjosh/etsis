@@ -51,6 +51,8 @@ return [
     'credit' => trans_html('Original course-charge credit: {amount}'),
     'charge' => trans_html('Replacement charges: {amount}'),
     'net' => trans_html('Account change: {amount}'),
+    'saved_change_charges' => trans_html('Charge outcome at the original section change'),
+    'change_no_cash_refund' => trans_html('This section change did not issue a cash refund.'),
     'unknown' => trans_html('Needs review'),
     'staff_change_original_history' => trans_html('View removed enrollment history'),
     'staff_change_replacement_history' => trans_html('View replacement enrollment history'),

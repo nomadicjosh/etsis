@@ -1852,9 +1852,19 @@
             baseUrl: '/portal/api/section-changes/',
             onComplete: async receipt => {
                 bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
+                const { credit_minor, new_charge_minor, net_change_minor, currency } = receipt.financial;
+                const breakdown = [
+                    registrationChangeLabels.credit.replace('{amount}', amount(credit_minor, currency)),
+                    registrationChangeLabels.charge.replace('{amount}', amount(new_charge_minor, currency)),
+                    registrationChangeLabels.net.replace('{amount}', amount(net_change_minor, currency)),
+                    registrationChangeLabels.change_no_cash_refund,
+                ];
                 await renderService(null, null, {
-                    student: receipt.student_id, message: notificationLabels.section_changed,
-                    entries: [{ enrollment: receipt.enrollment_id, action: notificationLabels.replacement_enrollment_status }],
+                    student: receipt.student_id, message: notificationLabels.section_changed, breakdown,
+                    entries: [
+                        { enrollment: receipt.removed_enrollment_id, action: notificationLabels.removed_enrollment_status },
+                        { enrollment: receipt.enrollment_id, action: notificationLabels.replacement_enrollment_status },
+                    ],
                 });
             },
         });
@@ -1972,6 +1982,9 @@
                 () => openOutcome(enrollmentReceipt.student, entry.enrollment)));
             const result = el('div', { class: 'alert alert-info', 'data-enrollment-receipt': '' },
                 el('p', { role: 'status', class: 'mb-2' }, enrollmentReceipt.message),
+                ...(enrollmentReceipt.breakdown ? [el('section', { 'aria-label': registrationChangeLabels.saved_change_charges },
+                    el('h2', { class: 'h6' }, registrationChangeLabels.saved_change_charges),
+                    el('ul', {}, ...enrollmentReceipt.breakdown.map(line => el('li', {}, line))))] : []),
                 el('div', { class: 'd-flex flex-wrap gap-2' }, ...actions));
             container.append(result);
         }

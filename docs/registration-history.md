@@ -794,7 +794,9 @@ Confirmation freezes the original command. While acceptance is uncertain, **Retr
 
 Accepted results must match the original operation, student, sections and enrollment lineage before completion. Section-change results additionally bind the removed enrollment to the reviewed original and require a distinct replacement enrollment. Denied/mismatched sources and results clear private details/proofs; student denial also clears the parent registration view. Closed, hidden, detached, replaced and exited work suppresses late responses and reattached controls. No proof, credit draft or private choice enters browser storage. Returning refreshes current registration separately from the original accepted result. A failed return cannot send the accepted change again.
 
-After an accepted section change, **View replacement enrollment status** opens the exact replacement from the receipt. The status is a separate, current owner read. If the replacement was later dropped, it can still show that drop even though the section is no longer in the registration table.
+After an accepted section change, **View original enrollment status** and **View replacement enrollment status** open the two exact attempts from the receipt. Each is a separate, current owner read. An interrupted status read retries only that attempt, and closing the dialog returns focus to its button. The replacement can show a later drop even if it is no longer in the registration table. Neither action exposes restricted registrar history.
+
+The confirmation shows the original course-charge credit, replacement charges, net account change and absence of a cash refund from the accepted receipt. These are the amounts from the section change, not today’s balance. They stay the same when a lost confirmation is recovered after a later drop.
 
 After a confirmed single-course drop or withdrawal, **View dropped or withdrawn enrollment status** opens the exact attempt from the accepted receipt. The confirmation records the original decision, while the status reflects any later decision on that same attempt. Re-registering for the same section does not redirect the status to the new enrollment.
 
