@@ -494,6 +494,15 @@ test('individual-change recovery retries the original single drop after a genuin
     await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.getByRole('table', { name: 'Your course registrations', exact: true })).toContainText('Registered');
+    const affected = page.getByRole('button', { name: 'View dropped or withdrawn enrollment status', exact: true });
+    await expect(affected).toBeVisible();
+    const path = `/portal/api/students/${original.student_id}/enrollment-outcomes/${registered.enrollment_id}/`;
+    const outcome = page.waitForResponse(response => new URL(response.url()).pathname === path);
+    await affected.press('Enter');
+    expect(await (await outcome).json()).toMatchObject({ enrollment_id: registered.enrollment_id, status: 'dropped' });
+    await expect(page.getByRole('dialog')).toContainText('Course dropped');
+    await page.getByRole('dialog').getByRole('button', { name: 'Close details', exact: true }).click();
+    await expect(affected).toBeFocused();
     expect(await facts(page)).toEqual(replacement);
     const saved = await page.request.get(`/portal/api/drop-receipts/${original.operation_id}/`);
     expect(saved.status()).toBe(200); expect(await saved.json()).toEqual(accepted);

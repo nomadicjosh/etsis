@@ -710,6 +710,11 @@ test('a registrar reinstates the same late withdrawal with current duties, lost-
     await expect(registrationTable.getByText('Withdrawn', { exact: true })).toBeVisible();
     const rowStatus = registrationTable.getByRole('button', { name: /^View enrollment status for / });
     const modal = page.getByRole('dialog');
+    const affected = page.getByRole('button', { name: 'View dropped or withdrawn enrollment status', exact: true });
+    await affected.press('Enter');
+    await expect(modal).toContainText('Course withdrawal recorded');
+    await modal.getByRole('button', { name: 'Close details', exact: true }).click();
+    await expect(affected).toBeFocused();
     const unsent = page.getByLabel('Course code or title', { exact: true });
     await unsent.fill('Fictional unsent registration search');
     const modalReads = [];

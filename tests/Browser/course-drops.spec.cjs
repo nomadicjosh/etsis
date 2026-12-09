@@ -60,7 +60,7 @@ async function fixture(page, late = false) {
 
 test('registrar reviews early removal and recovers a committed drop without another write', async ({ page }) => {
     const f = await fixture(page);
-    await page.goto('/admin/');
+    await page.goto('/admin/registration-plan-fixture/');
     await page.locator('.workspace-nav-link[data-workspace="students"]').click();
     await page.locator('#directory-search').fill('a');
     await page.locator('#directory-search').press('Enter');
@@ -120,8 +120,11 @@ for (const late of [false, true]) test(`student reviews ${late ? 'late D with re
     await page.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'The result is uncertain.' })).toBeFocused();
     await page.getByRole('button', { name: 'Check saved drop' }).click();
-    await expect(page.locator('#campus-notice')).toContainText(late ? 'grade D' : 'course was removed');
-    if (late) await expect(page.locator('#campus-notice')).toContainText('$50.01');
+    const confirmation = page.locator('.student-registration-workspace').getByRole('status')
+        .filter({ hasText: late ? 'grade D' : 'course was removed' });
+    await expect(confirmation).toBeVisible();
+    await expect(page.getByRole('button', { name: 'View dropped or withdrawn enrollment status', exact: true })).toBeVisible();
+    if (late) await expect(confirmation).toContainText('$50.01');
     expect(f.sent.filter(r => r.path === '/portal/api/drop/')).toHaveLength(1);
     expect(f.sent.every(r => r.csrf === 'fictional-test-token')).toBe(true);
     expect(f.errors).toEqual([]);
@@ -133,7 +136,7 @@ for (const owner of [false, true]) test(`${owner ? 'student' : 'staff'} selects 
     const f = await fixture(page);
     if (owner) await page.goto('/portal/student/registration/');
     else {
-        await page.goto('/admin/');
+        await page.goto('/admin/registration-plan-fixture/');
         await page.locator('.workspace-nav-link[data-workspace="students"]').click();
         await page.locator('#directory-search').fill('a'); await page.locator('#directory-search').press('Enter');
         await page.getByRole('button', { name: 'Alex Example', exact: true }).click();
@@ -172,7 +175,7 @@ for (const owner of [false, true]) test(`${owner ? 'student' : 'staff'} selects 
 
 test('staff see that a late withdrawal preserves separately recorded CEUs', async ({ page }) => {
     const f = await fixture(page, true);
-    await page.goto('/admin/');
+    await page.goto('/admin/registration-plan-fixture/');
     await page.locator('.workspace-nav-link[data-workspace="students"]').click();
     await page.locator('#directory-search').fill('a');
     await page.locator('#directory-search').press('Enter');
@@ -194,7 +197,7 @@ test('a pending drop review cannot replace later choices or enable an empty sele
     const blocked = new Promise(resolve => { release = resolve; });
     const requested = new Promise(resolve => { seen = resolve; });
     await page.route('**/sis/drop-plans/review/', async route => { seen(); await blocked; await route.fallback(); });
-    await page.goto('/admin/');
+    await page.goto('/admin/registration-plan-fixture/');
     await page.locator('.workspace-nav-link[data-workspace="students"]').click();
     await page.locator('#directory-search').fill('a'); await page.locator('#directory-search').press('Enter');
     await page.getByRole('button', { name: 'Alex Example', exact: true }).click();
@@ -222,7 +225,7 @@ for (const owner of [false, true]) test(`${owner ? 'owner' : 'staff'} deliberate
     });
     if (owner) await page.goto('/portal/student/registration/');
     else {
-        await page.goto('/admin/');
+        await page.goto('/admin/registration-plan-fixture/');
         await page.locator('.workspace-nav-link[data-workspace="students"]').click();
         await page.locator('#directory-search').fill('a'); await page.locator('#directory-search').press('Enter');
         await page.getByRole('button', { name: 'Alex Example', exact: true }).click();
@@ -349,7 +352,7 @@ async function recoveryFixture(page, owner, options = {}) {
     });
     if (owner) await page.goto('/portal/student/registration/' + (options.theme ? '?theme=' + options.theme : ''));
     else {
-        await page.goto('/admin/'); await page.locator('.workspace-nav-link[data-workspace="students"]').click();
+        await page.goto('/admin/registration-plan-fixture/'); await page.locator('.workspace-nav-link[data-workspace="students"]').click();
         await page.locator('#directory-search').fill('a'); await page.locator('#directory-search').press('Enter');
         await page.getByRole('button', { name: 'Alex Example', exact: true }).click();
     }

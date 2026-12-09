@@ -1852,7 +1852,10 @@
             baseUrl: '/portal/api/section-changes/',
             onComplete: async receipt => {
                 bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
-                await renderService(null, null, { student: receipt.student_id, enrollment: receipt.enrollment_id });
+                await renderService(null, null, {
+                    student: receipt.student_id, enrollment: receipt.enrollment_id,
+                    message: notificationLabels.section_changed, action: notificationLabels.replacement_enrollment_status,
+                });
             },
         });
     }
@@ -1875,16 +1878,19 @@
         linked: (...args) => dropPlans.start(...args),
         done: async (receipt, back) => {
             bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide();
-            notice((receipt.academic_records_removed
+            const message = (receipt.academic_records_removed
                 ? feedbackText('course_removed', 'Your course was removed. Its course charge was reversed if present. Any account credit is reviewed separately for a cash refund.')
                 : feedbackText('course_withdrawn', 'Your course stays on your record with grade {grade} and zero earned credits. Its course charge is retained.').replace('{grade}', receipt.grade_code)) +
                 (receipt.withdrawal_credit?.minor > 0 ? ' ' + (withdrawalLabels.saved ||
                     'Registration-charge account credit recorded: {amount}. No cash refund was issued.')
-                    .replace('{amount}', amount(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency)) : ''));
-            await back();
+                    .replace('{amount}', amount(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency)) : '');
+            await back({
+                student: receipt.student_id, enrollment: receipt.enrollment_id,
+                message, action: notificationLabels.drop_enrollment_status,
+            });
         },
     });
-    function registration(container, sectionChange = null) {
+    function registration(container, enrollmentReceipt = null) {
         let disposed = false;
         const current = () => !disposed && !pageLeaving && window.privateWorkflowActive(container) && !container.closest('[hidden], [inert]');
         const registrationButton = (label, run, primary = false) => button(label, (...args) => { if (current()) return run(...args); }, primary);
@@ -1919,12 +1925,12 @@
             (host, active) => enrollmentOutcome(host, { student_id: student, enrollment_id: enrollment },
                 { navigation: false, focus: true, active }));
         registrationParentActive = current;
-        if (sectionChange && me.students.some(student => student.id === sectionChange.student)
-            && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(sectionChange.enrollment)) {
+        if (enrollmentReceipt && me.students.some(student => student.id === enrollmentReceipt.student)
+            && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(enrollmentReceipt.enrollment)) {
             const result = el('div', { class: 'alert alert-info' },
-                el('p', { role: 'status', class: 'mb-2' }, notificationLabels.section_changed),
-                registrationButton(notificationLabels.replacement_enrollment_status,
-                    () => openOutcome(sectionChange.student, sectionChange.enrollment)));
+                el('p', { role: 'status', class: 'mb-2' }, enrollmentReceipt.message),
+                registrationButton(enrollmentReceipt.action,
+                    () => openOutcome(enrollmentReceipt.student, enrollmentReceipt.enrollment)));
             container.append(result);
         }
         if (!me.students.length) {
@@ -1968,7 +1974,9 @@
                                           registrationButton(gradeLabels.scores_button.replace('{course}', item.course_code)
                                             .replace('{section}', item.section_code), () => openCoursework(item.section_id)),
                                           item.basis === 'audit' ? null : registrationButton('Change section', () => changeSection(student.id, item.section_id)),
-                                          registrationButton('Drop / withdraw', () => individualDrops.start(student.id, item.section_id, changed)),
+                                          registrationButton('Drop / withdraw', () => individualDrops.start(
+                                              student.id, item.section_id,
+                                              receipt => current() ? renderService(null, null, receipt) : undefined)),
                                       ] : [])),
                               ]),
                               'Your course registrations',
@@ -2777,7 +2785,7 @@
         await load();
     }
 
-    async function renderService(observed = null, transcriptDraft = null, sectionChange = null) {
+    async function renderService(observed = null, transcriptDraft = null, enrollmentReceipt = null) {
         const container = one('#campus-service-content');
         if (!container || pageLeaving) return;
         if (!config.signedIn) {
@@ -2874,7 +2882,7 @@
             advising,
             registration: content => window.createStudentRegistrationContext({ node: el, request, labels: registrationLabels,
                 active: () => !pageLeaving, retain: data => { me = data; }, release: data => { if (data && me === data) me = null; },
-                render: body => registration(body, sectionChange),
+                render: body => registration(body, enrollmentReceipt),
             }).mount(content),
             transcripts: content => transcripts(content, transcriptDraft),
             accounts,
