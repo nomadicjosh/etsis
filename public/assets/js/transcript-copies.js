@@ -56,7 +56,7 @@ window.createTranscriptCopies = function (ui) {
         const button = node('button', { type: 'button', class: 'btn btn-outline-primary' },
             node('i', { class: 'bi bi-printer me-2', 'aria-hidden': 'true' }), ceu ? l.print_ceu : l.print);
         const status = node('p', { class: 'form-text', role: 'status', tabindex: '-1', 'aria-live': 'polite' });
-        let generation = 0, closed = false, surface = null, selectedScope = [];
+        let generation = 0, closed = false, surface = null, selectedScope = [], preferredLayout = null;
         const live = () => !closed && window.privateWorkflowActive(host);
         const close = () => {
             closed = true; generation++; host.replaceChildren();
@@ -81,22 +81,44 @@ window.createTranscriptCopies = function (ui) {
                 if (!Array.isArray(page.assignment_ids) || JSON.stringify(page.assignment_ids) !== JSON.stringify(assignments)
                     || assignments.some(id => !page.pursuits?.some(item => item.id === id)))
                     throw Object.assign(new Error(), { status: 403 });
+                if (!Array.isArray(page.items) || !page.items.every(item => typeof item?.code === 'string' && item.code
+                    && typeof item.label === 'string' && item.label)
+                    || new Set(page.items.map(item => item.code)).size !== page.items.length) throw new Error();
+                const ready = () => live() && current === generation;
                 const select = node('select', { id: `unofficial-layout-${student}-${purpose}`, class: 'form-select my-2' });
                 page.items.forEach(item => select.append(node('option', { value: item.code }, item.label)));
-                if (page.items.some(item => item.code === page.default)) select.value = page.default;
+                const needsChoice = preferredLayout !== null && !page.items.some(item => item.code === preferredLayout);
+                if (needsChoice || !page.items.length) {
+                    select.prepend(node('option', { value: '', disabled: true }, l.choose_copy));
+                    select.value = '';
+                    select.disabled = !page.items.length;
+                } else if (page.items.some(item => item.code === (preferredLayout ?? page.default))) {
+                    select.value = preferredLayout ?? page.default;
+                }
+                const layoutStatus = node('p', { id: `${select.id}-status`, class: 'form-text', role: 'status', tabindex: '-1' },
+                    !page.items.length ? l.copy_no_layouts : needsChoice ? l.copy_layout_changed : '');
+                select.setAttribute('aria-describedby', layoutStatus.id);
                 const profile = node('select', { id: `unofficial-calculation-${student}-${purpose}`, class: 'form-select my-2' },
                     node('option', { value: '' }, l.posted_calculation));
                 (page.calculation_profiles || []).forEach(item => profile.append(node('option', { value: item.id },
                     `${item.code} · ${item.label}`)));
                 const links = node('div', { class: 'd-flex flex-wrap gap-2' });
                 function update() {
+                    if (!ready()) return;
+                    if (!select.value) { links.replaceChildren(); return; }
                     const url = `${base}view/?purpose=${purpose}&layout_code=${encodeURIComponent(select.value)}`
                         + selected
                         + (profile.value ? `&calculation_profile_id=${encodeURIComponent(profile.value)}` : '');
                     links.replaceChildren(node('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'btn btn-outline-primary' }, l.view_copy),
                         node('a', { href: `${url}&format=pdf`, class: 'btn btn-outline-primary' }, l.download_pdf));
                 }
-                select.addEventListener('change', update); profile.addEventListener('change', update); update();
+                select.addEventListener('change', () => {
+                    if (!ready() || !select.value) return;
+                    preferredLayout = select.value;
+                    layoutStatus.textContent = '';
+                    update();
+                });
+                profile.addEventListener('change', update); update();
                 const scope = node('div', {});
                 if (page.pursuits?.length) {
                     const label = item => `${item.code} · ${item.title} · ${item.entry_term_code} · `
@@ -106,7 +128,7 @@ window.createTranscriptCopies = function (ui) {
                         ...assignments.length > 1 ? [node('option', { value: '__selected__' }, l.pursuit.group)] : [],
                         ...page.pursuits.map(item => node('option', { value: item.id }, label(item))));
                     choice.value = assignments.length > 1 ? '__selected__' : assignments[0] || '';
-                    choice.addEventListener('change', () => choice.value !== '__selected__'
+                    choice.addEventListener('change', () => ready() && choice.value !== '__selected__'
                         ? open(choice.value ? [choice.value] : []) : undefined);
                     scope.append(node('label', { for: choice.id, class: 'form-label' }, l.pursuit.scope), choice,
                         node('p', { class: 'form-text' }, l.pursuit.help),
@@ -117,7 +139,8 @@ window.createTranscriptCopies = function (ui) {
                             const remove = node('button', { type: 'button', class: 'btn btn-outline-secondary',
                                 disabled: assignments.length === 1,
                                 'aria-label': `${l.pursuit.remove}: ${label(item)}` }, l.pursuit.remove);
-                            remove.addEventListener('click', () => open(assignments.filter(value => value !== item.id)));
+                            remove.addEventListener('click', () => ready() && assignments.length > 1
+                                && open(assignments.filter(value => value !== item.id)));
                             members.append(node('li', {}, node('span', {}, label(item)), remove));
                         }
                         const additional = node('select', { id: `unofficial-additional-pursuit-${student}`,
@@ -129,7 +152,7 @@ window.createTranscriptCopies = function (ui) {
                         additional.addEventListener('change', () => {
                             add.disabled = !additional.value || assignments.length >= 20;
                         });
-                        add.addEventListener('click', () => additional.value && assignments.length < 20
+                        add.addEventListener('click', () => ready() && additional.value && assignments.length < 20
                             ? open([...assignments, additional.value]) : undefined);
                         scope.append(members, node('label', { for: additional.id, class: 'form-label' },
                             l.pursuit.additional), additional, add);
@@ -137,10 +160,10 @@ window.createTranscriptCopies = function (ui) {
                     }
                 }
                 host.replaceChildren(scope, node('label', { for: select.id, class: 'form-label' }, l.choose_copy), select,
-                    node('p', { class: 'form-text' }, l.copy_hint),
+                    layoutStatus, node('p', { class: 'form-text' }, l.copy_hint),
                     ...page.calculation_profiles?.length ? [node('label', { for: profile.id, class: 'form-label' },
                         l.choose_calculation), profile, node('p', { class: 'form-text' }, l.calculation_hint)] : [], links);
-                (scope.querySelector('select') || select).focus();
+                (select.disabled ? layoutStatus : needsChoice ? select : scope.querySelector('select') || select).focus();
             } catch (error) {
                 if (!live() || current !== generation) return;
                 status.setAttribute('role', 'alert');

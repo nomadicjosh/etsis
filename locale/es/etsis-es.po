@@ -22949,3 +22949,9 @@ msgstr "Estos importes están incluidos en el plan. La factura original puede mo
 
 msgid "That invoice is no longer listed as a source in this payment plan."
 msgstr "Esa factura ya no figura como origen de cargos en este plan de pagos."
+
+msgid "No unofficial layouts are available for this selection."
+msgstr "No hay formatos no oficiales disponibles para esta selección."
+
+msgid "Your previous layout is unavailable. Choose another layout to create a copy."
+msgstr "El formato anterior ya no está disponible. Elija otro formato para crear una copia."

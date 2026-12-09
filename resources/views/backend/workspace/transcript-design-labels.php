@@ -115,6 +115,8 @@ return [
     ),
     "print" => trans("Print or download"),
     'copy_retry' => trans('Reload copy choices'),
+    'copy_no_layouts' => trans('No unofficial layouts are available for this selection.'),
+    'copy_layout_changed' => trans('Your previous layout is unavailable. Choose another layout to create a copy.'),
     "view_copy" => trans("View printable copy"),
     "download_pdf" => trans("Download PDF"),
     "choose_copy" => trans("Choose an unofficial layout"),

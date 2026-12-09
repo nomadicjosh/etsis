@@ -12868,3 +12868,9 @@ msgstr "These are amounts included in the plan. The original invoice may show di
 
 msgid "That invoice is no longer listed as a source in this payment plan."
 msgstr "That invoice is no longer listed as a source in this payment plan."
+
+msgid "No unofficial layouts are available for this selection."
+msgstr "No unofficial layouts are available for this selection."
+
+msgid "Your previous layout is unavailable. Choose another layout to create a copy."
+msgstr "Your previous layout is unavailable. Choose another layout to create a copy."

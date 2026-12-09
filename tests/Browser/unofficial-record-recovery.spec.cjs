@@ -17,7 +17,7 @@ async function setup(page) {
             course_title: purpose === 'academic' ? 'Fictional academic work' : 'Fictional independent CEU work',
             completed_milli: 3000, grade_code: 'P', earned_ceus: { earned_milli: 1250, completed_on: '2026-08-09' } }] }
             : { assignment_ids: s.wrongScope ? [id(99)] : selected, default: 'classic-letter',
-                items: [{ code: 'classic-letter', label: 'Classic · Letter' }, { code: 'modern-a4', label: 'Modern · A4' }],
+                items: s.layouts ?? [{ code: 'classic-letter', label: 'Classic · Letter' }, { code: 'modern-a4', label: 'Modern · A4' }],
                 calculation_profiles: purpose === 'academic' ? [{ id: id(80), code: 'FICT', label: 'Fictional comparison' }] : [],
                 pursuits: purpose === 'academic' ? [{ id: id(81), code: 'OLD', title: 'Fictional earlier pursuit', entry_term_code: '26/FA', status: 'closed' },
                     { id: id(82), code: 'NEXT', title: 'Fictional later pursuit', entry_term_code: '27/FA', status: 'active' }] : [] };
@@ -86,15 +86,38 @@ for (const code of [403, 404]) test(`denied copy choices ${code} clear the surro
     await expect(dialog(page)).not.toContainText('FICT.001'); await expect(dialog(page).getByRole('table')).toHaveCount(0);
     await expect(dialog(page).getByRole('link')).toHaveCount(0); await expect(dialog(page).getByRole('alert')).toBeFocused(); expect(s.errors).toEqual([]);
 });
-test('copy-choice retry retains the exact pursuit set while old links and calculations stay cleared', async ({ page }) => {
+test('copy-choice retry retains the exact pursuit and available layout while old links and calculations stay cleared', async ({ page }) => {
     const s = await setup(page); await choices(page); await dialog(page).getByLabel('Transcript calculation profile', { exact: true }).selectOption(id(80));
+    await dialog(page).getByLabel('Choose an unofficial layout', { exact: true }).selectOption('modern-a4');
     s.faults.choices = 503; await dialog(page).getByLabel('Academic work to include', { exact: true }).selectOption(id(81));
     await expect(dialog(page).getByRole('link')).toHaveCount(0); await expect(dialog(page).getByRole('alert')).toBeFocused(); s.faults = {};
     await dialog(page).getByRole('button', { name: 'Reload copy choices', exact: true }).press('Enter');
     await expect(dialog(page).getByLabel('Academic work to include', { exact: true })).toHaveValue(id(81));
     await expect(dialog(page).getByLabel('Transcript calculation profile', { exact: true })).toHaveValue('');
+    await expect(dialog(page).getByLabel('Choose an unofficial layout', { exact: true })).toHaveValue('modern-a4');
     expect(s.calls.filter(c => c.stage === 'choices').slice(-2).map(c => c.selected)).toEqual([[id(81)], [id(81)]]);
     await expect(dialog(page).getByRole('link', { name: 'View printable copy', exact: true })).toHaveAttribute('href', new RegExp(`assignment_ids\\[\\]=${id(81)}$`)); expect(s.errors).toEqual([]);
+});
+test('a layout that disappears does not silently produce a copy from the default', async ({ page }) => {
+    const s = await setup(page); await choices(page);
+    const layout = dialog(page).getByLabel('Choose an unofficial layout', { exact: true });
+    const scope = dialog(page).getByLabel('Academic work to include', { exact: true });
+    const printable = dialog(page).getByRole('link', { name: 'View printable copy', exact: true });
+    await layout.selectOption('modern-a4');
+    s.layouts = [{ code: 'classic-letter', label: 'Classic · Letter' }];
+    await scope.selectOption(id(81));
+    await expect(layout).toHaveValue('');
+    await expect(layout).toBeFocused();
+    await expect(layout).toHaveAccessibleDescription(/Your previous layout is unavailable/);
+    await expect(printable).toHaveCount(0);
+    await layout.selectOption('classic-letter');
+    await expect(printable).toHaveAttribute('href', /layout_code=classic-letter/);
+    s.layouts = [];
+    await scope.selectOption(id(82));
+    await expect(layout).toBeDisabled();
+    await expect(dialog(page).getByRole('status').filter({ hasText: 'No unofficial layouts are available' })).toBeFocused();
+    await expect(printable).toHaveCount(0);
+    expect(s.errors).toEqual([]);
 });
 test('mismatched copy scope clears both the chooser and the surrounding record', async ({ page }) => {
     const s = await setup(page); await choices(page); s.wrongScope = true;

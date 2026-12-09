@@ -20,12 +20,24 @@ async function open(page, ceu = false) {
     await page.getByRole('button', { name: ceu ? 'View CEU record' : /^View unofficial record ·/, exact: ceu }).click();
     await expect(modal(page).getByRole('table')).toBeVisible();
 }
-async function copy(page, ceu = false, scope = null) {
+async function copy(page, ceu = false, scope = null, retryScope = false) {
     const view = modal(page);
     await view.getByRole('button', { name: ceu ? 'Print or download CEU record' : 'Print or download', exact: true }).click();
     const layout = view.getByLabel('Choose an unofficial layout', { exact: true }); await expect(layout).toBeVisible();
-    if (scope) { await view.getByLabel('Academic work to include', { exact: true }).selectOption(scope); await expect(layout).toBeVisible(); }
-    await layout.selectOption(ceu ? 'ceu-a4' : 'modern-a4');
+    const layoutCode = ceu ? 'ceu-a4' : 'modern-a4';
+    await layout.selectOption(layoutCode);
+    if (scope) {
+        const scopeControl = view.getByLabel('Academic work to include', { exact: true });
+        if (retryScope) await page.route('**/portal/api/students/*/transcript/layouts/**',
+            route => route.fulfill({ status: 503 }), { times: 1 });
+        await scopeControl.selectOption(scope);
+        if (retryScope) {
+            await expect(view.getByRole('link', { name: 'View printable copy', exact: true })).toHaveCount(0);
+            await view.getByRole('button', { name: 'Reload copy choices', exact: true }).press('Enter');
+        }
+        await expect(scopeControl).toHaveValue(scope);
+        await expect(layout).toHaveValue(layoutCode);
+    }
     const href = await view.getByRole('link', { name: 'View printable copy', exact: true }).getAttribute('href');
     const html = await page.request.get(href), pdf = await page.request.get(href + '&format=pdf');
     for (const response of [html, pdf]) {
@@ -47,7 +59,8 @@ test('private academic records recover a closed read and connect original-pursui
     await open(page); await expect(modal(page)).toContainText('Not yet graded');
     const available = await json(page, `/portal/api/students/${s.ids.student}/transcript/layouts/?purpose=academic`);
     expect(available.pursuits).toHaveLength(1); const scope = available.pursuits[0].id;
-    const original = await copy(page, false, scope); expect(original.href).toContain(`assignment_ids[]=${scope}`);
+    const original = await copy(page, false, scope, true); expect(original.href).toContain(`assignment_ids[]=${scope}`);
+    expect(original.href).toContain('layout_code=modern-a4');
     expect(original.text).toContain(s.ids.course_code); expect(await facts(page)).toEqual(before);
     const base = `/sis/sections/${s.ids.section}/`, grades = await json(s.office, base + `students/${s.ids.student}/grade-choices/`, {}, staff);
     const review = await json(s.office, base + 'final-grades/review/', { student_id: s.ids.student, enrollment_id: before.enrollment_id,
