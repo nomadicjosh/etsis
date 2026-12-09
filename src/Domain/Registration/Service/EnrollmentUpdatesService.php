@@ -118,6 +118,9 @@ final readonly class EnrollmentUpdatesService
                 if ($facts['section_id'] !== $section->value || $facts['term_id'] !== $offering->termId->value) {
                     throw new CorruptHistoryException();
                 }
+                $canReviewNewRegistration = $source['status'] === 'dropped' && $source['provenance'] === 'registered' &&
+                    $offering->active && $course->active && $offering->webRegistration &&
+                    $this->records->enrollment($student, $section) === null;
                 $this->requireOwner($actor, $person, $student);
                 return [
                     'enrollment_id' => $enrollment->value,
@@ -128,7 +131,7 @@ final readonly class EnrollmentUpdatesService
                     'term_code' => $source['term_code'],
                     'status' => $source['status'],
                     'effective_at' => str_replace(' ', 'T', $facts['status_at']) . 'Z',
-                ];
+                ] + ($canReviewNewRegistration ? ['new_registration_section_id' => $section->value] : []);
             });
         } catch (RecordNotFoundException) {
             throw new AccessDeniedException();

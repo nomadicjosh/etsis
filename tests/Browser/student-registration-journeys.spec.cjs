@@ -738,6 +738,80 @@ async function openHistoryOnly(office) {
     await expect(office.getByRole('button', { name: 'Refresh registration history', exact: true })).toBeVisible();
 }
 
+for (const registrar of [false, true]) {
+    test(`early-drop continuation makes a separate billed registration through the ${registrar ? 'registrar' : 'owner'} review`, async ({ page }) => {
+        const ids = await start(page, '?registration=early-return');
+        await register(page);
+        const original = await facts(page);
+        const dropped = await drop(page);
+        expect(dropped).toMatchObject({ academic_records_removed: true, cash_refund_issued: false });
+        const removed = await facts(page);
+        expect(removed).toMatchObject({ enrollment_id: null, credit_id: null, balance_minor: 0 });
+        const status = `/portal/api/students/${ids.student}/enrollment-outcomes/${original.enrollment_id}/`;
+        expect(await json(page, status)).toMatchObject({ status: 'dropped', new_registration_section_id: ids.section });
+
+        const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff);
+        const findOriginal = async () => {
+            await openHistoryOnly(office);
+            await office.getByLabel('Enrollment reference', { exact: true }).fill(original.enrollment_id);
+            await office.getByRole('button', { name: 'Find enrollment in history', exact: true }).click();
+            await expect(office.locator(`[data-enrollment-history="${original.enrollment_id}"]`)).toBeFocused();
+        };
+        const finder = office.getByRole('button', { name: 'Start a new registration for this section', exact: true });
+        const review = office.getByRole('button', { name: 'Review registration', exact: true });
+        const confirm = office.getByRole('button', { name: 'Confirm registration', exact: true });
+        if (registrar) {
+            await findOriginal();
+            await finder.press('Enter');
+            await expect(office.getByRole('combobox', { name: 'Course section', exact: true })).toBeDisabled();
+            await expect(office.locator('#drawer-body')).toContainText(original.enrollment_id);
+            await office.getByRole('button', { name: 'Back to the dropped attempt', exact: true }).press('Enter');
+            await expect(finder).toBeFocused();
+            await finder.press('Enter');
+            await review.click();
+            await expect(confirm).toBeEnabled();
+            expect(await facts(page)).toEqual(removed);
+            let confirmations = 0;
+            await office.route('**/sis/registrations/', async route => {
+                confirmations++;
+                const response = await route.fetch();
+                expect(response.status()).toBe(201);
+                return route.abort('failed');
+            });
+            await confirm.click();
+            const check = office.getByRole('button', { name: 'Check saved registration', exact: true });
+            await expect(check).toBeEnabled();
+            await check.click();
+            expect(confirmations).toBe(1);
+            await expect(office.getByText('The original confirmation created this enrollment.', { exact: true })).toBeVisible();
+            await office.getByRole('button', { name: 'Back to the dropped attempt', exact: true }).press('Enter');
+            await expect(finder).toBeFocused();
+        } else {
+            const action = page.getByRole('link', { name: 'Find this section for a new registration', exact: true });
+            await page.getByRole('button', { name: 'View dropped or withdrawn enrollment status', exact: true }).click();
+            await expect(action).toHaveAttribute('href', `/portal/student/registration/?section=${ids.section}`);
+            expect(await facts(page)).toEqual(removed);
+            await action.click();
+            await register(page);
+        }
+        const replacement = await facts(page);
+        expect(replacement).toMatchObject({ student_credits: 1, balance_minor: original.balance_minor });
+        expect(replacement.enrollment_id).not.toBe(original.enrollment_id);
+        expect(replacement.credit_id).not.toBe(original.credit_id);
+        const originalStatus = await json(page, status);
+        expect(originalStatus.status).toBe('dropped');
+        expect(originalStatus.new_registration_section_id).toBeUndefined();
+        const replacementStatus = await json(page, `/portal/api/students/${ids.student}/enrollment-outcomes/${replacement.enrollment_id}/`);
+        expect(replacementStatus.status).toBe('registered');
+        await findOriginal();
+        await expect(office.locator('#drawer-body')).toContainText('Early drop');
+        await finder.click(); await review.click();
+        await expect(office.locator('#drawer-body')).toContainText('No new registration is needed.');
+        await expect(confirm).toBeDisabled();
+        expect(await facts(page)).toEqual(replacement);
+    });
+}
+
 test('reinstatement recovery preserves a later withdrawal and newer restoration after its original accepted reply is lost', async ({ page }) => {
     const { ids, original, office, base } = await withdrawnAttempt(page); await openReinstatement(office);
     let command, receipt, count = 0;

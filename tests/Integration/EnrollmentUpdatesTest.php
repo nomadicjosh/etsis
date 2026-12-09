@@ -120,7 +120,9 @@ final class EnrollmentUpdatesTest extends TestCase
         $service->read(new EntityId($notice['id']), $notice['revision']);
         $service->delete(new EntityId($notice['id']), $notice['revision']);
         $facts = $this->facts($s);
-        self::assertSame('dropped', $service->ownerOutcome($student->id, $enrollment->id)['status']);
+        $outcome = $service->ownerOutcome($student->id, $enrollment->id);
+        self::assertSame('dropped', $outcome['status']);
+        self::assertSame($section->id->value, $outcome['new_registration_section_id']);
         self::assertSame($facts, $this->facts($s));
         self::assertSame($result, $confirm());
         self::assertSame($facts, $this->facts($s));

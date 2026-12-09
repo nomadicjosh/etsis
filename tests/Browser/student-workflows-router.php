@@ -322,7 +322,7 @@ try {
             $sis->decisionService()->commit($application->id, $decision['review_token']);
             $student = $sis->matriculate($application->id);
         }
-        if (in_array($_GET['registration'] ?? '', ['waitlist', 'withdrawal', 'batch'], true)) {
+        if (in_array($_GET['registration'] ?? '', ['waitlist', 'withdrawal', 'batch', 'early-return'], true)) {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentRegistrationJourneySetup.php';
             $academic = Tests\Support\StudentRegistrationJourneySetup::create($sis, $_GET['registration']);

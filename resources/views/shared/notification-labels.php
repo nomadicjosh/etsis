@@ -142,6 +142,11 @@ return [
     'enrollment_current_help' => trans_html(
         'This status is for this enrollment only. A later registration is separate.',
     ),
+    'enrollment_new_registration' => trans_html('Find this section for a new registration'),
+    'enrollment_new_registration_help' => trans_html(
+        'The earlier enrollment stays dropped. Any new registration requires a fresh review '
+        . 'of eligibility, seats and charges.'
+    ),
     'enrollment_current_status' => trans_html('Current status'),
     'enrollment_effective' => trans_html('Status effective'),
     'enrollment_go_registration' => trans_html('Back to registration'),

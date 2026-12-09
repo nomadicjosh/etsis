@@ -157,6 +157,26 @@ On a registrar’s saved **Section changed** confirmation, **View removed enroll
 
 To reopen a receipt after leaving the drawer, use **Find saved section change** in that student’s Registration panel. Enter the **Section change reference** and choose **Check saved section change**. This reads the original receipt for that student and the account that submitted the change, while that account still has registration-management authority. Unknown references and references for another student or account do not return a receipt. A temporary failure leaves the same reference ready for retry. No review or confirmation is sent, and the two exact history links work the same way on the recovered receipt.
 
+### Start a separate registration after an early drop
+
+In the registrar’s **Registration history**, open a tracked early-dropped enrollment and choose
+**Start a new registration for this section**. The original attempt stays visible by reference.
+The section is fixed for this continuation. Review current eligibility, seats and charges before
+confirming. If there is already an enrollment for that section, this review does not offer another
+confirmation. **Back to the dropped attempt** reloads the original history and restores focus.
+
+The owner’s exact **Enrollment status** can offer **Find this section for a new registration** after
+a tracked early drop. The link opens ordinary registration discovery for that section, if it is still
+active and allows online registration and there is no current enrollment in it. It does not reserve
+a seat or pre-confirm anything. The student must review current availability and charges and
+confirm a new registration. The old status still says **Course dropped** after a new registration.
+
+This continuation does not reinstate the original attempt, reattach its old charges, or infer a
+historical source. A successful new registration has a distinct enrollment and academic credit,
+and uses current pricing. The original drop and any charge reversal remain intact. Changes to
+removed academic facts, unknown earlier history and historical financial adjustments remain
+separate workflows.
+
 ### Review the policy recorded at closure
 
 An **Early drop** or **Late drop / withdrawal** decision displays the add/drop deadline and revision recorded on that decision, not today's policy. A known deadline can appear without a recorded published revision. If the evidence is absent, the history says so instead of filling it from the current term. The recorded revision is not a policy-document link or a claim about a refund, credit, or charge balance.

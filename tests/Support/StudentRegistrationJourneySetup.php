@@ -46,9 +46,11 @@ final class StudentRegistrationJourneySetup
         );
         $review = $bindings->review($section->id, $version, 'Fictional original course definition.');
         $bindings->commit($section->id, $review['review_token']);
-        $sis->publishDropPolicy($sis->term, -1, new DropWindows([
-            ['through' => null, 'grade_code' => 'W'],
-        ]));
+        if ($mode !== 'early-return') {
+            $sis->publishDropPolicy($sis->term, -1, new DropWindows([
+                ['through' => null, 'grade_code' => 'W'],
+            ]));
+        }
         $extra = [];
         if (in_array($mode, ['waitlist', 'batch'], true)) {
             $owner = $sis->user();

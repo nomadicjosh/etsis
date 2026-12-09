@@ -148,19 +148,19 @@ window.createWorkspaceRegistration = function (ui) {
     const findSectionChange = (student, back) => findStudentRegistrationReceipt(student, back, 'change');
     const findSchedule = (student, back) => findStudentRegistrationReceipt(student, back, 'schedule');
     const findSingle = (student, back) => findStudentRegistrationReceipt(student, back, 'registration');
-    function savedSingleRegistration(result, back, focusHistory = false) {
+    function savedSingleRegistration(result, back, focusHistory = false, returnLabel = null) {
         const labels = sectionChangeLabels(), row = result.registrations[0];
         const body = openRegistration(labels.staff_registration_saved, "REGISTRATION RECEIPT");
         const status = node('p', { role: 'status', tabindex: '-1' },
             row.created ? labels.staff_registration_created : labels.staff_registration_existing);
         const action = button(labels.staff_registration_history, () => {
             if (!window.privateWorkflowActive(body)) return;
-            return history(row.student_id, () => savedSingleRegistration(result, back, true),
+            return history(row.student_id, () => savedSingleRegistration(result, back, true, returnLabel),
                 '', [], row.enrollment_id, row.enrollment_id, { backLabel: labels.staff_registration_back });
         });
         body.append(status, node('p', { class: 'text-break' }, labels.registration_reference + ' ',
             node('code', {}, result.batch_id)), node('div', { class: 'd-flex flex-wrap gap-2' },
-            action, button(labels.staff_drop_back, back)));
+            action, button(returnLabel || labels.staff_drop_back, back)));
         (focusHistory ? action : status).focus({ preventScroll: true });
     }
     function savedSchedule(result, back, sectionLabels = null, again = null, selected = null) {
@@ -544,13 +544,22 @@ window.createWorkspaceRegistration = function (ui) {
     }
 
     async function single(student, back, draft = {}) {
-        let body = openRegistration("Register student", "SECTION → ELIGIBILITY & FEES → CONFIRM");
+        const historyLabels = ui.reinstatementLabels;
+        const pinned = draft.removedAttempt;
+        let body = openRegistration(pinned ? historyLabels.new_registration_title : "Register student",
+            "SECTION → ELIGIBILITY & FEES → CONFIRM");
         const form = await buildForm(
-            [["section_id", "Course section", "lookup", "sections"]],
+            [pinned ? ["section_id", historyLabels.new_registration_section, "choice",
+                [{ value: draft.section_id, label: pinned.section_code }]] : ["section_id", "Course section", "lookup", "sections"]],
             draft,
             { layout: "registration_section" },
         );
         if (!body.isConnected) return;
+        if (pinned) {
+            form.elements.section_id.disabled = true;
+            body.append(node('p', { class: 'text-break' }, historyLabels.new_registration_help),
+                node('p', { class: 'text-break' }, historyLabels.new_registration_reference.replace('{reference}', pinned.enrollment_id)));
+        }
         const basis = node('select', { id: 'registration-basis', name: 'basis', class: 'form-select' },
             node('option', { value: 'standard' }, auditLabels.standard),
             node('option', { value: 'audit' }, auditLabels.audit));
@@ -575,7 +584,7 @@ window.createWorkspaceRegistration = function (ui) {
                         && data.students.length === 1 && data.students[0].id === student
                         && receiptId(data.operation_id) && typeof data.review_token === 'string'
                         && /^[a-f0-9]{64}$/.test(data.revision),
-                    blocked: data => !schedule.canConfirm(data),
+                    blocked: data => !schedule.canConfirm(data) || Boolean(pinned && data.students[0].enrollment_id),
                     command: data => ({ ...selection, operation_id: data.operation_id, revision: data.revision,
                         review_token: data.review_token }),
                     submit: proof => request('/sis/registrations/', 'POST', proof),
@@ -593,25 +602,31 @@ window.createWorkspaceRegistration = function (ui) {
                         return [
                             creditControl?.card || null,
                             schedule.registration(reviewed, money),
-                            ...(schedule.canConfirm(reviewed) ? [node('section', {
+                            ...(pinned ? [node('p', {}, historyLabels.new_registration_help),
+                                node('p', { class: 'text-break' },
+                                    historyLabels.new_registration_reference.replace('{reference}', pinned.enrollment_id)),
+                                ...(reviewed.students[0].enrollment_id
+                                    ? [node('p', { role: 'status' }, historyLabels.new_registration_already)] : [])] : []),
+                            ...(schedule.canConfirm(reviewed) && !(pinned && reviewed.students[0].enrollment_id) ? [node('section', {
                                 'aria-label': labels.registration_reference, 'data-registration-reference': '',
                             }, node('h3', { class: 'h6' }, labels.registration_reference),
                             node('p', { class: 'text-break' }, node('code', {}, reviewed.operation_id)),
                             node('p', {}, labels.receipt_reference_help))] : []),
                             ui.graduate && reviewed.students[0].readiness?.some(check => check.code.startsWith('graduate_'))
                                 ? button(ui.graduateLabels.open_approvals, () => ui.graduate.open(student, section,
-                                    () => single(student, back, { section_id: section, basis: basis.value }),
+                                    () => single(student, back, { ...draft, section_id: section, basis: basis.value }),
                                     reviewed.students[0].assignment_id)) : null,
                             basis.value !== 'audit' && (reviewed.students[0].waitlist?.enabled || reviewed.students[0].waitlist?.entry_id)
                                 && ui.can('sis:registration:waitlist')
                                 ? button('Waitlist options', () => window.createSectionWaitlist(ui).place(student, { id: section },
-                                    () => single(student, back, { section_id: section, basis: basis.value }))) : null,
+                                    () => single(student, back, { ...draft, section_id: section, basis: basis.value }))) : null,
                         ].filter(Boolean);
                     },
-                    returns: [['Change section', () => single(student, back, { section_id: section, basis: basis.value })],
-                        [labels.staff_drop_back, back]],
+                    returns: [[pinned ? historyLabels.new_registration_edit : 'Change section',
+                        () => single(student, back, { ...draft, section_id: section, basis: basis.value })],
+                        [pinned ? historyLabels.new_registration_back : labels.staff_drop_back, back]],
                     done: async result => {
-                        savedSingleRegistration(result, back);
+                        savedSingleRegistration(result, back, false, pinned ? historyLabels.new_registration_back : null);
                         await refreshDirectory();
                     },
                 });
@@ -627,10 +642,10 @@ window.createWorkspaceRegistration = function (ui) {
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             task(async () => {
-                if (form.reportValidity()) await reviewSelection(form.elements.section_id.value);
+                if (form.reportValidity()) await reviewSelection(pinned ? draft.section_id : form.elements.section_id.value);
             }, review);
         });
-        body.append(form, button("Back to student", back, "btn-link"));
+        body.append(form, button(pinned ? historyLabels.new_registration_back : "Back to student", back, "btn-link"));
     }
     function receipt(result, again, againLabel = "Start another group") {
         if (result.drop_plan_id) {
@@ -1213,7 +1228,11 @@ window.createWorkspaceRegistration = function (ui) {
         }
         await selection();
     }
-    const reinstatement = window.createEnrollmentReinstatement(ui);
+    const reinstatement = window.createEnrollmentReinstatement({
+        ...ui, reRegister: (student, record, back) => single(student, back, {
+            section_id: record.section_id, removedAttempt: record,
+        }),
+    });
     const history = (...args) => reinstatement.history(...args);
     return { single, plan, changeSection, findSectionChange, findSchedule, findSingle, policy, windowPolicy, start, history };
 };

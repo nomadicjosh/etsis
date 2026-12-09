@@ -2906,6 +2906,7 @@
                 if (!active()) return;
                 if (data?.student_id !== target.student_id || data.enrollment_id !== target.enrollment_id
                     || !['registered', 'dropped', 'withdrawn', 'reinstated'].includes(data.status)
+                    || data.new_registration_section_id !== undefined && (data.status !== 'dropped' || !id(data.new_registration_section_id))
                     || !text(data.course_code, 100) || !text(data.course_title, 300) || !text(data.section_code, 100) || !text(data.term_code, 100)
                     || typeof data.effective_at !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(data.effective_at)
                     || !Number.isFinite(Date.parse(data.effective_at))) deny();
@@ -2919,7 +2920,12 @@
                         el('div', {}, el('dt', {}, t('enrollment_effective')), el('dd', {}, el('time', { datetime: data.effective_at },
                             new Date(data.effective_at).toLocaleString(undefined, {
                                 year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-                            }))))), ...(originalDecision ? [originalDecision()] : []), refresh);
+                            }))))), ...(originalDecision ? [originalDecision()] : []),
+                    ...(data.new_registration_section_id ? [el('section', { class: 'mt-3' },
+                        el('p', {}, t('enrollment_new_registration_help')),
+                        el('a', { class: 'btn campus-button-outline mb-2',
+                            href: registrationUrl + '?' + new URLSearchParams({ section: data.new_registration_section_id }) },
+                        t('enrollment_new_registration')))] : []), refresh);
                 if (restoreFocus) title.focus();
             } catch (error) {
                 if (!active()) return;

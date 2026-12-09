@@ -657,12 +657,16 @@ final readonly class EnrollmentLedger
 
     public function ownerOutcomeFacts(EntityId $id, EntityId $student, HistoryReadBudget $budget): array
     {
-        $outcome = $this->recordedOutcome($id, $student, $budget) ?? throw new RecordNotFoundException();
+        $outcome = $this->recordedOutcome($id, $student, $budget, true) ?? throw new RecordNotFoundException();
         return $outcome + ['term_code' => $this->records->termCode(new EntityId($outcome['facts']['term_id']))];
     }
 
-    private function recordedOutcome(EntityId $id, EntityId $student, HistoryReadBudget $budget): ?array
-    {
+    private function recordedOutcome(
+        EntityId $id,
+        EntityId $student,
+        HistoryReadBudget $budget,
+        bool $includeProvenance = false,
+    ): ?array {
         $root = $this->load($id, $budget);
         $facts = $root->facts();
         if ($facts === null || $root->notificationStatus() === null) {
@@ -671,8 +675,12 @@ final readonly class EnrollmentLedger
         if ($facts['student_id'] !== $student->value) {
             throw new CorruptHistoryException();
         }
-        return ['facts' => $facts, 'decision_id' => $root->decision(),
-            'revision' => $root->playhead(), 'status' => $root->notificationStatus()];
+        return [
+            'facts' => $facts,
+            'decision_id' => $root->decision(),
+            'revision' => $root->playhead(),
+            'status' => $root->notificationStatus(),
+        ] + ($includeProvenance ? ['provenance' => $root->provenance()] : []);
     }
 
     private function load(

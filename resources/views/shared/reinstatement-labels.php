@@ -137,6 +137,19 @@ return [
     'early_drop' => trans('Early drop'),
     'late_drop' => trans('Late drop / withdrawal'),
     'reinstated' => trans('Withdrawal reinstated'),
+    'open_new_registration' => trans('Start a new registration for this section'),
+    'new_registration_title' => trans('New registration after early drop'),
+    'new_registration_section' => trans('Course section'),
+    'new_registration_help' => trans(
+        'The earlier enrollment stays dropped. Review current eligibility, seats and charges '
+        . 'for a separate registration.'
+    ),
+    'new_registration_reference' => trans('Earlier enrollment reference: {reference}'),
+    'new_registration_already' => trans(
+        'This student already has an enrollment for this section. No new registration is needed.'
+    ),
+    'new_registration_edit' => trans('Back to registration setup'),
+    'new_registration_back' => trans('Back to the dropped attempt'),
     'open_withdrawal' => trans('Reinstate this withdrawal'),
     'changes' => trans('Reviewed section changes'),
     'recorded' => trans('Recorded {when}'),

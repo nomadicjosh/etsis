@@ -468,6 +468,8 @@ All **50 connected student journeys** pass in sequential **18/16/16** batches. F
 
 ## Remaining student bundles
 
+For the follow-along view of open student work, see the [unfinished student workflows checklist](unfinished-student-workflows.md).
+
 The open student roadmap parents group into the following completion work. These are planning groups, not newly discovered defects or acceptance claims. Each increment needs a concrete supported policy and an actual owner/staff continuation before its narrow leaf is closed; the broad parents remain unchecked. Privacy, accessibility, historical preservation and recovery apply throughout. Optional peripheral work follows the student journeys; Pell stays separate.
 
 | Bundle | Connected unfinished boundaries | Completion evidence |
@@ -491,6 +493,8 @@ The open student roadmap parents group into the following completion work. These
 **Saved registered-credit correction recovery (2026-12-09).** The original registrar can verify the accepted result without resubmitting after a lost reply or reopen it from the same enrollment after tab closure. Missing receipts preserve exact retry and lost authority clears private details. Current load and later corrections remain separate from original acceptance and from awards, determinations and charges. This closes recovery for attempts available in the registered-credit work area, not removed-attempt discovery. See [registered-credit confirmation recovery](registered-credit-corrections.md#recover-a-registered-credit-confirmation).
 
 **Saved load determination recovery (2026-12-09).** The original registrar can check an interrupted confirmation without another write, or reopen the retained result by reference from the same student, pursuit and term. Current determination and selected-policy duties are checked, and the receipt excludes staff reasons, proofs and individual registration rows. This closes recovery of an already recorded determination, not broader census policy or unsupported source conversion. See [load determination recovery](enrollment-load.md#recover-a-load-determination).
+
+**New registration after tracked early drop (2026-12-09).** The registrar can start a new review for the original section from exact history. The owner can find that section from the original drop status. Neither path reinstates or rewrites the removed attempt. A new enrollment uses current eligibility and pricing, and the prior drop and charge reversal remain intact. This closes the fresh-registration continuation only, not corrections to removed facts or imported history. See [early-drop continuation](registration-history.md#start-a-separate-registration-after-an-early-drop).
 
 ## Earlier completion evidence
 

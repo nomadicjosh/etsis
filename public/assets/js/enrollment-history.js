@@ -120,6 +120,13 @@ window.createEnrollmentHistory = function (ui) {
                         find.setAttribute('data-reinstatement-lookup', record.enrollment_id);
                         panel.append(find);
                     }
+                    if (!inline && ui.reRegister && record.status === 'D' && !record.earlier_history_unknown
+                        && record.items.some(item => item.action === 'early_drop') && ui.can('sis:registration:manage')) {
+                        const reviewNew = controls(turn, t.open_new_registration, () => ui.reRegister(student, record,
+                            () => history(student, back, cursor, previous, record.enrollment_id, exact, inline, 'new-registration')));
+                        reviewNew.setAttribute('data-new-registration-attempt', record.enrollment_id);
+                        panel.append(reviewNew);
+                    }
                     if (!inline && record.status === 'W' && !record.earlier_history_unknown && ui.can('sis:registration:reinstate') && ui.can('sis:gradebook:closed'))
                         panel.append(controls(turn, t.open_withdrawal, () => ui.open(student, record,
                             () => history(student, back, cursor, previous, record.enrollment_id, exact))));
@@ -138,7 +145,9 @@ window.createEnrollmentHistory = function (ui) {
                 if (exact && !cards.length) s.status.focus({ preventScroll: true });
                 if (selected) {
                     const heading = s.root.querySelector(`[data-enrollment-history="${selected}"]`);
-                    const target = focusLookup ? s.root.querySelector(`[data-reinstatement-lookup="${selected}"]`) || heading : heading;
+                    const target = focusLookup === 'new-registration'
+                        ? s.root.querySelector(`[data-new-registration-attempt="${selected}"]`) || heading
+                        : focusLookup ? s.root.querySelector(`[data-reinstatement-lookup="${selected}"]`) || heading : heading;
                     target?.focus({ preventScroll: true });
                 }
                 else if (restoreFocus) (s.root.querySelector('[data-enrollment-history]') || s.status).focus({ preventScroll: true });

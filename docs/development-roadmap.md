@@ -1,5 +1,7 @@
 # Development roadmap
 
+For the open student work in one place, see the [unfinished student workflows checklist](unfinished-student-workflows.md).
+
 Development cadence, clarified 2026-12-02: rotate between unfinished SIS workflows with bounded, staggered extensions. Pell remains one open track; finish and verify each current change, retain its remaining gaps, then move to another roadmap workflow. Do not require exclusive uninterrupted Pell work before progressing elsewhere.
 
 **SIS release target: early spring 2027.** Optional Pell readiness is separate and must not hold up that release because annual federal rules remain in flux. Its first target is the 2027–2028 award year. Ship unqualified Pell financial actions disabled, retain earlier facts and permit only independently qualified capabilities. Core security, academic/financial integrity, recovery, accessibility and institution-approved initial-scope acceptance remain release requirements.
@@ -67,6 +69,7 @@ Updated **2026-12-09**. Use [Remaining student bundles](roadmap-gap-review.md#re
 - [x] **Find the exact CEU enrollment without paging (sections 1 and 2).** Use the enrollment reference in current or removed records, retry the same lookup, and return from evidence to the exact result without losing the original list page. See [CEU receipt lookup](earned-ceu-records.md#recover-a-ceu-receipt-after-closing-the-tab).
 - [x] **Recover a saved registered-credit correction without resubmitting (section 2).** Check a lost reply or reopen the receipt by reference from the same enrollment’s registered-credit view. Preserve later quantities, load determinations, awards and charges. See [registered-credit confirmation recovery](registered-credit-corrections.md#recover-a-registered-credit-confirmation).
 - [x] **Recover an original load determination without recalculating (section 2).** Check an interrupted confirmation or reopen the retained result by reference from its exact term. Read the saved total and policy separately from current load. See [load determination recovery](enrollment-load.md#recover-a-load-determination).
+- [x] **Start a separate registration after a tracked early drop (section 2).** Staff can start a fixed-section review from the original attempt, and the student can open the exact section in registration discovery. A new confirmation preserves the original drop and reversal and uses current eligibility and charges. See [early-drop continuation](registration-history.md#start-a-separate-registration-after-an-early-drop).
 
 Next open bundle to assess: closed academic records and registration. Identify a supported, source-specific owner/staff continuation before implementation. Removed or unknown history, changed pursuits and sources, broader institutional policies, native recovery and independent accessibility/privacy acceptance remain open. Pell remains separate.
 

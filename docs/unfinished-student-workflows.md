@@ -1,0 +1,70 @@
+# Unfinished student workflows
+
+Updated **2026-12-09**. This is the follow-along checklist for the non-Pell student journey. An unchecked box means work or acceptance remains within the stated scope, not that the entire feature is missing. The [development roadmap](development-roadmap.md#student-first-completion-checklist) records shipped work. The [gap review](roadmap-gap-review.md#remaining-student-bundles) explains what remains and why.
+
+**Next up for review:** Closed academic records and registration. The ordinary new-registration path after a tracked early drop is now complete. The remaining cases below involve correcting removed facts or resolving other historical evidence, rather than starting a new enrollment.
+
+## Registration and closed academic records
+
+- [x] Continue from a tracked early drop to a separate ordinary registration. Verify the new attempt and current charge while the earlier drop and reversal stay intact. [Workflow](registration-history.md#start-a-separate-registration-after-an-early-drop)
+- [ ] Define reviewed corrections to a removed attempt when a separate new enrollment does not resolve the case. Preserve the original attempt and charge or reversal, and separately review any financial adjustment.
+- [ ] Resolve imported or unknown earlier attempts and records with changed course, offering or pursuit references. Do not infer prior history from the current catalog.
+- [ ] Decide when an attempt can be restored or corrected after a later academic decision. Verify the original and later records, the student-facing result, and any separately authorized financial resolution.
+- [ ] Complete reconciliation for removed-attempt CEUs. Retained CEU history and receipt lookup already work, but they do not authorize changing a removed award.
+- [ ] Qualify remaining historically meaningful section-publication changes, including instructional dates, grading and registration rules, delivery, teaching assignments and fee references. Review the impact on already registered students.
+- [ ] Extend prerequisite overrides and course articulation beyond the supported rules and explicit equivalents. Keep the reviewed publication and actual evidence attached to the decision.
+- [ ] Extend waitlists beyond FIFO where institutionally required. Define priority or lottery rules, expiring offers and held seats, and verify delivery and recovery for large or long-running queues.
+
+See [registration history](registration-history.md), [earned CEU records](earned-ceu-records.md), and the [registrar roadmap](development-roadmap.md#2-registrar-and-registration-completeness).
+
+## Load, standing, degree progress and graduation
+
+- [ ] Define and verify explicit census or backdated load decisions, pursuit-level grandfathering and additional quantity rules. A current-term determination is not a historical census.
+- [ ] Extend academic standing to supported backdated GPA and additional institutional rules. Preserve already recorded load and standing decisions.
+- [ ] Resolve unknown historical course bindings and additional equivalence cases in degree evaluation. Unverifiable evidence must produce a review outcome, not a guessed placement.
+- [ ] Complete the remaining requirement rules for course placement, chronology, grading and residency, with clear explanations of what applied, what did not, and why.
+- [ ] Carry approved pursuit-specific waivers, substitutions and minimum reductions through the remaining requirement rules and retained final evaluations.
+- [ ] Retain enough verified input and policy detail to reproduce the final evaluation and carry its result into a separate graduation eligibility decision. Reading selected original graduation evaluations is already supported.
+- [ ] Implement institution-approved transcript release rules and qualify electronic delivery or signatures where selected.
+
+See [enrollment load](enrollment-load.md), [academic standing](academic-standing.md), [degree progress](student-degree-progress.md), and [graduation and credentials](graduation-and-credentials.md).
+
+## Admissions, advising and student services
+
+- [ ] Extend correction requests and staff responses to the remaining applicant, profile and application facts. Contact, education, recorded identity, and supported target or answer follow-up already have separate workflows.
+- [ ] Handle cross-form and program-specific application conversions, direct applicant target replacement where approved, and started or backdated intakes. Make answer conversion and the new review basis explicit.
+- [ ] Add the remaining admissions approval stages and reviewed post-matriculation rescission. Preserve the student and pursuit history and resolve any academic and financial consequences separately.
+- [ ] Fill remaining applicant and student status or next-action gaps, and implement the service requests the institution selects.
+- [ ] Finish institution-approved advising-record retention and disposition. Extend appointment resources and external calendar or reminder delivery only where selected.
+- [ ] Complete remaining worklist and export coverage for directory privacy and reconcile legacy restrictions. The student choice, several registrar notices and request receipt recovery already work.
+
+See the [admissions and student services roadmap](development-roadmap.md#4-admissions-and-student-services), [academic advising](academic-advising.md), and [student directory privacy](student-directory-privacy.md).
+
+## Student accounts and financial documents
+
+- [ ] Add reviewed retrospective assessments, credit-load bands and caps, and the remaining fee-allocation rules.
+- [ ] Complete remaining service-fee refund and reassessment cases. Keep an account credit, cash refund and original charge distinct.
+- [ ] Implement private student 1098-T workflows.
+- [ ] Qualify the selected payment gateways in provider test environments, including uncertain checkout results, duplicate notifications, refunds and actual settlement reconciliation.
+- [ ] Reconcile provider fees, credits and bank payouts to original gross receipts, and qualify the applicable general-ledger reporting and recovery at institutional scale.
+
+See [service fees](service-fees.md), [student accounting](student-ledger-accounting.md), and the [student accounts roadmap](development-roadmap.md#11-student-accounts-additional-implementationsfeatures).
+
+## Release acceptance for the student journey
+
+These gates are tracked separately from feature work. Passing a focused browser test does not close a release gate.
+
+- [ ] Agree on document and evidence retention, legal holds, approved disposition and scanner acceptance. Include protected backups and exports.
+- [ ] Exercise legacy student, academic and financial conversion with identity and dependency reconciliation. Preserve verified facts and identify what earlier history is unknown.
+- [ ] Verify institutional backup, key recovery and rotation, isolated rebuild, rollback and cutover with protected data. Do not replay business side effects.
+- [ ] Finish supported database and realistic scale acceptance, including contention, long histories and failed or retried jobs.
+- [ ] Complete independent authorization, ownership, privacy, upload and security review, plus keyboard and screen-reader acceptance against WCAG 2.2 AA.
+- [ ] Run connected admissions-to-graduation and registration-to-billing-to-refund journeys with fictional records, then obtain institution-led acceptance of the agreed scope.
+
+See [release qualification and operations](development-roadmap.md#8-release-qualification-and-operations) and [student browser qualification](student-browser-qualification.md).
+
+## How to mark work complete
+
+Check off only the behavior that shipped and was verified. When just one part is complete, keep the broader box open, narrow its wording if needed, and link the completed part and its evidence from the roadmap and gap review. Recent examples include recovery for tracked withdrawal reinstatements, earned CEU receipts and exact CEU discovery, registered-credit corrections on available enrollments, and recorded load determinations.
+
+Pell is tracked separately and is not a release blocker. Optional HR, facilities and other peripheral work are outside this list. Institution-selected integrations and non-Pell financial-aid scope remain in the detailed roadmap and are not implied complete here.
