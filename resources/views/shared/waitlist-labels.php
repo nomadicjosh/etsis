@@ -31,8 +31,11 @@ return [
     'page_limit' => trans('The request page limit was reached. Return to registration or contact the registrar.'),
     'first' => trans('Start from newest waitlist requests'),
     'view_request' => trans('View request details'),
+    'open_saved_request' => trans('Open the saved waitlist request'),
     'back_requests' => trans('Back to your waitlist requests'),
-    'return_older' => trans('The original request is not on this page. Use Next request page to continue looking.'),
+    'return_older' => trans(
+        'The original request is not on this page. Open the saved request directly or use Next request page.'
+    ),
     'return_not_listed' => trans('The original request is not listed on this page.'),
     'request_heading' => trans('Waitlist request details'),
     'outcome_unavailable' => trans('This waitlist outcome is unavailable to you.'),

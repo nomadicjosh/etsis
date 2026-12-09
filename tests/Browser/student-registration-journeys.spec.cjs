@@ -405,6 +405,34 @@ test('staff waitlist recovery keeps a later rejoin and competing priority after 
     await expect(page).toHaveURL(/\/portal\/student\/registration\/$/);
     await historyDialog.getByRole('button', { name: 'Close details' }).press('Enter');
     await expect(page.getByRole('button', { name: 'Your waitlist requests', exact: true })).toBeFocused();
+    await page.goto(`/portal/student/${ids.student}/waitlists/${originalEntry.entry_id}/`);
+    await expect(exact).toContainText('Removed by registrar review');
+    const historyPath = `/portal/api/waitlists/${ids.student}/`;
+    const savedPath = `${historyPath}requests/${originalEntry.entry_id}/`;
+    const reads = [];
+    page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.pathname === historyPath || url.pathname === savedPath) reads.push(url.pathname + url.search);
+    });
+    await page.route('**' + historyPath, async route => {
+        const response = await route.fetch();
+        const first = await response.json();
+        return route.fulfill({ response, json: { ...first,
+            items: first.items.filter(row => row.entry_id !== originalEntry.entry_id), next_after: rejoined.entry_id } });
+    });
+    await exact.getByRole('link', { name: 'Back to your waitlist requests', exact: true }).press('Enter');
+    const direct = historyDialog.getByRole('button', { name: 'Open the saved waitlist request', exact: true });
+    await expect(direct).toBeVisible();
+    expect(reads).toEqual([historyPath]);
+    await page.route('**' + savedPath, route => route.fulfill({ status: 409, json: {} }), { times: 1 });
+    await direct.press('Enter');
+    await expect(historyDialog.getByRole('alert')).toBeFocused();
+    await historyDialog.getByRole('button', { name: 'Retry waitlist request read', exact: true }).press('Enter');
+    await expect(historyDialog).toContainText('Removed by registrar review');
+    await expect(historyDialog.getByRole('button', { name: 'Waitlist options', exact: true })).toHaveCount(0);
+    await historyDialog.getByRole('button', { name: 'Back to your waitlist requests', exact: true }).press('Enter');
+    await expect(direct).toBeFocused();
+    expect(reads).toEqual([historyPath, savedPath, savedPath, historyPath]);
     expect(await facts(page)).toEqual(after);
 });
 

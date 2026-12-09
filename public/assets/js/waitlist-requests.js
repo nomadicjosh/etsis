@@ -70,13 +70,17 @@ window.createWaitlistRequests = function (ui) {
             const list = node('div'), paging = node('div', { class: 'd-flex flex-wrap gap-2 my-3' });
             const retry = s.button(t.retry_read, read), refresh = s.button(t.refresh_requests, () => history(frozen));
             const newest = s.button(t.first, () => history());
+            const exact = s.button(t.open_saved_request, () => {
+                if (s.current(turn) && locate) showRequest({ entry_id: locate, savedOutcome: true }, frozen);
+            });
+            exact.hidden = true;
             let reading = false;
             retry.hidden = true;
-            s.root.replaceChildren(explanation(), s.status, retry, list, paging, refresh,
+            s.root.replaceChildren(explanation(), s.status, retry, exact, list, paging, refresh,
                 ...(frozen.after === null ? [] : [newest]), s.button(t.back, leave));
             async function read() {
                 if (!s.current(turn) || reading) return;
-                reading = true; retry.hidden = true; refresh.disabled = true; s.announce(t.loading);
+                reading = true; retry.hidden = exact.hidden = true; refresh.disabled = true; s.announce(t.loading);
                 try {
                     const data = await request(`/portal/api/waitlists/${student}/${frozen.after ? '?after=' + encodeURIComponent(frozen.after) : ''}`);
                     if (!s.current(turn)) return;
@@ -104,12 +108,17 @@ window.createWaitlistRequests = function (ui) {
                         ...(frozen.previous.length ? [s.button(t.previous, () => history({ after: frozen.previous.at(-1), previous: frozen.previous.slice(0, -1) }))] : []),
                         ...(data.next_after ? [s.button(t.more, () => history({ after: data.next_after, previous: [...frozen.previous, frozen.after] }))] : []));
                     s.announce('');
+                    const headingFor = entry => entry ? list.querySelector(`[data-waitlist-entry="${entry}"] h3`) : null;
+                    const located = headingFor(locate);
+                    exact.hidden = !locate || Boolean(located);
                     if (focus || locate) {
-                        const heading = list.querySelector(`[data-waitlist-entry="${focus || locate}"] h3`);
+                        const heading = focus && focus !== locate ? headingFor(focus) : located;
                         if (heading) { if (!focus || focus === locate) locate = null; heading.focus(); }
-                        else {
-                            s.announce(focus ? t.request_missing : data.next_after ? t.return_older : t.return_not_listed);
-                            s.status.focus();
+                        else if (focus && focus !== locate) {
+                            s.announce(t.request_missing); s.status.focus();
+                        } else {
+                            s.announce(data.next_after ? t.return_older : t.return_not_listed);
+                            (focus && !exact.hidden ? exact : s.status).focus();
                         }
                     }
                 } catch (error) {
@@ -134,16 +143,19 @@ window.createWaitlistRequests = function (ui) {
                 try {
                     const result = await request(`/portal/api/waitlists/${student}/requests/${item.entry_id}/`);
                     if (!s.current(turn)) return;
-                    if (!validRequest(result, student, item.entry_id) || result.section_id !== item.section_id) {
+                    if (!validRequest(result, student, item.entry_id)
+                        || (item.section_id && result.section_id !== item.section_id)
+                        || (item.savedOutcome && !['registered', 'removed'].includes(result.status))) {
                         s.deny(); return;
                     }
+                    const verified = item.savedOutcome ? { ...item, section_id: result.section_id } : item;
                     const heading = node('h3', { class:'h5', tabindex:'-1' }, t.request_heading);
                     const enrollmentAction = result.status === 'registered' ? s.button(t.view_enrollment, () => {
                         if (!s.current(turn) || !s.beforeLeave()) return;
                         const enrollmentTurn = s.next();
                         const host = node('div');
                         s.root.replaceChildren(host, s.button(t.back_request, () => {
-                            if (s.current(enrollmentTurn)) showRequest(item, position, true);
+                            if (s.current(enrollmentTurn)) showRequest(verified, position, true);
                         }));
                         void ui.enrollmentOutcome(host, { student_id: student, enrollment_id: result.enrollment_id },
                             { navigation: false, focus: true, active: () => s.current(enrollmentTurn) });
@@ -155,7 +167,7 @@ window.createWaitlistRequests = function (ui) {
                             }
                         })] : []),
                         ...(enrollmentAction ? [enrollmentAction] : []),
-                        s.button(t.refresh_request, () => { if (s.current(turn)) showRequest(item,position); }), returnButton);
+                        s.button(t.refresh_request, () => { if (s.current(turn)) showRequest(verified,position); }), returnButton);
                     s.announce(''); (returnFromEnrollment && enrollmentAction ? enrollmentAction : heading).focus();
                 } catch (error) {
                     if (!s.current(turn)) return;
