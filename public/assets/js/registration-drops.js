@@ -167,8 +167,9 @@ window.createRegistrationDrops = function (ui) {
             function showReceipt(focusSection = null) {
                 const turn = ++generation;
                 let restore = status;
-                const rows = ui.readDrop && ui.enrollmentOutcome ? data.drops.map(row => {
-                    const action = button(t.view_enrollment.replace('{section}', labels.get(row.section_id)), () => {
+                const rows = ui.readDrop && ui.dropChargeEvidence ? data.drops.map(row => {
+                    const label = ui.enrollmentOutcome ? t.view_enrollment : t.view_drop_charge;
+                    const action = button(label.replace('{section}', labels.get(row.section_id)), () => {
                         if (current(turn)) showEnrollment(row);
                     });
                     if (row.section_id === focusSection) restore = action;
@@ -200,6 +201,13 @@ window.createRegistrationDrops = function (ui) {
                             || child.enrollment_id !== child.enrollment_id.toUpperCase()
                             || !window.validRegistrationDropCharge(child)) {
                             deny(); return;
+                        }
+                        if (!ui.enrollmentOutcome) {
+                            const retainFocus = document.activeElement === status;
+                            const heading = node('h3', { class: 'h5 text-break', tabindex: '-1' }, labels.get(row.section_id));
+                            host.replaceChildren(heading, ui.dropChargeEvidence(child));
+                            if (retainFocus) heading.focus();
+                            return;
                         }
                         await ui.enrollmentOutcome(host, { student_id: student, enrollment_id: child.enrollment_id },
                             { navigation: false, focus: document.activeElement === status, active: () => current(turn),

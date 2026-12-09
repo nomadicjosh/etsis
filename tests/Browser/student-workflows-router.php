@@ -350,6 +350,12 @@ try {
             require_once $root . '/tests/Support/StudentProgressRegistrationJourneySetup.php';
             $academic = Tests\Support\StudentProgressRegistrationJourneySetup::create($sis, $student->id, $academic);
         }
+        if (($_GET['staff_drop_plan'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            Tests\Support\StudentJourneyStaffSetup::grant($sis, [
+                'admin:dashboard', 'sis:student:read', 'sis:registration:manage',
+            ]);
+        }
         if (($_GET['transfer'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentTransferJourneySetup.php';

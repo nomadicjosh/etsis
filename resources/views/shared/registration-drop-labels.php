@@ -87,6 +87,7 @@ return [
     ),
     'reference' => trans_html('Reference: '),
     'view_enrollment' => trans_html('View dropped or withdrawn enrollment status for {section}'),
+    'view_drop_charge' => trans_html('View original charge outcome for {section}'),
     'reading_enrollment' => trans_html('Reading the selected drop confirmation…'),
     'retry_enrollment' => trans_html('Retry selected drop confirmation'),
     'enrollment_read_failed' => trans_html('The selected drop confirmation could not be read.'),

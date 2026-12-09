@@ -176,6 +176,27 @@ for (const owner of [false, true]) test(`${owner ? 'student' : 'staff'} selects 
     await expect(page.getByRole('alert').filter({ hasText: 'The result is uncertain.' })).toBeFocused();
     await page.getByRole('button', { name: 'Check saved drops', exact: true }).click();
     await expect(body).toContainText('1 removed during drop/add; 1 withdrawn');
+    if (!owner) {
+        const actions = body.getByRole('button', { name: /^View original charge outcome for / });
+        await expect(actions).toHaveCount(2);
+        await page.route(`**/sis/course-drops/${id(14)}/`, route => route.fulfill({ json: {
+            operation_id: id(14), student_id: student, section_id: section, enrollment_id: enrollment,
+            academic_records_removed: true, course_charge: 'none', cash_refund_issued: false,
+        } }));
+        await page.route(`**/sis/course-drops/${id(15)}/`, route => route.fulfill({ json: {
+            operation_id: id(15), student_id: student, section_id: id(6), enrollment_id: id(11),
+            academic_records_removed: false, course_charge: 'kept', cash_refund_issued: false,
+            withdrawal_credit: { minor: 5001, currency: 'USD' },
+        } }));
+        await actions.nth(0).press('Enter');
+        await expect(body).toContainText('There was no course charge to reverse.');
+        await page.getByRole('button', { name: 'Back to grouped drop confirmation', exact: true }).press('Enter');
+        await expect(actions.nth(0)).toBeFocused();
+        await actions.nth(1).press('Enter');
+        await expect(body).toContainText('The withdrawal did not reverse a course charge.');
+        await expect(body).toContainText('Registration-charge account credit recorded: $50.01.');
+        await expect(body).toContainText('This decision did not issue a cash refund.');
+    }
     const commit = f.sent.filter(call => call.path.endsWith('/commit/'));
     expect(commit).toHaveLength(1);
     expect(commit[0].data).toMatchObject({ student_id: student, section_ids: [section, id(6)], review_token: 'fictional-drop-plan-proof' });

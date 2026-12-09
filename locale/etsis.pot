@@ -42805,3 +42805,7 @@ msgstr ""
 #: resources/views/shared/registration-change-labels.php
 msgid "Course withdrawn with grade {grade}."
 msgstr ""
+
+#: resources/views/shared/registration-drop-labels.php:90
+msgid "View original charge outcome for {section}"
+msgstr ""

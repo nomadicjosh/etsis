@@ -1074,8 +1074,9 @@ test('discovery recovery clears a refused owned pursuit while a real accepted co
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
 
-async function registerDropPair(page) {
-    const ids = await start(page, '?progress_registration=1'); await page.goto('/portal/student/registration/');
+async function registerDropPair(page, staffPlan = false) {
+    const ids = await start(page, '?progress_registration=1' + (staffPlan ? '&staff_drop_plan=1' : ''));
+    await page.goto('/portal/student/registration/');
     const adds = page.getByRole('button', { name: 'Add to schedule', exact: true }); await expect(adds).toHaveCount(2);
     for (const control of await adds.all()) await control.click();
     await page.getByLabel('Program pursuit for this schedule', { exact: true }).selectOption(ids.target_pursuit);
@@ -1083,6 +1084,57 @@ async function registerDropPair(page) {
     await page.getByRole('button', { name: 'Confirm schedule', exact: true }).click(); await expect(page.getByRole('dialog')).toBeHidden();
     const registered = await facts(page); expect(registered).toMatchObject({ credits: 2, balance_minor: 20000 }); return { ids, registered };
 }
+
+test('registrar grouped drop recovers each original charge outcome without another submission', async ({ page, context }) => {
+    const { registered } = await registerDropPair(page, true);
+    const office = await context.newPage();
+    await office.setExtraHTTPHeaders({ 'X-Fictional-Staff': '1' });
+    await office.goto('/admin/');
+    await office.locator('.workspace-nav-link[data-workspace="students"]').click();
+    await office.locator('#directory-search').fill('Browser Student');
+    await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await office.getByRole('button', { name: 'Drop selected courses', exact: true }).click();
+    const group = office.locator('.registration-drops');
+    const choices = group.getByRole('checkbox');
+    await expect(choices).toHaveCount(2);
+    for (const control of await choices.all()) await control.check();
+    await group.getByRole('button', { name: 'Review selected drops', exact: true }).click();
+    let writes = 0, receipt;
+    await office.route('**/sis/drop-plans/commit/', async route => {
+        writes++;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        receipt = await response.json();
+        return route.abort('failed');
+    });
+    await group.getByRole('button', { name: 'Confirm selected drops', exact: true }).click();
+    await group.getByRole('button', { name: 'Check saved drops', exact: true }).click();
+    const actions = group.getByRole('button', { name: /^View original charge outcome for / });
+    await expect(actions).toHaveCount(2);
+    const dropped = await facts(page);
+    expect(dropped).toMatchObject({ persons: registered.persons, credits: 0, balance_minor: 0 });
+    for (const [index, child] of receipt.drops.entries()) {
+        const path = `/sis/course-drops/${child.operation_id}/`;
+        let reads = 0;
+        await office.route('**' + path, route => ++reads === 1 && index === 0
+            ? route.fulfill({ status: 409, json: { error: 'Fictional interrupted child read' } }) : route.continue());
+        await actions.nth(index).press('Enter');
+        if (index === 0) {
+            await expect(group.getByRole('alert')).toBeFocused();
+            await group.getByRole('button', { name: 'Retry selected drop confirmation', exact: true }).press('Enter');
+        }
+        await expect(group).toContainText('The original course charge was reversed.');
+        await expect(group).toContainText('This decision did not issue a cash refund.');
+        expect(reads).toBe(index === 0 ? 2 : 1);
+        await office.getByRole('button', { name: 'Back to grouped drop confirmation', exact: true }).press('Enter');
+        await expect(actions.nth(index)).toBeFocused();
+        expect((await page.request.get(path)).status()).toBe(403);
+    }
+    expect(writes).toBe(1);
+    expect(await facts(page)).toEqual(dropped);
+    await office.close();
+});
 async function reviewDropPair(page) {
     await page.getByRole('button', { name: 'Drop selected courses', exact: true }).click();
     const choices = page.locator('.registration-drops').getByRole('checkbox'); await expect(choices).toHaveCount(2);
