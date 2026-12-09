@@ -736,6 +736,8 @@ The [connected discovery completion evidence](student-browser-qualification.md#s
 
 The schedule confirmation offers **View enrollment status** for each accepted section. These actions refer to the original enrollments even if a section is absent from the current registration table. An incomplete or mismatched confirmation does not publish status actions and can be retried with the original proof.
 
+Single-course registration also opens the exact accepted enrollment from its confirmation. If the original answer is lost or does not match the selected student, section and operation, **Retry original request** sends the same reviewed command. Student, pursuit, academic credit and registration basis remain fixed until the outcome is known. A definite stale result requires a fresh review. The status reader reports what happened to that same enrollment since acceptance, including a later drop.
+
 ## Recover grouped course drop confirmations
 
 The shared **Drop selected courses** view now keeps one current student, selection and page through choice, review, confirmation and receipt recovery. Students and staff use the same component with their existing separate owner/staff endpoints. Course search and **Retry course choices** use the exact submitted search and failed cursor; unsubmitted search edits do not change a retry. **Change selection** and **Refresh drop choices** return to the retained search/page and keep selected course identities, including choices from other pages. Fresh rows update working labels; they do not create or rewrite an academic fact. Review stays unavailable until current choices have been verified. Twenty-row pages are limited to fifty manual pages; narrowing the search can continue without discarding the draft.

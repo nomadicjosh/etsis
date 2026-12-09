@@ -245,7 +245,8 @@ async function ownerFixture(page, variable = false, options = {}) {
         else if (path === "/portal/api/register/") {
             completed = true;
             active = false;
-            result = { created: 1 };
+            result = { batch_id: data.operation_id, section_id: section, created: 1, existing: 0,
+                registrations: [{ student_id: student, enrollment_id: id(610), created: true, status: 'N' }] };
         }
         await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
     });

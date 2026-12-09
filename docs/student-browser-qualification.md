@@ -784,6 +784,8 @@ Harbor, Quad and Horizon plus the staff drawer pass keyboard retry, actual doubl
 
 ## Student registration discovery and pursuit recovery completion bundle
 
+A connected single-registration test loses an accepted confirmation, drops the course in another tab, rejects a mismatched response and retries the same original command. The resulting confirmation opens the original dropped enrollment without recreating academic credit or charges.
+
 The connected schedule retry opens each original enrollment after one section has already been dropped. The receipt with duplicate enrollment references is refused and remains retryable without changing the accepted schedule or subsequent drop. The valid response shows both current outcomes independently and restores focus to the selected section's action after closing it.
 
 The connected schedule journey also inspects an exact planned section after a failed catalog read. Returning restores focus to its originating row and the last submitted search, without submitting newly typed search text or changing the selected pursuit. The browser test for an unlisted section verifies that the draft and original search remain intact. Inspection has no registration or billing effect.

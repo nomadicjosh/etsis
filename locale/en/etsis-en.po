@@ -57739,3 +57739,11 @@ msgstr "The selected drop confirmation could not be read."
 #: resources/views/shared/registration-drop-labels.php:93
 msgid "Back to grouped drop confirmation"
 msgstr "Back to grouped drop confirmation"
+
+#: resources/views/shared/notification-labels.php:474
+msgid "Confirm registration"
+msgstr "Confirm registration"
+
+#: resources/views/shared/notification-labels.php:475
+msgid "The registration result is uncertain. Retry the original request."
+msgstr "The registration result is uncertain. Retry the original request."

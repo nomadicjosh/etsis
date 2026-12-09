@@ -2194,7 +2194,11 @@
         pursuitMore.hidden = true;
         form.append(pursuitNote, pursuitMore);
         const schedulePanel = el('div');
-        const confirmation = el('button', { class: 'btn campus-button', type: 'submit', disabled: true }, 'Confirm registration');
+        const confirmLabel = notificationLabels.registration_confirm;
+        const confirmation = el('button', { class: 'btn campus-button', type: 'submit', disabled: true }, confirmLabel);
+        const recovery = el('p', { role: 'status', tabindex: '-1', class: 'form-text' });
+        const protection = window.createPrivateDecisionControls({ node: el, task, root: form, status: recovery });
+        let original = null, locked = [], saving = false;
         let serial = 0, reviewedStudent = '', reviewedPursuit = '', reviewed = null, dialogGeneration = 0;
         const presenter = window.createRegistrationSchedule({ node: el });
         const auditLabels = config.course_auditing_labels || {};
@@ -2215,7 +2219,8 @@
             },
         });
         async function checkSchedule() {
-            if (!currentForm() || !window.privateWorkflowActive(form)) return;
+            if (original || !currentForm() || !window.privateWorkflowActive(form)) return;
+            recovery.textContent = ''; recovery.setAttribute('role', 'status');
             if (!pursuitChoices.ready()) {
                 serial++; reviewed = null; confirmation.disabled = true; schedulePanel.replaceChildren(); return;
             }
@@ -2245,7 +2250,7 @@
                 throw error;
             }
             if (!current()) return;
-            if (result.students?.length !== 1 || result.students[0].id !== selected
+            if (result.section?.id !== course.id || result.students?.length !== 1 || result.students[0].id !== selected
                 || result.students[0].assignment_id !== selectedPursuit) throw new Error(pursuitLabels.pursuit_review);
             reviewedStudent = selected;
             reviewedPursuit = selectedPursuit;
@@ -2266,14 +2271,32 @@
             schedulePanel,
             el('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: (event) => task(checkSchedule, event.currentTarget) }, 'Refresh review'),
             confirmation,
+            recovery,
         );
+        function unlock() {
+            original = null;
+            form.removeAttribute('data-private-confirmation-pending');
+            for (const [field, disabled] of locked) field.disabled = disabled;
+            locked = [];
+        }
+        function announce(message, alert = false) {
+            recovery.textContent = message;
+            recovery.setAttribute('role', alert ? 'alert' : 'status');
+            if (alert) recovery.focus();
+        }
+        function uncertain() {
+            confirmation.textContent = protection.labels.retry;
+            confirmation.disabled = false;
+            announce(notificationLabels.registration_uncertain, true);
+        }
         form.addEventListener('submit', (event) => {
             event.preventDefault();
-            task(
-                async () => {
-                    if (!currentForm() || !pursuitChoices.ready() || !form.reportValidity()) return;
+            if (saving || confirmation.disabled || !currentForm() || !window.privateWorkflowActive(form)) return;
+            void task(async () => {
+                if (!original) {
+                    if (!pursuitChoices.ready() || !form.reportValidity()) return;
                     if (reviewedStudent !== student.value || reviewedPursuit !== pursuit.value || !reviewed || !presenter.canConfirm(reviewed)) throw new Error(pursuitLabels.pursuit_review);
-                    await request('/portal/api/register/', 'POST', {
+                    original = {
                         student_id: student.value,
                         assignment_id: pursuit.value,
                         section_id: course.id,
@@ -2282,17 +2305,53 @@
                         operation_id: reviewed.operation_id,
                         revision: reviewed.revision,
                         review_token: reviewed.review_token,
-                    });
-                    if (!form.isConnected || pageLeaving || dialogGeneration !== portalDialogGeneration) return;
-                    bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
-                    notice(feedbackText('registered', 'You’re registered. Your semester is taking shape.'));
-                    await renderService();
-                },
-                one('[type="submit"]', form),
-            );
+                    };
+                    locked = [...form.querySelectorAll('input, select, textarea, button')].filter(field => field !== confirmation)
+                        .map(field => [field, field.disabled]);
+                    for (const [field] of locked) field.disabled = true;
+                    form.setAttribute('data-private-confirmation-pending', '');
+                }
+                saving = true; confirmation.disabled = true;
+                announce(protection.labels.confirmation_saving);
+                let result;
+                try {
+                    result = await request('/portal/api/register/', 'POST', original);
+                } catch (error) {
+                    if (!currentForm()) return;
+                    if ([401, 403, 404].includes(error.status)) {
+                        unlock(); pursuitChoices.dispose();
+                        if (parentDenied) parentDenied();
+                        else { form.replaceChildren(recovery); announce(registrationLabels.denied, true); }
+                    } else if ([400, 409, 410, 422].includes(error.status)) {
+                        unlock(); reviewed = null;
+                        confirmation.textContent = confirmLabel;
+                        announce(protection.labels.review_changed, true);
+                    } else uncertain();
+                    return;
+                } finally { saving = false; }
+                if (!currentForm()) return;
+                const item = result?.registrations?.[0];
+                if (result?.batch_id !== original.operation_id || result.section_id !== original.section_id
+                    || !Array.isArray(result.registrations) || result.registrations.length !== 1
+                    || item?.student_id !== original.student_id || typeof item.created !== 'boolean'
+                    || result.created !== Number(item.created) || result.existing !== Number(!item.created)
+                    || typeof item.enrollment_id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(item.enrollment_id)
+                    || (item.basis ?? 'standard') !== original.basis || !['A', 'N'].includes(item.status)) {
+                    uncertain(); return;
+                }
+                const section = reviewed.section.code;
+                unlock();
+                bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
+                await renderService(null, null, {
+                    student: item.student_id, message: notificationLabels.registered,
+                    entries: [{ enrollment: item.enrollment_id,
+                        action: notificationLabels.enrollment_row_status.replace('{section}', section) }],
+                });
+            });
         });
         dialog('A new possibility, on your schedule.', form);
         dialogGeneration = portalDialogGeneration;
+        protection.protect(() => !original);
         one('#campus-dialog').addEventListener('shown.bs.modal', () => {
             if (form.isConnected && !pageLeaving && dialogGeneration === portalDialogGeneration
                 && pursuitNote.getAttribute('role') === 'alert') pursuitNote.focus();

@@ -471,6 +471,8 @@ return [
     ),
     'sections_registered' => trans_html('{count} course sections registered together.'),
     'registered' => trans_html('You’re registered. Your semester is taking shape.'),
+    'registration_confirm' => trans_html('Confirm registration'),
+    'registration_uncertain' => trans_html('The registration result is uncertain. Retry the original request.'),
     'transcript_requested' => trans_html('Your request is with the registrar. Follow its progress below.'),
     'transcript_cancelled' => trans_html('Transcript request cancelled.'),
 ];

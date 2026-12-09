@@ -42689,3 +42689,11 @@ msgstr ""
 #: resources/views/shared/registration-drop-labels.php:93
 msgid "Back to grouped drop confirmation"
 msgstr ""
+
+#: resources/views/shared/notification-labels.php:474
+msgid "Confirm registration"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php:475
+msgid "The registration result is uncertain. Retry the original request."
+msgstr ""

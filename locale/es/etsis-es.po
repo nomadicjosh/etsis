@@ -66445,3 +66445,11 @@ msgstr "No se pudo leer la confirmación de baja seleccionada."
 #: resources/views/shared/registration-drop-labels.php:93
 msgid "Back to grouped drop confirmation"
 msgstr "Volver a la confirmación de bajas agrupadas"
+
+#: resources/views/shared/notification-labels.php:474
+msgid "Confirm registration"
+msgstr "Confirmar inscripción"
+
+#: resources/views/shared/notification-labels.php:475
+msgid "The registration result is uncertain. Retry the original request."
+msgstr "El resultado de la inscripción es incierto. Reintenta la solicitud original."

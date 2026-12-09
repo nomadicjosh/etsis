@@ -137,6 +137,7 @@ async function mockServices(page, options = {}) {
     let emergency = { contacts: [], version: 0 };
     let rejectEmergency = options.rejectEmergency === true;
     const mutations = [];
+    let registrationReviews = 0;
     const me = { person: { id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-EXAMPLE' },
         contact: { preferred_name: 'Alex', phone: '', address: '', version: 0 },
         students: [{ id: student, primary_program_id: program, entry_term_id: term, active: 1, enrollments: [{ section_id: section, term_id: term, section_code: course.section_code, course_code: course.course_code, title: 'Algebra', status: 'N', credits_milli: 3000 }] }],
@@ -164,8 +165,10 @@ async function mockServices(page, options = {}) {
                 await options.oldReviewGate;
                 return route.fulfill({ status: 403, json: { error: 'Fictional old review denial.' } });
             }
+            registrationReviews++;
             result = {
-            operation_id: id(16), revision: 'a'.repeat(64), review_token: 'fictional-registration-review',
+            operation_id: options.freshRegistrationProof ? id(30 + registrationReviews) : id(16),
+            revision: 'a'.repeat(64), review_token: 'fictional-registration-review',
             section: { id: section, code: course.section_code, course_code: course.course_code,
                 course_title: course.title, credits_milli: 3000, active: true, seats_remaining: 17,
                 prerequisite_courses: [] },
@@ -175,6 +178,8 @@ async function mockServices(page, options = {}) {
                 charges: { currency: 'USD', total_minor: 15000, items: [], problems: [] } }],
             };
         }
+        else if (path === '/portal/api/register/') result = { batch_id: data.operation_id, section_id: section, created: 1,
+            existing: 0, registrations: [{ student_id: student, enrollment_id: id(19), created: true, status: 'N' }] };
         else if (path.includes('/transcript/')) result = { items: transcript };
         else if (path.includes('/scores/')) result = {
             summary: { mode: 'points', percent_hundredths: 9500, coverage_hundredths: 10000,
@@ -240,6 +245,27 @@ test('denied initial pursuit choices clear the private registration workspace be
     await expect(page.getByRole('button', { name: 'Review & register', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Review schedule', exact: true })).toHaveCount(0);
     expect(mutations.some(item => item.path.endsWith('/register/'))).toBe(false);
+});
+
+test('a definite single-registration refusal requires a fresh review', async ({ page }) => {
+    const mutations = await mockServices(page, { freshRegistrationProof: true });
+    await page.route('**/portal/api/register/', route => route.fulfill({ status: 409, json: { error: 'Fictional stale review.' } }), { times: 1 });
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Review & register', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    const confirm = dialog.getByRole('button', { name: 'Confirm registration', exact: true });
+    await confirm.click();
+    await expect(dialog.getByRole('alert').filter({ hasText: 'This review is no longer current.' })).toBeFocused();
+    await expect(confirm).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Retry original request', exact: true })).toHaveCount(0);
+    const refresh = dialog.getByRole('button', { name: 'Refresh review', exact: true });
+    await refresh.press('Enter');
+    await expect(confirm).toBeEnabled();
+    await confirm.press('Enter');
+    await expect(dialog).toBeHidden();
+    const reviews = mutations.filter(call => call.path === '/portal/api/registration/review/');
+    expect(reviews).toHaveLength(2);
+    expect(mutations.find(call => call.path === '/portal/api/register/').data.operation_id).toBe(id(32));
 });
 
 test('three academic themes, public news and course discovery are responsive and accessible', async ({ page }) => {
@@ -313,7 +339,7 @@ test('student applications, records, registration and accounts stay in one acces
     await page.getByRole('button', { name: 'Review & register' }).click();
     await accessible(page);
     await page.getByRole('button', { name: 'Confirm registration', exact: true }).click();
-    await expect(page.locator('#campus-notice')).toContainText('registered');
+    await expect(page.locator('[data-enrollment-receipt]')).toContainText('registered');
     expect(mutations.find(call => call.path === '/portal/api/register/').data).toEqual({ student_id: student, section_id: section,
         assignment_id: id(17),
         basis: 'standard', credits_milli: null,
