@@ -32,6 +32,8 @@ return [
     'first' => trans('Start from newest waitlist requests'),
     'view_request' => trans('View request details'),
     'back_requests' => trans('Back to your waitlist requests'),
+    'return_older' => trans('The original request is not on this page. Use Next request page to continue looking.'),
+    'return_not_listed' => trans('The original request is not listed on this page.'),
     'request_heading' => trans('Waitlist request details'),
     'outcome_unavailable' => trans('This waitlist outcome is unavailable to you.'),
     'outcome_removed' => trans('This request was removed. Any later request is a separate record.'),

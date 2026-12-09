@@ -66457,3 +66457,11 @@ msgstr "El resultado de la inscripción es incierto. Reintenta la solicitud orig
 #: resources/views/shared/notification-labels.php:147
 msgid "That enrollment is not in your current registration list."
 msgstr "Esa inscripción no está en tu lista de inscripciones actuales."
+
+#: resources/views/shared/waitlist-labels.php:35
+msgid "The original request is not on this page. Use Next request page to continue looking."
+msgstr "La solicitud original no está en esta página. Usa Siguiente página de solicitudes para seguir buscando."
+
+#: resources/views/shared/waitlist-labels.php:36
+msgid "The original request is not listed on this page."
+msgstr "La solicitud original no figura en esta página."

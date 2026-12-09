@@ -1926,7 +1926,9 @@
             (host, active) => enrollmentOutcome(host, { student_id: student, enrollment_id: enrollment },
                 { navigation: false, focus: true, active }));
         const returnHint = /^#enrollment-([0-7][0-9A-HJKMNP-TV-Z]{25})$/.exec(location.hash);
+        const waitlistHint = /^#waitlist-([0-7][0-9A-HJKMNP-TV-Z]{25})-([0-7][0-9A-HJKMNP-TV-Z]{25})$/.exec(location.hash);
         const returnTargets = [];
+        let requestHistory = null;
         const hasStatusAction = item => ['A', 'N', 'W'].includes(item.status) && window.standingPresentation.id(item.id);
         function courseCell(item) {
             const label = item.basis === 'audit' ? `${item.course_code} · ${config.course_auditing_labels.auditor}` : item.course_code;
@@ -1943,19 +1945,22 @@
             return control;
         }
         function restoreRegistrationPosition() {
-            if (!returnHint) return;
-            let destination = returnTargets[0];
-            if (returnTargets.length !== 1) {
+            const hint = returnHint || waitlistHint;
+            if (!hint) return;
+            let destination = waitlistHint ? requestHistory : returnTargets.length === 1 ? returnTargets[0] : null;
+            if (!destination) {
                 destination = el('p', { class: 'alert alert-info', role: 'status', tabindex: '-1' },
-                    notificationLabels.enrollment_return_missing);
+                    waitlistHint ? config.waitlist_labels.return_not_listed : notificationLabels.enrollment_return_missing);
                 container.prepend(destination);
             }
             queueMicrotask(() => {
                 const previousFocus = document.activeElement;
                 requestAnimationFrame(() => {
-                    if (!current() || location.hash !== returnHint[0] || !destination.isConnected) return;
+                    if (!current() || location.hash !== hint[0] || !destination.isConnected) return;
                     history.replaceState(history.state, '', location.pathname + location.search);
-                    if (document.activeElement === previousFocus || document.activeElement === document.body) destination.focus();
+                    if (document.activeElement !== previousFocus && document.activeElement !== document.body) return;
+                    if (destination === requestHistory) destination.click();
+                    else destination.focus();
                 });
             });
         }
@@ -1980,12 +1985,19 @@
             return;
         }
         for (const student of me.students) {
+            let requestedEntry = waitlistHint?.[1] === student.id ? waitlistHint[2] : null;
+            const waitlistHistory = registrationButton('Your waitlist requests', () => {
+                const locate = requestedEntry;
+                requestedEntry = null;
+                return waitlistUi().mine(student.id, changed, locate);
+            });
+            if (requestedEntry) requestHistory = waitlistHistory;
             container.append(
                 surface(
                     'Your registered sections',
                     el('p', { class: 'campus-muted' }, ceuLabels.offered_help || 'Offered CEUs are not earned units.'),
                     registrationButton('Drop selected courses', () => dropPlans.start(student.id, changed)),
-                    registrationButton('Your waitlist requests', () => waitlistUi().mine(student.id, changed)),
+                    waitlistHistory,
                     student.enrollments.length
                         ? table(
                               ['Course', 'Section', ceuLabels.accepted_title || 'Accepted offered CEUs', ceuLabels.earned_title || 'Earned CEUs', 'Status', 'Actions'],

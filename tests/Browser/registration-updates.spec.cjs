@@ -131,11 +131,16 @@ test('a saved outcome clears earlier details when refresh returns a different re
     const refresh = content.getByRole('button', { name: 'Refresh this request', exact: true });
     await page.goto(path);
     await expect(content).toContainText('Completed by registration');
+    await expect(content.getByRole('link', { name: 'Back to your waitlist requests' }))
+        .toHaveAttribute('href', `/portal/student/registration/#waitlist-${id(7)}-${id(300)}`);
     entry = id(301);
     await refresh.press('Enter');
     await expect(content.getByRole('alert')).toHaveText('This waitlist outcome is unavailable to you.');
     await expect(content).not.toContainText('Fictional section');
     await expect(content.getByRole('link', { name: 'View resulting enrollment' })).toHaveCount(0);
+    await expect(content.getByRole('link', { name: 'Back to your waitlist requests' })).toHaveCount(0);
+    await expect(content.getByRole('link', { name: 'Back to registration' }))
+        .toHaveAttribute('href', '/portal/student/registration/');
     entry = id(300); status = 'active';
     await page.goto(path);
     await expect(content.getByRole('alert')).toHaveText('This waitlist outcome is unavailable to you.');

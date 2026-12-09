@@ -365,6 +365,16 @@ test('staff waitlist recovery keeps a later rejoin and competing priority after 
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     expect((await post(office, base + 'confirm/', original, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    await exact.getByRole('link', { name: 'Back to your waitlist requests', exact: true }).press('Enter');
+    const historyDialog = page.getByRole('dialog');
+    const removed = historyDialog.locator(`[data-waitlist-entry="${originalEntry.entry_id}"]`);
+    const replacement = historyDialog.locator(`[data-waitlist-entry="${rejoined.entry_id}"]`);
+    await expect(removed.getByRole('heading')).toBeFocused();
+    await expect(removed.getByRole('button', { name: 'Waitlist options', exact: true })).toHaveCount(0);
+    await expect(replacement.getByRole('button', { name: 'Waitlist options', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/portal\/student\/registration\/$/);
+    await historyDialog.getByRole('button', { name: 'Close details' }).press('Enter');
+    await expect(page.getByRole('button', { name: 'Your waitlist requests', exact: true })).toBeFocused();
     expect(await facts(page)).toEqual(after);
 });
 

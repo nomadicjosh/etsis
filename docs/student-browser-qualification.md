@@ -96,6 +96,8 @@ The owner transcript remains empty after revocation and removal, the original ac
 
 ## Student waitlist request details
 
+The connected removal journey returns from the original notice to the removed request in owner history, with the later rejoin still separate. Focused browser tests cover manually paging to an older target and refusal to read another student's history from an altered return link.
+
 The owner can distinguish previous requests for the same section by the acceptance time and open each request by its exact identity. A refused or unavailable read does not substitute current section options. An active detail whose request is later replaced refuses to open options for the replacement. Completed request details describe the historical registration decision even after a later drop.
 
 The connected FIFO journey follows the exact resulting enrollment after an early drop from both the request dialog and the saved waitlist outcome. It retries a temporary status read failure and restores focus to the same request and row. The handoff changes neither recorded decision.

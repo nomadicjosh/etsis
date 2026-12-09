@@ -57751,3 +57751,11 @@ msgstr "The registration result is uncertain. Retry the original request."
 #: resources/views/shared/notification-labels.php:147
 msgid "That enrollment is not in your current registration list."
 msgstr "That enrollment is not in your current registration list."
+
+#: resources/views/shared/waitlist-labels.php:35
+msgid "The original request is not on this page. Use Next request page to continue looking."
+msgstr "The original request is not on this page. Use Next request page to continue looking."
+
+#: resources/views/shared/waitlist-labels.php:36
+msgid "The original request is not listed on this page."
+msgstr "The original request is not listed on this page."

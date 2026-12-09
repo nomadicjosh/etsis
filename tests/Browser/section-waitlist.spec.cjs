@@ -654,6 +654,29 @@ test('owner denied join review clears the selected private credits without a con
 const requestGate = () => { let release; const pending = new Promise(resolve => { release = resolve; }); return { pending, release }; };
 const requestPage = after => ({ items: [{ entry_id: after ? id(601) : id(600), section_id: section, course_code: 'HIST 101',
     section_code: after ? 'HIST 101.B' : 'HIST 101.A', status: 'active', requested_at:'2026-08-10T10:00:00-07:00', rank: after ? 2 : 1, credits_milli: 0 }], next_after: after ? null : id(600) });
+test('a waitlist return finds an older request through manual paging only', async ({ page }) => {
+    const f = await ownerFixture(page, false, { historyPage: requestPage });
+    await page.goto(`/portal/student/registration/#waitlist-${student}-${id(601)}`);
+    const root = page.locator('.waitlist-requests');
+    await expect(root.getByRole('status').filter({ hasText: 'The original request is not on this page.' })).toBeFocused();
+    expect(f.counts().historyReads).toBe(1);
+    await expect(root.locator(`[data-waitlist-entry="${id(600)}"] h3`)).not.toBeFocused();
+    await root.getByRole('button', { name: 'Next request page', exact: true }).press('Enter');
+    await expect(root.locator(`[data-waitlist-entry="${id(601)}"] h3`)).toBeFocused();
+    expect(f.counts().historyReads).toBe(2);
+    expect(f.counts().detailReads).toBe(0);
+    await page.getByRole('button', { name: 'Close details', exact: true }).press('Enter');
+    await expect(page.getByRole('button', { name: 'Your waitlist requests', exact: true })).toBeFocused();
+});
+
+test('a foreign student waitlist return does not open or read a history', async ({ page }) => {
+    const f = await ownerFixture(page, false, { historyPage: requestPage });
+    await page.goto(`/portal/student/registration/#waitlist-${id(990)}-${id(601)}`);
+    await expect(page.getByRole('status').filter({ hasText: 'The original request is not listed on this page.' })).toBeFocused();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    expect(f.counts().historyReads).toBe(0);
+    expect(f.counts().detailReads).toBe(0);
+});
 const pendingRequest = page => page.getByRole('alert').filter({ hasText: 'The result is uncertain.' });
 const retryRequest = page => page.getByRole('button', { name: 'Retry original request', exact: true });
 const requestDenied = page => page.getByRole('alert').filter({ hasText: /Private .*details.*cleared/ }).last();

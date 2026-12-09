@@ -43,7 +43,7 @@ window.createWaitlistRequests = function (ui) {
         && (!data.student_selectable_credits || data.credit_policy && ['minimum_milli', 'maximum_milli', 'increment_milli'].every(key => integer(data.credit_policy[key]))
             && data.credit_policy.increment_milli > 0 && data.credit_policy.maximum_milli <= 999999 && data.credit_policy.minimum_milli <= data.credit_policy.maximum_milli);
     let session = null;
-    function start(student, back, title) {
+    function start(student, back, title, locate = null) {
         if (!id(student) || session && !session.beforeLeave()) return null;
         session?.dispose();
         const parent = ui.context?.() || (() => true);
@@ -104,10 +104,13 @@ window.createWaitlistRequests = function (ui) {
                         ...(frozen.previous.length ? [s.button(t.previous, () => history({ after: frozen.previous.at(-1), previous: frozen.previous.slice(0, -1) }))] : []),
                         ...(data.next_after ? [s.button(t.more, () => history({ after: data.next_after, previous: [...frozen.previous, frozen.after] }))] : []));
                     s.announce('');
-                    if (focus) {
-                        const heading = list.querySelector(`[data-waitlist-entry="${focus}"] h3`);
-                        if (heading) heading.focus();
-                        else { s.announce(t.request_missing); s.status.focus(); }
+                    if (focus || locate) {
+                        const heading = list.querySelector(`[data-waitlist-entry="${focus || locate}"] h3`);
+                        if (heading) { if (!focus || focus === locate) locate = null; heading.focus(); }
+                        else {
+                            s.announce(focus ? t.request_missing : data.next_after ? t.return_older : t.return_not_listed);
+                            s.status.focus();
+                        }
                     }
                 } catch (error) {
                     if (!s.current(turn)) return;
@@ -256,7 +259,8 @@ window.createWaitlistRequests = function (ui) {
         const control = (message, run) => node('button', { type: 'button', class: 'btn campus-button-outline',
             onclick: () => void run(true) }, message);
         let busy = false;
-        host.replaceChildren(node('p', {}, node('a', { href: '/portal/student/registration/' }, t.back)), root);
+        const registration = '/portal/student/registration/';
+        host.replaceChildren(node('p', {}, node('a', { href: registration }, t.back)), root);
         async function load(focus = false) {
             if (!current() || busy) return;
             busy = true; status.setAttribute('role', 'status'); status.textContent = t.request_loading;
@@ -272,7 +276,9 @@ window.createWaitlistRequests = function (ui) {
                 const facts = node('div', { tabindex: '-1' }, ...outcomeFacts(result));
                 root.replaceChildren(facts, ...(result.status === 'registered' ? [node('p', {}, node('a', {
                     href: `/portal/student/${result.student_id}/enrollments/${result.enrollment_id}/`,
-                }, t.view_enrollment))] : []), control(t.refresh_request, load));
+                }, t.view_enrollment))] : []), node('p', {}, node('a', {
+                    href: `${registration}#waitlist-${result.student_id}-${result.entry_id}`,
+                }, t.back_requests)), control(t.refresh_request, load));
                 if (focus) facts.focus();
             } catch (error) {
                 if (!current()) return;
@@ -287,9 +293,9 @@ window.createWaitlistRequests = function (ui) {
     }
     return {
         outcome,
-        mine(student, back, after = null, previous = []) {
-            if (after !== null && !id(after) || previous.length > 49 || previous.some(value => value !== null && !id(value))) return;
-            const work = start(student, back, t.title); work?.s.begin(() => work.history({ after, previous }));
+        mine(student, back, locate = null) {
+            if (locate !== null && !id(locate)) return;
+            const work = start(student, back, t.title, locate); work?.s.begin(() => work.history());
         },
         place(student, section, back, owner = false, draft = null) {
             if (!id(section.id)) return;
