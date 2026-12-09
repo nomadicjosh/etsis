@@ -10,6 +10,7 @@ use Domain\Gradebook\GradeDefinition;
 use Domain\Registration\ValueObject\RegistrationPlanSelection;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
@@ -73,6 +74,36 @@ final class CourseDropPlanTest extends TestCase
             $s->registration->enrollment($selection->student, $a->id)->id->value
         );
         self::assertSame($result, $s->drops->planReceipt(new EntityId($review['operation_id']), true));
+    }
+    public function testScopedGroupedReceiptRequiresTheSubmittingRegistrarAndSelectedStudent(): void
+    {
+        [$s, $selection] = $this->fixture();
+        $review = $s->drops->reviewPlan($selection, true);
+        $saved = $this->confirm($s->drops, $selection, $review);
+        $id = new EntityId($saved['drop_plan_id']);
+        $actor = $s->access->actor;
+        $before = $this->snapshot($s);
+        self::assertSame($saved, $s->drops->planReceipt($id, true, $selection->student));
+
+        $s->access->actor = $s->user();
+        try {
+            $s->drops->planReceipt($id, true, $selection->student);
+            self::fail('A different registrar must not receive the group.');
+        } catch (RecordNotFoundException) {
+            $s->access->actor = $actor;
+        }
+        try {
+            $s->drops->planReceipt($id, true, EntityId::generate());
+            self::fail('A different student must not match the group.');
+        } catch (RecordNotFoundException) {
+            $s->access->staff = false;
+        }
+        $this->expectException(AccessDeniedException::class);
+        try {
+            $s->drops->planReceipt($id, true, $selection->student);
+        } finally {
+            self::assertSame($before, $this->snapshot($s));
+        }
     }
     public function testMixedEarlyAndLateDropsPreserveIndependentTranscriptAndChargeEffects(): void
     {

@@ -85,6 +85,7 @@ return [
     'result' => trans_html(
         '{removed} removed during drop/add; {withdrawn} withdrawn with retained grades and charges.'
     ),
+    'staff_saved_find' => trans_html('Find saved grouped drop'),
     'saved_find' => trans_html('Find your saved grouped drop'),
     'saved_reference' => trans_html('Grouped drop reference'),
     'saved_reference_help' => trans_html(

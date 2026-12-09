@@ -454,12 +454,15 @@ window.createWorkspaceCourseDrops = function (ui) {
         );
         const editor = Array.from(body.childNodes);
     }
-    const plans = window.createRegistrationDrops({ node, request, task, refundLabels: ui.refundLabels, ceuLabels: ui.ceuLabels,
+    const planLabels = JSON.parse(document.getElementById('registration-drop-labels').textContent);
+    const plans = window.createRegistrationDrops({ node, request, task, labels: planLabels, refundLabels: ui.refundLabels,
+        ceuLabels: ui.ceuLabels, recoverByReference: true, recoverTitle: planLabels.staff_saved_find,
+        recoverPath: (student, reference) => `/sis/students/${student}/drop-plan-receipts/${reference}/`,
         creditLabels, money: ui.money,
         readDrop: operation => request(`/sis/course-drops/${operation}/`),
         openDropHistory: ui.openHistory, dropHistoryLabel: dropLabels.staff_drop_history,
         dropChargeEvidence: receipt => node('p', { class: 'text-break' },
             window.describeRegistrationDropCharge(receipt, dropLabels, ui.money)),
         open: title => openDrawer(title, 'REGISTRATION'), prefix: '/sis/drop-plans/' });
-    return { review, findReceipt, policy, plan: plans.start };
+    return { review, findReceipt, policy, plan: plans.start, recoverPlan: plans.recover };
 };

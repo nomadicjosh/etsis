@@ -45,6 +45,10 @@ final readonly class SisCourseDropPlanController
     {
         return new JsonResponse($this->drops->planReceipt(new EntityId($id), true));
     }
+    public function studentReceipt(string $student, string $id): ResponseInterface
+    {
+        return new JsonResponse($this->drops->planReceipt(new EntityId($id), true, new EntityId($student)));
+    }
     public function ownerReceipt(string $id): ResponseInterface
     {
         return new JsonResponse($this->drops->planReceipt(new EntityId($id), false));

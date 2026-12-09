@@ -62,6 +62,7 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/drop-plans/review/', [$dropPlans, 'staffReview']);
     $router->post('/sis/drop-plans/commit/', [$dropPlans, 'staffCommit']);
     $router->get('/sis/drop-plans/receipts/{id}/', [$dropPlans, 'staffReceipt']);
+    $router->get('/sis/students/{student}/drop-plan-receipts/{id}/', [$dropPlans, 'studentReceipt']);
     $router->get('/sis/courses/{id}/prerequisite-groups/', [SisCoursePrerequisiteController::class, 'current']);
     $router->post('/sis/courses/{id}/prerequisite-groups/', [SisCoursePrerequisiteController::class, 'save']);
     $router->post('/sis/prerequisite-labels/', [SisCoursePrerequisiteController::class, 'labels']);

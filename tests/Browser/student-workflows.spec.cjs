@@ -1306,6 +1306,10 @@ test('registrar grouped drop recovers each original charge outcome without anoth
     await expect(choices).toHaveCount(2);
     for (const control of await choices.all()) await control.check();
     await group.getByRole('button', { name: 'Review selected drops', exact: true }).click();
+    const reference = await group.getByRole('region', { name: 'Grouped drop reference' }).locator('code').textContent();
+    const receiptPath = `/sis/students/${ids.student}/drop-plan-receipts/${reference}/`;
+    const staffHeaders = { Accept: 'application/json', 'X-Fictional-Staff': '1' };
+    expect((await office.request.get(receiptPath, { headers: staffHeaders })).status()).toBe(404);
     let writes = 0, receipt;
     await office.route('**/sis/drop-plans/commit/', async route => {
         writes++;
@@ -1358,6 +1362,50 @@ test('registrar grouped drop recovers each original charge outcome without anoth
         await expect(actions.nth(index)).toBeFocused();
         expect((await page.request.get(path)).status()).toBe(403);
     }
+    expect(writes).toBe(1);
+    expect(await facts(page)).toEqual(dropped);
+    expect(receipt.drop_plan_id).toBe(reference);
+    expect((await page.request.get(receiptPath, { headers: { Accept: 'application/json' } })).status()).toBe(403);
+    const wrongStudent = await office.request.get(receiptPath.replace(ids.student, receipt.drops[0].section_id), { headers: staffHeaders });
+    const unknown = await office.request.get(receiptPath.replace(reference, ids.student), { headers: staffHeaders });
+    expect(wrongStudent.status()).toBe(404);
+    expect(unknown.status()).toBe(404);
+    expect(await wrongStudent.json()).toEqual(await unknown.json());
+    await office.reload();
+    await office.locator('.workspace-nav-link[data-workspace="students"]').click();
+    await office.locator('#directory-search').fill('Browser Student');
+    await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await office.getByRole('button', { name: 'Find saved grouped drop', exact: true }).click();
+    const field = group.getByLabel('Grouped drop reference', { exact: true });
+    await field.fill(reference);
+    let groupReads = 0;
+    await office.route('**' + receiptPath, route => ++groupReads === 1
+        ? route.fulfill({ status: 409, json: { error: 'Fictional unavailable grouped receipt.' } }) : route.continue());
+    const check = group.getByRole('button', { name: 'Check saved drops', exact: true });
+    await check.press('Enter');
+    await expect(group.getByRole('alert')).toBeFocused();
+    await expect(field).toHaveValue(reference);
+    const savedRead = office.waitForResponse(response => new URL(response.url()).pathname === receiptPath);
+    await check.press('Enter');
+    const saved = await savedRead;
+    expect(saved.request().method()).toBe('GET');
+    expect(saved.headers()['cache-control']).toContain('no-store');
+    expect(saved.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await saved.json()).toEqual(receipt);
+    for (const [index, child] of receipt.drops.entries()) {
+        const original = await office.request.get(`/sis/course-drops/${child.operation_id}/`, { headers: staffHeaders });
+        const { enrollment_id } = await original.json();
+        const selected = group.getByRole('button', { name: `View original charge outcome for section ${index + 1}`, exact: true });
+        await selected.press('Enter');
+        await expect(group).toContainText('The original course charge was reversed.');
+        await group.getByRole('button', { name: 'View this enrollment in registration history', exact: true }).press('Enter');
+        await expect(group.locator(`[data-enrollment-history="${enrollment_id}"]`)).toBeFocused();
+        await expect(group.locator('[data-enrollment-history]')).toHaveCount(1);
+        await group.getByRole('button', { name: 'Back to grouped drop confirmation', exact: true }).press('Enter');
+        await expect(selected).toBeFocused();
+    }
+    expect(groupReads).toBe(2);
     expect(writes).toBe(1);
     expect(await facts(page)).toEqual(dropped);
     await office.close();

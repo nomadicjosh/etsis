@@ -259,12 +259,20 @@ final readonly class CourseDropService
     }
 
     /** @return array<string,mixed> */
-    public function planReceipt(EntityId $operation, bool $byStaff): array
+    public function planReceipt(EntityId $operation, bool $byStaff, ?EntityId $staffStudent = null): array
     {
         $requestActor = $this->access->authenticatedUserId();
+        if ($staffStudent !== null) {
+            $requestActor = $this->access->requirePermission('sis:registration:manage');
+        }
         $row = $this->plans->receipt($operation) ?? throw new RecordNotFoundException('Drop confirmation not found.');
         $result = $row['result'];
-        if (!isset($result['drop_plan_id'], $result['student_id'])) {
+        if (
+            ($result['drop_plan_id'] ?? null) !== $operation->value || !isset($result['student_id'])
+            || ($staffStudent !== null && (
+                !$byStaff || $result['student_id'] !== $staffStudent->value || $row['actor_id'] !== $requestActor->value
+            ))
+        ) {
             throw new RecordNotFoundException('Drop confirmation not found.');
         }
         $actor = $this->authorizePlan(new EntityId($result['student_id']), $byStaff, $requestActor);

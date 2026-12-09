@@ -14,7 +14,7 @@ window.createRegistrationDrops = function (ui) {
         if (!id(student) || seed.some(value => !id(value)) || new Set(seed).size > 10) throw new Error(t.limit);
         if (session && !session.beforeLeave()) return;
         session?.dispose();
-        const root = open(recover ? t.saved_find : t.title); root.classList.add('registration-drops');
+        const root = open(recover ? ui.recoverTitle || t.saved_find : t.title); root.classList.add('registration-drops');
         const parentActive = ui.context?.() || (() => true);
         const selected = new Map([...new Set(seed)].map(value => [value, { id: value, code: t.seed_section, course_code: t.seed_course }]));
         const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', tabindex: '-1', class: 'form-text text-break' });
@@ -179,7 +179,7 @@ window.createRegistrationDrops = function (ui) {
                 submit.disabled = field.disabled = true;
                 announce(t.checking);
                 try {
-                    const data = await request(prefix + `receipts/${reference}/`);
+                    const data = await request(ui.recoverPath ? ui.recoverPath(student, reference) : prefix + `receipts/${reference}/`);
                     if (!current(turn)) return;
                     if (!validReceipt(data, reference)) { deny(); return; }
                     receipt(data);

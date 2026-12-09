@@ -299,6 +299,9 @@ window.createWorkspaceOperations = function (ui) {
         if (changeLabels.staff_change_find) actions.append(button(changeLabels.staff_change_find, () => ui.batchRegistration().findSectionChange(row.id, back)));
         if (changeLabels.staff_drop_find) actions.append(button(changeLabels.staff_drop_find, () => ui.courseDrops().findReceipt(row.id, back)));
         actions.append(button("Drop selected courses", () => ui.courseDrops().plan(row.id, back)));
+        const dropPlanLabels = JSON.parse(document.getElementById('registration-drop-labels')?.textContent || '{}');
+        if (dropPlanLabels.staff_saved_find) actions.append(button(dropPlanLabels.staff_saved_find,
+            () => ui.courseDrops().recoverPlan(row.id, back)));
         await paged(actions, "enrollments", row.id, (rows) =>
             scrollTable(
                 ["Course / section", "Status", "Action"],
