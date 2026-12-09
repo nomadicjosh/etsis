@@ -383,6 +383,10 @@ window.createSectionChange = function (ui) {
                         node('p', {}, L.charge.replace('{amount}', data.financial.new_charge_minor === null ? L.unknown : money(data.financial.new_charge_minor, data.financial.currency))),
                         node('p', {}, L.net.replace('{amount}', data.financial.net_change_minor === null ? L.unknown : money(data.financial.net_change_minor, data.financial.currency)))),
                     node('p', {}, L.change_effects),
+                    ...(data.can_confirm && readReceipt ? [node('section', { 'aria-label': L.change_reference },
+                        node('h3', { class: 'h6' }, L.change_reference),
+                        node('p', { class: 'text-break' }, node('code', {}, data.operation_id)),
+                        node('p', {}, L.change_reference_help))] : []),
                 ], done: onComplete,
             });
         }

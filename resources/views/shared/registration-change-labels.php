@@ -56,6 +56,10 @@ return [
     'unknown' => trans_html('Needs review'),
     'owner_change_find' => trans_html('Find your saved section change'),
     'change_reference' => trans_html('Section change reference'),
+    'change_reference_help' => trans_html(
+        'Keep this reference to look up the receipt if the page closes during confirmation. '
+        . 'A reference by itself does not mean the change was saved.'
+    ),
     'change_check' => trans_html('Check saved section change'),
     'change_check_uncertain' => trans_html(
         'The saved section change could not be verified yet. Check again or retry the original request.'

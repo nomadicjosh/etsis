@@ -154,6 +154,8 @@ for (const staff of [true, false])
         const f = await start(page, staff, { uncertain: true });
         const root = page.locator(staff ? "#drawer-body" : "#campus-dialog-body");
         await expect(root).toContainText("Original course-charge credit");
+        await expect(root.getByRole("region", { name: "Section change reference" }).locator("code")).toHaveText(id(9));
+        await expect(root).not.toContainText("fictional-change-proof");
         await expect(root.locator("b")).toHaveCount(0);
         await page.setViewportSize({ width: 375, height: 812 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
