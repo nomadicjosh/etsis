@@ -1387,6 +1387,9 @@ test('drop-plan recovery keeps its original uncertain receipt after a genuine re
         if (++commits === 1) { original = command; const response = await route.fetch(); expect(response.status()).toBe(200); receipt = await response.json(); return route.abort('failed'); }
         expect(command).toEqual(original); return route.continue();
     });
+    const reference = await page.getByRole('region', { name: 'Grouped drop reference' }).locator('code').textContent();
+    const groupReceiptPath = `/portal/api/drop-plan/receipts/${reference}/`;
+    expect((await page.request.get(groupReceiptPath, { headers: { Accept: 'application/json' } })).status()).toBe(404);
     await page.getByRole('button', { name: 'Confirm selected drops', exact: true }).click();
     const retry = page.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Change selection', exact: true })).toBeDisabled();
@@ -1444,6 +1447,38 @@ test('drop-plan recovery keeps its original uncertain receipt after a genuine re
     const again = await post(page, '/portal/api/drop-plan/commit/', original); expect(again.status()).toBe(200); expect(await again.json()).toEqual(receipt); expect(await facts(page)).toEqual(later);
     await page.getByRole('button', { name: 'Return to registrations', exact: true }).click(); await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.getByRole('table', { name: 'Your course registrations', exact: true }).getByRole('row')).toHaveCount(2);
+    await page.reload();
+    await page.getByRole('button', { name: 'Find your saved grouped drop', exact: true }).click();
+    const field = group.getByLabel('Grouped drop reference', { exact: true });
+    await field.fill(reference);
+    let recoveredReads = 0;
+    await page.route('**' + groupReceiptPath, route => ++recoveredReads === 1
+        ? route.fulfill({ status: 409, json: { error: 'Fictional interrupted receipt lookup.' } }) : route.continue());
+    const check = group.getByRole('button', { name: 'Check saved drops', exact: true });
+    await check.press('Enter');
+    await expect(group.getByRole('alert')).toBeFocused();
+    await expect(field).toHaveValue(reference);
+    const recovered = page.waitForResponse(response => new URL(response.url()).pathname === groupReceiptPath);
+    await check.press('Enter');
+    const saved = await recovered;
+    expect(saved.request().method()).toBe('GET');
+    expect(saved.headers()['cache-control']).toContain('no-store');
+    expect(await saved.json()).toEqual(receipt);
+    await expect(group).toContainText('2 removed during drop/add; 0 withdrawn');
+    for (const [index, row] of receipt.drops.entries()) {
+        const child = await (await page.request.get(`/portal/api/drop-receipts/${row.operation_id}/`)).json();
+        const selected = group.getByRole('button', { name: `View dropped or withdrawn enrollment status for section ${index + 1}`, exact: true });
+        const childStatus = page.waitForResponse(response => new URL(response.url()).pathname
+            === `/portal/api/students/${ids.student}/enrollment-outcomes/${child.enrollment_id}/`);
+        await selected.press('Enter');
+        expect(await (await childStatus).json()).toMatchObject({ enrollment_id: child.enrollment_id, status: 'dropped' });
+        await expect(group).toContainText('The original course charge was reversed.');
+        await group.getByRole('button', { name: 'Back to grouped drop confirmation', exact: true }).press('Enter');
+        await expect(selected).toBeFocused();
+    }
+    expect(recoveredReads).toBe(2);
+    expect(commits).toBe(2);
+    expect(await facts(page)).toEqual(later);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
 

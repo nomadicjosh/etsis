@@ -782,6 +782,8 @@ From the grouped-drop confirmation, students can open the current status of each
 
 The single-course confirmation and each selected grouped-drop result explain what the accepted decision did to the course charge. An early drop distinguishes a recorded reversal from no charge to reverse. A withdrawal explains that the decision did not reverse a course charge. A separately recorded registration-charge credit is shown when present. None of these decisions issues a cash refund, and the display does not state today's balance or rule out later refunds.
 
+A confirmable student review shows a **Grouped drop reference** before submission. If the student leaves Course registration, **Find your saved grouped drop** reopens the original receipt by reference without submitting a drop. The reference alone does not establish acceptance. The recovered receipt numbers its sections in saved order without guessing historical labels. Opening one section checks that child receipt and shows the exact enrollment, current status and original charge outcome. A failed group lookup keeps the reference ready for retry.
+
 For a grouped result, the historical charge explanation is displayed only after the exact child receipt and owner enrollment read both succeed. A denied current read removes it. Re-registration does not replace the recorded outcome with the new charge.
 
 The registrar's single-course confirmation uses the same wording from the registrar's own verified receipt. After a lost response, **Check saved drop** reads the original receipt without submitting another drop. This does not grant access to another actor's receipt or to the student's broader account activity.

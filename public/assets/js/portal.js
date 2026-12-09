@@ -1878,9 +1878,10 @@
         entries: [{ enrollment: receipt.enrollment_id, action: notificationLabels.drop_enrollment_status }],
     });
 
-    const dropPlans = window.createRegistrationDrops({ node: el, request, task, refundLabels: config.tuition_refund_labels, ceuLabels,
+    const dropPlanLabels = JSON.parse(one('#registration-drop-labels').textContent);
+    const dropPlans = window.createRegistrationDrops({ node: el, request, task, labels: dropPlanLabels, refundLabels: config.tuition_refund_labels, ceuLabels,
         creditLabels: withdrawalLabels, money: amount,
-        prefix: '/portal/api/drop-plan/',
+        prefix: '/portal/api/drop-plan/', recoverByReference: true,
         readDrop: operation => request(`/portal/api/drop-receipts/${operation}/`), enrollmentOutcome,
         dropChargeEvidence: receipt => el('section', { class: 'mt-3' },
             el('h3', { class: 'h6' }, notificationLabels.drop_original_charge),
@@ -2077,6 +2078,8 @@
                     'Your registered sections',
                     el('p', { class: 'campus-muted' }, ceuLabels.offered_help || 'Offered CEUs are not earned units.'),
                     registrationButton('Drop selected courses', () => dropPlans.start(student.id, changed)),
+                    registrationButton(dropPlanLabels.saved_find,
+                        () => dropPlans.recover(student.id, changed)),
                     waitlistHistory, findRegistrationReceipt(student.id, 'drop'), findRegistrationReceipt(student.id, 'section-change'),
                     student.enrollments.length
                         ? table(

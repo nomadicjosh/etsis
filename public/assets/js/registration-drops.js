@@ -10,11 +10,11 @@ window.createRegistrationDrops = function (ui) {
     const credit = value => value && Number.isSafeInteger(value.minor) && value.minor >= 0 && value.minor <= 2000000000
         && (value.minor === 0 || typeof value.currency === 'string' && /^[A-Z]{3}$/.test(value.currency));
     let session = null;
-    async function start(student, back, seed = []) {
+    async function start(student, back, seed = [], recover = false) {
         if (!id(student) || seed.some(value => !id(value)) || new Set(seed).size > 10) throw new Error(t.limit);
         if (session && !session.beforeLeave()) return;
         session?.dispose();
-        const root = open(t.title); root.classList.add('registration-drops');
+        const root = open(recover ? t.saved_find : t.title); root.classList.add('registration-drops');
         const parentActive = ui.context?.() || (() => true);
         const selected = new Map([...new Set(seed)].map(value => [value, { id: value, code: t.seed_section, course_code: t.seed_course }]));
         const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', tabindex: '-1', class: 'form-text text-break' });
@@ -150,17 +150,51 @@ window.createRegistrationDrops = function (ui) {
                 else announce(t.review_failed, true);
             } finally { if (current(turn)) { reviewing = false; sync(); } }
         }
-        function validReceipt(data, command) {
-            return data && data.drop_plan_id === command.operation_id && data.student_id === student
+        function validReceipt(data, operation, sectionIds = null) {
+            return data && data.drop_plan_id === operation && data.student_id === student
                 && Number.isInteger(data.removed) && data.removed >= 0 && Number.isInteger(data.withdrawn) && data.withdrawn >= 0
-                && data.removed + data.withdrawn === command.section_ids.length && Array.isArray(data.drops) && data.drops.length === command.section_ids.length
+                && Array.isArray(data.drops) && data.drops.length >= 1 && data.drops.length <= 10
+                && data.removed + data.withdrawn === data.drops.length
+                && (sectionIds === null || sectionIds.length === data.drops.length)
                 && new Set(data.drops.map(row => row?.section_id)).size === data.drops.length
                 && new Set(data.drops.map(row => row?.operation_id)).size === data.drops.length
-                && data.drops.every(row => row && command.section_ids.includes(row.section_id) && id(row.operation_id));
+                && data.drops.every(row => row && id(row.section_id) && id(row.operation_id)
+                    && (sectionIds === null || sectionIds.includes(row.section_id)));
+        }
+        function findReceipt() {
+            const turn = ++generation;
+            const field = node('input', { id: 'grouped-drop-reference', class: 'form-control',
+                maxlength: 26, required: true, autocomplete: 'off', spellcheck: 'false' });
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, t.check);
+            const form = node('form', { class: 'my-2' },
+                node('label', { for: field.id, class: 'form-label' }, t.saved_reference), field, submit);
+            root.replaceChildren(status, form, button(t.return, leave));
+            field.focus({ preventScroll: true });
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (!current(turn) || submit.disabled) return;
+                const reference = field.value.trim().toUpperCase();
+                if (!id(reference)) { announce(t.saved_invalid_reference, true); return; }
+                field.value = reference;
+                submit.disabled = field.disabled = true;
+                announce(t.checking);
+                try {
+                    const data = await request(prefix + `receipts/${reference}/`);
+                    if (!current(turn)) return;
+                    if (!validReceipt(data, reference)) { deny(); return; }
+                    receipt(data);
+                } catch (error) {
+                    if (!current(turn)) return;
+                    if ([401, 403].includes(error.status)) deny();
+                    else announce(error.status === 404 ? t.saved_missing : t.saved_read_failed, true);
+                } finally { submit.disabled = field.disabled = false; }
+            });
         }
         function receipt(data) {
             if (!live()) return;
-            const labels = new Map(plan.courses.map(row => [row.section_id, row.section_code]));
+            const labels = new Map(data.drops.map((row, index) => [row.section_id,
+                t.saved_section_number.replace('{number}', index + 1)]));
+            for (const course of plan?.courses ?? []) labels.set(course.section_id, course.section_code);
             phase = 'done'; receiptPending = busy = false; controls = null; selected.clear(); plan = null;
             releaseProof?.(); releaseProof = null; confirmationControl = check = refresh = null;
             root.removeAttribute('data-private-confirmation-pending');
@@ -254,7 +288,7 @@ window.createRegistrationDrops = function (ui) {
                 try {
                     const saved = await request(prefix + `receipts/${command.operation_id}/`);
                     if (!current(turn)) return;
-                    if (!validReceipt(saved, command)) { deny(); return; } receipt(saved);
+                    if (!validReceipt(saved, command.operation_id, command.section_ids)) { deny(); return; } receipt(saved);
                 } catch (error) {
                     if (!current(turn)) return;
                     if ([401, 403].includes(error.status)) deny();
@@ -278,6 +312,9 @@ window.createRegistrationDrops = function (ui) {
                 ...(row.tuition_refund ? [window.tuitionRefundNotice(node, row.tuition_refund, ui.refundLabels, ui.money)] : []),
                 ...(row.withdrawal_credit ? [creditNotice(row.withdrawal_credit)] : []),
                 ...(row.has_earned_ceus ? [node('p', { class: 'alert alert-info' }, ui.ceuLabels?.withdrawal_preserves || t.ceu_preserved)] : [])));
+            if (!blocked && ui.recoverByReference) root.append(node('section', { 'aria-label': t.saved_reference },
+                node('h3', { class: 'h6' }, t.saved_reference),
+                node('p', { class: 'text-break' }, node('code', {}, data.operation_id)), node('p', {}, t.saved_reference_help)));
             root.append(node('p', { class: 'form-text' }, t.expiry), revise, refresh, check, preview);
             controls = window.createPrivateDecisionControls({ node, task, root, status, onDenied: deny });
             const confirmation = controls.mount(preview, { label: t.confirm, revise: [revise, refresh, include], beforeConfirm: () => current(turn) && !blocked && !busy,
@@ -287,11 +324,11 @@ window.createRegistrationDrops = function (ui) {
                     try {
                         const accepted = await controls.guard(() => request(prefix + 'commit/', 'POST', structuredClone(command)));
                         if (!current(turn)) return null;
-                        if (!validReceipt(accepted, command)) { deny(); return null; }
+                        if (!validReceipt(accepted, command.operation_id, command.section_ids)) { deny(); return null; }
                         try {
                             const saved = await request(prefix + `receipts/${command.operation_id}/`);
                             if (!current(turn)) return null;
-                            if (!validReceipt(saved, command)) { deny(); return null; }
+                            if (!validReceipt(saved, command.operation_id, command.section_ids)) { deny(); return null; }
                             return saved;
                         } catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
                     } catch (error) {
@@ -321,7 +358,7 @@ window.createRegistrationDrops = function (ui) {
         }
         const exited = () => dispose();
         const observer = new MutationObserver(() => { if (started && !live()) dispose(); });
-        function begin() { if (started || !live()) return; started = true; choose(); }
+        function begin() { if (started || !live()) return; started = true; if (recover) findReceipt(); else choose(); }
         session = { beforeLeave, dispose };
         surface?.addEventListener('hide.bs.modal', leaving); surface?.addEventListener('hide.bs.offcanvas', leaving);
         surface?.addEventListener('shown.bs.modal', begin); surface?.addEventListener('shown.bs.offcanvas', begin);
@@ -329,5 +366,5 @@ window.createRegistrationDrops = function (ui) {
         observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert', 'open'] });
         if (!surface || surface.tagName === 'DIALOG' || surface.classList.contains('show') && !surface.classList.contains('showing')) requestAnimationFrame(begin);
     }
-    return { start };
+    return { start, recover: (student, back) => start(student, back, [], true) };
 };

@@ -85,6 +85,16 @@ return [
     'result' => trans_html(
         '{removed} removed during drop/add; {withdrawn} withdrawn with retained grades and charges.'
     ),
+    'saved_find' => trans_html('Find your saved grouped drop'),
+    'saved_reference' => trans_html('Grouped drop reference'),
+    'saved_reference_help' => trans_html(
+        'Keep this reference to look up the group if the page closes during confirmation. '
+        . 'The reference itself does not mean the drops were saved.'
+    ),
+    'saved_invalid_reference' => trans_html('Enter a valid 26-character grouped drop reference.'),
+    'saved_read_failed' => trans_html('The saved group could not be read. Check the same reference to retry.'),
+    'saved_missing' => trans_html('No saved group matches this reference for your account and student record.'),
+    'saved_section_number' => trans_html('section {number}'),
     'reference' => trans_html('Reference: '),
     'view_enrollment' => trans_html('View dropped or withdrawn enrollment status for {section}'),
     'view_drop_charge' => trans_html('View original charge outcome for {section}'),
