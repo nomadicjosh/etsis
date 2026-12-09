@@ -1128,7 +1128,20 @@ test('drop-plan recovery keeps its original uncertain receipt after a genuine re
         }
         expect(await (await status).json()).toMatchObject({ enrollment_id: child.enrollment_id, status: 'dropped' });
         await expect(group).toContainText('Course dropped');
+        await expect(group.getByRole('heading', { name: 'Charge outcome at the original drop or withdrawal' })).toBeVisible();
+        await expect(group).toContainText('The original course charge was reversed.');
+        await expect(group).toContainText('This decision did not issue a cash refund.');
         expect(childReads).toBe(index === 0 ? 2 : 1);
+        if (index === 0) {
+            await page.route(`**/enrollment-outcomes/${child.enrollment_id}/`, async route => {
+                const response = await route.fetch({ headers: { ...route.request().headers(), 'X-Fictional-Outsider': '1' } });
+                expect(response.status()).toBe(403);
+                return route.fulfill({ response });
+            }, { times: 1 });
+            await group.getByRole('button', { name: 'Refresh enrollment status', exact: true }).press('Enter');
+            await expect(group.getByRole('alert')).toContainText('This enrollment status is unavailable to you.');
+            await expect(group.getByRole('heading', { name: 'Charge outcome at the original drop or withdrawal' })).toHaveCount(0);
+        }
         await group.getByRole('button', { name: 'Back to grouped drop confirmation', exact: true }).press('Enter');
         await expect(actions.nth(index)).toBeFocused();
         await page.unroute('**' + childPath);

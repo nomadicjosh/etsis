@@ -66521,3 +66521,35 @@ msgstr "No se registró la fecha límite de altas y bajas al cierre."
 #: resources/views/shared/reinstatement-labels.php:67
 msgid "No published policy revision was recorded."
 msgstr "No se registró ninguna revisión publicada de la política."
+
+#: resources/views/shared/notification-labels.php
+msgid "Your course was removed."
+msgstr "Se eliminó tu curso."
+
+#: resources/views/shared/notification-labels.php
+msgid "Your course stays on your record with grade {grade} and zero earned credits."
+msgstr "El curso permanece en tu expediente con la calificación {grade} y cero créditos obtenidos."
+
+#: resources/views/shared/notification-labels.php
+msgid "Charge outcome at the original drop or withdrawal"
+msgstr "Resultado del cargo en la baja o retirada original"
+
+#: resources/views/shared/notification-labels.php
+msgid "The original course charge was reversed."
+msgstr "Se revirtió el cargo original del curso."
+
+#: resources/views/shared/notification-labels.php
+msgid "There was no course charge to reverse."
+msgstr "No había ningún cargo del curso que revertir."
+
+#: resources/views/shared/notification-labels.php
+msgid "The withdrawal did not reverse a course charge."
+msgstr "La retirada no revirtió ningún cargo del curso."
+
+#: resources/views/shared/notification-labels.php
+msgid "Registration-charge account credit recorded: {amount}."
+msgstr "Se registró un crédito en cuenta por cargos de inscripción de {amount}."
+
+#: resources/views/shared/notification-labels.php
+msgid "This decision did not issue a cash refund."
+msgstr "Esta decisión no emitió un reembolso en efectivo."

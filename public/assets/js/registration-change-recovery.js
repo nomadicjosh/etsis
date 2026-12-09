@@ -1,4 +1,11 @@
 /* Private registration changes retain their original command until its result is known. */
+window.validRegistrationDropCharge = receipt => receipt && typeof receipt.academic_records_removed === 'boolean'
+    && receipt.cash_refund_issued === false
+    && (receipt.academic_records_removed ? ['reversed', 'none'].includes(receipt.course_charge) : receipt.course_charge === 'kept')
+    && (receipt.withdrawal_credit == null || !receipt.academic_records_removed
+        && Number.isSafeInteger(receipt.withdrawal_credit.minor) && receipt.withdrawal_credit.minor >= 0
+        && receipt.withdrawal_credit.minor <= 2000000000 && typeof receipt.withdrawal_credit.currency === 'string'
+        && /^[A-Z]{3}$/.test(receipt.withdrawal_credit.currency));
 window.createRegistrationChangeSession = function (ui, title) {
     'use strict';
     const { node, request, task } = ui;
@@ -213,9 +220,8 @@ window.createRegistrationDrop = function (ui) {
             authorized: () => ui.authorized(student),
             validReceipt: (receipt, command) => receipt && receipt.operation_id === command.operation_id && receipt.student_id === student
                 && receipt.section_id === section && receipt.enrollment_id === command.enrollment_id && receipt.effective_on === command.effective_on
-                && typeof receipt.academic_records_removed === 'boolean' && receipt.cash_refund_issued === false
-                && (receipt.academic_records_removed || text(receipt.grade_code) && receipt.grade_code.length > 0)
-                && ['reversed', 'none', 'kept'].includes(receipt.course_charge),
+                && window.validRegistrationDropCharge(receipt)
+                && (receipt.academic_records_removed || text(receipt.grade_code) && receipt.grade_code.length > 0),
             present: plan => [
                 node('h3', { class: 'h5' }, `${plan.section_code} · ${plan.outcome.term_code}`),
                 node('p', {}, `${plan.given_name} ${plan.family_name} · ${plan.institutional_id}`),

@@ -42765,3 +42765,35 @@ msgstr ""
 #: resources/views/shared/reinstatement-labels.php:67
 msgid "No published policy revision was recorded."
 msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Your course was removed."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Your course stays on your record with grade {grade} and zero earned credits."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Charge outcome at the original drop or withdrawal"
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "The original course charge was reversed."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "There was no course charge to reverse."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "The withdrawal did not reverse a course charge."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "Registration-charge account credit recorded: {amount}."
+msgstr ""
+
+#: resources/views/shared/notification-labels.php
+msgid "This decision did not issue a cash refund."
+msgstr ""

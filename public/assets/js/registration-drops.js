@@ -197,11 +197,13 @@ window.createRegistrationDrops = function (ui) {
                         if (!current(turn)) return;
                         if (child?.operation_id !== row.operation_id || child.student_id !== student
                             || child.section_id !== row.section_id || !id(child.enrollment_id)
-                            || child.enrollment_id !== child.enrollment_id.toUpperCase()) {
+                            || child.enrollment_id !== child.enrollment_id.toUpperCase()
+                            || !window.validRegistrationDropCharge(child)) {
                             deny(); return;
                         }
                         await ui.enrollmentOutcome(host, { student_id: student, enrollment_id: child.enrollment_id },
-                            { navigation: false, focus: document.activeElement === status, active: () => current(turn) });
+                            { navigation: false, focus: document.activeElement === status, active: () => current(turn),
+                                originalDecision: () => ui.dropChargeEvidence(child) });
                     } catch (error) {
                         if (!current(turn)) return;
                         if ([401, 403, 404].includes(error.status)) deny();

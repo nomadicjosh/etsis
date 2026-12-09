@@ -464,13 +464,16 @@ return [
     ),
     'replacement_enrollment_status' => trans_html('View replacement enrollment status'),
     'drop_enrollment_status' => trans_html('View dropped or withdrawn enrollment status'),
-    'course_removed' => trans_html(
-        'Your course was removed. Its course charge was reversed if present. '
-        . 'Any account credit is reviewed separately for a cash refund.',
-    ),
+    'course_removed' => trans_html('Your course was removed.'),
     'course_withdrawn' => trans_html(
-        'Your course stays on your record with grade {grade} and zero earned credits. Its course charge is retained.',
+        'Your course stays on your record with grade {grade} and zero earned credits.',
     ),
+    'drop_original_charge' => trans_html('Charge outcome at the original drop or withdrawal'),
+    'drop_charge_reversed' => trans_html('The original course charge was reversed.'),
+    'drop_charge_none' => trans_html('There was no course charge to reverse.'),
+    'drop_charge_kept' => trans_html('The withdrawal did not reverse a course charge.'),
+    'drop_charge_credit' => trans_html('Registration-charge account credit recorded: {amount}.'),
+    'drop_no_cash_refund' => trans_html('This decision did not issue a cash refund.'),
     'sections_registered' => trans_html('{count} course sections registered together.'),
     'registered' => trans_html('You’re registered. Your semester is taking shape.'),
     'registration_confirm' => trans_html('Confirm registration'),

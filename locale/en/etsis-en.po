@@ -57815,3 +57815,35 @@ msgstr "The add/drop deadline at closure is not recorded."
 #: resources/views/shared/reinstatement-labels.php:67
 msgid "No published policy revision was recorded."
 msgstr "No published policy revision was recorded."
+
+#: resources/views/shared/notification-labels.php
+msgid "Your course was removed."
+msgstr "Your course was removed."
+
+#: resources/views/shared/notification-labels.php
+msgid "Your course stays on your record with grade {grade} and zero earned credits."
+msgstr "Your course stays on your record with grade {grade} and zero earned credits."
+
+#: resources/views/shared/notification-labels.php
+msgid "Charge outcome at the original drop or withdrawal"
+msgstr "Charge outcome at the original drop or withdrawal"
+
+#: resources/views/shared/notification-labels.php
+msgid "The original course charge was reversed."
+msgstr "The original course charge was reversed."
+
+#: resources/views/shared/notification-labels.php
+msgid "There was no course charge to reverse."
+msgstr "There was no course charge to reverse."
+
+#: resources/views/shared/notification-labels.php
+msgid "The withdrawal did not reverse a course charge."
+msgstr "The withdrawal did not reverse a course charge."
+
+#: resources/views/shared/notification-labels.php
+msgid "Registration-charge account credit recorded: {amount}."
+msgstr "Registration-charge account credit recorded: {amount}."
+
+#: resources/views/shared/notification-labels.php
+msgid "This decision did not issue a cash refund."
+msgstr "This decision did not issue a cash refund."

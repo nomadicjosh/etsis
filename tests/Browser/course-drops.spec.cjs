@@ -7,7 +7,7 @@ async function accessible(page) {
     expect(scan.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target) }))).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
-async function fixture(page, late = false) {
+async function fixture(page, late = false, courseCharge = late ? 'kept' : 'reversed') {
     const sent = [], errors = []; let committed = false;
     page.on('pageerror', error => errors.push(error.message));
     const plan = { student_id: student, section_id: section, enrollment_id: enrollment, version: 0,
@@ -16,7 +16,7 @@ async function fixture(page, late = false) {
         operation_id: operation, revision: 'a'.repeat(64), effective_on: '2026-08-10',
         section_code: 'MATH.101.A', given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL',
         outcome: { delete_records: !late, grade_code: late ? 'D' : null, counts_gpa: late, term_code: '26/FA', grace_ends_on: '2026-08-15' } };
-    const receipt = { ...plan, academic_records_removed: !late, grade_code: late ? 'D' : null, course_charge: late ? 'kept' : 'reversed', cash_refund_issued: false };
+    const receipt = { ...plan, academic_records_removed: !late, grade_code: late ? 'D' : null, course_charge: courseCharge, cash_refund_issued: false };
     await page.route(/\/(?:sis|portal\/api)\//, async route => {
         const path = new URL(route.request().url()).pathname;
         const raw = route.request().postData(); const data = raw ? JSON.parse(new URLSearchParams(raw).get('_workspace_json')) : null;
@@ -105,8 +105,10 @@ test('catalog staff build dated grade periods in a responsive term policy editor
     expect(f.errors).toEqual([]);
 });
 
-for (const late of [false, true]) test(`student reviews ${late ? 'late D with retained charge' : 'early reversal'} and recovers an interrupted drop`, async ({ page }) => {
-    const f = await fixture(page, late);
+for (const [late, charge, description] of [
+    [false, 'reversed', 'early reversal'], [true, 'kept', 'late D with retained charge'], [false, 'none', 'early drop with no charge'],
+]) test(`student reviews ${description} and recovers an interrupted drop`, async ({ page }) => {
+    const f = await fixture(page, late, charge);
     await page.goto('/portal/student/registration/');
     await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
     await expect(page.locator('#campus-dialog')).toContainText(late ? 'grade D' : 'does not issue a cash refund');
@@ -125,6 +127,12 @@ for (const late of [false, true]) test(`student reviews ${late ? 'late D with re
     await expect(confirmation).toBeVisible();
     await expect(page.getByRole('button', { name: 'View dropped or withdrawn enrollment status', exact: true })).toBeVisible();
     if (late) await expect(confirmation).toContainText('$50.01');
+    await expect(confirmation).toContainText({
+        reversed: 'The original course charge was reversed.',
+        none: 'There was no course charge to reverse.',
+        kept: 'The withdrawal did not reverse a course charge.',
+    }[charge]);
+    await expect(confirmation).toContainText('This decision did not issue a cash refund.');
     expect(f.sent.filter(r => r.path === '/portal/api/drop/')).toHaveLength(1);
     expect(f.sent.every(r => r.csrf === 'fictional-test-token')).toBe(true);
     expect(f.errors).toEqual([]);

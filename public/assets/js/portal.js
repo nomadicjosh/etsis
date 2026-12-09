@@ -1860,10 +1860,19 @@
         });
     }
 
+    function originalDropCharge(receipt) {
+        return [notificationLabels[`drop_charge_${receipt.course_charge}`],
+            ...(receipt.withdrawal_credit?.minor > 0 ? [notificationLabels.drop_charge_credit
+                .replace('{amount}', amount(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency))] : []),
+            notificationLabels.drop_no_cash_refund].join(' ');
+    }
     const dropPlans = window.createRegistrationDrops({ node: el, request, task, refundLabels: config.tuition_refund_labels, ceuLabels,
         creditLabels: withdrawalLabels, money: amount,
         prefix: '/portal/api/drop-plan/',
         readDrop: operation => request(`/portal/api/drop-receipts/${operation}/`), enrollmentOutcome,
+        dropChargeEvidence: receipt => el('section', { class: 'mt-3' },
+            el('h3', { class: 'h6' }, notificationLabels.drop_original_charge),
+            el('p', {}, originalDropCharge(receipt))),
         context: () => registrationParentActive, onDenied: () => registrationDenied?.(),
         close: () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
         open: title => { const body = el('div'); dialog(title, body); return body; } });
@@ -1879,12 +1888,8 @@
         linked: (...args) => dropPlans.start(...args),
         done: async (receipt, back) => {
             bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide();
-            const message = (receipt.academic_records_removed
-                ? feedbackText('course_removed', 'Your course was removed. Its course charge was reversed if present. Any account credit is reviewed separately for a cash refund.')
-                : feedbackText('course_withdrawn', 'Your course stays on your record with grade {grade} and zero earned credits. Its course charge is retained.').replace('{grade}', receipt.grade_code)) +
-                (receipt.withdrawal_credit?.minor > 0 ? ' ' + (withdrawalLabels.saved ||
-                    'Registration-charge account credit recorded: {amount}. No cash refund was issued.')
-                    .replace('{amount}', amount(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency)) : '');
+            const message = (receipt.academic_records_removed ? notificationLabels.course_removed
+                : notificationLabels.course_withdrawn.replace('{grade}', receipt.grade_code)) + ' ' + originalDropCharge(receipt);
             await back({
                 student: receipt.student_id, message,
                 entries: [{ enrollment: receipt.enrollment_id, action: notificationLabels.drop_enrollment_status }],
@@ -2697,7 +2702,7 @@
     }
 
     async function enrollmentOutcome(container, target = config.enrollment_outcome_target, options = {}) {
-        const { navigation = true, focus = false, active: show = () => true } = options;
+        const { navigation = true, focus = false, active: show = () => true, originalDecision = null } = options;
         const t = key => notificationLabels[key];
         const root = el('div'), status = el('p', { role: 'status', tabindex: '-1' });
         const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
@@ -2737,7 +2742,7 @@
                         el('div', {}, el('dt', {}, t('enrollment_effective')), el('dd', {}, el('time', { datetime: data.effective_at },
                             new Date(data.effective_at).toLocaleString(undefined, {
                                 year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-                            }))))), refresh);
+                            }))))), ...(originalDecision ? [originalDecision()] : []), refresh);
                 if (restoreFocus) title.focus();
             } catch (error) {
                 if (!active()) return;

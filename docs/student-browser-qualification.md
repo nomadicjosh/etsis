@@ -780,6 +780,8 @@ Harbor, Quad and Horizon plus the staff drawer pass keyboard recovery, measured 
 
 ## Grouped course drop confirmation and recovery completion bundle
 
+The connected grouped recovery also displays each original charge reversal after genuine re-registration and removes the explanation after a refused current-status read. Focused single-course receipt tests distinguish a reversal, an early drop with no charge to reverse, and a withdrawal with account credit but no cash refund.
+
 The connected recovery opens both original attempts from the saved grouped confirmation after one section has been re-registered. It retries a failed selected child read without changing either decision, verifies each exact dropped status and returns keyboard focus to that section's action. A focused browser case rejects a mismatched child receipt before requesting any enrollment status.
 
 The December 6, 2026 actual-provider selection in `student-workflows.spec.cjs` connects four owner continuations: two new grouped-drop recovery journeys and the existing registration/billing/early-drop/re-registration and original single-drop retry journeys. The isolated fixtures supply the existing owner/student, published offerings and required program context; the paired setup adds its separate active pursuit through existing commands. It seeds no enrollment, posted charge, grouped drop or replacement registration. Authentication and the fictional clock are injected. Actual HTTP routes, dependency providers, framework CSRF and protected registration/academic/financial writers remain active. Temporary read failures and lost accepted replies are deliberately injected at the browser boundary.
