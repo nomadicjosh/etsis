@@ -100,6 +100,13 @@ final readonly class SisWaitlistController
     ): ResponseInterface {
         return $this->confirm($request, $id, $student);
     }
+    public function ownerReceipt(string $student, string $section, string $id): ResponseInterface
+    {
+        return new JsonResponse(
+            $this->service->ownerReceipt(new EntityId($student), new EntityId($section), new EntityId($id)),
+        );
+    }
+
     public function mine(ServerRequest $request, string $student): ResponseInterface
     {
         return new JsonResponse(

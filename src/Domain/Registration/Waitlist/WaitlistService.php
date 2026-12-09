@@ -302,6 +302,27 @@ final readonly class WaitlistService
         return $details;
     }
 
+    /** @return array<string,mixed> */
+    public function ownerReceipt(EntityId $student, EntityId $section, EntityId $operation): array
+    {
+        $actor = $this->authorize($student, false);
+        $person = $this->admissions->student($student)->personId;
+        $root = $this->ledger->load($section, WaitlistLedger::budget());
+        $saved = $root->receipt($operation);
+        if (
+            $saved === null || $saved["actor_id"] !== $actor->value
+            || !in_array($saved["action"], ["requested", "cancelled"], true)
+        ) {
+            throw new RecordNotFoundException();
+        }
+        $entry = $root->entries()[$saved["entry_id"]] ?? throw new CorruptHistoryException();
+        if ($entry["student_id"] !== $student->value || $entry["person_id"] !== $person->value) {
+            throw new RecordNotFoundException();
+        }
+        $this->recheckOwner($student, $person, $actor);
+        return $this->result($operation, $saved);
+    }
+
     private function recheckOwner(EntityId $student, EntityId $person, EntityId $actor): void
     {
         if ($this->admissions->student($student)->personId->value !== $person->value) {

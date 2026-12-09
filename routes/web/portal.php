@@ -544,6 +544,7 @@ return static function (Psr7Router $router): void {
     $router->get('/portal/api/waitlists/{student}/requests/{id}/', [$waitlists, 'ownerRequest'])
         ->name('portal.waitlist.request');
     $router->get('/portal/api/waitlists/{student}/sections/{id}/', [$waitlists, 'ownerView']);
+    $router->get('/portal/api/waitlists/{student}/sections/{section}/receipts/{id}/', [$waitlists, 'ownerReceipt']);
     $router->post('/portal/api/waitlists/{student}/sections/{id}/review/', [$waitlists, 'ownerReview']);
     $router->post('/portal/api/waitlists/{student}/sections/{id}/confirm/', [$waitlists, 'ownerConfirm']);
     $router->post('/portal/api/registration/review/', [Portal::class, 'reviewRegistration'])

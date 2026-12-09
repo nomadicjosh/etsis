@@ -587,8 +587,9 @@ test('waitlist recovery preserves a later cancellation and rejoin when the origi
     await page.getByRole('button', { name: 'Waitlist options', exact: true }).click();
     await page.getByRole('button', { name: 'View waitlist options', exact: true }).click();
     await page.getByRole('button', { name: 'Join section waitlist', exact: true }).click();
-    let original = null, accepted = null, lost = false;
+    let original = null, accepted = null, lost = false, writes = 0;
     await page.route('**' + ownerBase + 'confirm/', async route => {
+        writes++;
         const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
         if (!lost) {
             lost = true; original = command;
@@ -604,7 +605,7 @@ test('waitlist recovery preserves a later cancellation and rejoin when the origi
     const other = await context.newPage(); await other.goto('/portal/student/registration/');
     const first = await json(other, ownerBase);
     const cancellation = await json(other, ownerBase + 'review/', { action: 'cancelled', entry_id: first.entry_id });
-    await json(other, ownerBase + 'confirm/', cancellation);
+    const cancelled = await json(other, ownerBase + 'confirm/', cancellation);
     const staffBase = `/sis/sections/${ids.section}/waitlist/`;
     const later = await json(other, staffBase + 'review/', { student_id: ids.later_student, action: 'requested', entry_id: null }, staff);
     await json(other, staffBase + 'confirm/', { ...later, student_id: ids.later_student }, staff);
@@ -613,10 +614,36 @@ test('waitlist recovery preserves a later cancellation and rejoin when the origi
     const current = await json(other, ownerBase);
     expect(current.entry_id).not.toBe(first.entry_id); expect(current.rank).toBe(2);
     const preserved = await facts(other);
-    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    const receiptPath = ownerBase + `receipts/${accepted.operation_id}/`;
+    await page.route('**' + receiptPath, route => route.fulfill({ status: 404, json: {} }), { times: 1 });
+    const check = page.getByRole('button', { name: 'Check saved waitlist change', exact: true });
+    await check.press('Enter');
+    await expect(page.getByRole('alert').filter({ hasText: 'The saved waitlist change could not be verified yet.' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    const savedRead = page.waitForResponse(response => new URL(response.url()).pathname === receiptPath);
+    await check.press('Enter');
+    const saved = await savedRead;
+    expect(saved.request().method()).toBe('GET');
+    expect(saved.headers()['cache-control']).toContain('no-store');
+    expect(saved.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await saved.json()).toEqual(accepted);
+    expect(writes).toBe(1);
+    expect(await json(other, ownerBase + `receipts/${cancelled.operation_id}/`)).toEqual(cancelled);
+    await json(page, receiptPath, undefined, { 'X-Fictional-Outsider': '1' }, 403);
     await expect(page.getByRole('dialog')).toContainText('This is the original result.');
     await expect(page.getByRole('dialog')).toContainText(accepted.operation_id);
     expect(await facts(page)).toEqual(preserved);
+    const source = page.getByRole('button', { name: 'View the request from this confirmation', exact: true });
+    const detailPath = `/portal/api/waitlists/${ids.student}/requests/${first.entry_id}/`;
+    await page.route('**' + detailPath, route => route.fulfill({ status: 409, json: {} }), { times: 1 });
+    await source.press('Enter');
+    await expect(page.getByRole('dialog').getByRole('alert')).toBeFocused();
+    const detailRead = page.waitForResponse(response => new URL(response.url()).pathname === detailPath);
+    await page.getByRole('button', { name: 'Retry waitlist request read', exact: true }).press('Enter');
+    expect(await (await detailRead).json()).toMatchObject({ entry_id: first.entry_id, status: 'cancelled' });
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Waitlist options', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Back to saved waitlist change', exact: true }).press('Enter');
+    await expect(source).toBeFocused();
     await page.getByRole('button', { name: 'View current waitlist', exact: true }).click();
     await expect(page.getByRole('dialog')).toContainText('Current place 2 of 2');
     expect(await json(page, ownerBase)).toMatchObject({ entry_id: current.entry_id, rank: 2 });

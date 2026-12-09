@@ -31,6 +31,13 @@ return [
     'page_limit' => trans('The request page limit was reached. Return to registration or contact the registrar.'),
     'first' => trans('Start from newest waitlist requests'),
     'view_request' => trans('View request details'),
+    'check_saved_change' => trans('Check saved waitlist change'),
+    'checking_saved_change' => trans('Reading the original waitlist confirmation…'),
+    'saved_change_uncertain' => trans(
+        'The saved waitlist change could not be verified yet. Check again or retry the original request.'
+    ),
+    'view_request_from_change' => trans('View the request from this confirmation'),
+    'back_to_saved_change' => trans('Back to saved waitlist change'),
     'open_saved_request' => trans('Open the saved waitlist request'),
     'back_requests' => trans('Back to your waitlist requests'),
     'return_older' => trans(

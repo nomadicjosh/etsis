@@ -226,6 +226,21 @@ final class WaitlistWorkflowTest extends TestCase
         $s->access->staff = false;
         $r = $s->waitlists()->review($student->id, $section->id, "requested", false, null);
         $result = $this->confirm($s, $student->id, $section->id, $r, false);
+        $operation = new EntityId($result["operation_id"]);
+        $unchanged = $this->allFacts($s);
+        self::assertSame($result, $s->waitlists()->ownerReceipt($student->id, $section->id, $operation));
+        try {
+            $s->waitlists()->ownerReceipt($student->id, $section->id, EntityId::generate());
+            self::fail("A missing operation must not produce a receipt.");
+        } catch (RecordNotFoundException) {
+            self::assertSame($unchanged, $this->allFacts($s));
+        }
+        try {
+            $s->waitlists()->ownerReceipt($other->id, $section->id, $operation);
+            self::fail("An owner must not read another student's receipt.");
+        } catch (AccessDeniedException) {
+            self::assertSame($unchanged, $this->allFacts($s));
+        }
         self::assertCount(1, $s->waitlists()->mine($student->id)["items"]);
         $s->clock->time = $s->clock->time->modify("+21 minutes");
         self::assertSame($result, $this->confirm($s, $student->id, $section->id, $r, false));

@@ -129,12 +129,15 @@ window.createWaitlistRequests = function (ui) {
             }
             void read();
         }
-        function showRequest(item, position, returnFromEnrollment = false) {
+        function showRequest(item, position, returnFromEnrollment = false, returnToSaved = null) {
             if (!s.live() || !s.beforeLeave()) return;
             const turn = s.next();
-            const back = () => { if (s.current(turn)) history(position, item.entry_id); };
+            const back = () => {
+                if (!s.current(turn)) return;
+                if (returnToSaved) returnToSaved(); else history(position, item.entry_id);
+            };
             const retry = s.button(t.retry_request, read);
-            const returnButton = s.button(t.back_requests, back);
+            const returnButton = s.button(returnToSaved ? t.back_to_saved_change : t.back_requests, back);
             let reading = false;
             s.root.replaceChildren(s.status, retry, returnButton);
             async function read() {
@@ -155,7 +158,7 @@ window.createWaitlistRequests = function (ui) {
                         const enrollmentTurn = s.next();
                         const host = node('div');
                         s.root.replaceChildren(host, s.button(t.back_request, () => {
-                            if (s.current(enrollmentTurn)) showRequest(verified, position, true);
+                            if (s.current(enrollmentTurn)) showRequest(verified, position, true, returnToSaved);
                         }));
                         void ui.enrollmentOutcome(host, { student_id: student, enrollment_id: result.enrollment_id },
                             { navigation: false, focus: true, active: () => s.current(enrollmentTurn) });
@@ -163,11 +166,11 @@ window.createWaitlistRequests = function (ui) {
                     s.root.replaceChildren(heading, ...outcomeFacts(result), s.status,
                         ...(result.status === 'active' ? [s.button(t.options, () => {
                             if (s.current(turn)) {
-                                showPlace(item.section_id, () => showRequest(item,position), true, undefined, item.entry_id);
+                                showPlace(item.section_id, () => showRequest(item, position, false, returnToSaved), true, undefined, item.entry_id);
                             }
                         })] : []),
                         ...(enrollmentAction ? [enrollmentAction] : []),
-                        s.button(t.refresh_request, () => { if (s.current(turn)) showRequest(verified,position); }), returnButton);
+                        s.button(t.refresh_request, () => { if (s.current(turn)) showRequest(verified, position, false, returnToSaved); }), returnButton);
                     s.announce(''); (returnFromEnrollment && enrollmentAction ? enrollmentAction : heading).focus();
                 } catch (error) {
                     if (!s.current(turn)) return;
@@ -250,15 +253,28 @@ window.createWaitlistRequests = function (ui) {
                         explanation(), message(action === 'requested' ? t.join_effect : t.withdraw_effect),
                         ...(chosen === null ? [] : [message(`${creditLabel}: ${chosen / 1000}`)])],
                     submit: command => request(base + 'confirm/', 'POST', command),
+                    checkReceipt: owner ? command => request(base + `receipts/${command.operation_id}/`) : null,
+                    checkLabel: t.check_saved_change,
+                    checkingLabel: t.checking_saved_change,
+                    checkFailed: t.saved_change_uncertain,
                     validReceipt: (data, command) => data && data.status === 'recorded' && data.operation_id === command.operation_id
                         && data.entry_id === command.entry_id && data.action === command.action && integer(data.accepted_position),
                     done: receipt => {
-                        if (!s.live()) return;
-                        s.next();
-                        s.root.replaceChildren(node('h3', { class: 'h5' }, t.saved), message(t[receipt.action]), message(t.original),
-                            node('p', {}, t.reference, node('code', {}, receipt.operation_id)),
-                            s.button(t.current, () => showPlace(section, returnTo, owner), true), s.button(returnTo === leave ? t.back : t.revise, returnTo));
-                        s.root.querySelector('h3').tabIndex = -1; s.root.querySelector('h3').focus();
+                        function saved(focusRequest = false) {
+                            if (!s.live()) return;
+                            const savedTurn = s.next();
+                            const heading = node('h3', { class: 'h5', tabindex: '-1' }, t.saved);
+                            const exact = owner ? s.button(t.view_request_from_change, () => {
+                                if (s.current(savedTurn)) showRequest({ entry_id: receipt.entry_id, section_id: section },
+                                    null, false, () => saved(true));
+                            }) : null;
+                            s.root.replaceChildren(heading, message(t[receipt.action]), message(t.original),
+                                node('p', {}, t.reference, node('code', {}, receipt.operation_id)), ...(exact ? [exact] : []),
+                                s.button(t.current, () => showPlace(section, returnTo, owner), true),
+                                s.button(returnTo === leave ? t.back : t.revise, returnTo));
+                            (focusRequest && exact ? exact : heading).focus();
+                        }
+                        saved();
                     },
                 });
             }
