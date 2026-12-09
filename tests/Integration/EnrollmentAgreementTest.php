@@ -313,18 +313,50 @@ final class EnrollmentAgreementTest extends TestCase
             'Fictional explicit assignment withdrawal.'
         );
         $f['service']->confirm($withdraw['command']);
-        $replacement = $f['service']->confirm($f['service']->review(
-            'assign',
-            null,
-            0,
-            $input,
-            'Fictional independently reviewed replacement.'
-        )['command']);
+        $winner = $f['service']->review('assign', null, 0, $input, 'Fictional reviewed replacement.')['command'];
+        $competitor = $f['service']->review('assign', null, 0, $input, 'Fictional second review.')['command'];
+        $replacement = $f['service']->confirm($winner);
+        $events = $f['sis']->sql->rows('sis_history_events');
+        $attempts = [
+            fn () => $f['service']->confirm($competitor),
+            fn () => $f['service']->review('assign', null, 0, $input, 'Fictional fresh sibling attempt.'),
+        ];
+        foreach ($attempts as $attempt) {
+            try {
+                $attempt();
+                self::fail('An original agreement cannot gain another direct replacement.');
+            } catch (ConcurrentModificationException) {
+                self::assertSame($events, $f['sis']->sql->rows('sis_history_events'));
+            }
+        }
+        self::assertSame($replacement, $f['service']->confirm($winner));
         $record = $f['service']->show(new EntityId($replacement['id']));
         self::assertSame($f['receipt']['id'], $record['definition']['replaces_id']);
         self::assertNotSame($f['receipt']['id'], $replacement['id']);
         self::assertNull($record['definition']['signature']);
         self::assertCount(2, $f['sis']->sql->rows('sis_student_agreements'));
+        $withdrawReplacement = $f['service']->review(
+            'withdraw',
+            new EntityId($replacement['id']),
+            1,
+            [],
+            'Fictional replacement withdrawal.'
+        );
+        $f['service']->confirm($withdrawReplacement['command']);
+        try {
+            $f['service']->review('assign', null, 0, $input, 'Fictional attempt to restart the chain.');
+            self::fail('Withdrawing the replacement does not free its predecessor.');
+        } catch (ConcurrentModificationException) {
+            self::assertCount(2, $f['sis']->sql->rows('sis_student_agreements'));
+        }
+        $input['replaces_id'] = $replacement['id'];
+        $next = $f['service']->review('assign', null, 0, $input, 'Fictional continuation of replacement chain.');
+        $next = $f['service']->confirm($next['command']);
+        self::assertSame(
+            $replacement['id'],
+            $f['service']->show(new EntityId($next['id']))['definition']['replaces_id']
+        );
+        self::assertSame($replacement, $f['service']->confirm($winner));
     }
 
     public function testMalformedConfirmationAndIndependentDutyLossLeaveEveryRecordedFactUnchanged(): void

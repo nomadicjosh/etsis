@@ -17,6 +17,7 @@ use Domain\Shared\EventSourcing\HistoricalEventEvidence;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
+use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 
 final readonly class AgreementLedger
@@ -121,6 +122,28 @@ final readonly class AgreementLedger
         $budget->checkTime();
         return ['id' => $id->value, 'version' => $version, 'event_id' => (string) $last->event->eventId(),
             'definition' => $state] + ($template ? [] : ['history' => $decisions]);
+    }
+
+    public function hasReplacement(array $original, HistoryReadBudget $budget): bool
+    {
+        $student = new EntityId($original['definition']['student_id']);
+        $term = new EntityId($original['definition']['term_id']);
+        $after = null;
+        do {
+            $rows = $this->records->page(false, $student, $after, $term);
+            foreach (array_slice($rows, 0, 20) as $row) {
+                $after = new EntityId($row['id']);
+                if ($row['id'] === $original['id']) {
+                    continue;
+                }
+                // A current SQL read can see a new routing row before a repeatable-read snapshot sees its history.
+                $candidate = $this->load(false, $after, $budget) ?? throw new ConcurrentModificationException();
+                if ($candidate['definition']['replaces_id'] === $original['id']) {
+                    return true;
+                }
+            }
+        } while (count($rows) > 20);
+        return false;
     }
 
     private function projection(bool $template, array $d): array

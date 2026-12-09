@@ -56,7 +56,9 @@ The replacement form displays the original term as fixed. The replacement's **Vi
 
 Authorized staff can **Withdraw agreement assignment** with a reviewed reason. The original signature, copies and decisions remain available. This releases the assignment for institutional follow-up; it does not cancel enrollment, void a legal contract or settle contractual consequences.
 
-For different terms, open the withdrawn record and choose **Assign replacement agreement**. Review a current publication for the same student and term and confirm a new, initially unsigned assignment. Its explicit replacement reference preserves the earlier record separately. No signature transfers to the replacement, and no paper signature is inferred.
+To replace an assignment in the same term, open the withdrawn record and choose **Assign replacement agreement**. Review a current publication for the same student and term and confirm a new, initially unsigned assignment. Its explicit replacement reference preserves the earlier record separately. No signature transfers to the replacement, and no paper signature is inferred.
+
+Each withdrawn agreement can have only one direct replacement. If another staff member confirms first, reload the student's agreement list and open the recorded replacement instead. Retrying the original accepted confirmation still returns its own receipt. If that replacement is later withdrawn, start from that record to continue the chain. Earlier decisions and copies remain unchanged.
 
 ## Recover a confirmation or read
 

@@ -228,6 +228,9 @@ test('a decline and a separately assigned replacement preserve original terms an
     const command = (await response.json()).command;
     expect(command.input).toMatchObject({term_id:s.ids.term,replaces_id:original.id});
     expect(replacementTermReads).toBe(0);
+    const duplicateReview = {action:'assign',id:null,version:0,input:command.input,reason};
+    const competitor = (await json(s.office,'/sis/agreements/review/',duplicateReview)).command;
+    expect(competitor.id).not.toBe(command.id);
     const replacementId = command.id;let replacementWrites = 0,replacementReads = 0;
     await s.office.route('**/sis/agreements/confirm/',route => {replacementWrites++;return route.continue();});
     await s.office.route(`**/sis/agreements/${replacementId}/`,route => {
@@ -237,6 +240,9 @@ test('a decline and a separately assigned replacement preserve original terms an
     await b(s.office,'Confirm agreement decision').click();await b(s.office,'Retry agreement read').press('Enter');
     await expect(body(s.office)).toContainText('Awaiting your decision');
     expect(replacementWrites).toBe(1);expect(replacementReads).toBe(2);
+    await json(s.office,'/sis/agreements/confirm/',{command:competitor},staff,409);
+    await json(s.office,'/sis/agreements/review/',duplicateReview,staff,409);
+    expect(await json(s.office,'/sis/agreements/confirm/',{command})).toMatchObject({id:command.id,status:'pending'});
     const pageData = await json(page,`/portal/api/students/${s.ids.student}/agreements/`,undefined,{});expect(pageData.items).toHaveLength(2);
     const replacement = pageData.items.find(row => row.id !== original.id);expect(replacement.status).toBe('pending');
     const detail = await json(page,`/portal/api/agreements/${replacement.id}/`,undefined,{});expect(detail.definition.replaces_id).toBe(original.id);expect(detail.definition.signature).toBeNull();

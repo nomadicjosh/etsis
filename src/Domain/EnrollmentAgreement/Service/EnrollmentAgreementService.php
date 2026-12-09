@@ -126,6 +126,7 @@ final readonly class EnrollmentAgreementService
                 ?? throw new RecordNotFoundException();
                 if (
                     $old['definition']['student_id'] !== $studentId->value
+                    || $old['definition']['person_id'] !== $person->id->value
                     || $old['definition']['term_id'] !== $input['term_id']
                 ) {
                     throw new AccessDeniedException();
@@ -164,7 +165,7 @@ final readonly class EnrollmentAgreementService
         }
     }
 
-    private function eligible(string $action, array $context, array $input): void
+    private function eligible(string $action, array $context, array $input, HistoryReadBudget $budget): void
     {
         $current = $context['current'];
         if ($action === 'assign') {
@@ -176,6 +177,14 @@ final readonly class EnrollmentAgreementService
             ) {
                 throw new ConcurrentModificationException(
                     trans('Review a current publication and withdrawn replacement source.')
+                );
+            }
+            if (
+                isset($context['basis']['replaces'])
+                && $this->ledger->hasReplacement($context['basis']['replaces'], $budget)
+            ) {
+                throw new ConcurrentModificationException(
+                    trans('This agreement already has a replacement. Open that assignment to continue.')
                 );
             }
         } elseif ($action !== 'publish') {
@@ -220,11 +229,12 @@ final readonly class EnrollmentAgreementService
             $mode,
             $actor
         ): array {
-            $context = $this->context($action, $id, $input, $mode, AgreementLedger::budget(), true);
+            $budget = AgreementLedger::budget();
+            $context = $this->context($action, $id, $input, $mode, $budget, true);
             if (($context['current']['version'] ?? 0) !== $version || $version < 0) {
                 throw new ConcurrentModificationException();
             }
-            $this->eligible($action, $context, $input);
+            $this->eligible($action, $context, $input, $budget);
             $command = ['action' => $action, 'id' => $id->value, 'version' => $version, 'input' => $input,
                 'reason' => $reason, 'source' => LedgerSchema::hash([$context['current']['event_id'] ?? null,
                     $context['basis']]), 'operation' => EntityId::generate()->value];
@@ -299,7 +309,7 @@ final readonly class EnrollmentAgreementService
             ) {
                 throw new ConcurrentModificationException();
             }
-            $this->eligible($action, $context, $command['input']);
+            $this->eligible($action, $context, $command['input'], $budget);
             $confirmedAt = $this->clock->now();
             $d = $this->definition($action, $context, $command['input'], $confirmedAt);
             if ($action === 'sign') {

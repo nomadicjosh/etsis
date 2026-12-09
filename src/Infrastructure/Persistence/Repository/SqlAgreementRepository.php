@@ -42,8 +42,12 @@ final readonly class SqlAgreementRepository implements AgreementRepository
         }
     }
 
-    public function page(bool $templates, ?EntityId $student = null, ?EntityId $after = null): array
-    {
+    public function page(
+        bool $templates,
+        ?EntityId $student = null,
+        ?EntityId $after = null,
+        ?EntityId $term = null
+    ): array {
         $q = $this->sql->quote(...);
         $where = [];
         $params = [];
@@ -51,12 +55,21 @@ final readonly class SqlAgreementRepository implements AgreementRepository
             $where[] = $q('student_id') . ' = ?';
             $params[] = $student?->value ?? throw new \InvalidArgumentException();
         }
+        if (!$templates && $term !== null) {
+            $where[] = $q('term_id') . ' = ?';
+            $params[] = $term->value;
+        }
         if ($after !== null) {
             $where[] = $q('id') . ' > ?';
             $params[] = $after->value;
         }
-        return $this->sql->fetch('SELECT * FROM ' . $q($this->table($templates))
-            . ($where === [] ? '' : ' WHERE ' . implode(' AND ', $where)) . ' ORDER BY ' . $q('id'), $params, 21);
+        $filter = $where === [] ? '' : ' WHERE ' . implode(' AND ', $where);
+        $query = 'SELECT * FROM ' . $q($this->table($templates)) . $filter . ' ORDER BY ' . $q('id');
+        if (!$templates && $term !== null && $this->sql->driver() === 'mysql') {
+            // Replacement checks run under the student lock. Read past any earlier MySQL snapshot.
+            return $this->sql->fetch($query . ' LIMIT 21 FOR UPDATE', $params);
+        }
+        return $this->sql->fetch($query, $params, 21);
     }
 
     public function termLabel(EntityId $term): string
