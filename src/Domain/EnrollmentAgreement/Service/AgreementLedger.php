@@ -124,13 +124,16 @@ final readonly class AgreementLedger
             'definition' => $state] + ($template ? [] : ['history' => $decisions]);
     }
 
-    public function hasReplacement(array $original, HistoryReadBudget $budget): bool
-    {
+    public function replacementId(
+        array $original,
+        HistoryReadBudget $budget,
+        bool $currentRead = false
+    ): ?string {
         $student = new EntityId($original['definition']['student_id']);
         $term = new EntityId($original['definition']['term_id']);
         $after = null;
         do {
-            $rows = $this->records->page(false, $student, $after, $term);
+            $rows = $this->records->page(false, $student, $after, $term, $currentRead);
             foreach (array_slice($rows, 0, 20) as $row) {
                 $after = new EntityId($row['id']);
                 if ($row['id'] === $original['id']) {
@@ -139,11 +142,14 @@ final readonly class AgreementLedger
                 // A current SQL read can see a new routing row before a repeatable-read snapshot sees its history.
                 $candidate = $this->load(false, $after, $budget) ?? throw new ConcurrentModificationException();
                 if ($candidate['definition']['replaces_id'] === $original['id']) {
-                    return true;
+                    if ($candidate['definition']['person_id'] !== $original['definition']['person_id']) {
+                        throw new CorruptHistoryException();
+                    }
+                    return $candidate['id'];
                 }
             }
         } while (count($rows) > 20);
-        return false;
+        return null;
     }
 
     private function projection(bool $template, array $d): array

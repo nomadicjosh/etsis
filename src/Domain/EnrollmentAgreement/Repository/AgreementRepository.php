@@ -14,7 +14,8 @@ interface AgreementRepository
         bool $templates,
         ?EntityId $student = null,
         ?EntityId $after = null,
-        ?EntityId $term = null
+        ?EntityId $term = null,
+        bool $currentRead = false
     ): array;
     public function termLabel(EntityId $term): string;
     public function terms(?EntityId $after = null): array;

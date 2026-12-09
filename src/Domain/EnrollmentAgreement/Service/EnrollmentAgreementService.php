@@ -181,7 +181,7 @@ final readonly class EnrollmentAgreementService
             }
             if (
                 isset($context['basis']['replaces'])
-                && $this->ledger->hasReplacement($context['basis']['replaces'], $budget)
+                && $this->ledger->replacementId($context['basis']['replaces'], $budget, currentRead: true) !== null
             ) {
                 throw new ConcurrentModificationException(
                     trans('This agreement already has a replacement. Open that assignment to continue.')
@@ -412,12 +412,16 @@ final readonly class EnrollmentAgreementService
         return $this->transactions->run(function () use ($id, $mode): array {
             $budget = AgreementLedger::budget();
             $context = $this->context('read', $id, [], $mode, $budget);
+            $replacement = $mode === 'staff' && $context['current']['definition']['status'] === 'withdrawn'
+                ? $this->ledger->replacementId($context['current'], $budget)
+                : null;
             $this->audit->record($context['actor'], 'agreement.read', $id);
             $fresh = $this->context('read', $id, [], $mode, $budget);
             if ($fresh['actor']->value !== $context['actor']->value || $fresh['basis'] !== $context['basis']) {
                 throw new AccessDeniedException();
             }
-            return $this->publicRecord($fresh['current'], $mode);
+            return $this->publicRecord($fresh['current'], $mode)
+                + ($mode === 'staff' ? ['replacement_id' => $replacement] : []);
         });
     }
 

@@ -315,7 +315,12 @@ final class EnrollmentAgreementTest extends TestCase
         $f['service']->confirm($withdraw['command']);
         $winner = $f['service']->review('assign', null, 0, $input, 'Fictional reviewed replacement.')['command'];
         $competitor = $f['service']->review('assign', null, 0, $input, 'Fictional second review.')['command'];
+        self::assertNull($f['service']->show(new EntityId($f['receipt']['id']))['replacement_id']);
         $replacement = $f['service']->confirm($winner);
+        self::assertSame(
+            $replacement['id'],
+            $f['service']->show(new EntityId($f['receipt']['id']))['replacement_id']
+        );
         $events = $f['sis']->sql->rows('sis_history_events');
         $attempts = [
             fn () => $f['service']->confirm($competitor),

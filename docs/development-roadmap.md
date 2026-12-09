@@ -662,6 +662,7 @@ Authoring, exception inputs and [paged academic-work review](student-academic-wo
   - [x] [Retire one agreement publication from future assignment](enrollment-agreements.md#retire-a-publication). Show its availability in review and in the publication list, refuse stale assignments, and leave existing signed copies unchanged. This is not the institution or campus enablement control.
   - [x] [Complete predecessor navigation for replacement agreements](enrollment-agreements.md#withdraw-and-explicitly-replace). Keep the original term fixed and let student and staff read the exact withdrawn predecessor and return to the replacement.
   - [x] [Prevent duplicate agreement replacements](enrollment-agreements.md#withdraw-and-explicitly-replace). Reject competing and fresh sibling assignments, preserve the accepted receipt on retry, and continue only from the subsequently withdrawn replacement.
+  - [x] [Open a recorded replacement from the withdrawn agreement](enrollment-agreements.md#withdraw-and-explicitly-replace). Staff can recover the exact next agreement with read-only retry and keyboard return focus, without offering a duplicate assignment.
   - [ ] If a student is a minor (under 18), the system needs a workflow to route the agreement to a parent/legal guardian for a co-signature before the registration hold is lifted.
   - [ ] For legal validity, each signature must log the user ID (both primary key ID, and institution ID), timestamp, IP addresss, and the specific version/text of the agreement displayed at the exact moment.
 

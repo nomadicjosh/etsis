@@ -46,7 +46,8 @@ final readonly class SqlAgreementRepository implements AgreementRepository
         bool $templates,
         ?EntityId $student = null,
         ?EntityId $after = null,
-        ?EntityId $term = null
+        ?EntityId $term = null,
+        bool $currentRead = false
     ): array {
         $q = $this->sql->quote(...);
         $where = [];
@@ -65,7 +66,7 @@ final readonly class SqlAgreementRepository implements AgreementRepository
         }
         $filter = $where === [] ? '' : ' WHERE ' . implode(' AND ', $where);
         $query = 'SELECT * FROM ' . $q($this->table($templates)) . $filter . ' ORDER BY ' . $q('id');
-        if (!$templates && $term !== null && $this->sql->driver() === 'mysql') {
+        if ($currentRead && $this->sql->driver() === 'mysql') {
             // Replacement checks run under the student lock. Read past any earlier MySQL snapshot.
             return $this->sql->fetch($query . ' LIMIT 21 FOR UPDATE', $params);
         }

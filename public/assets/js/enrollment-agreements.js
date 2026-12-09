@@ -55,13 +55,17 @@ window.createEnrollmentAgreements = function (ui) {
             } catch (error) {throw Object.assign(new Error(L.failed),{status:error.status});}
         });
     }
-    const current = (body,id,minimumVersion = 1,priorTerm = null) => call(body,endpoint + id + '/', 'GET',undefined,
+    const current = (body,id,minimumVersion = 1,priorTerm = null,successorOf = null) => call(body,endpoint + id + '/', 'GET',undefined,
         r => r?.id === id && r.channel === (staff ? 'staff' : 'owner') && Number.isSafeInteger(r.version)
             && r.version >= minimumVersion && r.definition?.student_id === subject && published(r.definition.template)
             && typeof r.definition.recipient === 'string' && typeof r.definition.term_label === 'string'
             && statusValid(r.definition.status) && key(r.definition.term_id)
             && (r.definition.replaces_id == null || key(r.definition.replaces_id) && r.definition.replaces_id !== id)
             && (priorTerm === null || r.definition.term_id === priorTerm && r.definition.status === 'withdrawn')
+            && (r.replacement_id == null || staff && key(r.replacement_id) && r.replacement_id !== id
+                && r.definition.status === 'withdrawn')
+            && (successorOf === null || r.definition.replaces_id === successorOf.id
+                && r.definition.term_id === successorOf.term)
             && (staff || deadlineValid(r.definition.deadline)
                 && actionValid(r.next_action,r.definition.status,r.definition.deadline)));
     const template = (body,id,minimumVersion = 1) => call(body,endpoint + 'templates/' + id + '/', 'GET',undefined,
@@ -291,9 +295,11 @@ window.createEnrollmentAgreements = function (ui) {
             async () => {await call(body,`${base}/students/${student}/agreements/`);if (selects.template_id.value) await template(body,selects.template_id.value);},
             r => show(r.id,back,r),r => current(body,r.id,r.version));
     }
-    async function show(id,back,observed = null,priorTerm = null,moveFocus = false) {
-        const body = ui.open(L.title);body.append(button(body,priorTerm ? L.back_replacement : L.back,back));
-        await reader(body,() => observed || current(body,id,1,priorTerm),async (r,host) => {
+    async function show(id,back,observed = null,priorTerm = null,moveFocus = false,successorOf = null) {
+        const body = ui.open(L.title);
+        const backButton = button(body,priorTerm ? L.back_replacement : successorOf ? L.back_withdrawn : L.back,back);
+        body.append(backButton);
+        await reader(body,() => observed || current(body,id,1,priorTerm,successorOf),async (r,host) => {
             observed = null;const d = r.definition;
             host.append(text(d.recipient + ' · ' + d.term_label),
                 text(!staff && r.next_action === 'deadline_passed' ? L.deadline_passed : L[d.status]),terms(d));
@@ -309,14 +315,19 @@ window.createEnrollmentAgreements = function (ui) {
             host.append(copies);
             if (priorTerm) return;
             const predecessor = d.replaces_id ? button(body,L.view_original_agreement,() => show(d.replaces_id,
-                () => show(id,back,null,null,true),null,d.term_id,true)) : null;
+                () => show(id,back,null,null,true,successorOf),null,d.term_id,true)) : null;
             if (predecessor) host.append(predecessor);
-            const again = fresh => show(id,back,fresh);
+            const successor = staff && r.replacement_id ? button(body,L.view_recorded_replacement,() => show(
+                r.replacement_id,() => show(id,back,null,null,true,successorOf),null,null,true,{id,term:d.term_id}
+            )) : null;
+            if (successor) host.append(successor);
+            const again = fresh => show(id,back,fresh,null,false,successorOf);
             if (!staff && r.next_action === 'decide') host.append(button(body,L.sign,() => decision(r,'sign',again)),button(body,L.decline,() => decision(r,'decline',again)));
-            if (staff && ui.can('sis:agreements:manage')) host.append(d.status === 'withdrawn'
-                ? button(body,L.replace,() => assign(d.student_id,() => show(id,back),r))
-                : button(body,L.withdraw,() => decision(r,'withdraw',again)));
-            return predecessor;
+            if (staff && ui.can('sis:agreements:manage')) {
+                if (d.status !== 'withdrawn') host.append(button(body,L.withdraw,() => decision(r,'withdraw',again)));
+                else if (!successor) host.append(button(body,L.replace,() => assign(d.student_id,() => show(id,back,null,null,false,successorOf),r)));
+            }
+            return successor || (successorOf ? backButton : predecessor);
         },moveFocus);
     }
     async function decision(record,action,back) {

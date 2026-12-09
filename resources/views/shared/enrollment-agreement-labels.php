@@ -22,6 +22,8 @@ return [
     'replace' => trans('Assign replacement agreement'),
     'replacement_term' => trans('Replacement term: {term}. This is the original agreement’s term.'),
     'view_original_agreement' => trans('View original withdrawn agreement'),
+    'view_recorded_replacement' => trans('View recorded replacement agreement'),
+    'back_withdrawn' => trans('Back to withdrawn agreement'),
     'back_replacement' => trans('Back to replacement agreement'),
     'withdraw' => trans('Withdraw agreement assignment'),
     'withdraw_help' => trans(
