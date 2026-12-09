@@ -300,6 +300,18 @@ The capture uses the exact assigned degree and selected component publications t
 
 **Revise recorded review** preserves the entered reason. Current source changes, a different staff actor, revoked duty, expiry or changes during the required audit invalidate confirmation. The twenty-minute proof binds the reviewed source fingerprint, reason, student, pursuit, operation and actor. A failed confirmation leaves no partial event or index row. If a response is interrupted, **Retry original request** resends the same operation, revision, normalized reason and proof. Revision, Escape, close and return navigation remain locked until the original outcome and its actual retained-record read succeed; a failed follow-up read cannot unlock a replacement command. A definite command refusal permits **Revise recorded review** with the reason preserved. An already accepted operation returns its original receipt even after later academic changes or expiry. Deliberately revising starts a new review. Browser drafts and proofs stay in memory and delayed responses cannot replace a revised or closed screen.
 
+**Check saved progress review** is available after an interrupted confirmation or follow-up read.
+It reads the exact accepted observation without submitting the proof again. If the saved review
+cannot be verified, the original retry remains available. It does not run a fresh degree evaluation.
+
+Staff can keep the **Recorded progress reference** shown before confirmation. The same reference is
+visible on the saved summary for authorized staff and student owners. In **Recorded progress
+reviews**, choose **Find recorded progress review** and enter the reference under the original
+pursuit. This opens the exact saved review without paging, including after closing the tab. A failed
+read leaves the reference available for retry. Returning to the list reloads the originating page
+and focuses the lookup. The existing read authority applies, and the lookup never exposes reasons,
+proofs, or hidden historical coursework.
+
 After recording, open the dated review from **Recorded progress reviews**. Students use **Portal → Degree progress → Recorded reviews · program · term** for their own pursuits. The same retained summary shows component labels and requirement versions, minimum comparisons, GPA results and group coverage counts as observed on the review date. It identifies unknown earlier history. The recorded date follows the institution's clock, with its original timezone preserved in protected event context; recording timestamps remain separately available. The listing uses five-row pages and displays actual recording times, not inferred submission or graduation dates.
 
 If a page or saved review does not load, **Retry recorded progress read** retries that exact page or review. **Back to recorded reviews** checks access again, reloads the page you came from and returns keyboard focus to the review you opened. Use **Previous recorded reviews** to step back one page or **First page** to start over. If the review is no longer on the reloaded page, the screen explains the change. Lost access clears the private details.

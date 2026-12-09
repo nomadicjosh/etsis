@@ -51,7 +51,7 @@ async function reviewWaiver(state) {
     await studio(office).getByLabel('Reason for student exception', { exact: true }).fill('Fictional confidential waiver evidence; no earned work created.');
     await studio(office).getByRole('button', { name: 'Review exception', exact: true }).click();
 }
-async function recover(page, path, label, loseRead = null) {
+async function recover(page, path, label, loseRead = null, checkSaved = null) {
     let original, attempts = 0, failRead = false;
     if (loseRead) await page.route(loseRead, async route => {
         if (failRead) { failRead = false; return route.fulfill({ status: 409, json: { error: 'Fictional interrupted current read.' } }); }
@@ -71,8 +71,9 @@ async function recover(page, path, label, loseRead = null) {
     await expect(retry).toBeEnabled();
     await page.keyboard.press('Escape'); await expect(studio(page)).toBeVisible();
     await studio(page).getByRole('button', { name: 'Close builder', exact: true }).click(); await expect(studio(page)).toBeVisible();
-    await retry.focus(); await page.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
-    expect(attempts).toBe(2); await page.unroute(path); if (loseRead) await page.unroute(loseRead); return original;
+    const recovery = checkSaved ? studio(page).getByRole('button', { name: checkSaved, exact: true }) : retry;
+    await recovery.focus(); await page.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
+    expect(attempts).toBe(checkSaved ? 1 : 2); await page.unroute(path); if (loseRead) await page.unroute(loseRead); return original;
 }
 async function reduceMinimum(state) {
     const { office } = state;
@@ -114,8 +115,20 @@ test('separate waiver and minimum decisions reach current progress and retained 
     await recordProgress(state);
     await office.setViewportSize({ width: 320, height: 950 }); await office.addStyleTag({ content: 'html { font-size: 200%; }' });
     expect((await new AxeBuilder({ page: office }).include('dialog.degree-audit-studio').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
-    const recorded = await recover(office, '**/records/confirm/', 'Confirm recorded progress', '**/records/*/');
+    const reference = await studio(office).getByText('Recorded progress reference', { exact: false }).locator('code').textContent();
+    const recorded = await recover(office, '**/records/confirm/', 'Confirm recorded progress', '**/records/*/', 'Check saved progress review');
+    expect(recorded.operation_id).toBe(reference);
     const saved = await json(office, records + recorded.operation_id + '/'); expect(saved.summary.outcome).toBe('feasible');
+    await requirements(state);
+    await studio(office).getByRole('button', { name: 'Recorded progress reviews', exact: true }).click();
+    const finder = studio(office).getByRole('button', { name: 'Find recorded progress review', exact: true });
+    await finder.press('Enter');
+    await studio(office).getByLabel('Recorded progress reference', { exact: true }).fill(reference.toLowerCase());
+    await studio(office).getByRole('button', { name: 'Check saved progress review', exact: true }).press('Enter');
+    await expect(studio(office)).toContainText(reference);
+    await expect(studio(office)).not.toContainText('Fictional confidential retained progress basis');
+    await studio(office).getByRole('button', { name: 'Back to recorded reviews', exact: true }).press('Enter');
+    await expect(finder).toBeFocused();
     const proposal = { title: 'Fictional supported completion certificate', awarded_on: '2027-08-20', term_id: state.ids.term, honors: '' };
     const eligibility = await json(office, base + 'graduation/review/', { action: 'eligibility', request: { proposal,
         attested: true, history_acknowledged: true }, reason: 'Fictional confidential separate graduation clearances.' });
@@ -193,6 +206,25 @@ test('students resume the exact recorded review and page after interrupted reads
     await expect(entry).toBeFocused();
     expect(requests.at(-1)).toEqual({ after: first.next_after });
     await section.getByRole('button', { name: 'Previous recorded reviews', exact: true }).click();
+    await expect(entry).toHaveCount(5);
+    const find = section.getByRole('button', { name: 'Find recorded progress review', exact: true });
+    await find.press('Enter');
+    const reference = section.getByLabel('Recorded progress reference', { exact: true });
+    const check = section.getByRole('button', { name: 'Check saved progress review', exact: true });
+    await expect(reference).toBeFocused();
+    await reference.fill(state.ids.student);
+    await check.press('Enter');
+    await expect(section).toContainText('No recorded review was found for this reference.');
+    await reference.fill(selected.toLowerCase());
+    await page.route(`**${base}${selected}/`, route => route.fulfill({ status: 503 }), { times: 1 });
+    await check.press('Enter');
+    await expect(section).toContainText('Check the same reference again.');
+    await expect(reference).toHaveValue(selected);
+    await check.press('Enter');
+    await expect(section.getByRole('region', { name: 'Recorded progress summary' })).toBeVisible();
+    await expect(section).not.toContainText('confidential');
+    await section.getByRole('button', { name: 'Back to recorded reviews', exact: true }).press('Enter');
+    await expect(find).toBeFocused();
     await expect(entry).toHaveCount(5);
     const denied = await page.request.get(base + selected + '/', { headers: { 'X-Fictional-Outsider': '1' } });
     expect(denied.status()).toBe(403);

@@ -1364,12 +1364,12 @@
     }
     function progress(container) {
         const labels = JSON.parse(document.getElementById('student-progress-labels').textContent);
-        const scopedRequest = (guard, message, localRecovery = false) => async (...args) => {
+        const scopedRequest = (guard, message, localRecovery = false, missingIsLocal = false) => async (...args) => {
             if (!guard.active()) throw Object.assign(new Error(message), { status: 409 });
             try { return await request(...args); }
             catch (error) {
                 if (guard.active()) {
-                    if ([401, 403, 404].includes(error.status)) guard.denied();
+                    if ([401, 403].includes(error.status) || error.status === 404 && !missingIsLocal) guard.denied();
                     else if (!localRecovery) guard.failed?.();
                 }
                 throw Object.assign(new Error(message), { status: error.status });
@@ -1393,7 +1393,7 @@
                     invalidate: guard.denied, task: run => run().catch(() => { if (guard.active()) guard.failed(); }), buttonClass: 'btn campus-button-outline' })
                     .owner(host, `/portal/api/students/${student}/programs/${pursuit}/graduation/`),
                 records: (host, student, pursuit, guard) => {
-                    const records = window.createRecordedDegreeProgress({ node: el, request: scopedRequest(guard, labels.view_failed, true),
+                    const records = window.createRecordedDegreeProgress({ node: el, request: scopedRequest(guard, labels.view_failed, true, true),
                         readLabels: config.recorded_progress_read_labels, buttonClass: 'campus-button-outline' },
                         `/portal/api/students/${student}/programs/${pursuit}/degree-progress-records/`);
                     host.replaceChildren(records.element); return records.start();

@@ -7,7 +7,7 @@ const summary=()=>({as_of_date:'2026-08-10',outcome:'feasible',current_record_co
 function fixture({owner=false,uncertain=false,deferred=false,groups=[]}={}) {
     const window={};require('./support/admission-recovery.cjs')(window);vm.runInNewContext(fs.readFileSync('public/assets/js/degree-progress-guide.js','utf8'),{window,document:{getElementById:()=>null}});
     const sent=[];let release;
-    const grant={operation_id:'record',revision:'revision',reason:'Fictional reason',review_token:'private-proof',summary:summary()};
+    const grant={operation_id:'00000000000000000000000060',revision:'revision',reason:'Fictional reason',review_token:'private-proof',summary:summary()};
     const c=window.createRecordedDegreeProgress({node,decisionLabels:{record:'Confirm recorded progress',revise_record:'Revise recorded review',recorded:'Progress review recorded.'},request:async(path,method,data)=>{
         sent.push({path,method,data});
         if(path.endsWith('/page/'))return {items:[],can_record:true,next_after:null};
@@ -17,9 +17,9 @@ function fixture({owner=false,uncertain=false,deferred=false,groups=[]}={}) {
         }
         if(path.endsWith('/confirm/')){
             if(uncertain){uncertain=false;throw new Error('Fictional interrupted confirmation');}
-            return {operation_id:'record'};
+            return {status:'recorded',operation_id:'00000000000000000000000060'};
         }
-        return {summary:summary(),recorded_at:'2026-08-10'};
+        return {id:'00000000000000000000000060',summary:summary(),recorded_at:'2026-08-10'};
     }},'/records/',!owner);
     grant.summary.components[0].groups=groups;
     const find=label=>walk(c.element).find(e=>e.tag==='button'&&e.textContent===label);

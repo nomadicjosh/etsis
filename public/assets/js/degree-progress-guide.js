@@ -1219,6 +1219,18 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
         }
         finally { if (control?.isConnected) control.disabled = false; }
     }
+    const reference = value => node("p", { class: "text-break" }, readLabels.reference, " ", node("code", {}, value));
+    function validateRecord(data, key) {
+        if (data?.id !== key || typeof data.recorded_at !== "string" || !Number.isFinite(Date.parse(data.recorded_at))
+            || !Array.isArray(data.summary?.components)) {
+            throw Object.assign(new Error(), { status: 403 });
+        }
+        return data;
+    }
+    async function exactRead(key) {
+        if (!id(key)) throw Object.assign(new Error(), { status: 403 });
+        return validateRecord(await request(base + key + "/"), key);
+    }
     const summary = data => window.renderRecordedDegreeProgress({ node }, data);
     async function read(fetch, render, retry, back = null) {
         const current = ++generation;
@@ -1231,6 +1243,7 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
             if (!valid(current)) return;
             notice.textContent = "";
             render(data);
+            return true;
         } catch (error) {
             if (!valid(current)) return;
             const denied = [401, 403, 404].includes(error.status);
@@ -1241,7 +1254,7 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
             notice.focus();
         }
     }
-    async function page(source = first, selected = null) {
+    async function page(source = first, selected = null, focusLookup = false) {
         const { after, previous } = source;
         return read(() => request(base + "page/", "POST", after ? { after } : {}), data => {
             if (!Array.isArray(data?.items) || data.items.length > 5 || !data.items.every((item, index) =>
@@ -1255,6 +1268,8 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
             let selectedControl = null;
             content.replaceChildren(heading,
                 node("p", {}, "These dated reviews preserve earlier results. Open current degree progress for a fresh calculation."));
+            const find = button(readLabels.find, () => lookup(source));
+            content.append(find);
             if (allowRecording && data.can_record) content.append(button("Record a new progress review", () => editor(source)));
             if (!data.items.length) content.append(node("p", {}, "No progress review has been recorded."));
             for (const item of data.items) {
@@ -1270,23 +1285,62 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
                 () => page({ after: data.next_after, previous: [...previous, after] })));
             if (data.next_after && previous.length === 49) content.append(node("p", {}, readLabels.limit));
             if (selected && !selectedControl) notice.textContent = readLabels.missing;
-            (selectedControl || heading).focus();
-        }, () => page(source, selected), after ? () => page() : null);
+            (focusLookup ? find : selectedControl || heading).focus();
+        }, () => page(source, selected, focusLookup), after ? () => page() : null);
     }
-    async function show(id, observed = null, source = first) {
-        const back = () => page(source, id);
-        return read(() => observed ?? request(base + id + "/"), data => {
-            if (!observed && data?.id !== id) throw new Error();
-            content.replaceChildren(node("p", {}, `Recorded ${data.recorded_at}`), summary(data.summary), button(readLabels.back, back));
+    function lookup(source = first) {
+        const current = ++generation;
+        const fieldId = `progress-record-reference-${++window.recordedProgressSequence}`;
+        const input = node("input", { id: fieldId, type: "text", required: true, maxlength: 26,
+            autocomplete: "off", spellcheck: "false", class: "form-control" });
+        const submit = node("button", { type: "submit", class: "btn btn-primary mt-2" }, readLabels.check);
+        const form = node("form", {}, node("label", { for: fieldId, class: "form-label" }, readLabels.reference), input, submit);
+        const back = () => page(source, null, true);
+        const alert = message => {
+            notice.setAttribute("role", "alert"); notice.textContent = message; notice.focus();
+        };
+        notice.setAttribute("role", "status"); notice.textContent = "";
+        content.replaceChildren(node("h3", {}, readLabels.find), form, button(readLabels.back, back));
+        input.focus();
+        form.addEventListener("submit", event => {
+            event.preventDefault();
+            if (!valid(current) || submit.disabled) return;
+            const key = input.value.trim().toUpperCase();
+            if (!id(key)) { alert(readLabels.invalid_reference); return; }
+            input.value = key;
+            input.disabled = true;
+            notice.setAttribute("role", "status"); notice.textContent = readLabels.loading;
+            return run(async () => {
+                try {
+                    const data = await exactRead(key);
+                    if (valid(current)) await show(key, data, source, true);
+                } catch (error) {
+                    if (!valid(current)) return;
+                    if ([401, 403].includes(error.status)) {
+                        ++generation;
+                        reason = ""; review = null; content.replaceChildren();
+                        alert(readLabels.denied);
+                    } else {
+                        alert(error.status === 404 ? readLabels.not_found : readLabels.lookup_failed);
+                    }
+                } finally { input.disabled = false; }
+            }, submit);
+        });
+    }
+    async function show(key, observed = null, source = first, fromLookup = false) {
+        const back = () => page(source, fromLookup ? null : key, fromLookup);
+        return read(() => observed ? validateRecord(observed, key) : exactRead(key), data => {
+            content.replaceChildren(node("p", {}, `Recorded ${data.recorded_at}`), reference(data.id),
+                summary(data.summary), button(readLabels.back, back));
             if (checkHistory) {
-                const check = button(labels.check_progress || "Check recorded progress history", () => checkHistory(id, source));
+                const check = button(labels.check_progress || "Check recorded progress history", () => checkHistory(key, source));
                 check.prepend(node("i", { class: "bi bi-shield-check me-1", "aria-hidden": "true" }));
                 content.append(check);
             }
             const heading = content.querySelector("h3");
             heading.tabIndex = -1;
             heading.focus();
-        }, () => show(id, observed, source), back);
+        }, () => show(key, observed, source, fromLookup), back);
     }
     function editor(source = first) {
         ++generation;
@@ -1315,29 +1369,36 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
         input.focus();
     }
     function confirmation(source) {
-        ++generation;
+        const current = ++generation;
         const original = { operation_id: review.operation_id, revision: review.revision,
             reason: review.reason, review_token: review.review_token };
         const revise = button(decisionLabels.revise_record, () => { if (!controls.pending) editor(source); });
-        content.replaceChildren(summary(review.summary), node("p", {}, `Staff reason: ${review.reason}`), revise);
+        content.replaceChildren(summary(review.summary), node("p", {}, `Staff reason: ${review.reason}`),
+            reference(original.operation_id), node("p", {}, readLabels.keep_reference), revise);
         onDecision(element, controls);
         controls.protect();
         controls.mount(content, {
-            label: decisionLabels.record, revise: [revise],
+            label: decisionLabels.record, revise: [revise], beforeConfirm: () => valid(current),
+            checkSaved: { label: readLabels.check, failed: readLabels.check_failed,
+                read: async () => ({ observed: await exactRead(original.operation_id), found: true }) },
             commit: () => controls.guard(async () => {
                 const accepted = await request(base + "confirm/", "POST", original);
-                if (!window.privateWorkflowActive(element)) return null;
-                try { return { accepted, observed: await request(base + accepted.operation_id + "/") }; }
+                if (!valid(current)) return null;
+                if (accepted?.status !== "recorded" || accepted.operation_id !== original.operation_id) {
+                    throw Object.assign(new Error(), { status: 403 });
+                }
+                try { return { observed: await exactRead(original.operation_id) }; }
                 catch (error) {
                     if (![401, 403, 404].includes(error.status)) error.status = 503;
                     throw error;
                 }
             }),
             saved: async result => {
-                if (!window.privateWorkflowActive(element)) return;
+                if (!valid(current) || !result) return;
                 review = null;
-                await show(result.accepted.operation_id, result.observed, source);
-                notice.textContent = decisionLabels.recorded;
+                if (await show(original.operation_id, result.observed, source, result.found === true)) {
+                    notice.textContent = decisionLabels.recorded;
+                }
             },
         });
     }

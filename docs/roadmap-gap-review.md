@@ -502,6 +502,8 @@ The open student roadmap parents group into the following completion work. These
 
 **Historical withdrawal charge evidence (2026-12-09).** Staff with both current duties can open a retained late-withdrawal charge outcome by its recorded section order after reinstatement or another withdrawal. The reader verifies the exact saved closure and distinguishes a posted account credit from a proposed tuition credit and a cash refund. It performs no financial mutation and does not recalculate or show the current account balance. See [withdrawal charge evidence](registration-history.md#verify-a-historical-withdrawal-charge-decision).
 
+**Exact recorded degree-progress recovery (2026-12-09).** A recording officer can check the original observation after an interrupted confirmation or follow-up read. Staff and owner views can find a known reference in the same pursuit without paging and return to their original list position. These are authorized reads of the retained summary, not a recalculation or a final graduation decision. See [recorded progress reviews](student-degree-progress.md#recorded-progress-reviews).
+
 ## Earlier completion evidence
 
 **Prospect Apply completion (2026-12-02):** the user confirmed existing-account/email matching with private staff review; public entry is for prospects and staff accounts are administrator-created. The final UI is **Login** and **Apply**. Both use email/password, and Apply also collects names; the server generates a random internal username, and neither form exposes a username control. Login remains email-only, including direct authenticated-route rejection of an internal username.

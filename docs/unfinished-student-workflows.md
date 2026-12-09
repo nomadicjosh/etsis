@@ -27,6 +27,7 @@ See [registration history](registration-history.md), [earned CEU records](earned
 - [ ] Resolve unknown historical course bindings and additional equivalence cases in degree evaluation. Unverifiable evidence must produce a review outcome, not a guessed placement.
 - [ ] Complete the remaining requirement rules for course placement, chronology, grading and residency, with clear explanations of what applied, what did not, and why.
 - [ ] Carry approved pursuit-specific waivers, substitutions and minimum reductions through the remaining requirement rules and retained final evaluations.
+- [x] Recover an accepted degree-progress observation without resubmitting, and let staff and student owners reopen the exact saved summary without paging. [Workflow](student-degree-progress.md#recorded-progress-reviews)
 - [ ] Retain enough verified input and policy detail to reproduce the final evaluation and carry its result into a separate graduation eligibility decision. Reading selected original graduation evaluations is already supported.
 - [ ] Implement institution-approved transcript release rules and qualify electronic delivery or signatures where selected.
 

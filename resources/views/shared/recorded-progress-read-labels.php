@@ -12,5 +12,13 @@ return [
     'back' => trans('Back to recorded reviews'),
     'previous' => trans('Previous recorded reviews'),
     'limit' => trans('This view can show up to 50 pages of recorded reviews.'),
+    'find' => trans('Find recorded progress review'),
+    'check' => trans('Check saved progress review'),
+    'reference' => trans('Recorded progress reference'),
+    'keep_reference' => trans('Keep this reference to find the saved review without paging through older reviews.'),
+    'invalid_reference' => trans('Enter a valid 26-character recorded progress reference.'),
+    'not_found' => trans('No recorded review was found for this reference.'),
+    'lookup_failed' => trans('The recorded review could not be read. Check the same reference again.'),
+    'check_failed' => trans('The saved review could not be verified. Check again or retry the original request.'),
     'missing' => trans('That recorded review is no longer on this page.'),
 ];
