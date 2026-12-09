@@ -91,12 +91,17 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
                 if (!data.student_id && data.coursework_enabled) s.proposal.coursework = { repeat_completed: data.repeat_completed,
                     repeat_gpa: data.repeat_gpa, withdrawal_gpa: data.withdrawal_gpa };
                 if (!data.student_id && data.outcomes_enabled) s.proposal.outcomes = { warnings_allowed: data.warnings_allowed, student_instructions: data.student_instructions };
-                result = { proposal: { id: data.student_id ? id(6) : data.record_kind === 'schedule' ? schedule.id : policy.id, version: data.version, definition: s.proposal, reason: data.reason }, operation_id: id(9), review_token: 'fictional-sap-proof' };
+                result = { proposal: { id: data.student_id ? id(6) : data.record_kind === 'schedule' ? schedule.id : policy.id, version: data.version, definition: s.proposal, reason: data.reason }, operation_id: !data.student_id && !data.record_kind && data.version === 0 ? policy.id : id(9), review_token: 'fictional-sap-proof' };
             } else if (path.endsWith('/confirm/')) {
                 if (s.stale) { s.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional review changed.' } }); }
                 if (data.student_id) s.record = record(s.proposal);
                 else if (data.record_kind === 'schedule') s.schedule = { id: schedule.id, program, version: (s.schedule?.version || 0) + 1, definition: s.proposal, history: [] };
-                else { policy.definition = s.proposal; ++policy.version; }
+                else {
+                    policy.definition = s.proposal;
+                    policy.version = data.version + 1;
+                    policy.history = [...(data.version ? policy.history : []),
+                        { version: policy.version, definition: policy.definition, recorded_at: '2026-12-21', reason: data.reason }];
+                }
                 result = { id: data.student_id ? id(6) : policy.id, version: data.student_id ? s.record.version : policy.version };
             } else if (mode === 'owner' && s.paged && path !== '/portal/api/sap-assessments/') {
                 result = { ...visible(s.record), id: path.split('/').at(-2) };
@@ -105,9 +110,13 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
                 if (!s.record) return route.fulfill({ status: 404, json: { error: 'Fictional missing assessment.' } });
                 result = visible(s.record);
             }
-            else if (path.endsWith(`/${policy.id}/`)) result = policy;
+            else if (path.endsWith(`/${policy.id}/`)) {
+                if (s.policyFault) return route.fulfill({ status: s.policyFault, json: { error: 'Fictional policy unavailable.' } });
+                result = { ...policy, can_manage_policies: !s.withdrawManage };
+            }
             else {
                 result.items = u.searchParams.has('student_id') ? (s.record ? [visible(s.record)] : []) : [policy];
+                if (!u.searchParams.has('student_id') && mode !== 'owner') result.can_manage_policies = !s.withdrawManage;
                 if (u.searchParams.has('student_id') && mode !== 'owner') {
                     result.student_id = student.id;
                     result.can_evaluate = !s.withdrawEvaluate;
@@ -639,5 +648,32 @@ test('a competing first assessment replaces the stale draft without a second con
     await expect(button('Confirm SAP record')).toHaveCount(0);
     expect(s.record.version).toBe(1);
     expect(s.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(1);
+    expect(s.errors).toEqual([]);
+});
+
+test('a refused policy revision keeps its draft while reads fail and clears it when policy authority is lost', async ({ page }) => {
+    const s = await fixture(page, 'policy');
+    const drawer = page.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await button('View SAP record').click();
+    await button('Revise SAP policy').click();
+    const gpa = drawer.getByLabel('Minimum cumulative GPA', { exact: true });
+    await gpa.fill('2.125');
+    await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional pending policy revision.');
+    await button('Review SAP assessment').click();
+    s.stale = true;
+    await button('Confirm SAP record').click();
+    await expect(button('Review SAP assessment')).toBeDisabled();
+    s.policyFault = 503;
+    await button('Refresh SAP policy details').click();
+    await expect(drawer.getByRole('alert').filter({ hasText: 'Current SAP policy details could not be verified.' })).toBeFocused();
+    await expect(gpa).toHaveValue('2.125');
+    await expect(button('Review SAP assessment')).toBeDisabled();
+    s.policyFault = null;
+    s.withdrawManage = true;
+    await button('Refresh SAP policy details').click();
+    await expect(drawer.getByRole('alert').filter({ hasText: 'This SAP information is no longer available to your account.' })).toBeFocused();
+    await expect(gpa).toHaveCount(0);
+    expect(s.policy.version).toBe(1);
     expect(s.errors).toEqual([]);
 });

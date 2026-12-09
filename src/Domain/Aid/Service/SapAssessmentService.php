@@ -690,6 +690,8 @@ final readonly class SapAssessmentService
             $result = $this->output($r, $mode);
             if ($mode === 'staff' && $r['definition']['kind'] === 'student') {
                 $result['can_evaluate'] = $this->roles->allows($actor->value, self::EVALUATE);
+            } elseif ($mode === 'staff' && $r['definition']['kind'] === 'policy') {
+                $result['can_manage_policies'] = $this->roles->allows($actor->value, self::MANAGE);
             }
             if (
                 $r['definition']['kind'] === 'student' &&
@@ -741,9 +743,9 @@ final readonly class SapAssessmentService
             }
             return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null,
                 ...($student === null ? [] : ['student_id' => $student->value, 'after' => $after?->value]),
-                ...($mode === 'staff' && $student !== null ? [
-                    'can_evaluate' => $this->roles->allows($actor->value, self::EVALUATE),
-                ] : [])];
+                ...($mode === 'staff' ? ($student === null
+                    ? ['can_manage_policies' => $this->roles->allows($actor->value, self::MANAGE)]
+                    : ['can_evaluate' => $this->roles->allows($actor->value, self::EVALUATE)]) : [])];
         });
     }
     public function choices(string $kind, ?EntityId $student = null, ?EntityId $after = null): array

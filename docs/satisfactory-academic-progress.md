@@ -64,6 +64,8 @@ Use **Void mistaken assessment** when the association or assessment was entered 
 
 **Retry original request** recovers an interrupted first assessment, correction, void or replacement confirmation without recording it twice. Once acceptance is known, **Retry current SAP assessment** only reads the record. After a refusal, **Refresh SAP assessment details** checks the current revision and selected policy. A first assessment recorded by another reviewer or a newer revision replaces the stale draft. The earlier proof cannot change it. If the same revision is still current, staff can keep their measurements and reason, but must qualify the evidence and review again. Losing evaluation authority clears the private form even if ordinary SAP reads are still allowed.
 
+Publishing, revising or retiring a policy has its own recovery. **Retry original request** returns the original publication receipt after a lost reply. Once accepted, **Retry current SAP policy** only reads. **Refresh SAP policy details** checks the current publication after a refusal, keeps the draft if it still applies, and returns to a newer publication if someone else revised it. Losing policy-management authority clears the form. Retirement stops new use without rewriting the policy retained by an earlier assessment.
+
 ## Read or compare an assessment as a student
 
 Open **Degree progress → Satisfactory academic progress → View SAP record**. **Retained SAP revisions** shows each recorded assessment beside the policy publication used for it. The history identifies changed measurements and status, including a void that leaves the measurements untouched. Private staff reasons and evidence references are omitted.

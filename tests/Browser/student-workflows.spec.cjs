@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 
 const { start, facts, post, register, admit } = require('./student-workflows-helpers.cjs');
-const { recordAction } = require('./support/workspace-actions.cjs');
+const { recordAction, workspaceTool } = require('./support/workspace-actions.cjs');
 const fs = require('node:fs/promises');
 
 async function timetableStudent(page) {
@@ -994,29 +994,66 @@ test('student compares real SAP assessment corrections and a void against retain
     const pursuit = (await choices.json()).items[0].id;
     expect((await page.request.post('/fixture/advance/')).status()).toBe(200);
 
-    async function decide(input) {
-        const reason = 'Fictional private SAP decision reason.';
-        const review = await post(page, base + 'review/', { ...input, reason }, staff);
-        expect(review.status()).toBe(200);
-        const { proposal, review_token, operation_id } = await review.json();
-        const saved = await post(page, base + 'confirm/', { ...input, id: proposal.id, reason, review_token, operation_id }, staff);
-        expect(saved.status()).toBe(200);
-        return saved.json();
-    }
-    const policy = { name: 'Fictional undergraduate SAP', program_id: ids.program, level: 'undergraduate', unit: 'semester',
-        program_length_milli: 120000, minimum_gpa_milli: 2000, pace_numerator: 2, pace_denominator: 3,
-        maximum_numerator: 3, maximum_denominator: 2, frequency: 'payment_period', active: true,
-        policy_reference: 'FICTIONAL.PRIVATE.SAP.POLICY' };
-    const publication = await decide({ ...policy, version: 0 });
     const office = await page.context().newPage();
     await office.setExtraHTTPHeaders(staff);
-    await office.goto('/admin/workspace/students/');
-    await office.locator('#directory-search').fill('Fictional');
-    await office.locator('#directory-search').press('Enter');
-    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
-    await recordAction(office, 'Satisfactory academic progress');
     const drawer = office.locator('#drawer-body');
     const action = name => drawer.getByRole('button', { name, exact: true });
+    async function studentRecord() {
+        await office.goto('/admin/workspace/students/');
+        await office.locator('#directory-search').fill('Fictional');
+        await office.locator('#directory-search').press('Enter');
+        await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+        await recordAction(office, 'Satisfactory academic progress');
+    }
+    async function policyLibrary() {
+        await office.goto('/admin/workspace/students/');
+        await workspaceTool(office, 'SAP policies');
+    }
+    const policyCommands = [], policyReceipts = [];
+    async function confirmPolicy(fault = null) {
+        await action('Review SAP assessment').click();
+        let sent, receipt;
+        await office.route('**' + base + 'confirm/', async route => {
+            const input = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+            if (sent) {
+                expect(input).toEqual(sent);
+                return route.continue();
+            }
+            sent = input;
+            const accepted = await route.fetch();
+            expect(accepted.status()).toBe(200);
+            receipt = await accepted.json();
+            if (fault === 'receipt') return route.abort('failed');
+            if (fault === 'current') await office.route('**' + base + receipt.id + '/',
+                read => read.fulfill({ status: 409, json: { error: 'Fictional delayed policy read.' } }), { times: 1 });
+            return route.fulfill({ response: accepted });
+        });
+        await action('Confirm SAP record').click();
+        if (fault === 'receipt') {
+            await expect(action('Retry original request')).toBeEnabled();
+            await expect(drawer.getByLabel('SAP policy name', { exact: true })).toBeDisabled();
+            await action('Retry original request').press('Enter');
+        } else if (fault === 'current') {
+            await expect(action('Retry current SAP policy')).toBeEnabled();
+            await action('Retry current SAP policy').press('Enter');
+        }
+        await expect(action('Revise SAP policy')).toBeVisible();
+        await office.unroute('**' + base + 'confirm/');
+        policyCommands.push(sent);
+        policyReceipts.push(receipt);
+        return receipt;
+    }
+    await policyLibrary();
+    await action('Publish SAP policy').click();
+    await drawer.getByLabel('Program', { exact: true }).selectOption(ids.program);
+    for (const [label, value] of [['SAP policy name', 'Fictional undergraduate SAP'], ['Published program length (credits)', '120'],
+        ['Minimum cumulative GPA', '2'], ['Pace numerator (for example, 2)', '2'], ['Pace denominator (for example, 3)', '3'],
+        ['Maximum timeframe numerator (for example, 3)', '3'], ['Maximum timeframe denominator (for example, 2)', '2'],
+        ['Approved written policy reference', 'FICTIONAL.PRIVATE.SAP.POLICY'], ['Private staff reason', 'Fictional first SAP publication.']]) {
+        await drawer.getByLabel(label, { exact: true }).fill(value);
+    }
+    const publication = await confirmPolicy('receipt');
+    await studentRecord();
     await action('Record SAP assessment').click();
     await drawer.getByLabel('Program pursuit', { exact: true }).selectOption(pursuit);
     await drawer.getByLabel('Completed review period', { exact: true }).selectOption(ids.term);
@@ -1052,7 +1089,14 @@ test('student compares real SAP assessment corrections and a void against retain
     const recordPath = `/portal/api/sap-assessments/${assessment.id}/`;
     const original = (await (await page.request.get(recordPath)).json()).current;
 
-    await decide({ ...policy, id: publication.id, version: 1, minimum_gpa_milli: 3000 });
+    await policyLibrary();
+    await action('View SAP record').click();
+    await action('Revise SAP policy').click();
+    await drawer.getByLabel('Minimum cumulative GPA', { exact: true }).fill('3');
+    await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional revised SAP publication.');
+    expect((await confirmPolicy('current')).version).toBe(2);
+    await studentRecord();
+    await action('View SAP record').click();
     await action('Correct SAP assessment').click();
     await drawer.getByLabel('Applicable SAP publication', { exact: true }).selectOption(`${publication.id}:2`);
     await drawer.getByLabel('Cumulative GPA', { exact: true }).fill('3.1');
@@ -1092,8 +1136,15 @@ test('student compares real SAP assessment corrections and a void against retain
     await action('Retry current SAP assessment').press('Enter');
     await expect(drawer.getByText('Voided assessment', { exact: true }).first()).toBeVisible();
     expect(commands).toHaveLength(3);
+    await policyLibrary();
+    await action('View SAP record').click();
+    await action('Revise SAP policy').click();
+    await drawer.getByLabel('Available for new assessments', { exact: true }).selectOption('false');
+    await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional policy retirement.');
+    expect((await confirmPolicy()).version).toBe(3);
+    await expect(drawer.getByText('Retired', { exact: true }).first()).toBeVisible();
     const afterStaff = await facts(page);
-    expect(afterStaff).toEqual({ ...initialFacts, events: initialFacts.events + 5, history_digest: afterStaff.history_digest });
+    expect(afterStaff).toEqual({ ...initialFacts, events: initialFacts.events + 6, history_digest: afterStaff.history_digest });
 
     await page.goto('/portal/student/progress/');
     await page.getByRole('button', { name: 'Satisfactory academic progress', exact: true }).click();
@@ -1131,7 +1182,8 @@ test('student compares real SAP assessment corrections and a void against retain
     expect(denied.status()).toBe(403);
     expect(denied.headers()['cache-control']).toContain('no-store');
     await office.unroute('**' + base + 'confirm/');
-    for (const [command, receipt] of [[initialCommand, assessment], [commands[0], receipts[0]], [commands[2], receipts[1]]]) {
+    for (const [command, receipt] of [...policyCommands.map((input, i) => [input, policyReceipts[i]]),
+        [initialCommand, assessment], [commands[0], receipts[0]], [commands[2], receipts[1]]]) {
         const retried = await post(office, base + 'confirm/', command, staff);
         expect(retried.status()).toBe(200);
         expect(await retried.json()).toEqual(receipt);

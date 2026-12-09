@@ -33753,3 +33753,23 @@ msgstr ""
 #: resources/views/shared/sap-labels.php
 msgid "The assessment change was recorded. Retry reading the current assessment."
 msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Refresh SAP policy details"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Current SAP policy details could not be verified."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Current SAP policy details loaded. Review the publication again before confirming."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Retry current SAP policy"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "The policy publication was recorded. Retry reading the current policy."
+msgstr ""

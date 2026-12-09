@@ -37,7 +37,7 @@ final class SapAssessmentTest extends TestCase
         self::assertCount(2, $r['history']);
         self::assertSame($before, array_map($s->sql->rows(...), $tables));
     }
-    public function testAssessmentReadReportsCurrentEvaluationDutyOnlyToStaff(): void
+    public function testAssessmentAndPolicyReadsReportIndependentStaffDuties(): void
     {
         $f = $this->fixture();
         $s = $f->aid->g->sis;
@@ -57,6 +57,16 @@ final class SapAssessmentTest extends TestCase
         self::assertFalse($restricted['can_evaluate']);
         self::assertFalse($f->service->index($f->aid->student)['can_evaluate']);
         self::assertSame(1, $restricted['version']);
+        self::assertTrue($f->service->show($f->policy)['can_manage_policies']);
+        $manage = $s->sql->one('sis_access_permissions', ['name' => 'sis:aid:sap:manage']);
+        $f->aid->g->roles->assign(
+            \Domain\Access\Enum\GrantKind::UserPermission,
+            $s->access->actor,
+            new EntityId($manage['id']),
+            false
+        );
+        self::assertFalse($f->service->show($f->policy)['can_manage_policies']);
+        self::assertFalse($f->service->index()['can_manage_policies']);
         $f->aid->asOwner();
         self::assertArrayNotHasKey('can_evaluate', $f->service->show($id, 'owner'));
         self::assertArrayNotHasKey('can_evaluate', $f->service->index($f->aid->student, mode: 'owner'));

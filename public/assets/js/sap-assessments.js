@@ -327,126 +327,118 @@ window.createSapAssessments = function (ui) {
             if (student) { input.voided = voided; const [id, version] = controls.policy.value.split(':'); input.policy_id = id; input.policy_version = Number(version); }
             return { ...input, ...policyValues(), ...selectionValues(), ...courseworkValues(), id: old?.id || null, version: old?.version || 0, student_id: student, reason: reason.value };
         }
-        if (student) {
-            const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
-            body.append(status);
-            const active = () => window.privateWorkflowActive(body) && form.isConnected;
-            const denied = () => Object.assign(new Error(L.denied), { status: 403 });
-            const label = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
-            const recovery = window.createPrivateDecisionControls({ node, task, root: body, status, deniedMessage: L.denied,
-                onDenied: () => body.removeAttribute('data-private-confirmation-pending') });
-            const handle = async run => {
-                try { return await recovery.guard(run); }
-                catch (error) {
-                    if (![401, 403, 404].includes(error.status)) throw error;
-                    return null;
-                }
-            };
-            let reviewed = null;
-            const read = async (input, missing = false) => {
-                let fresh;
-                try { fresh = await request(base + `${input.id}/`); }
-                catch (error) {
-                    if (missing && error.status === 404) return null;
-                    throw error;
-                }
-                const source = fresh?.definition;
-                if (fresh?.id !== input.id || source?.kind !== 'student' || source.student_id !== student
-                    || source.pursuit_id !== input.pursuit_id || source.term?.id !== input.term_id || fresh.can_evaluate !== true
-                    || !Number.isInteger(fresh.version) || !Array.isArray(fresh.history)) throw denied();
-                if (fresh.version < input.version) throw new Error(L.correction_read_failed);
+        const messages = student ? {
+            refresh: L.correction_refresh, failed: L.correction_read_failed, loaded: L.correction_refreshed,
+            retry: L.correction_retry_current, accepted: L.correction_current_failed,
+        } : {
+            refresh: L.policy_refresh, failed: L.policy_read_failed, loaded: L.policy_refreshed,
+            retry: L.policy_retry_current, accepted: L.policy_current_failed,
+        };
+        const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
+        body.append(status);
+        const active = () => window.privateWorkflowActive(body) && form.isConnected;
+        const denied = () => Object.assign(new Error(L.denied), { status: 403 });
+        const label = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+        const recovery = window.createPrivateDecisionControls({ node, task, root: body, status, deniedMessage: L.denied,
+            onDenied: () => body.removeAttribute('data-private-confirmation-pending') });
+        const handle = async run => {
+            try { return await recovery.guard(run); }
+            catch (error) {
+                if (![401, 403, 404].includes(error.status)) throw error;
+                return null;
+            }
+        };
+        let reviewed = null;
+        const read = async (input, missing = false) => {
+            let fresh;
+            try { fresh = await request(base + `${input.id}/`); }
+            catch (error) {
+                if (missing && error.status === 404) return null;
+                throw error;
+            }
+            const source = fresh?.definition;
+            const bound = student ? source?.kind === 'student' && source.student_id === student
+                && source.pursuit_id === input.pursuit_id && source.term?.id === input.term_id && fresh.can_evaluate === true
+                : source?.kind === 'policy' && source.program?.id === input.program_id && fresh.can_manage_policies === true;
+            if (fresh?.id !== input.id || !bound || !Number.isInteger(fresh.version) || !Array.isArray(fresh.history)) throw denied();
+            if (fresh.version < input.version) throw new Error(messages.failed);
+            return fresh;
+        };
+        const resume = fresh => old ? back(fresh) : show(fresh.id, back, fresh);
+        window.mountPrivateReviewForm({
+            node, task, button, root: body, form, controls: recovery,
+            labels: { review: L.review, confirm: L.confirm, refresh: messages.refresh },
+            send: () => handle(async () => {
+                const input = value();
+                const r = await request(base + 'review/', 'POST', input);
+                const p = r?.proposal, source = p?.definition;
+                const bound = student ? source?.kind === 'student' && source.student_id === student
+                    && source.pursuit_id === input.pursuit_id && source.term?.id === input.term_id
+                    && source.voided === input.voided && source.policy?.id === input.policy_id && source.policy.version === input.policy_version
+                    && ['attempted_milli', 'completed_milli', 'remaining_milli', 'gpa_milli', 'evaluated_on']
+                        .every(key => source.measures?.[key] === input[key])
+                    : source?.kind === 'policy' && source.program?.id === input.program_id && source.name === input.name.trim()
+                    && source.policy_reference === input.policy_reference.trim()
+                    && ['active', 'level', 'unit', 'frequency', 'program_length_milli', 'minimum_gpa_milli', 'pace_numerator',
+                        'pace_denominator', 'maximum_numerator', 'maximum_denominator'].every(key => source[key] === input[key]);
+                if (!label(p?.id) || (old ? p.id !== old.id : !student && p.id !== r.operation_id)
+                    || p.version !== input.version || !bound || !label(r.operation_id) || typeof r.review_token !== 'string'
+                    || !r.review_token.length || r.review_token.length > 131072) throw denied();
+                reviewed = { ...input, id: p.id, operation_id: r.operation_id, review_token: r.review_token };
+                return { ...r, review_token: reviewed };
+            }),
+            comparison: r => {
+                const source = r.proposal.definition;
+                return [details(source), ...(student ? [standards(source.policy.definition), text(`${L.publication}: ${source.policy.version}`)] : []),
+                    text(r.proposal.reason ?? reason.value)];
+            },
+            commit: async input => {
+                const receipt = await request(base + 'confirm/', 'POST', input);
+                if (receipt?.id !== input.id || receipt.version !== input.version + 1) throw new Error(messages.failed);
+                return receipt;
+            },
+            readRecovery: { label: messages.retry, message: messages.accepted },
+            current: async receipt => {
+                const fresh = await read(reviewed);
+                if (fresh.version < receipt.version) throw new Error(messages.failed);
                 return fresh;
-            };
-            const resume = fresh => old ? back(fresh) : show(fresh.id, back, fresh);
-            window.mountPrivateReviewForm({
-                node, task, button, root: body, form, controls: recovery,
-                labels: { review: L.review, confirm: L.confirm, refresh: L.correction_refresh },
-                send: () => handle(async () => {
-                    const input = value();
-                    const r = await request(base + 'review/', 'POST', input);
-                    const p = r?.proposal, source = p?.definition;
-                    if (!label(p?.id) || (old && p.id !== old.id) || p.version !== input.version || source?.kind !== 'student'
-                        || source.student_id !== student || source.pursuit_id !== input.pursuit_id || source.term?.id !== input.term_id
-                        || source.voided !== input.voided || source.policy?.id !== input.policy_id || source.policy.version !== input.policy_version
-                        || ['attempted_milli', 'completed_milli', 'remaining_milli', 'gpa_milli', 'evaluated_on'].some(key => source.measures?.[key] !== input[key])
-                        || !label(r.operation_id) || typeof r.review_token !== 'string' || !r.review_token.length
-                        || r.review_token.length > 131072) throw denied();
-                    reviewed = { ...input, id: p.id, operation_id: r.operation_id, review_token: r.review_token };
-                    return { ...r, review_token: reviewed };
-                }),
-                comparison: r => {
-                    const source = r.proposal.definition;
-                    return [details(source), standards(source.policy.definition), text(`${L.publication}: ${source.policy.version}`),
-                        text(r.proposal.reason ?? reason.value)];
-                },
-                commit: async input => {
-                    const receipt = await request(base + 'confirm/', 'POST', input);
-                    if (receipt?.id !== input.id || receipt.version !== input.version + 1) throw new Error(L.correction_read_failed);
-                    return receipt;
-                },
-                readRecovery: { label: L.correction_retry_current, message: L.correction_current_failed },
-                current: async receipt => {
-                    const fresh = await read(reviewed);
-                    if (fresh.version < receipt.version) throw new Error(L.correction_read_failed);
-                    return fresh;
-                },
-                saved: resume,
-                capture: () => null,
-                refresh: async () => {
-                    try {
-                        return await handle(async () => {
-                            if (!old) {
-                                const scope = await request(base + `?student_id=${encodeURIComponent(student)}`);
-                                if (scope?.student_id !== student || scope.can_evaluate !== true) throw denied();
-                            }
-                            const unchanged = reviewed?.pursuit_id === controls.pursuit_id.value && reviewed?.term_id === controls.term_id.value;
-                            const target = old ? { id: old.id, version: old.version, pursuit_id: d.pursuit_id, term_id: d.term.id }
-                                : unchanged ? reviewed : null;
-                            const fresh = target ? await read(target, !old) : null;
-                            if (!active()) return;
-                            if (fresh && (!old || fresh.version !== old.version)) return resume(fresh);
-                            await refreshPolicy();
-                            if (!active()) return;
-                            courseworkValues.refresh?.();
-                            if (!voided) controls.complete_review.checked = false;
-                            status.setAttribute('role', 'status');
-                            status.textContent = L.correction_refreshed;
-                            status.focus();
-                        });
-                    } catch {
-                        if (active()) {
-                            status.setAttribute('role', 'alert');
-                            status.textContent = L.correction_read_failed;
-                            status.focus();
+            },
+            saved: resume,
+            capture: () => null,
+            refresh: async () => {
+                try {
+                    return await handle(async () => {
+                        if (!old) {
+                            const scope = await request(base + (student ? `?student_id=${encodeURIComponent(student)}` : ''));
+                            if (student ? scope?.student_id !== student || scope.can_evaluate !== true
+                                : scope?.can_manage_policies !== true) throw denied();
                         }
-                        return false;
+                        const unchanged = student ? reviewed?.pursuit_id === controls.pursuit_id.value && reviewed?.term_id === controls.term_id.value
+                            : reviewed?.program_id === controls.program_id.value;
+                        const target = old ? { id: old.id, version: old.version,
+                            ...(student ? { pursuit_id: d.pursuit_id, term_id: d.term.id } : { program_id: d.program.id }) }
+                            : unchanged ? reviewed : null;
+                        const fresh = target ? await read(target, !old) : null;
+                        if (!active()) return;
+                        if (fresh && (!old || fresh.version !== old.version)) return resume(fresh);
+                        await refreshPolicy?.();
+                        if (!active()) return;
+                        courseworkValues.refresh?.();
+                        if (student && !voided) controls.complete_review.checked = false;
+                        status.setAttribute('role', 'status');
+                        status.textContent = messages.loaded;
+                        status.focus();
+                    });
+                } catch {
+                    if (active()) {
+                        status.setAttribute('role', 'alert');
+                        status.textContent = messages.failed;
+                        status.focus();
                     }
-                },
-            });
-            return;
-        }
-        const review = node('div', { 'aria-live': 'polite' }), submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.review);
-        form.append(submit); let generation = 0;
-        function invalidate() { ++generation; review.replaceChildren(); }
-        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
-        form.addEventListener('submit', e => {
-            e.preventDefault(); if (!form.reportValidity()) return;
-            task(async () => {
-                const draft = value(), current = ++generation; review.replaceChildren();
-                const r = await call(body, 'review/', 'POST', draft);
-                if (!body.isConnected || current !== generation) return;
-                const accept = button(L.confirm, async () => {
-                    if (current !== generation) return;
-                    try {
-                        const saved = await call(body, 'confirm/', 'POST', { ...draft, id: r.proposal.id,
-                            operation_id: r.operation_id, review_token: r.review_token });
-                        if (body.isConnected) { if (old) await back(); else await show(saved.id, back); }
-                    } catch (error) { invalidate(); throw error; }
-                }, 'check2-circle');
-                review.replaceChildren(details(r.proposal.definition), ...(student ? [standards(r.proposal.definition.policy.definition), text(`${L.publication}: ${r.proposal.definition.policy.version}`)] : []), text(reason.value), accept);
-            }, submit);
+                    return false;
+                }
+            },
         });
-        if (body.isConnected) body.append(form, review);
     }
     return { list, show };
 };
