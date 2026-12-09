@@ -13,6 +13,9 @@ window.createRegisteredCreditCorrection = function (ui) {
     const validSummary = data => data && ['current_registered_milli', 'original_registered_milli'].every(key => data[key] === null || integer(data[key]))
         && ['awarded_attempted_milli', 'awarded_completed_milli'].every(key => integer(data[key]))
         && text(data.course_code) && text(data.course_title);
+    const savedReceipt = (receipt, reference) => receipt && receipt.operation_id === reference
+        && integer(receipt.first_version) && receipt.first_version > 0 && receipt.last_version === receipt.first_version
+        && Array.isArray(receipt.event_ids) && receipt.event_ids.length === 1 && id(receipt.event_ids[0]);
     const trim = value => value.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, '');
     let session = null;
     return function open(container, student, item, back) {
@@ -51,29 +54,81 @@ window.createRegisteredCreditCorrection = function (ui) {
                 else s.announce(t([400, 409, 410, 422].includes(error.status) ? 'credit_read_fresh' : 'credit_read_failed'), true);
             } finally { if (s.current(turn)) retryButton.disabled = false; }
         }
-        function load() {
+        const attemptReference = () => paragraph(t('credit_enrollment_reference', { reference: item.enrollment_id }));
+        const receiptPath = reference => base + `receipts/${reference}/`;
+        function showSaved(receipt, checked = false) {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            if (!checked) { draft = evidence = null; historyView = { cursor: null, previous: [] }; }
+            s.root.replaceChildren(s.status, paragraph(t('credit_receipt_help')), attemptReference(),
+                paragraph(t('credit_reference_value', { reference: receipt.operation_id })),
+                paragraph(t('credit_position', { position: receipt.first_version })),
+                node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, action(turn, 'credit_refresh', leave),
+                    action(turn, 'credit_current', () => load(checked)), action(turn, 'credit_history', () => history()),
+                    ...(checked ? [action(turn, 'credit_find_receipt', () => lookup(receipt.operation_id))] : [])));
+            s.announce(t(checked ? 'credit_receipt_found' : 'credit_saved'));
+            s.status.focus({ preventScroll: true });
+        }
+        function lookup(reference = '') {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const input = node('input', { id: 'registered-credit-reference', type: 'text', class: 'form-control',
+                maxlength: 26, autocomplete: 'off', spellcheck: 'false', required: true });
+            input.value = reference;
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, t('credit_check_receipt'));
+            const form = node('form', { class: 'record-section' },
+                field(t('credit_reference'), input), submit);
+            s.root.replaceChildren(s.status, attemptReference(), form, node('div', { class: 'my-3' },
+                action(turn, 'credit_current', () => load(true)), action(turn, 'credit_back', leave)));
+            s.announce('');
+            input.focus({ preventScroll: true });
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!s.current(turn) || submit.disabled) return;
+                const operation = input.value.trim().toUpperCase();
+                if (!id(operation)) { s.announce(t('credit_reference_invalid'), true); return; }
+                input.value = operation;
+                input.disabled = true;
+                s.announce(t('credit_loading'));
+                void task(async () => {
+                    try {
+                        const receipt = await request(receiptPath(operation));
+                        if (!s.current(turn)) return;
+                        if (!savedReceipt(receipt, operation)) { s.deny(); return; }
+                        showSaved(receipt, true);
+                    } catch (error) {
+                        if (!s.current(turn)) return;
+                        if ([401, 403].includes(error.status)) s.deny();
+                        else s.announce(t(error.status === 404 ? 'credit_receipt_missing' : 'credit_receipt_failed'), true);
+                    } finally { input.disabled = false; }
+                }, submit);
+            });
+        }
+        function load(focusLookup = false) {
             return read('view/', {}, data => validSummary(data) && text(data.term_code)
                 && integer(data.expected_version) && integer(data.expected_position) && data.expected_position > 0
                 && typeof data.can_correct === 'boolean'
                 && (!data.can_correct || data.original_registered_milli !== null && data.current_registered_milli !== null), data => {
                     evidence = data;
                     draft ??= { credits: data.current_registered_milli === null ? '' : String(data.current_registered_milli / 1000), reason: '', acknowledged: false };
-                    edit();
-                }, load, [['credit_history', () => history()], ['credit_back', leave]], 'credit_loading');
+                    edit(focusLookup);
+                }, () => load(focusLookup), [['credit_history', () => history()], ['credit_back', leave]], 'credit_loading');
         }
-        function edit() {
+        function edit(focusLookup = false) {
             if (!evidence) return load();
             const turn = s.next(); if (turn === null || !s.live()) return;
             const data = evidence;
             const heading = node('h3', { class: 'h5', tabindex: '-1' }, t('credit_title'));
             s.root.replaceChildren(s.status, heading,
-                paragraph(t('credit_course', { code: data.course_code, title: data.course_title, term: data.term_code })),
+                paragraph(t('credit_course', { code: data.course_code, title: data.course_title, term: data.term_code })), attemptReference(),
                 paragraph(t('credit_quantities', { original: quantity(data.original_registered_milli), current: quantity(data.current_registered_milli) })),
                 paragraph(t('credit_awards', { attempted: quantity(data.awarded_attempted_milli), completed: quantity(data.awarded_completed_milli) })),
                 node('p', { class: 'form-text' }, t('credit_warning'))); s.announce('');
+            const find = action(turn, 'credit_find_receipt', () => lookup());
             const actions = node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, action(turn, 'credit_history', () => history()),
-                action(turn, 'credit_reload', load), action(turn, 'credit_back', leave));
-            if (!data.can_correct) { s.root.append(paragraph(t('credit_blocked')), actions); heading.focus({ preventScroll: true }); return; }
+                find, action(turn, 'credit_reload', load), action(turn, 'credit_back', leave));
+            if (!data.can_correct) {
+                s.root.append(paragraph(t('credit_blocked')), actions);
+                (focusLookup ? find : heading).focus({ preventScroll: true }); return;
+            }
             const amount = node('input', { id: 'registered-credit-amount', type: 'number', min: '0', max: '999.999', step: '0.001', required: true, class: 'form-control', value: draft.credits });
             const reason = node('textarea', { id: 'registered-credit-reason', rows: '3', maxlength: '1000', required: true, class: 'form-control' }); reason.value = draft.reason;
             const acknowledged = node('input', { id: 'registered-credit-evidence', type: 'checkbox', required: true, class: 'form-check-input' }); acknowledged.checked = draft.acknowledged;
@@ -94,7 +149,7 @@ window.createRegisteredCreditCorrection = function (ui) {
                     registered_milli: Number(whole) * 1000 + Number(fraction.padEnd(3, '0')), reason: draft.reason, acknowledged: draft.acknowledged };
                 task(() => review(data, input), submit);
             });
-            s.root.append(form); amount.focus({ preventScroll: true });
+            s.root.append(form); (focusLookup ? find : amount).focus({ preventScroll: true });
         }
         function review(data, input) {
             return s.review({
@@ -107,23 +162,18 @@ window.createRegisteredCreditCorrection = function (ui) {
                 command: plan => Object.fromEntries(['operation_id', 'expected_version', 'expected_position', 'previous_registered_milli',
                     'registered_milli', 'reason', 'acknowledged', 'review_token'].map(key => [key, plan[key]])),
                 submit: command => request(base + 'confirm/', 'POST', command),
-                validReceipt: (receipt, command) => receipt && receipt.operation_id === command.operation_id
-                    && receipt.first_version === command.expected_position + 1 && receipt.last_version === receipt.first_version
-                    && Array.isArray(receipt.event_ids) && receipt.event_ids.length === 1 && id(receipt.event_ids[0]),
+                checkReceipt: command => request(receiptPath(command.operation_id)),
+                checkLabel: t('credit_check_receipt'),
+                validReceipt: (receipt, command) => savedReceipt(receipt, command.operation_id)
+                    && receipt.first_version === command.expected_position + 1,
                 label: t('credit_confirm'),
                 present: plan => [node('h3', { class: 'h5' }, t('credit_review')),
                     paragraph(t('credit_comparison', { code: data.course_code, before: quantity(plan.previous_registered_milli), after: quantity(plan.registered_milli) })),
                     node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, plan.reason), paragraph(t('credit_warning')),
-                    node('p', { class: 'form-text' }, t('credit_effect'))],
+                    node('p', { class: 'form-text' }, t('credit_effect')),
+                    attemptReference(), paragraph(t('credit_reference_value', { reference: plan.operation_id })), paragraph(t('credit_reference_keep'))],
                 returns: [['credit_revise', edit], ['credit_reload', load], ['credit_back', leave]].map(([key, run]) => [t(key), run]),
-                done: () => {
-                    const turn = s.next(); if (turn === null || !s.live()) return;
-                    draft = evidence = null; historyView = { cursor: null, previous: [] };
-                    s.root.replaceChildren(s.status, paragraph(t('credit_receipt_help')),
-                        node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, action(turn, 'credit_refresh', leave),
-                            action(turn, 'credit_current', load), action(turn, 'credit_history', () => history())));
-                    s.announce(t('credit_saved')); s.status.focus({ preventScroll: true });
-                },
+                done: receipt => showSaved(receipt),
             });
         }
         function history(source = historyView) {

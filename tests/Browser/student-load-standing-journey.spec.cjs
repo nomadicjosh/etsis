@@ -249,8 +249,15 @@ test('original credit receipt survives a later zero-credit correction and failed
         registered_milli: 0, reason: 'Fictional later separately verified zero-credit registration.', acknowledged: true });
     await json(office, creditBase + 'confirm/', Object.fromEntries(['operation_id', 'expected_version', 'expected_position', 'previous_registered_milli', 'registered_milli', 'reason', 'acknowledged', 'review_token'].map(key => [key, later[key]])));
     const afterLater = await facts(page); expect(preserved(afterLater)).toEqual(preserved(state.registered));
-    await retry.click(); await expect(office.locator('#drawer-body')).toContainText('This result confirms the original correction.');
-    expect(attempts).toBe(2); expect(await facts(page)).toEqual(afterLater);
+    const check = office.getByRole('button', { name: 'Check saved registered-credit correction', exact: true });
+    const receiptPath = creditBase + 'receipts/' + original.operation_id + '/';
+    await json(page, receiptPath, undefined, {}, 403);
+    await office.route('**/registered-credits/receipts/**', route => route.fulfill({ status: 404, json: {} }), { times: 1 });
+    await check.click();
+    await expect(office.locator('#drawer-body')).toContainText('The saved result could not be verified');
+    await expect(retry).toBeEnabled();
+    await check.click(); await expect(office.locator('#drawer-body')).toContainText('This result confirms the original correction.');
+    expect(attempts).toBe(1); expect(await facts(page)).toEqual(afterLater);
     expect(await json(office, creditBase + 'confirm/', original)).toEqual(accepted); expect(await facts(page)).toEqual(afterLater);
     expect(await json(office, base + '/load/determinations/', { term_id: ids.term })).toEqual(retained);
     let reads = 0;
@@ -292,7 +299,8 @@ test('revoking the independent correction duty clears an uncertain accepted corr
     const retry = office.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
     const afterAccepted = await facts(page);
     expect((await page.request.post('/fixture/registered-credit-authority/')).status()).toBe(200);
-    await office.unroute('**/registered-credits/confirm/'); await retry.click();
+    await office.unroute('**/registered-credits/confirm/');
+    await office.getByRole('button', { name: 'Check saved registered-credit correction', exact: true }).click();
     await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
     expect(await office.locator('#drawer-body').innerText()).not.toMatch(/Fictional verified|registered credits:|→/);
     expect(await facts(page)).toEqual(afterAccepted);
@@ -308,6 +316,52 @@ test('revoking the independent correction duty clears an uncertain accepted corr
     await office.getByRole('button', { name: 'Registered-credit history', exact: true }).click();
     await expect(office.locator('#drawer-body article')).toHaveCount(1);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('registered-credit receipt recovery reopens the original correction in a new tab without submitting', async ({ page }) => {
+    const state = await setup(page), { office, ids, registered } = state;
+    const base = `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${registered.enrollment_id}/registered-credits/`;
+    await correctionReview(office, ids.course_code);
+    const reference = (await office.getByText(/^Registered-credit correction reference: /).textContent()).split(' ').at(-1);
+    const path = base + 'receipts/' + reference + '/';
+    await json(office, path, undefined, staff, 404);
+    let receipt;
+    await office.route('**/registered-credits/confirm/', async route => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        receipt = await response.json();
+        return route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Confirm registered-credit correction', exact: true }).click();
+    await expect(office.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    expect(receipt.operation_id).toBe(reference);
+    await office.close();
+    const before = await facts(page);
+    const fresh = await page.context().newPage();
+    let posts = 0;
+    fresh.on('request', request => { if (request.url().endsWith('/registered-credits/confirm/')) posts++; });
+    await loadReview(fresh);
+    await fresh.getByRole('button', { name: `Registered credits · ${ids.course_code}`, exact: true }).click();
+    const finder = fresh.getByRole('button', { name: 'Find saved registered-credit correction', exact: true });
+    await finder.press('Enter');
+    const field = fresh.getByLabel('Registered-credit correction reference', { exact: true });
+    const check = fresh.getByRole('button', { name: 'Check saved registered-credit correction', exact: true });
+    await expect(field).toBeFocused();
+    await field.fill(reference.toLowerCase());
+    await fresh.route('**/registered-credits/receipts/**', route => route.fulfill({ status: 409, json: {} }), { times: 1 });
+    await check.press('Enter');
+    const drawer = fresh.locator('#drawer-body');
+    await expect(drawer).toContainText('Check the same reference again');
+    await expect(field).toHaveValue(reference);
+    await check.press('Enter');
+    await expect(drawer).toContainText('Original registered-credit correction verified.');
+    await expect(drawer).toContainText(reference);
+    await expect(drawer).not.toContainText('Fictional verified');
+    expect(await json(fresh, path, undefined)).toEqual(receipt);
+    await fresh.getByRole('button', { name: 'Review current registered credits', exact: true }).press('Enter');
+    await expect(finder).toBeFocused();
+    expect(posts).toBe(0);
+    expect(await facts(page)).toEqual(before);
 });
 
 test('owner load terms and retained history recover independently after genuine registered-credit and determination changes', async ({ page }) => {

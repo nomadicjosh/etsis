@@ -98,11 +98,13 @@ final class EnrollmentReinstatementFixture
     public function registeredCredits(): \Domain\AcademicRecord\Service\RegisteredCreditService
     {
         $s = $this->sis;
+        $history = EventStoreFixture::history($s->connection->queryBuilder());
         return new \Domain\AcademicRecord\Service\RegisteredCreditService(
             $s->academicCredits(),
             $s->enrollmentLedger(),
             new \Infrastructure\Persistence\Repository\SqlAcademicCreditRepository($s->sql),
-            EventStoreFixture::history($s->connection->queryBuilder()),
+            $history,
+            $history,
             $s->access,
             $s->transactions,
             $s->audit,

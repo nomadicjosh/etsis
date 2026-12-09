@@ -69,6 +69,18 @@ final readonly class SisRegisteredCreditController
             ),
         );
     }
+    public function receipt(string $student, string $section, string $enrollment, string $operation): ResponseInterface
+    {
+        return new JsonResponse(
+            $this->service->receipt(
+                new EntityId($student),
+                new EntityId($section),
+                new EntityId($enrollment),
+                new EntityId($operation),
+            ),
+        );
+    }
+
     public function history(
         ServerRequest $request,
         string $student,

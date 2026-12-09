@@ -13,11 +13,13 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Registration\Service\EnrollmentLedger;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\EventSourcing\HistoricalEventEvidence;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -33,6 +35,7 @@ final readonly class RegisteredCreditService
         private EnrollmentLedger $enrollments,
         private AcademicCreditRepository $records,
         private HistoricalEventStore $history,
+        private HistoricalEventEvidence $evidence,
         private StudentAccess $access,
         private UnitOfWork $transactions,
         private AuditTrail $audit,
@@ -266,6 +269,35 @@ final readonly class RegisteredCreditService
             return $receipt;
         });
     }
+    /** @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>} */
+    public function receipt(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $operation,
+    ): array {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($student, $section, $enrollment, $operation, $actor): array {
+            $this->lock($student, $section, $actor);
+            $budget = $this->budget();
+            [, $root] = $this->source($student, $section, $enrollment, $budget);
+            $receipt = $root->registeredCreditCorrection($operation)["receipt"] ?? throw new RecordNotFoundException();
+            $stored = $this->evidence->recordedEvent(new EntityId($receipt["event_ids"][0]));
+            if (
+                !$stored->event instanceof RegisteredCreditsWereCorrected ||
+                $stored->context->correlation?->value !== $operation->value
+            ) {
+                throw new CorruptHistoryException();
+            }
+            if ($stored->context->actor?->value !== $actor->value) {
+                throw new RecordNotFoundException();
+            }
+            $this->sameActor($actor);
+            $budget->checkTime();
+            return $receipt;
+        });
+    }
+
     public function history(
         EntityId $student,
         EntityId $section,

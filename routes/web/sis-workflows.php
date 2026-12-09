@@ -854,6 +854,10 @@ return static function (Psr7Router $router): void {
             [\Application\Http\Controller\SisRegisteredCreditController::class, $method],
         )->name('sis.registered.credits.' . $method);
     }
+    $router->get(
+        '/sis/students/{student}/sections/{section}/enrollments/{enrollment}/registered-credits/receipts/{operation}/',
+        [\Application\Http\Controller\SisRegisteredCreditController::class, 'receipt'],
+    );
     foreach (['view', 'review', 'confirm', 'history'] as $method) {
         $router->post(
             '/sis/students/{student}/sections/{section}/enrollments/{enrollment}/earned-ceus/' . $method . '/',

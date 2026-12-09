@@ -223,11 +223,13 @@ final class EnrollmentReinstatementCeuTest extends TestCase
     {
         $f = new EarnedCeuFixture(complete: false, lateDropPolicy: true);
         $s = $f->sis;
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
         $registered = new \Domain\AcademicRecord\Service\RegisteredCreditService(
             $s->academicCredits(),
             $s->enrollmentLedger(),
             new \Infrastructure\Persistence\Repository\SqlAcademicCreditRepository($s->sql),
-            \EventStoreFixture::history($s->connection->queryBuilder()),
+            $history,
+            $history,
             $s->access,
             $s->transactions,
             $s->audit,

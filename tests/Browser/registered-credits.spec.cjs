@@ -28,7 +28,10 @@ async function fixture(page, { readOnly = false, reject = false } = {}) {
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, person_id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }], next_after: null };
-        else if (path === `/sis/students/${student}/`) result = { id: student, person_id: id(10), given_name: 'Alex', family_name: 'Example', active: true, institutional_id: 'S-FICTIONAL', primary_program: { id: program, code: 'BS.CS', title: 'Fictional computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
+        else if (path === `/sis/students/${student}/record/`) result = { id: student, person_id: id(10), given_name: 'Alex', family_name: 'Example', active: true, institutional_id: 'S-FICTIONAL', primary_program: { id: program, code: 'BS.CS', title: 'Fictional computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
+        else if (path === `/sis/students/${student}/directory-privacy/`) result = { student_id: student, name: 'Alex Example',
+            institutional_id: 'S-FICTIONAL', status: 'restricted', directory_sharing_restricted: false,
+            as_of: '2026-08-10', timezone: 'UTC' };
         else if (path.endsWith('/programs/')) result = { items: [{ id: pursuit, program_id: program, program_code: 'BS.CS', program_title: 'Fictional computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
         else if (path.endsWith('/load/terms/')) result = { items: [{ id: term, code: '26/FA', starts_on: '2026-08-01', ends_on: '2026-12-31' }], next_after: null };
         else if (path.endsWith('/load/review/')) result = { status: 'ready', term: { code: '26/FA' }, term_timing: 'current', program: { code: 'BS.CS', title: 'Fictional computing' }, credits_milli: current, classification: { label: current >= 4000 ? 'Full time' : 'Part time' }, policy: { source: 'global' }, items: [{ enrollment_id: enrollment, section_id: section, course_code: 'MATH.101', course_title: 'Fictional <b>Algebra</b>', credits_milli: current }] };

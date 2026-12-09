@@ -9,6 +9,7 @@ use Domain\AcademicRecord\ValueObject\RegisteredCreditCorrection;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Infrastructure\Persistence\Repository\SqlAcademicCreditRepository;
@@ -38,11 +39,13 @@ final class RegisteredCreditCorrectionTest extends TestCase
         SisFixture $s,
         ?\Domain\Audit\Repository\AuditTrail $audit = null,
     ): RegisteredCreditService {
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
         return new RegisteredCreditService(
             $s->academicCredits(),
             $s->enrollmentLedger(),
             new SqlAcademicCreditRepository($s->sql),
-            \EventStoreFixture::history($s->connection->queryBuilder()),
+            $history,
+            $history,
             $s->access,
             $s->transactions,
             $audit ?? $s->audit,
@@ -117,6 +120,33 @@ final class RegisteredCreditCorrectionTest extends TestCase
         self::assertArrayNotHasKey("reason", $history["items"][0]);
         self::assertArrayNotHasKey("actor_id", $history["items"][0]);
     }
+    public function testSavedCorrectionReceiptRequiresItsOriginalActorAndDoesNotChangeFacts(): void
+    {
+        $f = [$s, $student, $section, $enrollment] = $this->fixture();
+        $review = $this->review($f);
+        $read = fn () => $this->service($s)->receipt(
+            $student,
+            $section,
+            $enrollment,
+            new EntityId($review["operation_id"]),
+        );
+        try {
+            $read();
+            self::fail("An unconfirmed review returned a registered-credit receipt.");
+        } catch (RecordNotFoundException) {
+            self::assertTrue(true);
+        }
+        $receipt = $this->confirm($f, $review);
+        $this->confirm($f, $this->review($f, 0));
+        $s->clock->time = $s->clock->time->modify("+21 minutes");
+        $before = $this->facts($s);
+        self::assertSame($receipt, $read());
+        self::assertSame($before, $this->facts($s));
+        $s->access->actor = $s->user();
+        $this->expectException(RecordNotFoundException::class);
+        $read();
+    }
+
     public function testOriginalExpiredRetryDoesNotRestoreAnEarlierQuantityOrRepeatACharge(): void
     {
         $f = [$s, $student, $section, $enrollment] = $this->fixture();

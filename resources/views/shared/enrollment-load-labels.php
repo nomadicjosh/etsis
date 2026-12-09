@@ -104,6 +104,19 @@ return [
     'credit_history_loading' => trans('Loading retained registered-credit history…'),
     'credit_page_limit' => trans('Return to enrollment load and reopen history to continue with a new bounded read.'),
     'credit_effective' => trans('Effective {date}'),
+    'credit_check_receipt' => trans('Check saved registered-credit correction'),
+    'credit_find_receipt' => trans('Find saved registered-credit correction'),
+    'credit_reference' => trans('Registered-credit correction reference'),
+    'credit_reference_value' => trans('Registered-credit correction reference: {reference}'),
+    'credit_enrollment_reference' => trans('Enrollment reference: {reference}'),
+    'credit_reference_keep' => trans(
+        'Keep these references to find the receipt in the same enrollment’s registered credits after closing this tab.'
+    ),
+    'credit_position' => trans('Original decision position: {position}'),
+    'credit_reference_invalid' => trans('Enter a valid 26-character registered-credit correction reference.'),
+    'credit_receipt_missing' => trans('No saved correction was found for this reference and enrollment.'),
+    'credit_receipt_failed' => trans('The receipt could not be read. Check the same reference again.'),
+    'credit_receipt_found' => trans('Original registered-credit correction verified.'),
     'credit_receipt_help' => trans(
         'This result confirms the original correction. Later changes may already exist. '
         . 'Review current registered credits or refresh enrollment load to see current evidence.'

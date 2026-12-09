@@ -27,6 +27,19 @@ The correction does not change the student's enrollment/status, seat, original r
 
 The editor keeps the raw entered quantity (including an empty value or zero), reason and evidence acknowledgement in this page's memory. Preparing a review removes editable controls until the reviewed facts arrive. Revision restores that draft and focuses the quantity. A failed review offers **Retry registered-credit review** with the same source versions and submitted values; **Reload registered-credit evidence** explicitly reads current source versions while retaining the draft. The browser checks the returned quantities, source versions, normalized reason and acknowledgement before offering confirmation. It never silently rebases an old review.
 
+After an interrupted confirmation, **Check saved registered-credit correction** reads the original
+receipt without rerunning the correction. It verifies the exact student, section, enrollment and
+operation against protected history, and requires the original registrar and all current correction
+duties. An unavailable receipt leaves **Retry original request** available. The receipt excludes staff
+reasons and proofs. Current registered credits, including any subsequent zero correction, remain a
+separate read.
+
+Before confirming, save the enrollment and correction references shown in the review. After closing the
+tab, open the same student’s **Enrollment load**, select **Registered credits** for that enrollment, and
+use **Find saved registered-credit correction**. Retry a failed read with the same reference or return
+to current evidence, which focuses the lookup. This route is for attempts still available in the
+registered-credit work area. For removed attempts, the existing restricted exact-proof retry is unchanged.
+
 An uncertain confirmation offers **Retry original request** with revision, reload and return controls locked. Escape, drawer close and workspace links cannot abandon that unresolved command. The retry uses the same operation, quantities, reason, acknowledgement and proof. A definite refusal disables the old confirmation and preserves the draft for a fresh comparison or evidence reload.
 
 A successful response must identify the original operation, its exact next academic stream position and one retained event. This confirms the original correction, independently of today's current quantity. The completion notice explains that later changes may already exist. **Review current registered credits** and **Refresh enrollment load** read current evidence separately; an unavailable current read offers its own retry without repeating a known accepted correction. A late original retry cannot restore an earlier quantity, award or charge.
