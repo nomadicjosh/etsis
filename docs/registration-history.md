@@ -177,6 +177,20 @@ and uses current pricing. The original drop and any charge reversal remain intac
 removed academic facts, unknown earlier history and historical financial adjustments remain
 separate workflows.
 
+### Verify the original charge decision after an early drop
+
+In the exact **Registration history** for a tracked removed attempt, staff with registration
+management and Finance read duties can choose **View original course charge decision**. The read
+matches the retained enrollment closure to that drop's saved receipt. It shows the recorded
+course-charge reversal or that there was no original course charge to reverse, the effective drop
+date, and that the drop did not issue a cash refund. The result is not a current balance, a review
+of later tuition refunds, or access to the full receipt or its submitting account.
+
+**Retry original course charge read** reads the same attempt again. A missing receipt does not
+mean there was no charge. Lost authority clears private results. The original decision remains
+unchanged after a separate re-registration or later account activity. Nothing is posted, refunded
+or reapplied by this read.
+
 ### Review the policy recorded at closure
 
 An **Early drop** or **Late drop / withdrawal** decision displays the add/drop deadline and revision recorded on that decision, not today's policy. A known deadline can appear without a recorded published revision. If the evidence is absent, the history says so instead of filling it from the current term. The recorded revision is not a policy-document link or a claim about a refund, credit, or charge balance.

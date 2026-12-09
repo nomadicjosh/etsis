@@ -1445,7 +1445,8 @@ try {
         return;
     }
     if ($path === '/fixture/registration-history-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:registration:manage'], 1)[0];
+        $duty = ($_GET['finance'] ?? '') === '1' ? 'sis:finance:read' : 'sis:registration:manage';
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $duty], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
             new EntityId($state['staff']),

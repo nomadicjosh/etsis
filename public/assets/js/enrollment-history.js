@@ -67,6 +67,44 @@ window.createEnrollmentHistory = function (ui) {
         function controls(turn, label, run) {
             return s.button(label, () => { if (s.current(turn)) return run(); });
         }
+        function chargeEvidence(record, turn) {
+            const region = node('section', { 'aria-label': t.charge_evidence });
+            const notice = node('p', { role: 'status', tabindex: '-1', class: 'text-break' });
+            const details = node('div', { class: 'text-break' });
+            let busy = false;
+            const reveal = controls(turn, t.charge_open, async () => {
+                if (busy) return;
+                busy = true;
+                region.append(notice, details);
+                notice.setAttribute('role', 'status');
+                notice.textContent = t.charge_loading;
+                details.replaceChildren();
+                try {
+                    const receipt = await request(`/sis/students/${student}/registration-history/${record.enrollment_id}/original-course-charge/`);
+                    if (!s.current(turn)) return;
+                    if (!receipt || receipt.student_id !== student || receipt.enrollment_id !== record.enrollment_id
+                        || receipt.section_id !== record.section_id || !date(receipt.effective_on)
+                        || receipt.academic_records_removed !== true || receipt.cash_refund_issued !== false
+                        || !['reversed', 'none'].includes(receipt.course_charge)) {
+                        s.deny(); return;
+                    }
+                    notice.textContent = t.charge_evidence;
+                    details.replaceChildren(paragraph(t[`charge_${receipt.course_charge}`]),
+                        paragraph(format('charge_effective', { date: receipt.effective_on })), paragraph(t.charge_no_cash));
+                    reveal.textContent = t.charge_refresh;
+                    notice.focus({ preventScroll: true });
+                } catch (error) {
+                    if (!s.current(turn)) return;
+                    if ([401, 403].includes(error.status)) { s.deny(); return; }
+                    notice.setAttribute('role', 'alert');
+                    notice.textContent = error.status === 404 ? t.charge_missing : t.charge_failed;
+                    reveal.textContent = t.charge_retry;
+                    notice.focus({ preventScroll: true });
+                } finally { busy = false; }
+            });
+            region.append(reveal);
+            return region;
+        }
         async function page(cursor, previous, selected = null, exact = null, focusPage = false) {
             const turn = s.next(); if (turn === null || !s.live()) return;
             position = { cursor, previous };
@@ -120,6 +158,8 @@ window.createEnrollmentHistory = function (ui) {
                         find.setAttribute('data-reinstatement-lookup', record.enrollment_id);
                         panel.append(find);
                     }
+                    if (record.status === 'D' && !record.earlier_history_unknown && ui.can('sis:registration:manage')
+                        && ui.can('sis:finance:read')) panel.append(chargeEvidence(record, turn));
                     if (!inline && ui.reRegister && record.status === 'D' && !record.earlier_history_unknown
                         && record.items.some(item => item.action === 'early_drop') && ui.can('sis:registration:manage')) {
                         const reviewNew = controls(turn, t.open_new_registration, () => ui.reRegister(student, record,

@@ -805,9 +805,29 @@ for (const registrar of [false, true]) {
         expect(replacementStatus.status).toBe('registered');
         await findOriginal();
         await expect(office.locator('#drawer-body')).toContainText('Early drop');
+        const chargePath = `/sis/students/${ids.student}/registration-history/${original.enrollment_id}/original-course-charge/`;
+        const originalCharge = await json(office, chargePath, undefined, staff);
+        expect(originalCharge).toEqual({ student_id: ids.student, section_id: ids.section, enrollment_id: original.enrollment_id,
+            effective_on: dropped.effective_on, academic_records_removed: true, course_charge: 'reversed', cash_refund_issued: false });
+        await json(page, chargePath, undefined, {}, 403);
+        await json(office, chargePath.replace(original.enrollment_id, replacement.enrollment_id), undefined, staff, 404);
+        await office.route(`**${chargePath}`, route => route.fulfill({ status: 409, json: {} }), { times: 1 });
+        await office.getByRole('button', { name: 'View original course charge decision', exact: true }).press('Enter');
+        const charge = office.getByRole('region', { name: 'Original course charge decision', exact: true });
+        await expect(charge).toContainText('Retry this attempt');
+        await charge.getByRole('button', { name: 'Retry original course charge read', exact: true }).press('Enter');
+        await expect(charge).toContainText('reversal of this attempt’s original course charge');
+        await expect(charge).toContainText('did not issue a cash refund');
         await finder.click(); await review.click();
         await expect(office.locator('#drawer-body')).toContainText('No new registration is needed.');
         await expect(confirm).toBeDisabled();
+        if (!registrar) {
+            await findOriginal();
+            await page.request.post('/fixture/registration-history-authority/?finance=1');
+            await office.getByRole('button', { name: 'View original course charge decision', exact: true }).click();
+            await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+            await json(office, chargePath, undefined, staff, 403);
+        }
         expect(await facts(page)).toEqual(replacement);
     });
 }

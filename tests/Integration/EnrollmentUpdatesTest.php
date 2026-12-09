@@ -128,6 +128,29 @@ final class EnrollmentUpdatesTest extends TestCase
         self::assertSame($facts, $this->facts($s));
     }
 
+    public function testRemovedChargeReadSeparatesAZeroFeeAndRequiresBothDuties(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student();
+        $section = $s->section(25, 0);
+        $enrollment = $s->service->register($student->id, $section->id);
+        $s->service->drop($student->id, $section->id);
+        $before = $this->facts($s);
+        $read = fn () => $s->service->removedCourseCharge($student->id, $enrollment->id);
+        $s->access->staff = false;
+        $s->access->grants = ['sis:registration:manage'];
+        try {
+            $read();
+            self::fail('The original charge was exposed without Finance read authority.');
+        } catch (AccessDeniedException) {
+            self::assertSame($before, $this->facts($s));
+        }
+        $s->access->grants[] = 'sis:finance:read';
+        self::assertSame('none', $read()['course_charge']);
+        self::assertFalse($read()['cash_refund_issued']);
+        self::assertSame($before, $this->facts($s));
+    }
+
     public function testWithdrawalAndReinstatementCoalesceAndDeletedAcceptedRetriesStaySilent(): void
     {
         $f = new EnrollmentReinstatementFixture();

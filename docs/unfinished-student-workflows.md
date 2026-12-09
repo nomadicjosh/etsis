@@ -7,6 +7,7 @@ Updated **2026-12-09**. This is the follow-along checklist for the non-Pell stud
 ## Registration and closed academic records
 
 - [x] Continue from a tracked early drop to a separate ordinary registration. Verify the new attempt and current charge while the earlier drop and reversal stay intact. [Workflow](registration-history.md#start-a-separate-registration-after-an-early-drop)
+- [x] Verify the saved course-charge reversal or no-charge outcome from a tracked removed attempt without substituting the current balance. [Workflow](registration-history.md#verify-the-original-charge-decision-after-an-early-drop)
 - [ ] Define reviewed corrections to a removed attempt when a separate new enrollment does not resolve the case. Preserve the original attempt and charge or reversal, and separately review any financial adjustment.
 - [ ] Resolve imported or unknown earlier attempts and records with changed course, offering or pursuit references. Do not infer prior history from the current catalog.
 - [ ] Decide when an attempt can be restored or corrected after a later academic decision. Verify the original and later records, the student-facing result, and any separately authorized financial resolution.

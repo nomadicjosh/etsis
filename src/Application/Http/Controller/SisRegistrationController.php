@@ -163,6 +163,11 @@ final readonly class SisRegistrationController
             $this->service->dropReceipt(new EntityId($operation), new EntityId($student)),
         );
     }
+    public function removedCourseCharge(string $student, string $enrollment): ResponseInterface
+    {
+        return new JsonResponse($this->service->removedCourseCharge(new EntityId($student), new EntityId($enrollment)));
+    }
+
     public function drop(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);

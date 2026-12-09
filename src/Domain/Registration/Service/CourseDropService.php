@@ -14,6 +14,7 @@ use Domain\Registration\Enum\RegistrationStatus;
 use Domain\Registration\Repository\CourseDropRepository;
 use Domain\Registration\Repository\DropPolicyRepository;
 use Domain\Registration\Repository\RegistrationRepository;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -767,6 +768,74 @@ final readonly class CourseDropService
         }
         return $result;
     }
+    /** A scoped charge outcome, never access to someone else's full receipt or a live account balance. */
+    public function removedCourseCharge(EntityId $student, EntityId $enrollment): array
+    {
+        $actor = $this->access->requirePermission('sis:registration:manage');
+        $this->authorizeChargeRead($actor);
+        return $this->transactions->run(function () use ($student, $enrollment, $actor): array {
+            $this->registration->lockStudent($student);
+            $this->authorizeChargeRead($actor);
+            $section = $this->enrollments->notificationSection($enrollment, $student)
+                ?? throw new RecordNotFoundException();
+            $budget = new HistoryReadBudget(maximumBytes: 4194304, maximumMilliseconds: 5000);
+            $original = $this->enrollments->evaluationFacts($enrollment, $student, $budget);
+            if ($original['earlier_history_unknown'] || $original['facts']['status'] !== 'D') {
+                throw new RecordNotFoundException();
+            }
+            $term = new EntityId($original['facts']['term_id']);
+            $closure = $this->enrollments->earlyRemoval($enrollment, $student, $section, $term, $budget);
+            $operation = $closure->context->correlation ?? throw new CorruptHistoryException();
+            $row = $this->drops->receipt($operation) ?? throw new RecordNotFoundException();
+            $result = json_decode(
+                $this->cipher->open($row['encrypted_content']),
+                true,
+                32,
+                JSON_THROW_ON_ERROR,
+            )['result'] ?? null;
+            if (
+                $row['actor_id'] !== $closure->context->actor?->value ||
+                $row['student_id'] !== $student->value ||
+                $row['section_id'] !== $section->value ||
+                $row['enrollment_id'] !== $enrollment->value ||
+                ($result['operation_id'] ?? null) !== $operation->value ||
+                ($result['student_id'] ?? null) !== $student->value ||
+                ($result['section_id'] ?? null) !== $section->value ||
+                ($result['enrollment_id'] ?? null) !== $enrollment->value ||
+                ($result['term_id'] ?? null) !== $term->value ||
+                ($result['status'] ?? null) !== 'D' ||
+                ($result['effective_on'] ?? null) !== $closure->context->effectiveAt?->format('Y-m-d') ||
+                ($result['status_at'] ?? null) !== $closure->context->effectiveAt?->format(DATE_ATOM) ||
+                ($result['academic_records_removed'] ?? null) !== true ||
+                ($result['cash_refund_issued'] ?? null) !== false ||
+                !in_array($result['course_charge'] ?? null, ['none', 'reversed'], true)
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->audit->record($actor, 'registration.removed_course_charge_read', $enrollment);
+            if ($this->drops->receipt($operation) !== $row) {
+                throw new CorruptHistoryException();
+            }
+            $this->authorizeChargeRead($actor);
+            $budget->checkTime();
+            return array_intersect_key($result, array_flip([
+                'student_id', 'section_id', 'enrollment_id', 'effective_on',
+                'academic_records_removed', 'course_charge', 'cash_refund_issued',
+            ]));
+        });
+    }
+
+    private function authorizeChargeRead(EntityId $actor): void
+    {
+        if (
+            $this->access->authenticatedUserId()->value !== $actor->value ||
+            $this->access->requirePermission('sis:registration:manage')->value !== $actor->value ||
+            $this->access->requirePermission('sis:finance:read')->value !== $actor->value
+        ) {
+            throw new AccessDeniedException();
+        }
+    }
+
     public function drop(EntityId $student, EntityId $section): Enrollment
     {
         $r = $this->review($student, $section);

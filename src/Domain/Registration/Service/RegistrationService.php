@@ -861,4 +861,9 @@ final readonly class RegistrationService
     {
         return $this->drops->receipt($operation, $staffStudent);
     }
+
+    public function removedCourseCharge(EntityId $student, EntityId $enrollment): array
+    {
+        return $this->drops->removedCourseCharge($student, $enrollment);
+    }
 }
