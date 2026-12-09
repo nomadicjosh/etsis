@@ -52,12 +52,46 @@ async function completeChecklist(office) {
     await casework(office).getByRole('button', { name: 'Save casework', exact: true }).click();
     await expect(casework(office)).toContainText('The saved checklist is ready');
 }
-async function upload(page, name, internal = false, blocked = false) {
+async function upload(page, name, internal = false, blocked = false, interrupted = false) {
     if (!await files(page).isVisible()) await page.getByRole('button', { name: internal ? 'Documents' : /^Documents for /, exact: internal }).click();
-    await files(page).getByLabel('Choose a document', { exact: true }).setInputFiles({ name, mimeType: 'application/pdf',
+    const input = files(page).getByLabel('Choose a document', { exact: true });
+    await input.setInputFiles({ name, mimeType: 'application/pdf',
         buffer: Buffer.from(PDF + (blocked ? '\nFictional refused scan fixture.' : '')) });
+    const pattern = '**/portal/api/applications/*/documents/';
+    const uploads = [];
+    let failRead = false;
+    if (interrupted) await page.route(pattern, async route => {
+        const sent = route.request();
+        if (sent.method() === 'GET') {
+            if (!failRead) return route.continue();
+            failRead = false;
+            return route.fulfill({ status: 503, json: { error: 'Fictional private inventory diagnostic' } });
+        }
+        const boundary = sent.headers()['content-type'].match(/boundary=(.+)$/)[1];
+        uploads.push(sent.postData().split(boundary).join('[boundary]'));
+        const response = await route.fetch();
+        expect(response.status()).toBe(201);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        if (uploads.length === 1) return route.abort('failed');
+        failRead = true;
+        await route.fulfill({ response });
+    });
     await files(page).getByRole('button', { name: 'Upload document', exact: true }).click();
+    if (interrupted) {
+        await expect(files(page).getByRole('alert').filter({ hasText: 'The upload could not be confirmed.' })).toBeFocused();
+        await expect(input).toBeDisabled();
+        await expect(files(page).getByRole('button', { name: 'Clear selection', exact: true })).toBeDisabled();
+        await files(page).getByRole('button', { name: 'Retry original document upload', exact: true }).press('Enter');
+        await expect(files(page).getByRole('alert').filter({ hasText: 'The upload was accepted' })).toBeFocused();
+        await expect(files(page)).not.toContainText('Fictional private inventory diagnostic');
+        await files(page).getByRole('button', { name: 'Retry document list', exact: true }).press('Enter');
+        await expect(files(page).getByText('Document uploaded. Check its safety scan status in the list.', { exact: true })).toBeFocused();
+        expect(uploads).toHaveLength(2);
+        expect(uploads[1]).toBe(uploads[0]);
+        await page.unroute(pattern);
+    }
     await expect(files(page).getByRole('article').filter({ hasText: name })).toContainText('Waiting for safety scan');
+    await expect(files(page).getByRole('article').filter({ hasText: name })).toHaveCount(1);
     expect(await files(page).getByRole('article').filter({ hasText: name }).getByRole('link', { name: /Download/ }).count()).toBe(0);
     const scan = await page.request.post('/fixture/admission-evidence-worker/'); expect(scan.status()).toBe(200);
     expect(await scan.json()).toMatchObject(blocked ? { examined: 1, ready: 0, rejected: 1 } : { examined: 1, ready: 1 });
@@ -183,7 +217,7 @@ test('saved checklist readiness and separately scanned evidence reach admission,
     const { application, office, baseline } = await setup(page), base = `/sis/applications/${application}`;
     expect((await post(office, base + '/decision/review/', { decision: 'accept', reason: 'Fictional missing checklist refusal.', documents: [] }, staff)).status()).toBe(422);
     await checklist(office);
-    await upload(page, 'fictional-evidence.pdf');
+    await upload(page, 'fictional-evidence.pdf', false, false, true);
     await recoverDocumentHolds(page, office, application);
     expect(await facts(page)).toEqual(baseline);
     expect((await post(office, base + '/decision/review/', { decision: 'accept', reason: 'Fictional received is not verified.', documents: [] }, staff)).status()).toBe(422);

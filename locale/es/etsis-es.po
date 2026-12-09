@@ -23225,3 +23225,24 @@ msgstr "Promedio declarado"
 
 msgid "Original GPA maximum"
 msgstr "Máximo de la escala original"
+
+msgid "The upload was refused. Check the selected file and your current access before trying again."
+msgstr "No se aceptó la carga. Revise el archivo seleccionado y sus permisos antes de intentarlo de nuevo."
+
+msgid "Retry original document upload"
+msgstr "Volver a intentar la carga original del documento"
+
+msgid "The upload could not be confirmed. Retry the same file before choosing another."
+msgstr "No se pudo confirmar la carga. Vuelva a intentar con el mismo archivo antes de elegir otro."
+
+msgid "Retry document list"
+msgstr "Volver a cargar la lista de documentos"
+
+msgid "The upload was accepted, but the document list could not be read. Retry the list."
+msgstr "Se aceptó la carga, pero no se pudo consultar la lista de documentos. Vuelva a cargarla."
+
+msgid "Document uploaded. Check its safety scan status in the list."
+msgstr "Documento cargado. Consulte el estado del análisis de seguridad en la lista."
+
+msgid "The upload was accepted, but the file is no longer visible in your current document list."
+msgstr "Se aceptó la carga, pero el archivo ya no aparece en su lista actual de documentos."

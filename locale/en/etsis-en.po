@@ -13150,3 +13150,24 @@ msgstr "Reported GPA"
 
 msgid "Original GPA maximum"
 msgstr "Original GPA maximum"
+
+msgid "The upload was refused. Check the selected file and your current access before trying again."
+msgstr "The upload was refused. Check the selected file and your current access before trying again."
+
+msgid "Retry original document upload"
+msgstr "Retry original document upload"
+
+msgid "The upload could not be confirmed. Retry the same file before choosing another."
+msgstr "The upload could not be confirmed. Retry the same file before choosing another."
+
+msgid "Retry document list"
+msgstr "Retry document list"
+
+msgid "The upload was accepted, but the document list could not be read. Retry the list."
+msgstr "The upload was accepted, but the document list could not be read. Retry the list."
+
+msgid "Document uploaded. Check its safety scan status in the list."
+msgstr "Document uploaded. Check its safety scan status in the list."
+
+msgid "The upload was accepted, but the file is no longer visible in your current document list."
+msgstr "The upload was accepted, but the file is no longer visible in your current document list."

@@ -928,7 +928,8 @@
             };
             showProgress(application.status);
             const steps = el('div');
-            const guard = window.createAdmissionCasework({ node: el, request, task, notify: notice })
+            const guard = window.createAdmissionCasework({ node: el, request, task, notify: notice,
+                uploadLabels: config.document_upload_recovery_labels })
                 .applicant(steps, application.id, `${programLabel(application)} · ${termLabel(application)}`, documentArea, result => {
                     application.status = result.application_status; showProgress(application.status);
                 });

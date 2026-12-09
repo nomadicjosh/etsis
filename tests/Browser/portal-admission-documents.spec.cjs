@@ -4,7 +4,7 @@ const id = number => String(number).padStart(26, '0');
 
 test('applicants upload privately in a full-width panel while status refresh preserves their selection', async ({ page }) => {
     const application = id(1), person = id(2), upload = id(3), writes = [], errors = [];
-    let uploaded = false, ready = false, statusReads = 0;
+    let uploaded = false, ready = false, statusReads = 0, firstInventoryAfterUpload = true;
     page.on('pageerror', error => errors.push(error.message));
     await page.route(/\/(?:portal\/api|sis\/forms)\//, async route => {
         const request = route.request(), path = new URL(request.url()).pathname;
@@ -23,10 +23,16 @@ test('applicants upload privately in a full-width panel while status refresh pre
                 expect(request.headers()['x-csrf-token']).toBe('fictional-test-token');
                 expect(request.postData()).toContain(upload);
                 writes.push(path); uploaded = true; json = { id: upload, status: 'quarantined' };
-            } else json = { enabled: true, can_retain: false, upload_id: upload, max_bytes: 5242880, items: uploaded ? [{
+            } else {
+                if (uploaded && firstInventoryAfterUpload) {
+                    firstInventoryAfterUpload = false;
+                    return route.fulfill({ status: 503, json: { error: 'Fictional withheld inventory diagnostic' } });
+                }
+                json = { enabled: true, can_retain: false, upload_id: upload, max_bytes: 5242880, items: uploaded ? [{
                 id: upload, name: 'fictional.pdf', bytes: 50, status: ready ? 'ready' : 'quarantined', version: ready ? 3 : 1,
                 created_at: '2026-11-17T00:00:00.000000Z', expires_at: '2027-11-17T00:00:00.000000Z', can_download: ready,
-            }] : [] };
+                }] : [] };
+            }
         } else if (path.includes('/active/')) json = { id: id(9), fields: [], layout: [], submission_id: id(10) };
         else throw new Error(`Unexpected request: ${path}`);
         await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
@@ -42,6 +48,13 @@ test('applicants upload privately in a full-width panel while status refresh pre
     expect(statusReads).toBe(reads);
     expect(await input.evaluate(element => element.files.length)).toBe(1);
     await page.getByRole('button', { name: 'Upload document', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Application documents', exact: true });
+    await expect(panel.getByRole('alert')).toBeFocused();
+    await expect(panel).not.toContainText('Fictional withheld inventory diagnostic');
+    await expect(input).toBeDisabled();
+    await page.getByRole('button', { name: 'Refresh status', exact: true }).click();
+    expect(statusReads).toBe(reads);
+    await panel.getByRole('button', { name: 'Retry document list', exact: true }).press('Enter');
     await expect(page.getByText('Waiting for safety scan', { exact: true })).toBeVisible();
     expect(writes).toHaveLength(1);
     expect(await page.getByRole('link', { name: 'Download', exact: true }).count()).toBe(0);

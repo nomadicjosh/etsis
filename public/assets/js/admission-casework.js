@@ -18,7 +18,7 @@
     };
     if (typeof document !== 'undefined') window.admissionCaseworkLabels = JSON.parse(document.getElementById('admission-casework-labels')?.textContent || '{}');
     let sequence = 0;
-    window.createAdmissionCasework = ({ node, request, task, notify, labels = {}, changed = () => {} }) => {
+    window.createAdmissionCasework = ({ node, request, task, notify, labels = {}, uploadLabels = {}, changed = () => {} }) => {
         const L = window.admissionCaseworkLabels || {};
         const live = element => element.isConnected && (!window.privateWorkflowActive || window.privateWorkflowActive(element));
         const button = (text, run, style = 'btn-outline-primary', glyph = null) => {
@@ -476,7 +476,7 @@
             if (label) toggle.setAttribute('aria-label', L.next_steps_for.replace('{label}', label));
             container.replaceChildren(toggle, content);
             const documents = node('div'); (documentTarget || container).append(documents);
-            const documentEditor = window.createAdmissionDocuments({ node, request, task, notify }).mount(documents, applicationId,
+            const documentEditor = window.createAdmissionDocuments({ node, request, task, notify, uploadLabels }).mount(documents, applicationId,
                 { toggleTarget: documentTarget ? container : null, label });
             const offerArea = node('div'); (documentTarget || container).append(offerArea);
             let withdrawalEditor = null;
