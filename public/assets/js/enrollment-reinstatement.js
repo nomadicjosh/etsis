@@ -96,6 +96,26 @@ window.createEnrollmentReinstatement = function (ui) {
         const s = start(labels.title); if (!s) return;
         const base = `/sis/students/${student}/sections/${record.section_id}/enrollments/${record.enrollment_id}/reinstatement/`;
         const checks = window.createRegistrationSchedule({ node });
+        function showSaved(receipt, savedSession = s, restore = false) {
+            const turn = savedSession.next(); if (turn === null) return;
+            const exact = savedSession.button(labels.view_attempt, () => {
+                if (!savedSession.current(turn)) return;
+                savedSession.dispose();
+                return history(student, () => {
+                    const resumed = start(labels.title);
+                    resumed?.begin(() => showSaved(receipt, resumed, true));
+                }, '', [], receipt.enrollment_id, receipt.enrollment_id, { backLabel: labels.back_saved });
+            });
+            savedSession.root.replaceChildren(savedSession.status, paragraph(labels.original_result),
+                node('dl', { class: 'row' }, node('dt', { class: 'col-sm-4' }, labels.enrollment_reference),
+                    node('dd', { class: 'col-sm-8 text-break' }, receipt.enrollment_id),
+                    node('dt', { class: 'col-sm-4' }, labels.credit_reference), node('dd', { class: 'col-sm-8 text-break' }, receipt.academic_credit_id)),
+                exact, savedSession.button(labels.view_history, () => {
+                    if (savedSession.current(turn)) { savedSession.dispose(); return back(); }
+                }));
+            savedSession.announce(labels.saved);
+            (restore ? exact : savedSession.status).focus({ preventScroll: true });
+        }
         function edit(draft = '') {
             const turn = s.next(); if (turn === null || !s.live()) return;
             const reason = node('textarea', { id: 'enrollment-reinstatement-reason', name: 'reason', class: 'form-control', required: true, maxlength: 1000, rows: 4 });
@@ -139,15 +159,7 @@ window.createEnrollmentReinstatement = function (ui) {
                     && receipt.enrollment_id === record.enrollment_id && receipt.status === binding.status
                     && id(receipt.academic_credit_id) && integer(receipt.version) && receipt.version >= 2
                     && integer(receipt.academic_version) && receipt.academic_version > 0,
-                done: receipt => {
-                    const turn = s.next(); if (turn === null) return;
-                    s.root.replaceChildren(s.status, paragraph(labels.original_result),
-                        node('dl', { class: 'row' }, node('dt', { class: 'col-sm-4' }, labels.enrollment_reference),
-                            node('dd', { class: 'col-sm-8 text-break' }, receipt.enrollment_id),
-                            node('dt', { class: 'col-sm-4' }, labels.credit_reference), node('dd', { class: 'col-sm-8 text-break' }, receipt.academic_credit_id)),
-                        s.button(labels.view_history, () => { if (s.current(turn)) { s.dispose(); return back(); } }));
-                    s.announce(labels.saved); s.status.focus({ preventScroll: true });
-                },
+                done: receipt => showSaved(receipt),
             });
         }
         s.begin(() => edit());

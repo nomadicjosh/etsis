@@ -57867,3 +57867,11 @@ msgstr "Saved course drop"
 #: resources/views/shared/registration-change-labels.php
 msgid "View this enrollment in registration history"
 msgstr "View this enrollment in registration history"
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "View reinstated attempt history"
+msgstr "View reinstated attempt history"
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Back to saved reinstatement"
+msgstr "Back to saved reinstatement"

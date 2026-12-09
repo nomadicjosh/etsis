@@ -66573,3 +66573,11 @@ msgstr "Baja de curso guardada"
 #: resources/views/shared/registration-change-labels.php
 msgid "View this enrollment in registration history"
 msgstr "Ver esta inscripción en el historial de inscripciones"
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "View reinstated attempt history"
+msgstr "Ver historial del intento restablecido"
+
+#: resources/views/shared/reinstatement-labels.php
+msgid "Back to saved reinstatement"
+msgstr "Volver al restablecimiento guardado"

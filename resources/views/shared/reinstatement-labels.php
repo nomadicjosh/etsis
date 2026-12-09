@@ -15,6 +15,8 @@ return [
     'refresh' => trans('Refresh reinstatement review'),
     'back_history' => trans('Back to registration history'),
     'view_history' => trans('View registration history'),
+    'view_attempt' => trans('View reinstated attempt history'),
+    'back_saved' => trans('Back to saved reinstatement'),
     'loading' => trans('Checking this withdrawn attempt and current reinstatement details…'),
     'read_failed' => trans(
         'This reinstatement review could not be read. Refresh the same attempt and reason to try again.'

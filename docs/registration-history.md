@@ -123,6 +123,8 @@ On a registrar's **Saved course drop**, choose **View this enrollment in registr
 
 From a saved grouped drop, the same action appears inside each section's verified charge outcome. This is a read-only view of that attempt. **Back to grouped drop confirmation** restores the selected section without rereading or resubmitting the saved group.
 
+On a saved reinstatement, choose **View reinstated attempt history** to read that exact enrollment, including a later withdrawal if one occurred. **Back to saved reinstatement** restores the original receipt. **View registration history** still returns to the originating list page. The exact view is read-only and does not open another reinstatement.
+
 ### Review the policy recorded at closure
 
 An **Early drop** or **Late drop / withdrawal** decision displays the add/drop deadline and revision recorded on that decision, not today's policy. A known deadline can appear without a recorded published revision. If the evidence is absent, the history says so instead of filling it from the current term. The recorded revision is not a policy-document link or a claim about a refund, credit, or charge balance.

@@ -636,9 +636,18 @@ test('reinstatement recovery preserves a later withdrawal and newer restoration 
     let failHistory = true;
     await office.route('**/registration-history/', route => failHistory ? (failHistory = false, route.fulfill({ status: 409,
         json: { error: 'Fictional interrupted current history.' } })) : route.continue());
-    await office.getByRole('button', { name: 'View registration history', exact: true }).click();
+    const exactHistory = office.waitForRequest(req => req.url().endsWith('/registration-history/'));
+    await office.getByRole('button', { name: 'View reinstated attempt history', exact: true }).press('Enter');
+    const query = await exactHistory;
+    expect(JSON.parse(new URLSearchParams(query.postData()).get('_workspace_json')))
+        .toEqual({ enrollment_id: original.enrollment_id });
     await office.getByRole('button', { name: 'Retry registration history page', exact: true }).click();
     await expect(office.locator(`[data-enrollment-history="${original.enrollment_id}"]`)).toBeFocused();
+    await expect(office.locator('#drawer-body')).toContainText('Late drop / withdrawal');
+    await expect(office.getByRole('button', { name: 'Reinstate this withdrawal', exact: true })).toHaveCount(0);
+    await office.getByRole('button', { name: 'Back to saved reinstatement', exact: true }).press('Enter');
+    await expect(office.getByRole('button', { name: 'View reinstated attempt history', exact: true })).toBeFocused();
+    await office.getByRole('button', { name: 'View registration history', exact: true }).click();
     const history = await json(office, `/sis/students/${ids.student}/registration-history/`, {}, staff);
     expect(history.items[0].items.map(item => item.action)).toEqual(['registered', 'late_drop', 'reinstated', 'late_drop']);
     expect(await json(office, base + 'confirm/', command, staff)).toEqual(receipt); expect(await facts(page)).toEqual(withdrawn);
