@@ -57,6 +57,9 @@ return [
     'owner_change_find' => trans_html('Find your saved section change'),
     'change_reference' => trans_html('Section change reference'),
     'change_check' => trans_html('Check saved section change'),
+    'change_check_uncertain' => trans_html(
+        'The saved section change could not be verified yet. Check again or retry the original request.'
+    ),
     'change_invalid_reference' => trans_html('Enter a valid 26-character section change reference.'),
     'owner_change_not_found' => trans_html('No saved section change matches this reference for your account.'),
     'owner_change_read_failed' => trans_html(

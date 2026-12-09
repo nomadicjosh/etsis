@@ -702,7 +702,20 @@ test('individual-change recovery preserves a later real drop when retrying an un
     ));
     expect(dropped.status()).toBe(200);
     const later = await facts(other); expect(later).toMatchObject({ credits: 0, balance_minor: 0 });
-    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    const checkSaved = page.getByRole('dialog').getByRole('button', { name: 'Check saved section change', exact: true });
+    const lookup = `/portal/api/students/${ids.student}/section-change-receipts/${accepted.change_id}/`;
+    await page.route('**' + lookup, route => route.fulfill({ status: 404, json: { error: 'Fictional delayed receipt.' } }), { times: 1 });
+    await checkSaved.press('Enter');
+    await expect(page.getByRole('dialog').getByRole('alert').filter({ hasText: 'The saved section change could not be verified yet.' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Choose another section', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    expect(confirmations).toBe(1);
+    const receiptReply = page.waitForResponse(response => new URL(response.url()).pathname === lookup);
+    await checkSaved.press('Enter');
+    const saved = await receiptReply;
+    expect(saved.request().method()).toBe('GET');
+    expect(saved.status()).toBe(200);
+    expect(await saved.json()).toEqual(accepted);
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Drop / withdraw', exact: true })).toHaveCount(0);
     const confirmation = page.getByRole('region', { name: 'Charge outcome at the original section change' });
@@ -739,7 +752,7 @@ test('individual-change recovery preserves a later real drop when retrying an un
     await page.getByRole('dialog').getByRole('button', { name: 'Close details', exact: true }).click();
     await expect(replacementStatus).toBeFocused();
     await expect(confirmation).toContainText('Account change: $50.00');
-    expect(confirmations).toBe(2);
+    expect(confirmations).toBe(1);
     await page.setViewportSize({ width: 320, height: 800 });
     await page.addStyleTag({ content: 'html { font-size: 200%; }' });
     const receiptPanel = page.locator('[data-enrollment-receipt]');
@@ -751,7 +764,6 @@ test('individual-change recovery preserves a later real drop when retrying an un
     expect(retried.status()).toBe(200); expect(await retried.json()).toEqual(accepted); expect(await facts(page)).toEqual(later);
     await page.reload();
     await expect(page.locator('[data-enrollment-receipt]')).toHaveCount(0);
-    const lookup = `/portal/api/students/${ids.student}/section-change-receipts/${accepted.change_id}/`;
     const foreign = await page.request.get(lookup, { headers: { 'X-Fictional-Outsider': '1', Accept: 'application/json' } });
     expect(foreign.status()).toBe(403);
     const unknown = await page.request.get(lookup.replace(accepted.change_id, ids.section), { headers: { Accept: 'application/json' } });
@@ -781,7 +793,7 @@ test('individual-change recovery preserves a later real drop when retrying an un
     await page.getByRole('dialog').getByRole('button', { name: 'Close details', exact: true }).press('Enter');
     await expect(replacementStatus).toBeFocused();
     expect(receiptReads).toBe(2);
-    expect(confirmations).toBe(2);
+    expect(confirmations).toBe(1);
     expect(await facts(page)).toEqual(later);
     await other.close();
 });
@@ -2221,7 +2233,13 @@ test('registrar recovers a saved section change and inspects each exact attempt 
     });
     await button('Confirm section change').click();
     await expect(button('Retry original request')).toBeVisible();
-    await button('Retry original request').press('Enter');
+    const lookup = `/sis/students/${ids.student}/section-change-receipts/${receipt.change_id}/`;
+    const checkReply = office.waitForResponse(response => new URL(response.url()).pathname === lookup);
+    await button('Check saved section change').press('Enter');
+    const originalReceipt = await checkReply;
+    expect(originalReceipt.request().method()).toBe('GET');
+    expect(originalReceipt.status()).toBe(200);
+    expect(await originalReceipt.json()).toEqual(receipt);
     await expect(drawer).toContainText('The original registration and replacement were saved together.');
     const changed = await facts(page);
     expect(receipt.removed_enrollment_id).toBe(original.enrollment_id);
@@ -2259,7 +2277,6 @@ test('registrar recovers a saved section change and inspects each exact attempt 
         { enrollment_id: receipt.enrollment_id },
     ]);
     expect(await facts(page)).toEqual(changed);
-    const lookup = `/sis/students/${ids.student}/section-change-receipts/${receipt.change_id}/`;
     const staff = { 'X-Fictional-Staff': '1', Accept: 'application/json' };
     expect((await page.request.get(lookup, { headers: { Accept: 'application/json' } })).status()).toBe(403);
     const wrongStudent = lookup.replace(ids.student, ids.section);
@@ -2295,6 +2312,6 @@ test('registrar recovers a saved section change and inspects each exact attempt 
     await button('Back to saved section change').press('Enter');
     await expect(replacement).toBeFocused();
     expect(lookups).toBe(2);
-    expect(writes).toBe(2);
+    expect(writes).toBe(1);
     expect(await facts(page)).toEqual(changed);
 });

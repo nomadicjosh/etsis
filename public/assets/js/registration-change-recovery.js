@@ -102,23 +102,24 @@ window.createRegistrationChangeSession = function (ui, title) {
             plan = null;
         } catch { deny(); return; }
         let refused = false;
-        const check = options.receipt ? button(L.check, async () => {
+        const readSaved = options.checkReceipt || options.receipt;
+        const check = readSaved ? button(options.checkLabel || L.check, async () => {
             if (!current(turn) || busy || !pending) return;
             busy = true; sync(); check.disabled = confirm.disabled = true;
-            announce(L.checking);
+            announce(options.checkingLabel || L.checking);
             try {
-                const receipt = await options.receipt(proof);
+                const receipt = await readSaved(proof);
                 if (!current(turn)) return;
                 if (!options.validReceipt(receipt, proof, binding)) { deny(); return; }
                 await finish(receipt);
             } catch (error) {
                 if (!current(turn)) return;
                 if ([401, 403].includes(error.status)) deny();
-                else if (error.status === 404) {
+                else if (error.status === 404 && options.authorized) {
                     try { if (!await options.authorized()) { if (current(turn)) deny(); return; } }
                     catch (failure) { if (current(turn) && [401, 403, 404].includes(failure.status)) { deny(); return; } }
                     if (current(turn)) announce(L.check_failed, true);
-                } else announce(L.check_failed, true);
+                } else announce(options.checkFailed || L.check_failed, true);
             } finally { if (current(turn)) { busy = false; check.disabled = false; confirm.disabled = refused || blocked; sync(); } }
         }) : null;
         if (check) { check.hidden = true; actions.append(check); }
@@ -268,7 +269,7 @@ window.createSectionChange = function (ui) {
         && (value.new_charge_minor === null || Number.isSafeInteger(value.new_charge_minor) && value.new_charge_minor >= 0)
         && (value.net_change_minor === null || Number.isSafeInteger(value.net_change_minor)) && Array.isArray(value.problems) && value.problems.length <= 100;
     let session = null;
-    return async function start({ student, from, baseUrl, onComplete, onBack = null }) {
+    return async function start({ student, from, baseUrl, readReceipt, onComplete, onBack = null }) {
         if (!id(student) || !id(from)) return;
         if (session && !session.beforeLeave()) return;
         session?.dispose();
@@ -357,6 +358,10 @@ window.createSectionChange = function (ui) {
                 command: data => ({ ...command, operation_id: data.operation_id, revision: data.revision, review_token: data.review_token }),
                 binding: data => data.from.enrollment_id,
                 submit: proof => request(baseUrl + 'commit/', 'POST', proof),
+                checkReceipt: readReceipt ? proof => readReceipt(proof.operation_id) : null,
+                checkLabel: L.change_check,
+                checkingLabel: L.owner_change_loading,
+                checkFailed: L.change_check_uncertain,
                 validReceipt: (data, proof, source) => data && data.change_id === proof.operation_id && data.student_id === student
                     && data.from_section_id === from && data.to_section_id === to && data.removed_enrollment_id === source && id(data.enrollment_id)
                     && data.removed_enrollment_id !== data.enrollment_id && date(data.effective_on) && data.cash_refund_issued === false

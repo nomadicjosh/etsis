@@ -1850,6 +1850,7 @@
             student,
             from,
             baseUrl: '/portal/api/section-changes/',
+            readReceipt: id => request(`/portal/api/students/${student}/section-change-receipts/${id}/`),
             onComplete: async receipt => {
                 bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
                 await renderService(null, null, sectionChangeOutcome(receipt));

@@ -127,6 +127,7 @@ window.createWorkspaceRegistration = function (ui) {
             student,
             from,
             baseUrl: "/sis/section-changes/",
+            readReceipt: id => request(`/sis/students/${student}/section-change-receipts/${id}/`),
             onBack: back,
             onComplete: async result => {
                 savedSectionChange(result, back);

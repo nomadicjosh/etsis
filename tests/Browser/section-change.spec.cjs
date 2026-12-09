@@ -219,3 +219,29 @@ test('replacement section carries its explicitly selected academic credits to re
     expect(calls.map(call => call.data.credits_milli)).toEqual([2500, 2500]);
     expect(f.errors).toEqual([]);
 });
+
+for (const outcome of ["wrong attempt", "access revoked"]) {
+    test(`section-change receipt check clears private details when ${outcome}`, async ({ page }) => {
+        const f = await start(page, false, { uncertain: true });
+        await page.route(`**/portal/api/students/${student}/section-change-receipts/${id(9)}/`, route => {
+            expect(route.request().method()).toBe("GET");
+            expect(route.request().postData()).toBeNull();
+            expect(new URL(route.request().url()).search).toBe("");
+            if (outcome === "access revoked") return route.fulfill({ status: 403, json: {} });
+            return route.fulfill({ json: {
+                change_id: id(9), student_id: student, from_section_id: from, to_section_id: to,
+                removed_enrollment_id: id(6), enrollment_id: id(8), effective_on: "2026-08-10",
+                cash_refund_issued: false,
+                financial: { currency: "USD", credit_minor: 1000, new_charge_minor: 1500, net_change_minor: 500, problems: [] },
+            } });
+        });
+        await page.getByRole("button", { name: "Confirm section change", exact: true }).click();
+        const root = page.locator("#campus-dialog-body");
+        await root.getByRole("button", { name: "Check saved section change", exact: true }).click();
+        await expect(root.getByRole("alert").filter({ hasText: /Private .*details.*cleared/ })).toBeFocused();
+        await expect(root).not.toContainText("Original course-charge credit");
+        await expect(root.getByRole("button", { name: "Retry original request", exact: true })).toHaveCount(0);
+        expect(f.calls.filter(call => call.path.endsWith("/section-changes/commit/"))).toHaveLength(1);
+        expect(f.errors).toEqual([]);
+    });
+}
