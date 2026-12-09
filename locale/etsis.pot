@@ -42849,3 +42849,15 @@ msgstr ""
 #: resources/views/shared/enrollment-agreement-labels.php
 msgid "No published agreements are available for new assignments."
 msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "Replacement term: {term}. This is the original agreement’s term."
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "View original withdrawn agreement"
+msgstr ""
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "Back to replacement agreement"
+msgstr ""

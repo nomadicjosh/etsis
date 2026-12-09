@@ -57899,3 +57899,15 @@ msgstr "Retired for new assignments. Existing agreements are unchanged."
 #: resources/views/shared/enrollment-agreement-labels.php
 msgid "No published agreements are available for new assignments."
 msgstr "No published agreements are available for new assignments."
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "Replacement term: {term}. This is the original agreement’s term."
+msgstr "Replacement term: {term}. This is the original agreement’s term."
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "View original withdrawn agreement"
+msgstr "View original withdrawn agreement"
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "Back to replacement agreement"
+msgstr "Back to replacement agreement"

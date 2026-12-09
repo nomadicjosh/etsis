@@ -20,6 +20,9 @@ return [
     'edit' => trans('Revise agreement publication'),
     'assign' => trans('Assign enrollment agreement'),
     'replace' => trans('Assign replacement agreement'),
+    'replacement_term' => trans('Replacement term: {term}. This is the original agreement’s term.'),
+    'view_original_agreement' => trans('View original withdrawn agreement'),
+    'back_replacement' => trans('Back to replacement agreement'),
     'withdraw' => trans('Withdraw agreement assignment'),
     'withdraw_help' => trans(
         'Withdrawal releases this assignment for follow-up. Earlier signatures and copies remain '

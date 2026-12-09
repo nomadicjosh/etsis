@@ -66605,3 +66605,15 @@ msgstr "Retirado para nuevas asignaciones. Los acuerdos existentes no cambian."
 #: resources/views/shared/enrollment-agreement-labels.php
 msgid "No published agreements are available for new assignments."
 msgstr "No hay acuerdos publicados disponibles para nuevas asignaciones."
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "Replacement term: {term}. This is the original agreement’s term."
+msgstr "Período del reemplazo: {term}. Es el período del acuerdo original."
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "View original withdrawn agreement"
+msgstr "Ver el acuerdo original retirado"
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "Back to replacement agreement"
+msgstr "Volver al acuerdo de reemplazo"

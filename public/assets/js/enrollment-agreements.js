@@ -55,11 +55,13 @@ window.createEnrollmentAgreements = function (ui) {
             } catch (error) {throw Object.assign(new Error(L.failed),{status:error.status});}
         });
     }
-    const current = (body,id,minimumVersion = 1) => call(body,endpoint + id + '/', 'GET',undefined,
+    const current = (body,id,minimumVersion = 1,priorTerm = null) => call(body,endpoint + id + '/', 'GET',undefined,
         r => r?.id === id && r.channel === (staff ? 'staff' : 'owner') && Number.isSafeInteger(r.version)
             && r.version >= minimumVersion && r.definition?.student_id === subject && published(r.definition.template)
             && typeof r.definition.recipient === 'string' && typeof r.definition.term_label === 'string'
-            && statusValid(r.definition.status)
+            && statusValid(r.definition.status) && key(r.definition.term_id)
+            && (r.definition.replaces_id == null || key(r.definition.replaces_id) && r.definition.replaces_id !== id)
+            && (priorTerm === null || r.definition.term_id === priorTerm && r.definition.status === 'withdrawn')
             && (staff || deadlineValid(r.definition.deadline)
                 && actionValid(r.next_action,r.definition.status,r.definition.deadline)));
     const template = (body,id,minimumVersion = 1) => call(body,endpoint + 'templates/' + id + '/', 'GET',undefined,
@@ -212,7 +214,7 @@ window.createEnrollmentAgreements = function (ui) {
             async () => {if (saved) saved = await template(body,saved.id);else await call(body,endpoint + 'templates/');},back,
             result => template(body,result.id,result.version));
     }
-    async function choices(body,host,select,path,fieldLabel,label,filter,validateRow,preferred = null) {
+    async function choices(body,host,select,path,fieldLabel,label,filter,validateRow) {
         let after = null, pages = 0, failed = false, busy = false;
         const cursors = new Set(), accepted = new Set();
         const feedback = node('p',{role:'status',tabindex:'-1','aria-live':'polite'});
@@ -244,7 +246,6 @@ window.createEnrollmentAgreements = function (ui) {
                     accepted.add(row.id);
                     if (filter(row)) select.append(node('option',{value:row.id},label(row)));
                 }
-                if (!select.value && preferred && [...select.options].some(option => option.value === preferred)) select.value = preferred;
                 cursors.add(cursor); after = r.next_after; pages++; failed = false;
                 more.hidden = !after || pages >= 50;
                 feedback.textContent = after && pages >= 50 ? L.bound
@@ -273,23 +274,26 @@ window.createEnrollmentAgreements = function (ui) {
             ['template_id',L.template,endpoint + 'templates/',r => `${r.definition.title} · ${publicationVersion(r)}`,
                 r => r.definition.active,published],
             ['term_id',L.term,endpoint + 'terms/',r => r.code,() => true,r => key(r?.id) && typeof r.code === 'string']]) {
+            if (replacement && name === 'term_id') {
+                form.append(text(L.replacement_term.replace('{term}',replacement.definition.term_label)));
+                continue;
+            }
             const id = 'agreement-choice-' + ++serial, select = node('select',{id,name,class:'form-select',required:true},node('option',{value:''},L.choose));
             const host = node('div',{class:'mb-3'},node('label',{for:id,class:'form-label'},label),select);form.append(host);selects[name] = select;
-            readers.push(choices(body,host,select,path,label,describe,filter,validateRow,
-                name === 'term_id' ? replacement?.definition.term_id : null));
+            readers.push(choices(body,host,select,path,label,describe,filter,validateRow));
         }
         await Promise.all(readers);
         if (!active(body)) return;
         const deadline = field(form,'deadline',L.deadline,'date','',false);const reason = field(form,'reason',L.reason,'textarea');
-        const input = () => ({student_id:student,term_id:selects.term_id.value,template_id:selects.template_id.value,
+        const input = () => ({student_id:student,term_id:replacement?.definition.term_id ?? selects.term_id.value,template_id:selects.template_id.value,
             deadline:deadline.value || null,replaces_id:replacement?.id || null});
         reviewed(body,form,() => call(body,endpoint + 'review/','POST',{action:'assign',id:null,version:0,input:input(),reason:reason.value}),
             async () => {await call(body,`${base}/students/${student}/agreements/`);if (selects.template_id.value) await template(body,selects.template_id.value);},
             r => show(r.id,back,r),r => current(body,r.id,r.version));
     }
-    async function show(id,back,observed = null) {
-        const body = ui.open(L.title);body.append(button(body,L.back,back));
-        await reader(body,() => observed || current(body,id),async (r,host) => {
+    async function show(id,back,observed = null,priorTerm = null,moveFocus = false) {
+        const body = ui.open(L.title);body.append(button(body,priorTerm ? L.back_replacement : L.back,back));
+        await reader(body,() => observed || current(body,id,1,priorTerm),async (r,host) => {
             observed = null;const d = r.definition;
             host.append(text(d.recipient + ' · ' + d.term_label),
                 text(!staff && r.next_action === 'deadline_passed' ? L.deadline_passed : L[d.status]),terms(d));
@@ -303,12 +307,17 @@ window.createEnrollmentAgreements = function (ui) {
             const copies = node('div',{class:'d-flex flex-wrap gap-2 mb-3'});
             for (const kind of ['html','pdf']) copies.append(node('a',{class:'btn btn-outline-primary',href:endpoint + id + '/copy/' + kind + '/',target:'_blank',rel:'noopener'},L[kind]));
             host.append(copies);
+            if (priorTerm) return;
+            const predecessor = d.replaces_id ? button(body,L.view_original_agreement,() => show(d.replaces_id,
+                () => show(id,back,null,null,true),null,d.term_id,true)) : null;
+            if (predecessor) host.append(predecessor);
             const again = fresh => show(id,back,fresh);
             if (!staff && r.next_action === 'decide') host.append(button(body,L.sign,() => decision(r,'sign',again)),button(body,L.decline,() => decision(r,'decline',again)));
             if (staff && ui.can('sis:agreements:manage')) host.append(d.status === 'withdrawn'
                 ? button(body,L.replace,() => assign(d.student_id,() => show(id,back),r))
                 : button(body,L.withdraw,() => decision(r,'withdraw',again)));
-        });
+            return predecessor;
+        },moveFocus);
     }
     async function decision(record,action,back) {
         const body = ui.open(L.title),form = node('form');body.append(button(body,L.back,() => back()),text(L[action]),terms(record.definition));

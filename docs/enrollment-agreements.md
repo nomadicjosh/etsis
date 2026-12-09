@@ -52,6 +52,8 @@ Signing atomically retains the original HTML/PDF bytes, their hashes and sizes, 
 
 ## Withdraw and explicitly replace
 
+The replacement form displays the original term as fixed. The replacement's **View original withdrawn agreement** opens only its recorded predecessor for that student and term. It is read-only and preserves access to the predecessor's copies under existing authorization. **Back to replacement agreement** rereads the replacement and restores keyboard focus without carrying over the old signature or consent.
+
 Authorized staff can **Withdraw agreement assignment** with a reviewed reason. The original signature, copies and decisions remain available. This releases the assignment for institutional follow-up; it does not cancel enrollment, void a legal contract or settle contractual consequences.
 
 For different terms, open the withdrawn record and choose **Assign replacement agreement**. Review a current publication for the same student and term and confirm a new, initially unsigned assignment. Its explicit replacement reference preserves the earlier record separately. No signature transfers to the replacement, and no paper signature is inferred.
