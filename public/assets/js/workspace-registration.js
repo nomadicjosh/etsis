@@ -78,14 +78,16 @@ window.createWorkspaceRegistration = function (ui) {
         if (selected !== null) links[selected === result.removed_enrollment_id ? 0 : 1].focus({ preventScroll: true });
         else if (recovered) status.focus({ preventScroll: true });
     }
-    function findSectionChange(student, back) {
+    function findStudentRegistrationReceipt(student, back, schedule = false) {
         const labels = sectionChangeLabels();
-        const body = openRegistration(labels.staff_change_find, "REGISTRATION RECEIPT");
+        const body = openRegistration(schedule ? labels.staff_schedule_find : labels.staff_change_find, "REGISTRATION RECEIPT");
+        const missing = schedule ? labels.staff_schedule_missing : labels.staff_change_not_found;
+        const readFailed = schedule ? labels.schedule_lookup_failed : labels.staff_change_read_failed;
         const reference = node('input', { id: 'section-change-reference', type: 'text', class: 'form-control',
             maxlength: 26, required: true, autocomplete: 'off', spellcheck: 'false' });
-        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, labels.change_check);
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, schedule ? labels.schedule_check : labels.change_check);
         const form = node('form', { class: 'record-form' },
-            node('label', { for: reference.id, class: 'form-label' }, labels.change_reference), reference, submit);
+            node('label', { for: reference.id, class: 'form-label' }, schedule ? labels.schedule_reference : labels.change_reference), reference, submit);
         const status = node('p', { role: 'status', tabindex: '-1' });
         body.append(form, status, button(labels.staff_drop_back, back));
         const active = () => window.privateWorkflowActive(body);
@@ -101,28 +103,52 @@ window.createWorkspaceRegistration = function (ui) {
             reference.value = id;
             submit.disabled = reference.disabled = true;
             status.setAttribute('role', 'status');
-            status.textContent = labels.loading;
+            status.textContent = schedule ? labels.schedule_lookup_loading : labels.loading;
             void task(async () => {
                 try {
-                    const result = await request(`/sis/students/${student}/section-change-receipts/${id}/`);
+                    const result = await request(schedule ? `/sis/students/${student}/schedule-receipts/${id}/`
+                        : `/sis/students/${student}/section-change-receipts/${id}/`);
                     if (!active()) return;
-                    if (result?.change_id !== id || result.student_id !== student
-                        || !receiptId(result.removed_enrollment_id) || !receiptId(result.enrollment_id)
-                        || result.removed_enrollment_id === result.enrollment_id
-                        || result.cash_refund_issued !== false || !window.validSavedSectionChangeCharges(result.financial)) {
-                        form.remove(); failure(labels.staff_change_not_found); return;
+                    const matches = schedule ? window.validRegistrationPlanReceipt(result, student, id)
+                        : result?.change_id === id && result.student_id === student
+                            && receiptId(result.removed_enrollment_id) && receiptId(result.enrollment_id)
+                            && result.removed_enrollment_id !== result.enrollment_id
+                            && result.cash_refund_issued === false && window.validSavedSectionChangeCharges(result.financial);
+                    if (!matches) {
+                        form.remove(); failure(missing); return;
                     }
-                    savedSectionChange(result, back, null, true);
+                    if (schedule) savedSchedule(result, back);
+                    else savedSectionChange(result, back, null, true);
                 } catch (error) {
                     if (!active()) return;
                     if ([401, 403].includes(error.status)) form.remove();
                     failure([401, 403, 404].includes(error.status)
-                        ? labels.staff_change_not_found : labels.staff_change_read_failed);
+                        ? missing : readFailed);
                 } finally {
                     submit.disabled = reference.disabled = false;
                 }
             });
         });
+    }
+    const findSectionChange = (student, back) => findStudentRegistrationReceipt(student, back);
+    const findSchedule = (student, back) => findStudentRegistrationReceipt(student, back, true);
+    function savedSchedule(result, back, sectionLabels = null, again = null, selected = null) {
+        const labels = sectionChangeLabels();
+        const body = receipt(result, again || back, again ? labels.staff_schedule_another : labels.staff_drop_back);
+        const actions = result.registrations.map((row, index) => {
+            const section = sectionLabels?.get(row.section_id) ?? labels.staff_schedule_number.replace('{number}', index + 1);
+            return button(labels.staff_schedule_history.replace('{section}', section), () => {
+                if (!window.privateWorkflowActive(body)) return;
+                return history(result.student_id, () => savedSchedule(result, back, sectionLabels, again, index),
+                    '', [], row.enrollment_id, row.enrollment_id, { backLabel: labels.staff_schedule_back });
+            });
+        });
+        const summary = node('p', { role: 'status', tabindex: '-1' }, labels.schedule_receipt_ready);
+        body.prepend(summary);
+        body.append(node('ul', {}, ...actions.map(action => node('li', { class: 'mb-2' }, action))),
+            again ? button(labels.staff_drop_back, back, 'btn-link') : null);
+        (selected === null ? summary : actions[selected]).focus({ preventScroll: true });
+        return body;
     }
     async function changeSection(student, from, back) {
         await change({
@@ -460,14 +486,13 @@ window.createWorkspaceRegistration = function (ui) {
                     sections: [...selected.keys()],
                     reviewUrl: "/sis/registration-plans/review/",
                     commitUrl: "/sis/registration-plans/commit/",
+                    recoveryOptions: {
+                        labels: sectionChangeLabels(),
+                        path: id => `/sis/students/${student}/schedule-receipts/${id}/`,
+                    },
                     onRevise: edit,
-                    onComplete: async (result) => {
-                        const saved = receipt(
-                            result,
-                            () => plan(student, back, identity),
-                            "Plan another schedule",
-                        );
-                        saved.append(button("Back to student", back, "btn-link"));
+                    onComplete: async (result, sectionLabels) => {
+                        savedSchedule(result, back, sectionLabels, () => plan(student, back, identity));
                     },
                 }),
             "btn-primary",
@@ -1059,5 +1084,5 @@ window.createWorkspaceRegistration = function (ui) {
     }
     const reinstatement = window.createEnrollmentReinstatement(ui);
     const history = (...args) => reinstatement.history(...args);
-    return { single, plan, changeSection, findSectionChange, policy, windowPolicy, start, history };
+    return { single, plan, changeSection, findSectionChange, findSchedule, policy, windowPolicy, start, history };
 };

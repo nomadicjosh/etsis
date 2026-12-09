@@ -2760,3 +2760,92 @@ test('owner withdrawal receipt recovery retains the original grade and charge ou
     expect(await (await current).json()).toMatchObject({ enrollment_id: original.enrollment_id, status: 'withdrawn' });
     expect(await facts(page)).toEqual(withdrawn);
 });
+
+test('registrar schedule recovery checks the saved group and reopens each exact history after a later drop', async ({ page }) => {
+    const ids = await start(page, '?progress_registration=1&staff_drop_plan=1');
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders({ 'X-Fictional-Staff': '1' });
+    async function studentRecord() {
+        await office.goto('/admin/');
+        await office.locator('.workspace-nav-link[data-workspace="students"]').click();
+        await office.locator('#directory-search').fill('Browser Student');
+        await office.locator('#directory-search').press('Enter');
+        await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    }
+    await studentRecord();
+    const drawer = office.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await button('Plan registration').click();
+    const select = drawer.getByRole('combobox', { name: 'Add a course section', exact: true });
+    for (const section of [ids.section, ids.planning_section]) {
+        await select.selectOption(section);
+        await button('Add section').click();
+    }
+    await button('Review schedule').click();
+    const reference = await drawer.getByRole('region', { name: 'Schedule reference' }).locator('code').textContent();
+    const path = `/sis/students/${ids.student}/schedule-receipts/${reference}/`;
+    const staff = { Accept: 'application/json', 'X-Fictional-Staff': '1' };
+    expect((await office.request.get(path, { headers: staff })).status()).toBe(404);
+    let writes = 0, receipt;
+    await office.route('**/sis/registration-plans/commit/', async route => {
+        writes++;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        receipt = await response.json();
+        await route.abort('failed');
+    });
+    await button('Confirm schedule').click();
+    await expect(drawer.getByRole('alert').filter({ hasText: 'The schedule confirmation outcome is uncertain.' })).toBeFocused();
+    expect(receipt.plan_id).toBe(reference);
+    const inPlace = office.waitForResponse(response => new URL(response.url()).pathname === path);
+    await button('Check saved schedule').press('Enter');
+    const accepted = await inPlace;
+    expect(accepted.request().method()).toBe('GET');
+    expect(await accepted.json()).toEqual(receipt);
+    await expect(drawer.getByRole('status').filter({ hasText: 'Saved schedule confirmation.' })).toBeFocused();
+    expect((await page.request.get(path, { headers: { Accept: 'application/json' } })).status()).toBe(403);
+    expect((await office.request.get(path.replace(ids.student, ids.section), { headers: staff })).status()).toBe(404);
+    expect(await facts(page)).toMatchObject({ credits: 2, balance_minor: 20000 });
+    await page.goto('/portal/student/registration/');
+    const first = receipt.registrations[0];
+    const dropReview = await post(page, '/portal/api/drop-review/', {
+        student_id: ids.student, section_id: first.section_id,
+    });
+    expect(dropReview.status()).toBe(200);
+    const drop = await dropReview.json();
+    expect(drop.enrollment_id).toBe(first.enrollment_id);
+    expect((await post(page, '/portal/api/drop/', Object.fromEntries(
+        ['student_id', 'section_id', 'enrollment_id', 'version', 'operation_id', 'revision', 'effective_on'].map(key => [key, drop[key]])
+    ))).status()).toBe(200);
+    const later = await facts(page);
+    expect(later).toMatchObject({ credits: 1, balance_minor: 10000 });
+    await studentRecord();
+    await button('Find saved schedule').click();
+    const field = drawer.getByLabel('Schedule reference', { exact: true });
+    await field.fill(reference);
+    let reads = 0;
+    await office.route('**' + path, route => ++reads === 1
+        ? route.fulfill({ status: 409, json: { error: 'Fictional unavailable schedule.' } }) : route.continue());
+    await button('Check saved schedule').press('Enter');
+    await expect(drawer.getByRole('alert')).toBeFocused();
+    await expect(field).toHaveValue(reference);
+    const recovered = office.waitForResponse(response => new URL(response.url()).pathname === path);
+    await button('Check saved schedule').press('Enter');
+    const saved = await recovered;
+    expect(saved.headers()['cache-control']).toContain('no-store');
+    expect(saved.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await saved.json()).toEqual(receipt);
+    for (const [index, row] of receipt.registrations.entries()) {
+        const action = button(`View registration history for section ${index + 1}`);
+        await action.press('Enter');
+        await expect(drawer.locator(`[data-enrollment-history="${row.enrollment_id}"]`)).toBeFocused();
+        await expect(drawer.locator('[data-enrollment-history]')).toHaveCount(1);
+        if (row.enrollment_id === first.enrollment_id) await expect(drawer).toContainText('Early drop');
+        else await expect(drawer).not.toContainText('Early drop');
+        await button('Back to saved schedule').press('Enter');
+        await expect(action).toBeFocused();
+    }
+    expect(reads).toBe(2);
+    expect(writes).toBe(1);
+    expect(await facts(page)).toEqual(later);
+});

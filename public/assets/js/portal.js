@@ -1890,15 +1890,6 @@
             })),
         };
     }
-    function validScheduleReceipt(result, student, operation) {
-        return result?.plan_id === operation && result.student_id === student
-            && Array.isArray(result.registrations) && result.registrations.length > 0
-            && result.registrations.length <= 10 && result.created === result.registrations.length
-            && new Set(result.registrations.map(row => row?.section_id)).size === result.created
-            && new Set(result.registrations.map(row => row?.enrollment_id)).size === result.created
-            && result.registrations.every(row => row && enrollmentReference(row.section_id)
-                && enrollmentReference(row.enrollment_id) && ['A', 'N'].includes(row.status));
-    }
     function sectionChangeOutcome(receipt) {
         return {
             student: receipt.student_id, reference: receipt.change_id, message: notificationLabels.section_changed,
@@ -2045,7 +2036,7 @@
                     title: labels.owner_schedule_find, reference: labels.schedule_reference, check: labels.schedule_check,
                     loading: labels.schedule_lookup_loading, missing: labels.schedule_lookup_missing, failed: labels.schedule_lookup_failed,
                     path: id => `/portal/api/students/${student}/schedule-receipts/${id}/`,
-                    matches: (saved, id) => validScheduleReceipt(saved, student, id),
+                    matches: (saved, id) => window.validRegistrationPlanReceipt(saved, student, id),
                     outcome: savedScheduleOutcome,
                 },
                 drop: {

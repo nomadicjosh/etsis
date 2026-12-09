@@ -58,6 +58,11 @@ final readonly class SisRegistrationBatchController
         );
     }
 
+    public function studentScheduleReceipt(string $student, string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->staffPlanReceipt(new EntityId($student), new EntityId($id)));
+    }
+
     public function show(string $id): ResponseInterface
     {
         return new JsonResponse($this->service->receipt(new EntityId($id)));

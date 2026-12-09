@@ -419,6 +419,18 @@ window.createRegistrationSchedule = function (ui) {
     return { text, panel, charges, registration, prerequisites, corequisites, readiness, canConfirm, plan, guidance };
 };
 
+window.validRegistrationPlanReceipt = function (result, student, operation, sections = null) {
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    return result?.plan_id === operation && id(operation) && result.student_id === student
+        && Array.isArray(result.registrations) && result.registrations.length > 0
+        && result.registrations.length <= 10 && result.created === result.registrations.length
+        && (sections === null || sections.length === result.created)
+        && new Set(result.registrations.map(row => row?.section_id)).size === result.created
+        && new Set(result.registrations.map(row => row?.enrollment_id)).size === result.created
+        && result.registrations.every(row => row && id(row.section_id) && id(row.enrollment_id)
+            && (sections === null || sections.includes(row.section_id)) && ['A', 'N'].includes(row.status));
+};
+
 /* The same reviewed confirmation for staff and owned student schedules. Drafts remain in memory. */
 window.createRegistrationPlanReview = function (ui) {
     const { node, request, money, open, button, isCurrent = () => true } = ui;
@@ -471,13 +483,7 @@ window.createRegistrationPlanReview = function (ui) {
         const recovery = node('p', { role: 'status', tabindex: '-1', class: 'form-text' });
         const validId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
         const sectionLabels = new Map(review.sections.map(row => [row.section.id, row.section.code]));
-        const validReceipt = result => result?.plan_id === review.operation_id && validId(result.plan_id)
-            && result.student_id === student && result.created === sections.length
-            && Array.isArray(result.registrations) && result.registrations.length === sections.length
-            && new Set(result.registrations.map(row => row?.section_id)).size === sections.length
-            && new Set(result.registrations.map(row => row?.enrollment_id)).size === sections.length
-            && result.registrations.every(row => row && sections.includes(row.section_id)
-                && validId(row.enrollment_id) && ['A', 'N'].includes(row.status));
+        const validReceipt = result => window.validRegistrationPlanReceipt(result, student, review.operation_id, sections);
         const reference = recoveryOptions && review.can_confirm && validId(review.operation_id)
             ? node('section', { 'aria-label': recoveryOptions.labels.schedule_reference },
                 node('h3', { class: 'h6' }, recoveryOptions.labels.schedule_reference),

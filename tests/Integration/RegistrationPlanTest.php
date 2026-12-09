@@ -60,6 +60,37 @@ final class RegistrationPlanTest extends TestCase
         ]);
     }
 
+    public function testStaffScheduleLookupRequiresTheSubmittingRegistrarSelectedStudentAndCurrentDuty(): void
+    {
+        [$f, $selection] = $this->fixture();
+        $service = $f->registrationBatches();
+        $review = $service->reviewPlan($selection, true);
+        $receipt = $this->commit($f, $selection, $review);
+        $id = new EntityId($receipt["plan_id"]);
+        $actor = $f->access->actor;
+        $before = $this->snapshot($f);
+        self::assertSame($receipt, $service->staffPlanReceipt($selection->student, $id));
+        $f->access->actor = $f->user();
+        try {
+            $service->staffPlanReceipt($selection->student, $id);
+            self::fail("A different registrar must not receive this schedule.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            $f->access->actor = $actor;
+        }
+        try {
+            $service->staffPlanReceipt(EntityId::generate(), $id);
+            self::fail("The wrong student must not match this schedule.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            $f->access->staff = false;
+        }
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        try {
+            $service->staffPlanReceipt($selection->student, $id);
+        } finally {
+            self::assertSame($before, $this->snapshot($f));
+        }
+    }
+
     public function testOwnerScheduleReceiptRetainsEveryExactEnrollmentAndRejectsAnotherActor(): void
     {
         [$f, $selection, $owner] = $this->fixture();
