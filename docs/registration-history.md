@@ -113,6 +113,12 @@ The accepted event retains the enrollment timestamps/status, selected course pub
 
 In **Students → Student record → Registration history**, authorized registrars can review recorded enrollment decisions, including restricted early drops. The screen groups decisions by enrollment and shows effective/recorded times and section order. It has bounded pages, keyboard controls and narrow-screen reflow. Ordinary student ownership, teaching access and `sis:student:read` do not grant this restricted history: `sis:registration:manage` is required and rechecked after acquiring the student lock. Responses remain private/no-store and browser reads retain CSRF protection. Raw events, reasons, eligibility payloads, other students' identifiers and cross-enrollment predecessor references are withheld.
 
+### Find an exact attempt in registration history
+
+Enter the **Enrollment reference** from an authorized confirmation or history card and choose **Find enrollment in history**. The restricted read verifies that one recorded attempt for the selected student. It does not scan pages or match by course code. After early add/drop and a new enrollment in the same section, the result still shows the original removed attempt, with no reinstatement action on that row. Unknown references and references outside the selected student produce the same empty result.
+
+**Retry registration history page** repeats the exact failed reference read. **Back to history page** reloads the originating page. The existing registration-management duty, CSRF, student lock, bounded replay, required audit and final authority check still apply. No enrollment, credit, charge or refund is created or changed.
+
 Early add/drop still deletes current enrollment/academic-credit projections and reverses the original course charge. Restricted enrollment and academic events remain. Late drop retains attempted credit, the institution's selected grade/GPA rules and the charge while releasing the seat. Hiatus closures delegate to the same drop service. Previously saved drop/hiatus receipts remain unchanged; their earlier contents are evidence, not a second canonical registration stream. Previously issued transcript documents remain independent retained evidence.
 
 ### Counted prerequisite requirements

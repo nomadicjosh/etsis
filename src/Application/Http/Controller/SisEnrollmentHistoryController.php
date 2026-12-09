@@ -18,8 +18,13 @@ final readonly class SisEnrollmentHistoryController
     }
     public function student(ServerRequest $request, string $student): ResponseInterface
     {
+        $input = FormInput::from($request);
         return new JsonResponse(
-            $this->service->student(new EntityId($student), FormInput::from($request)->optionalId("after")),
+            $this->service->student(
+                new EntityId($student),
+                $input->optionalId("after"),
+                $input->optionalId("enrollment_id"),
+            ),
         );
     }
 }

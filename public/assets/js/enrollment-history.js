@@ -5,9 +5,23 @@ window.createEnrollmentHistory = function (ui) {
     const format = (key, values = {}) => t[key].replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
     const paragraph = value => node('p', { class: 'form-text text-break' }, value);
     const schedule = window.createRegistrationSchedule({ node });
-    return function history(student, back, after = '', stack = [], focus = null) {
-        if (!id(student) || after !== '' && !id(after) || stack.length > 49) return;
+    return function history(student, back, after = '', stack = [], focus = null, enrollment = null) {
+        if (!id(student) || after !== '' && !id(after) || stack.length > 49 || enrollment !== null && !id(enrollment)) return;
         const s = start(t.history_title, t.history_eyebrow); if (!s) return;
+        const search = node('input', { id: 'enrollment-history-reference', type: 'text', class: 'form-control',
+            maxlength: '26', required: true, autocomplete: 'off', spellcheck: 'false', value: enrollment || '' });
+        const form = node('form', { class: 'record-section' },
+            node('label', { for: search.id, class: 'form-label' }, t.history_reference),
+            search, node('button', { type: 'submit', class: 'btn btn-outline-primary mt-2' }, t.history_find));
+        let position = { cursor: after, previous: stack };
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            if (!s.live() || !form.isConnected) return;
+            const reference = search.value.trim().toUpperCase();
+            if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(reference)) { s.announce(t.history_invalid_reference, true); return; }
+            search.value = reference;
+            void page(position.cursor, position.previous, reference, reference);
+        });
         function validPage(data, cursor, previous) {
             if (!data || !Array.isArray(data.items) || data.items.length > 20
                 || new Set(data.items.map(item => item?.enrollment_id)).size !== data.items.length) return false;
@@ -39,20 +53,27 @@ window.createEnrollmentHistory = function (ui) {
         function controls(turn, label, run) {
             return s.button(label, () => { if (s.current(turn)) return run(); });
         }
-        async function page(cursor, previous, selected = null) {
+        async function page(cursor, previous, selected = null, exact = null, focusPage = false) {
             const turn = s.next(); if (turn === null || !s.live()) return;
-            const restoreFocus = s.root.contains(document.activeElement);
-            const retry = controls(turn, t.history_retry, () => page(cursor, previous, selected)); retry.hidden = true;
+            position = { cursor, previous };
+            const restoreFocus = focusPage || s.root.contains(document.activeElement);
+            const retry = controls(turn, t.history_retry, () => page(cursor, previous, selected, exact, true)); retry.hidden = true;
             const returnButton = back ? controls(turn, t.back_student, () => { s.dispose(); return back(); }) : null;
-            s.root.replaceChildren(s.status, retry, ...returnButton ? [returnButton] : []); s.announce(t.history_loading);
+            const returnPage = exact ? controls(turn, t.history_back_results, () => page(cursor, previous, null, null, true)) : null;
+            s.root.replaceChildren(form, s.status, retry, ...(returnPage ? [returnPage] : []),
+                ...(returnButton ? [returnButton] : [])); s.announce(t.history_loading);
             if (restoreFocus) s.status.focus({ preventScroll: true });
             try {
-                const result = await request(`/sis/students/${student}/registration-history/`, 'POST', { after: cursor });
+                const result = await request(`/sis/students/${student}/registration-history/`, 'POST',
+                    exact ? { enrollment_id: exact } : { after: cursor });
                 if (!s.current(turn)) return;
-                if (!validPage(result, cursor, previous)) { s.deny(); return; }
+                if (!validPage(result, exact ? '' : cursor, exact ? [] : previous)
+                    || exact && (result.next_after !== null || result.items.length > 1
+                        || result.items.some(record => record.enrollment_id !== exact))) { s.deny(); return; }
                 const cards = result.items.map(record => {
                     const heading = node('h3', { tabindex: '-1', 'data-enrollment-history': record.enrollment_id }, `${record.section_code} · ${record.term_code}`);
-                    const panel = node('section', { class: 'record-section' }, heading);
+                    const panel = node('section', { class: 'record-section' }, heading,
+                        paragraph(format('history_reference_value', { reference: record.enrollment_id })));
                     if (record.current_records_removed) panel.append(paragraph(t.removed));
                     if (record.earlier_history_unknown) panel.append(paragraph(t.unknown_history));
                     panel.append(paragraph(format('accepted_timetable', { schedule: schedule.text(record.schedule) })));
@@ -78,18 +99,20 @@ window.createEnrollmentHistory = function (ui) {
                     for (const item of record.items) if (item.offering_changes?.length) panel.append(ui.changes(item.offering_changes, item.recorded_at));
                     if (record.status === 'W' && !record.earlier_history_unknown && ui.can('sis:registration:reinstate') && ui.can('sis:gradebook:closed'))
                         panel.append(controls(turn, t.open_withdrawal, () => ui.open(student, record,
-                            () => history(student, back, cursor, previous, record.enrollment_id))));
+                            () => history(student, back, cursor, previous, record.enrollment_id, exact))));
                     return panel;
                 });
                 const nav = node('div', { class: 'inline-actions' });
-                if (previous.length) nav.append(controls(turn, t.history_previous, () => page(previous.at(-1), previous.slice(0, -1))));
-                if (result.next_after !== null && previous.length < 49) nav.append(controls(turn, t.history_next, () => page(result.next_after, [...previous, cursor])));
-                nav.append(controls(turn, t.history_refresh, () => page('', [])));
-                s.root.replaceChildren(s.status, paragraph(t.history_help), ...cards,
-                    ...cards.length ? [] : [paragraph(t.history_empty)],
+                if (!exact && previous.length) nav.append(controls(turn, t.history_previous, () => page(previous.at(-1), previous.slice(0, -1))));
+                if (!exact && result.next_after !== null && previous.length < 49) nav.append(controls(turn, t.history_next, () => page(result.next_after, [...previous, cursor])));
+                if (returnPage) nav.append(returnPage);
+                nav.append(controls(turn, t.history_refresh, () => exact ? page(cursor, previous, selected, exact) : page('', [])));
+                s.root.replaceChildren(form, s.status, paragraph(t.history_help), ...cards,
+                    ...cards.length || exact ? [] : [paragraph(t.history_empty)],
                     ...result.next_after !== null && previous.length >= 49 ? [paragraph(t.history_limit)] : [], nav,
                     ...returnButton ? [returnButton] : []);
-                s.announce('');
+                s.announce(exact && !cards.length ? t.history_reference_missing : '');
+                if (exact && !cards.length) s.status.focus({ preventScroll: true });
                 if (selected) s.root.querySelector(`[data-enrollment-history="${selected}"]`)?.focus({ preventScroll: true });
                 else if (restoreFocus) (s.root.querySelector('[data-enrollment-history]') || s.status).focus({ preventScroll: true });
             } catch (error) {
@@ -98,6 +121,6 @@ window.createEnrollmentHistory = function (ui) {
                 else { retry.hidden = false; s.announce(t.history_failed, true); }
             }
         }
-        s.begin(() => page(after, stack, focus));
+        s.begin(() => page(after, stack, focus, enrollment));
     };
 };

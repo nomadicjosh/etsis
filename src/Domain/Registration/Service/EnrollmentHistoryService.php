@@ -8,6 +8,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Registration\Repository\EnrollmentHistoryRepository;
 use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -28,10 +29,13 @@ final readonly class EnrollmentHistoryService
     ) {
     }
     /** @return array<string,mixed> */
-    public function student(EntityId $student, ?EntityId $after = null): array
+    public function student(EntityId $student, ?EntityId $after = null, ?EntityId $enrollment = null): array
     {
         $actor = $this->access->requirePermission("sis:registration:manage");
-        return $this->transactions->run(function () use ($student, $after, $actor): array {
+        if ($after !== null && $enrollment !== null) {
+            throw new \InvalidArgumentException(trans('Use either an enrollment reference or a history cursor.'));
+        }
+        return $this->transactions->run(function () use ($student, $after, $enrollment, $actor): array {
             $this->registration->lockStudent($student);
             if ($this->access->requirePermission("sis:registration:manage")->value !== $actor->value) {
                 throw new AccessDeniedException(trans('The registration actor changed.'));
@@ -42,11 +46,19 @@ final readonly class EnrollmentHistoryService
             ) {
                 throw new RecordNotFoundException("Registration history cursor not found.");
             }
-            $rows = $this->records->forStudent($student, $after, 21);
+            $rows = $enrollment === null
+                ? $this->records->forStudent($student, $after, 21)
+                : (($this->records->mapping($enrollment)["student_id"] ?? null) === $student->value
+                    ? [["id" => $enrollment->value]]
+                    : []);
             $items = [];
             $budget = new \Domain\Shared\EventSourcing\HistoryReadBudget();
             foreach (array_slice($rows, 0, 20) as $r) {
-                $items[] = $this->ledger->summary(new EntityId($r["id"]), $budget);
+                $summary = $this->ledger->summary(new EntityId($r["id"]), $budget);
+                if ($summary["student_id"] !== $student->value) {
+                    throw new CorruptHistoryException();
+                }
+                $items[] = $summary;
             }
             $this->audit->record($actor, "registration.history_read", $student);
             if ($this->access->requirePermission('sis:registration:manage')->value !== $actor->value) {

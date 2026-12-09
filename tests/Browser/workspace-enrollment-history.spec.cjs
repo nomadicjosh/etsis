@@ -67,11 +67,11 @@ async function fixture(page, limited = false) {
                         ],
                     },
                 ],
-                next_after: data.after ? null : cursor,
+                next_after: data.after || data.enrollment_id ? null : cursor,
             };
         await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
     });
-    await page.goto(limited ? "/admin/student-read-fixture/" : "/admin/");
+    await page.goto(limited ? "/admin/student-read-fixture/" : "/admin/registration-plan-fixture/");
     await page.locator('.workspace-nav-link[data-workspace="students"]').click();
     await page.locator('#directory-search').fill('a');
     await page.locator('#directory-search').press('Enter');
@@ -111,6 +111,20 @@ test("registrars read paged enrollment decisions and restricted early drops with
     await expect(page.locator("#drawer-body")).toContainText("Primary program");
     expect(f.errors).toEqual([]);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+test('an exact removed-attempt lookup returns to the second history page', async ({ page }) => {
+    const f = await fixture(page);
+    const drawer = page.locator('#drawer-body');
+    await page.getByRole('button', { name: 'Registration history', exact: true }).click();
+    await drawer.getByRole('button', { name: 'Next history page', exact: true }).click();
+    await expect(drawer.locator(`[data-enrollment-history="${id(3)}"]`)).toBeVisible();
+    await drawer.getByLabel('Enrollment reference', { exact: true }).fill(f.cursor);
+    await drawer.getByRole('button', { name: 'Find enrollment in history', exact: true }).press('Enter');
+    await expect(drawer.locator(`[data-enrollment-history="${f.cursor}"]`)).toBeFocused();
+    await drawer.getByRole('button', { name: 'Back to history page', exact: true }).press('Enter');
+    await expect(drawer.locator(`[data-enrollment-history="${id(3)}"]`)).toBeFocused();
+    expect(f.calls.filter(call => call.path.endsWith('/registration-history/')).map(call => call.data))
+        .toEqual([{ after: '' }, { after: f.cursor }, { enrollment_id: f.cursor }, { after: f.cursor }]);
 });
 test("ordinary academic readers do not receive restricted early-drop history controls", async ({ page }) => {
     const f = await fixture(page, true);

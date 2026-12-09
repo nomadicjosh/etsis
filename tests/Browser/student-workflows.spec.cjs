@@ -385,7 +385,7 @@ test('a lost single-registration reply recovers the exact enrollment after a lat
 });
 
 test('owner registration, billing, early drop and re-registration share actual protected decisions', async ({ page }) => {
-    const ids = await start(page);
+    const ids = await start(page, '?registration=withdrawal');
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto('/portal/courses/');
@@ -495,6 +495,38 @@ test('owner registration, billing, early drop and re-registration share actual p
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).toEqual({ local: 0, session: 0 });
     expect(errors).toEqual([]);
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders({ 'X-Fictional-Staff': '1' });
+    await office.goto('/admin/');
+    await office.locator('.workspace-nav-link[data-workspace="students"]').click();
+    await office.locator('#directory-search').fill('Browser Student');
+    await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await office.getByRole('button', { name: 'Registration history', exact: true }).click();
+    const drawer = office.locator('#drawer-body');
+    const historyPath = `/sis/students/${ids.student}/registration-history/`;
+    let reads = 0;
+    await office.route('**' + historyPath, route => {
+        const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (!data.enrollment_id) return route.continue();
+        expect(data).toEqual({ enrollment_id: first.enrollment_id });
+        return ++reads === 1 ? route.fulfill({ status: 409, json: { error: 'Fictional lookup interruption.' } }) : route.continue();
+    });
+    await drawer.getByLabel('Enrollment reference', { exact: true }).fill(first.enrollment_id);
+    await drawer.getByRole('button', { name: 'Find enrollment in history', exact: true }).click();
+    await expect(drawer.getByRole('alert')).toBeFocused();
+    await drawer.getByRole('button', { name: 'Retry registration history page', exact: true }).press('Enter');
+    await expect(drawer.locator(`[data-enrollment-history="${first.enrollment_id}"]`)).toBeFocused();
+    await expect(drawer.locator('[data-enrollment-history]')).toHaveCount(1);
+    await expect(drawer).toContainText('Current records removed during add/drop');
+    await expect(drawer.getByRole('button', { name: 'Reinstate this withdrawal', exact: true })).toHaveCount(0);
+    expect(reads).toBe(2);
+    await drawer.getByRole('button', { name: 'Back to history page', exact: true }).press('Enter');
+    await expect(drawer.locator(`[data-enrollment-history="${second.enrollment_id}"]`)).toBeVisible();
+    expect((await post(page, historyPath, { enrollment_id: first.enrollment_id })).status()).toBe(403);
+    expect((await post(office, historyPath, { enrollment_id: first.enrollment_id }, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(await facts(page)).toEqual(second);
+    await office.close();
 });
 
 test('an applicant submits, accepts the required offer and becomes the same student before registration', async ({ page }) => {

@@ -66481,3 +66481,31 @@ msgstr "El programa original no está en esta página. Usa Más programas acadé
 #: resources/views/shared/student-progress-labels.php:24
 msgid "The original pursuit is not listed in Degree progress."
 msgstr "El programa original no figura en Progreso académico."
+
+#: resources/views/shared/reinstatement-labels.php:59
+msgid "Enrollment reference"
+msgstr "Referencia de inscripción"
+
+#: resources/views/shared/reinstatement-labels.php:60
+msgid "Enrollment reference: {reference}"
+msgstr "Referencia de inscripción: {reference}"
+
+#: resources/views/shared/reinstatement-labels.php:61
+msgid "Find enrollment in history"
+msgstr "Buscar inscripción en el historial"
+
+#: resources/views/shared/reinstatement-labels.php:62
+msgid "Enter a valid 26-character enrollment reference."
+msgstr "Introduce una referencia de inscripción válida de 26 caracteres."
+
+#: resources/views/shared/reinstatement-labels.php:63
+msgid "No recorded decisions match this enrollment reference."
+msgstr "Ninguna decisión registrada coincide con esta referencia de inscripción."
+
+#: resources/views/shared/reinstatement-labels.php:64
+msgid "Back to history page"
+msgstr "Volver a la página del historial"
+
+#: src/Domain/Registration/Service/EnrollmentHistoryService.php:36
+msgid "Use either an enrollment reference or a history cursor."
+msgstr "Usa una referencia de inscripción o un cursor del historial, no ambos."

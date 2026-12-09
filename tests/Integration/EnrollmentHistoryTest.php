@@ -134,6 +134,35 @@ final class EnrollmentHistoryTest extends TestCase
         ]);
         return [$student, $section, $id];
     }
+
+    public function testExactHistoryKeepsARemovedAttemptSeparateFromItsReplacement(): void
+    {
+        $f = new SisFixture();
+        $student = $f->student();
+        $other = $f->student();
+        $section = $f->section();
+        $original = $f->service->register($student->id, $section->id);
+        $f->drops->drop($student->id, $section->id);
+        $replacement = $f->service->register($student->id, $section->id);
+        self::assertNotEquals($original->id, $replacement->id);
+        $before = array_map($f->sql->rows(...), [
+            'sis_history_events', 'sis_enrollments', 'sis_academic_credits',
+        ]);
+
+        $history = $this->history($f);
+        $result = $history->student($student->id, enrollment: $original->id);
+        self::assertNull($result['next_after']);
+        self::assertCount(1, $result['items']);
+        self::assertSame($original->id->value, $result['items'][0]['enrollment_id']);
+        self::assertTrue($result['items'][0]['current_records_removed']);
+        self::assertSame(['registered', 'early_drop'], array_column($result['items'][0]['items'], 'action'));
+        $empty = ['items' => [], 'next_after' => null];
+        self::assertSame($empty, $history->student($student->id, enrollment: EntityId::generate()));
+        self::assertSame($empty, $history->student($other->id, enrollment: $original->id));
+        self::assertSame($before, array_map($f->sql->rows(...), [
+            'sis_history_events', 'sis_enrollments', 'sis_academic_credits',
+        ]));
+    }
     public function testAcceptedEnrollmentReplaysWithTheCapacityAndEligibilityActuallyUsed(): void
     {
         $f = new SisFixture();

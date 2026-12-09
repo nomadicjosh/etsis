@@ -163,7 +163,7 @@ async function fixture(page, mode = "retry", quantity = null, ceus = null, offer
             headers: { "Cache-Control": "private, no-store" },
         });
     });
-    await page.goto("/admin/");
+    await page.goto("/admin/reinstatement-fixture/");
     await page.locator('.workspace-nav-link[data-workspace="students"]').click();
     await page.locator("#directory-search").fill("Alex");
     await page.locator("#directory-search").press("Enter");

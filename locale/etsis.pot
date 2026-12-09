@@ -42725,3 +42725,31 @@ msgstr ""
 #: resources/views/shared/student-progress-labels.php:24
 msgid "The original pursuit is not listed in Degree progress."
 msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:59
+msgid "Enrollment reference"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:60
+msgid "Enrollment reference: {reference}"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:61
+msgid "Find enrollment in history"
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:62
+msgid "Enter a valid 26-character enrollment reference."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:63
+msgid "No recorded decisions match this enrollment reference."
+msgstr ""
+
+#: resources/views/shared/reinstatement-labels.php:64
+msgid "Back to history page"
+msgstr ""
+
+#: src/Domain/Registration/Service/EnrollmentHistoryService.php:36
+msgid "Use either an enrollment reference or a history cursor."
+msgstr ""
