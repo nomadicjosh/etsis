@@ -857,8 +857,8 @@ final readonly class RegistrationService
      * @return array<string, mixed>
      * @throws JsonException
      */
-    public function dropReceipt(EntityId $operation): array
+    public function dropReceipt(EntityId $operation, ?EntityId $staffStudent = null): array
     {
-        return $this->drops->receipt($operation);
+        return $this->drops->receipt($operation, $staffStudent);
     }
 }

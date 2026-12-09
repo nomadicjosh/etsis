@@ -294,6 +294,9 @@ return static function (Psr7Router $router): void {
     $router
         ->map(["GET"], "/sis/course-drops/{operation}/", [SisRegistrationController::class, "dropReceipt"])
         ->name("sis.drop.receipt");
+    $router->get('/sis/students/{student}/drop-receipts/{operation}/', [
+        SisRegistrationController::class, 'studentDropReceipt',
+    ])->name('sis.student.drop.receipt');
     $router
         ->map(["GET"], "/sis/terms/{term}/drop-policy/", [
             \Application\Http\Controller\SisDropPolicyController::class,

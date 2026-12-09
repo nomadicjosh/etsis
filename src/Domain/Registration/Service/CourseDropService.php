@@ -725,21 +725,39 @@ final readonly class CourseDropService
         });
     }
     /** @return array<string, mixed> */
-    public function receipt(EntityId $operation): array
+    public function receipt(EntityId $operation, ?EntityId $staffStudent = null): array
     {
         $actor = $this->access->authenticatedUserId();
-        $row =
-        $this->drops->receipt($operation) ?? throw new RecordNotFoundException("Drop receipt not found.");
-        $this->authorize(new EntityId($row["student_id"]));
-        if ($row["actor_id"] !== $actor->value) {
-            throw new AccessDeniedException("Access denied.");
+        if ($staffStudent !== null) {
+            $actor = $this->access->requirePermission("sis:registration:manage");
         }
-        return json_decode(
+        $row = $this->drops->receipt($operation) ?? throw new RecordNotFoundException("Drop receipt not found.");
+        if ($staffStudent === null) {
+            $this->authorize(new EntityId($row["student_id"]));
+            if ($row["actor_id"] !== $actor->value) {
+                throw new AccessDeniedException("Access denied.");
+            }
+        } elseif ($row["student_id"] !== $staffStudent->value || $row["actor_id"] !== $actor->value) {
+            throw new RecordNotFoundException("Drop receipt not found.");
+        }
+        $result = json_decode(
             $this->cipher->open($row["encrypted_content"]),
             true,
             32,
             JSON_THROW_ON_ERROR,
         )["result"];
+        if ($staffStudent !== null) {
+            if (
+                ($result["student_id"] ?? null) !== $staffStudent->value
+                || ($result["operation_id"] ?? null) !== $operation->value
+            ) {
+                throw new RecordNotFoundException("Drop receipt not found.");
+            }
+            if ($this->access->requirePermission("sis:registration:manage")->value !== $actor->value) {
+                throw new AccessDeniedException("Access denied.");
+            }
+        }
+        return $result;
     }
     public function drop(EntityId $student, EntityId $section): Enrollment
     {

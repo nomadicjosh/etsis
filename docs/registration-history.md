@@ -121,6 +121,8 @@ Enter the **Enrollment reference** from an authorized confirmation or history ca
 
 On a registrar's **Saved course drop**, choose **View this enrollment in registration history** to verify the exact attempt without copying a reference. The history read is independently authorized, including when the receipt was recovered after a lost reply.
 
+To reopen a single drop or withdrawal after leaving the registrar drawer, keep the **Drop or withdrawal reference** shown before confirmation. In that student’s Registration panel, choose **Find saved course drop or withdrawal**. The selected student, submitting account and current registration duty must match before a receipt is returned. A temporary read failure keeps the reference ready for retry. The recovered receipt shows the original charge decision and opens only the affected enrollment history. **Back to saved course drop** restores focus to the history button. No new drop is submitted.
+
 From a saved grouped drop, the same action appears inside each section's verified charge outcome. This is a read-only view of that attempt. **Back to grouped drop confirmation** restores the selected section without rereading or resubmitting the saved group.
 
 On a saved reinstatement, choose **View reinstated attempt history** to read that exact enrollment, including a later withdrawal if one occurred. **Back to saved reinstatement** restores the original receipt. **View registration history** still returns to the originating list page. The exact view is read-only and does not open another reinstatement.

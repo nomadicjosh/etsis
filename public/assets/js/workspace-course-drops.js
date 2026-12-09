@@ -18,27 +18,78 @@ window.createWorkspaceCourseDrops = function (ui) {
             label,
         );
     const dropLabels = JSON.parse(document.getElementById('registration-change-labels').textContent);
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    function showReceipt(receipt, back, focusHistory = false, announce = false) {
+        const result = (receipt.academic_records_removed
+            ? dropLabels.staff_removed
+            : dropLabels.staff_withdrawn.replace('{grade}', receipt.grade_code)) + ' '
+            + window.describeRegistrationDropCharge(receipt, dropLabels, ui.money);
+        if (announce) notify(result);
+        const body = openDrawer(dropLabels.staff_drop_receipt, 'REGISTRATION');
+        const heading = node('h3', { class: 'h5', tabindex: '-1' }, dropLabels.staff_drop_receipt);
+        const history = button(dropLabels.staff_drop_history, () => {
+            if (window.privateWorkflowActive(body)) {
+                return ui.openHistory(receipt.student_id, receipt.enrollment_id, () => showReceipt(receipt, back, true),
+                    { backLabel: dropLabels.staff_drop_back_receipt });
+            }
+        });
+        body.append(heading, node('p', { class: 'text-break' }, result),
+            node('p', { class: 'text-break' }, dropLabels.drop_reference + ' ', node('code', {}, receipt.operation_id)),
+            node('div', { class: 'd-flex flex-wrap gap-2' }, history,
+                button(dropLabels.staff_drop_back, () => { if (window.privateWorkflowActive(body)) return back(); })));
+        (focusHistory ? history : heading).focus();
+    }
+    function findReceipt(student, back) {
+        if (!id(student)) return;
+        const body = openDrawer(dropLabels.staff_drop_find, 'REGISTRATION');
+        const reference = node('input', { id: 'staff-drop-reference', class: 'form-control', maxlength: 26,
+            required: true, autocomplete: 'off', spellcheck: 'false' });
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, dropLabels.owner_drop_lookup);
+        const form = node('form', { class: 'record-form' },
+            node('label', { for: reference.id, class: 'form-label' }, dropLabels.drop_reference), reference, submit);
+        const status = node('p', { role: 'status', tabindex: '-1' });
+        const active = () => window.privateWorkflowActive(body);
+        function announce(message, alert = false) {
+            status.setAttribute('role', alert ? 'alert' : 'status');
+            status.textContent = message;
+            if (alert) status.focus();
+        }
+        body.append(form, status, button(dropLabels.staff_drop_back, back));
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            if (!active() || submit.disabled) return;
+            const operation = reference.value.trim().toUpperCase();
+            if (!id(operation)) { announce(dropLabels.receipt_invalid_reference, true); return; }
+            reference.value = operation;
+            reference.disabled = submit.disabled = true;
+            announce(dropLabels.checking);
+            void task(async () => {
+                try {
+                    const saved = await request(`/sis/students/${student}/drop-receipts/${operation}/`);
+                    if (!active()) return;
+                    if (saved?.operation_id !== operation || saved.student_id !== student || !id(saved.enrollment_id)
+                        || !window.validRegistrationDropCharge(saved)
+                        || !saved.academic_records_removed && (typeof saved.grade_code !== 'string'
+                            || saved.grade_code.length === 0 || saved.grade_code.length > 100)) {
+                        form.remove(); announce(dropLabels.staff_drop_not_found, true); return;
+                    }
+                    showReceipt(saved, back);
+                } catch (error) {
+                    if (!active()) return;
+                    if ([401, 403].includes(error.status)) form.remove();
+                    announce([401, 403, 404].includes(error.status) ? dropLabels.staff_drop_not_found
+                        : dropLabels.owner_drop_read_failed, true);
+                } finally { reference.disabled = submit.disabled = false; }
+            });
+        });
+    }
     const drops = window.createRegistrationDrop({
-        ...ui, open: title => openDrawer(title, "REGISTRATION"),
+        ...ui, lookupByReference: true, open: title => openDrawer(title, "REGISTRATION"),
         reviewPath: (student, section) => `/sis/students/${student}/sections/${section}/drop-review/`,
         commitPath: '/sis/registrations/drop/', receiptPath: operation => `/sis/course-drops/${operation}/`,
         authorized: async student => (await request(`/sis/students/${student}/record/`))?.id === student,
         linked: (...args) => plans.start(...args),
-        done: async (receipt, back) => {
-            const result = (receipt.academic_records_removed
-                ? dropLabels.staff_removed
-                : dropLabels.staff_withdrawn.replace('{grade}', receipt.grade_code)) + ' '
-                + window.describeRegistrationDropCharge(receipt, dropLabels, ui.money);
-            notify(result);
-            const body = openDrawer(dropLabels.staff_drop_receipt, 'REGISTRATION');
-            const heading = node('h3', { class: 'h5', tabindex: '-1' }, dropLabels.staff_drop_receipt);
-            body.append(heading, node('p', { class: 'text-break' }, result),
-                button(dropLabels.staff_drop_history, () => {
-                    if (body.isConnected) return ui.openHistory(receipt.student_id, receipt.enrollment_id, back);
-                }),
-                button(dropLabels.staff_drop_back, () => { if (body.isConnected) return back(); }));
-            heading.focus();
-        },
+        done: async (receipt, back) => showReceipt(receipt, back, false, true),
     });
     const review = (student, section, back) => drops.start(student, section, back);
     async function policy(term, back, offering = null) {
@@ -410,5 +461,5 @@ window.createWorkspaceCourseDrops = function (ui) {
         dropChargeEvidence: receipt => node('p', { class: 'text-break' },
             window.describeRegistrationDropCharge(receipt, dropLabels, ui.money)),
         open: title => openDrawer(title, 'REGISTRATION'), prefix: '/sis/drop-plans/' });
-    return { review, policy, plan: plans.start };
+    return { review, findReceipt, policy, plan: plans.start };
 };

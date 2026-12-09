@@ -12,6 +12,7 @@ use Domain\Gradebook\GradeDefinition;
 use Domain\Registration\ValueObject\DropWindows;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -50,6 +51,38 @@ final class CourseDropWorkflowTest extends TestCase
         );
         $f->legacyGrade(new GradeDefinition(EntityId::generate(), "D", 1000, true, true));
         $f->legacyGrade(new GradeDefinition(EntityId::generate(), "W", 0, false, false));
+    }
+
+    public function testStaffDropReceiptLookupRequiresSelectedStudentOriginalActorAndCurrentDuty(): void
+    {
+        $f = new SisFixture();
+        $student = $f->student();
+        $section = $f->section(fee: 1000);
+        $f->service->register($student->id, $section->id, true);
+        $receipt = $this->commit($f, $f->drops->review($student->id, $section->id));
+        $operation = new EntityId($receipt["operation_id"]);
+        $actor = $f->access->actor;
+        $before = $f->sql->rows("sis_history_events");
+        self::assertSame($receipt, $f->drops->receipt($operation, $student->id));
+        $f->access->actor = $f->user();
+        try {
+            $f->drops->receipt($operation, $student->id);
+            self::fail("Another registrar must not receive this receipt.");
+        } catch (RecordNotFoundException) {
+            $f->access->actor = $actor;
+        }
+        try {
+            $f->drops->receipt($operation, EntityId::generate());
+            self::fail("A different student must not match this receipt.");
+        } catch (RecordNotFoundException) {
+            $f->access->staff = false;
+        }
+        $this->expectException(AccessDeniedException::class);
+        try {
+            $f->drops->receipt($operation, $student->id);
+        } finally {
+            self::assertSame($before, $f->sql->rows("sis_history_events"));
+        }
     }
 
     public function testInclusiveGraceDeadlineRemovesAcademicRecordsAndReversesOriginalChargeWithoutCashRefund(): void
