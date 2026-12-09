@@ -135,6 +135,10 @@ test('independent CEUs remain separate from ungraded academic work and explicit 
     expect(archiveReads).toBe(2);
     await office.locator('[data-ceu-record]').press('Enter');
     const drawer = office.locator('#drawer-body');
+    const archivedView = await json(office, base + 'earned-ceus/view/', { removed: true });
+    expect(archivedView.removed_at).toMatch(/^2026-08-10T/);
+    expect(archivedView.earned_ceus.completed_on).toBe('2026-08-09');
+    await expect(drawer).toContainText('Effective enrollment removal');
     await expect(drawer).toContainText('Award revoked before removal');
     await expect(drawer.getByRole('button', { name: 'Review earned CEUs', exact: true })).toHaveCount(0);
     await drawer.getByRole('button', { name: 'Earned CEU history', exact: true }).press('Enter');
@@ -161,6 +165,12 @@ test('independent CEUs remain separate from ungraded academic work and explicit 
     expect((await post(page, base + 'earned-ceus/confirm/', award.original)).status()).toBe(403);
     expect((await post(office, base + 'earned-ceus/confirm/', award.original, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    await register(page);
+    const replacement = await facts(page);
+    expect(replacement.enrollment_id).not.toBe(state.registered.enrollment_id);
+    expect(await json(office, base + 'earned-ceus/view/', { removed: true })).toEqual(archivedView);
+    expect((await ownerRecord(page, state, null)).items).toEqual([]);
+    expect(await facts(page)).toEqual(replacement);
 });
 
 test('withdrawn CEUs require closed-record authority and a fresh reinstatement review preserves later zero and revocation decisions', async ({ page }) => {

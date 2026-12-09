@@ -20,6 +20,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Security\StudentAccess;
@@ -643,6 +644,39 @@ final readonly class EnrollmentLedger
             "history_version" => $root->playhead(),
         ] + ($root->corequisites() === null ? [] : ["corequisites" => $root->corequisites()]);
     }
+    /** Internal evidence for reconciling a removed academic attempt. Caller owns authorization and student locking. */
+    public function earlyRemoval(
+        EntityId $enrollment,
+        EntityId $student,
+        EntityId $section,
+        EntityId $term,
+        HistoryReadBudget $budget,
+    ): StoredEvent {
+        $root = $this->load($enrollment, $budget);
+        $facts = $root->facts();
+        if (
+            $root->provenance() !== 'registered' ||
+            ($facts['status'] ?? null) !== 'D' ||
+            $facts['student_id'] !== $student->value ||
+            $facts['section_id'] !== $section->value ||
+            $facts['term_id'] !== $term->value
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $budget->checkTime();
+        $stored = $this->history->latest($this->stream($enrollment));
+        $budget->checkTime();
+        if (
+            !$stored?->event instanceof EnrollmentWasClosed ||
+            $stored->event->playhead() !== $root->playhead() ||
+            $stored->event->payload()['decision_id'] !== $root->decision() ||
+            $stored->event->payload()['policy']['remove_current'] !== true
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return $stored;
+    }
+
     public function notificationSection(EntityId $enrollment, EntityId $student): ?EntityId
     {
         $mapping = $this->records->mapping($enrollment);

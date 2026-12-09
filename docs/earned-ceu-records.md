@@ -84,9 +84,14 @@ Corrections to removed attempts, unresolved imported history and retrospective r
 
 In **Students → Student record → Earned CEU records**, select **Removed attempts with CEU history**. This separate worklist requires current `sis:student:read`, `sis:academic:ceus:amend`, and `sis:gradebook:closed` duties, matching the existing restricted history boundary. Ordinary current CEU readers do not see the launcher or removed records. The archive is read-only even for a registrar with all three duties.
 
-Choose an attempt to see its verified final revocation and completion date. **Earned CEU history** shows the original decisions, including an explicit zero, later revocation, and attributed reasons. A failed read retries the same selected attempt or history page. **Back to CEU records** rereads the originating removed-attempt page and restores focus to the selected row when it remains present. **View current CEU records** switches back to the separate current list.
+Choose an attempt to see its verified final revocation, effective enrollment removal, and CEU
+completion date. The two dates are separate facts. To show the removal, the archive checks that the
+protected enrollment closure and academic-credit drop refer to the same attempt, actor, effective
+time and drop operation. It withholds the result if the two histories do not agree. **Earned CEU history** shows the original decisions, including an explicit zero, later revocation, and attributed reasons. A failed read retries the same selected attempt or history page. **Back to CEU records** rereads the originating removed-attempt page and restores focus to the selected row when it remains present. **View current CEU records** switches back to the separate current list.
 
-Discovery uses existing bounded routing records, then verifies each selected attempt and its retained CEU evidence against the protected history and retained offering. A removed attempt without a recorded CEU decision is not added to this list. Corrupted or mismatched sources do not yield a partial archive result. Access loss clears private evidence. Nothing is re-awarded or restored to enrollment, billing, or either transcript, and the workflow does not change retention policy.
+Discovery uses existing bounded routing records, then verifies each selected attempt and its retained CEU evidence against the protected history and retained offering. A removed attempt without a recorded CEU decision is not added to this list. Corrupted or mismatched sources do not yield a partial archive result. Access loss clears private evidence. Nothing is re-awarded or restored to enrollment, billing, or either transcript. A new enrollment in
+the same section does not inherit the removed attempt’s CEU record. This reconciliation does not
+authorize amending a removed award or determine how a financial adjustment should be handled.
 
 ## Independently completed CEUs on a withdrawn attempt
 

@@ -124,6 +124,7 @@ final class EarnedCeuFixture
         );
         return new EarnedCeuService(
             $s->academicCredits(),
+            $s->enrollmentLedger(),
             new SqlAcademicCreditRepository($s->sql),
             $history,
             $history,

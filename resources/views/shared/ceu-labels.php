@@ -44,6 +44,7 @@ return [
         . 'not a current award or transcript entry.'
     ),
     'earned_removed_final' => trans_html('Final CEU outcome before removal'),
+    'earned_removed_effective' => trans_html('Effective enrollment removal'),
     'earned_removed_revoked' => trans_html('Award revoked before removal'),
     'earned_return_removed' => trans_html('Return to removed attempt'),
     'ceu_unofficial' => trans_html('Unofficial continuing education record'),

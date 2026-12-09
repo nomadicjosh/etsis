@@ -42,7 +42,7 @@ async function fixture(page, options = {}) {
             if (state.failure[stage]) return route.fulfill({ status: state.failure[stage], json: { error: 'Fictional CEU source unavailable.' } });
             if (path.endsWith('/view/')) {
                 if (options.delayed) await pending;
-                result = data.removed ? {...view(),removed:true,student_id:student,section_id:section,enrollment_id:enrollment,
+                result = data.removed ? {...view(),removed:true,removed_at:'2026-08-10T00:00:00-07:00',student_id:student,section_id:section,enrollment_id:enrollment,
                     can_manage:false,can_record:false,earned_ceus:{earned_milli:null,offered_milli:1250,section_version_id:id(5),completed_on:'2026-08-02'}} : view();
             } else if (path.endsWith('/review/')) {
                 if (options.denied) return route.fulfill({ status: 403, json: { error: 'Fictional authority ended.' } });

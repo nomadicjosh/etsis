@@ -138,12 +138,13 @@ window.createEarnedCeus = function (ui) {
         function load(saved = false, focusLookup = false) {
             if (removed) return read(s, base + 'view/', { removed: true }, result => summary(result)
                 && archivedScope(result) && result.withdrawn === false && result.can_record === false && result.can_manage === false
-                && result.earned_ceus?.earned_milli === null, (result, turn) => {
+                && result.earned_ceus?.earned_milli === null && timestamp(result.removed_at), (result, turn) => {
                     evidence = result;
                     const title = heading(titleLabel);
                     s.root.replaceChildren(s.status, title, paragraph(L.earned_removed_scope),
                         paragraph(`${result.course_code} · ${result.course_title}`), attemptReference(), details([
                             [L.earned_removed_final, L.earned_removed_revoked],
+                            [L.earned_removed_effective, time(result.removed_at)],
                             [L.earned_previous_completion, result.earned_ceus.completed_on],
                         ]), actions(action(s, turn, L.earned_history, () => history()),
                             findReceipt(turn), action(s, turn, L.earned_reload, () => load()), backAction(turn)));

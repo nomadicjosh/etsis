@@ -8,10 +8,12 @@ use Domain\AcademicRecord\AcademicCredit;
 use Domain\AcademicRecord\Event\EarnedCeusWereDecided;
 use Domain\AcademicRecord\ValueObject\AcademicCreditId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
+use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\EarnedCeuFixture;
 
@@ -146,6 +148,7 @@ final class IndependentCeuCompletionTest extends TestCase
         self::assertSame([], $f->service->records($f->student, $f->credit, true)['items']);
         $view = $f->service->view($f->student, $section, $f->enrollment, true);
         self::assertTrue($view['removed']);
+        self::assertSame($f->sis->clock->now()->setTime(0, 0)->format(DATE_ATOM), $view['removed_at']);
         self::assertFalse($view['can_record']);
         self::assertFalse($view['can_manage']);
         self::assertNull($view['earned_ceus']['earned_milli']);
@@ -154,6 +157,47 @@ final class IndependentCeuCompletionTest extends TestCase
         self::assertSame($receipt, $f->confirm($command));
         self::assertSame([], $f->records()->record($f->student));
         self::assertSame($before, $this->snapshot($f));
+    }
+
+    public function testArchiveRejectsTwoRealClosuresThatDoNotBelongToTheSameDrop(): void
+    {
+        $f = new EarnedCeuFixture(complete: false);
+        $s = $f->sis;
+        $section = $f->offering->section;
+        $f->confirm($f->review());
+        $f->confirm($f->review(null));
+        $outcome = $s->drops->review($f->student, $section->id)['outcome'];
+        $when = $s->clock->now()->setTime(0, 0);
+        $current = $s->registration->enrollment($f->student, $section->id);
+        $closed = $current->withdrawOnDate($current->termId, $when, $outcome['grace_ends_on']);
+        $s->transactions->run(function () use ($s, $section, $closed, $outcome, $when): void {
+            $s->academicCredits()->drop(
+                $closed,
+                $outcome,
+                new EventContext($s->access->actor, $when, EntityId::generate(), reason: 'Fictional first closure.'),
+            );
+            $s->enrollmentLedger()->close(
+                $closed,
+                $section,
+                $outcome,
+                new EventContext($s->access->actor, $when, EntityId::generate(), reason: 'Fictional other closure.'),
+            );
+        });
+        $before = $this->snapshot($f);
+        $reads = [
+            fn () => $f->service->records($f->student, removed: true),
+            fn () => $f->service->records($f->student, removed: true, enrollment: $f->enrollment),
+            fn () => $f->service->view($f->student, $section->id, $f->enrollment, true),
+            fn () => $f->service->history($f->student, $section->id, $f->enrollment, removed: true),
+        ];
+        foreach ($reads as $read) {
+            try {
+                $read();
+                self::fail('The archive accepted two unrelated drop decisions as one removal.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($before, $this->snapshot($f));
+            }
+        }
     }
 
     public function testRemovedAttemptWithoutAnAwardIsNotTreatedAsCeuHistory(): void

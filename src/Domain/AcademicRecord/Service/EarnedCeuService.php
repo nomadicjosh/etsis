@@ -7,10 +7,12 @@ namespace Domain\AcademicRecord\Service;
 use DateTimeImmutable;
 use Domain\AcademicRecord\AcademicCredit;
 use Domain\AcademicRecord\Event\EarnedCeusWereDecided;
+use Domain\AcademicRecord\Event\InstitutionalCreditWasDropped;
 use Domain\AcademicRecord\Repository\AcademicCreditRepository;
 use Domain\AcademicRecord\ValueObject\AcademicCreditId;
 use Domain\AcademicRecord\ValueObject\EarnedCeus;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Registration\Service\EnrollmentLedger;
 use Domain\Registration\Service\RetainedSectionReader;
 use Domain\Registration\ValueObject\SectionDefinitionV1;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
@@ -36,6 +38,7 @@ final readonly class EarnedCeuService
 {
     public function __construct(
         private InstitutionalCreditLedger $credits,
+        private EnrollmentLedger $enrollments,
         private AcademicCreditRepository $records,
         private HistoricalEventStore $history,
         private HistoricalEventEvidence $evidence,
@@ -102,19 +105,13 @@ final readonly class EarnedCeuService
         }
         $budget = new HistoryReadBudget(maximumBytes: 4194304, maximumMilliseconds: 5000);
         try {
-            [$id, $root, $facts, $offered] = $this->source($student, $section, $enrollment, $budget, $removed);
+            [$id, $root, $facts, $offered] = $removed
+            ? $this->removedSource($student, $section, $enrollment, $budget)
+            : $this->source($student, $section, $enrollment, $budget);
         } catch (RecordNotFoundException) {
             return $empty;
         }
-        $award = $root->earnedCeus();
-        if ($removed) {
-            if ($award === null) {
-                return $empty;
-            }
-            if ($award['earned_milli'] !== null || $award['offered_milli'] !== $offered) {
-                throw new CorruptHistoryException();
-            }
-        } elseif ($offered === null && $award === null) {
+        if (!$removed && $offered === null && $root->earnedCeus() === null) {
             return $empty;
         }
         $budget->checkTime();
@@ -151,7 +148,7 @@ final readonly class EarnedCeuService
             $this->lock($student, $section, $actor, $removed);
             if ($removed) {
                 $this->sameActor($actor, true, true);
-                [, $root, $facts, $offered] = $this->removedSource(
+                [, $root, $facts, $offered, $removedAt] = $this->removedSource(
                     $student,
                     $section,
                     $enrollment,
@@ -160,7 +157,7 @@ final readonly class EarnedCeuService
                 $this->sameActor($actor, true, true);
                 return $this->summary($root, $facts, $offered)
                     + $this->removedScope($student, $section, $enrollment)
-                    + ['can_record' => false, 'can_manage' => false];
+                    + ['can_record' => false, 'can_manage' => false, 'removed_at' => $removedAt];
             }
             [, $root, $facts, $offered] = $this->source($student, $section, $enrollment, new HistoryReadBudget());
             $canRecord = false;
@@ -400,7 +397,7 @@ final readonly class EarnedCeuService
                 $this->sameActor($actor, true, true);
                 [$id, , $facts] = $this->removedSource($student, $section, $enrollment, $budget);
             } else {
-                [$id, , $facts] = $this->source($student, $section, $enrollment, $budget, true);
+                [$id, , $facts] = $this->source($student, $section, $enrollment, $budget);
             }
             $closed = in_array($facts['status'], ['W', 'D'], true);
             $this->sameActor($actor, true, $closed);
@@ -443,7 +440,7 @@ final readonly class EarnedCeuService
         HistoryReadBudget $budget
     ): array {
         $source = $this->source($student, $section, $enrollment, $budget, true);
-        [, $root, $facts, $offered] = $source;
+        [$id, $root, $facts, $offered] = $source;
         $award = $root->earnedCeus();
         if ($facts['status'] !== 'D' || $award === null) {
             throw new RecordNotFoundException();
@@ -451,7 +448,29 @@ final readonly class EarnedCeuService
         if ($award['earned_milli'] !== null || $award['offered_milli'] !== $offered) {
             throw new CorruptHistoryException();
         }
-        return $source;
+        $close = $this->enrollments->earlyRemoval(
+            $enrollment,
+            $student,
+            $section,
+            new EntityId($root->registrationTermId() ?? $facts['term_id']),
+            $budget,
+        );
+        $drop = $this->history->latest($this->stream($id));
+        $effective = $close->context->effectiveAt;
+        if (
+            !$drop?->event instanceof InstitutionalCreditWasDropped ||
+            $drop->event->playhead() !== $root->playhead() ||
+            $drop->event->payload()['decision_id'] !== $root->decision() ||
+            $drop->event->payload()['outcome']['delete_records'] !== true ||
+            $effective === null || $drop->context->effectiveAt != $effective ||
+            $close->context->actor === null || $drop->context->actor?->value !== $close->context->actor->value ||
+            $close->context->correlation === null ||
+            $drop->context->correlation?->value !== $close->context->correlation->value
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $budget->checkTime();
+        return [...$source, $effective->format(DATE_ATOM)];
     }
 
     private function source(
