@@ -18,8 +18,8 @@ async function fixture(page, completedInitially = false, missingPrerequisites = 
         created: 1,
         existing: 1,
         registrations: [
-            { student_id: first, enrollment_id: id("85"), created: false },
-            { student_id: second, enrollment_id: id("86"), created: true },
+            { student_id: first, enrollment_id: id("85"), created: false, status: "A" },
+            { student_id: second, enrollment_id: id("86"), created: true, status: "A" },
         ],
     };
     await page.route("**/sis/**", async (route) => {
@@ -233,6 +233,24 @@ test("receipt checks recover a completed batch without submitting a second confi
     expect(f.sent.filter((item) => item.path.endsWith("/commit/"))).toHaveLength(1);
     await accessible(page);
     expect(f.errors).toEqual([]);
+});
+
+test('a batch receipt for different students cannot open enrollment history', async ({ page }) => {
+    const f = await fixture(page);
+    await review(page, f);
+    await page.getByRole('button', { name: 'Confirm group registration', exact: true }).click();
+    await expect(page.locator('#drawer-error')).toBeVisible();
+    await page.route(`**/sis/registration-batches/${f.operation}/`, route => route.fulfill({ json: {
+        batch_id: f.operation, section_id: f.section, created: 1, existing: 1,
+        registrations: [
+            { student_id: f.first, enrollment_id: f.operation.slice(0, -2) + '85', status: 'A', created: false },
+            { student_id: f.operation.slice(0, -2) + '89', enrollment_id: f.operation.slice(0, -2) + '86', status: 'A', created: true },
+        ],
+    } }), { times: 1 });
+    await page.getByRole('button', { name: 'Check batch receipt', exact: true }).click();
+    await expect(page.locator('#drawer-error')).toContainText('The saved batch could not be verified.');
+    await expect(page.getByRole('button', { name: /^View enrollment history for / })).toHaveCount(0);
+    expect(f.sent.filter(item => item.path.endsWith('/commit/'))).toHaveLength(1);
 });
 
 test("staff can find an earlier receipt by reference without reselecting or changing students", async ({

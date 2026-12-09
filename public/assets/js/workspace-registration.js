@@ -671,6 +671,34 @@ window.createWorkspaceRegistration = function (ui) {
         );
         return body;
     }
+    function validBatchReceipt(result, operation, expected = null) {
+        if (result?.batch_id !== operation || !receiptId(operation) || !receiptId(result.section_id)
+            || !Array.isArray(result.registrations) || !result.registrations.length || result.registrations.length > 25) return false;
+        const rows = result.registrations;
+        return (expected === null || result.section_id === expected.section_id && rows.length === expected.student_ids.length)
+            && new Set(rows.map(row => row?.student_id)).size === rows.length
+            && new Set(rows.map(row => row?.enrollment_id)).size === rows.length
+            && rows.every(row => row && receiptId(row.student_id) && receiptId(row.enrollment_id)
+                && typeof row.created === 'boolean' && ['A', 'N'].includes(row.status)
+                && (expected === null || expected.student_ids.includes(row.student_id)))
+            && result.created === rows.filter(row => row.created).length && result.existing === rows.length - result.created;
+    }
+    function savedBatch(result, again, againLabel, back = null, studentLabels = null, selected = null) {
+        const labels = sectionChangeLabels(), body = receipt(result, again, againLabel);
+        const status = node('p', { role: 'status', tabindex: '-1' }, labels.staff_batch_saved);
+        const actions = result.registrations.map((row, index) => {
+            const student = studentLabels?.get(row.student_id) ?? labels.staff_batch_number.replace('{number}', index + 1);
+            return button(labels.staff_batch_history.replace('{student}', student), () => {
+                if (!window.privateWorkflowActive(body)) return;
+                return history(row.student_id, () => savedBatch(result, again, againLabel, back, studentLabels, index),
+                    '', [], row.enrollment_id, row.enrollment_id, { backLabel: labels.staff_batch_back });
+            });
+        });
+        body.prepend(status);
+        body.append(node('ul', {}, ...actions.map(action => node('li', { class: 'mb-2' }, action))),
+            back ? button("Back to registration", back) : null);
+        (selected === null ? status : actions[selected]).focus({ preventScroll: true });
+    }
     async function findReceipt(back = null) {
         const body = openRegistration("Find a completed batch", "REGISTRATION RECEIPT");
         const form = await buildForm(
@@ -690,11 +718,19 @@ window.createWorkspaceRegistration = function (ui) {
             event.preventDefault();
             task(async () => {
                 if (!form.reportValidity()) return;
-                const id = form.elements.operation_id.value.trim();
+                const id = form.elements.operation_id.value.trim().toUpperCase();
                 if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id))
                     throw new Error("Enter a valid batch reference.");
+                form.elements.operation_id.value = id;
                 const result = await request(`/sis/registration-batches/${id}/`);
-                if (!body.isConnected) return;
+                if (!window.privateWorkflowActive(body)) return;
+                if (result?.batch_id !== undefined) {
+                    if (!validBatchReceipt(result, id)) throw new Error(sectionChangeLabels().staff_batch_unverified);
+                    savedBatch(result, () => start(), undefined, back);
+                    return;
+                }
+                if (result?.plan_id !== id && result?.drop_plan_id !== id)
+                    throw new Error(sectionChangeLabels().staff_batch_unverified);
                 const saved = receipt(result, () => start());
                 if (back) saved.append(button("Back to registration", back));
             }, save);
@@ -862,6 +898,13 @@ window.createWorkspaceRegistration = function (ui) {
             const section = reviewed.section;
             const body = openRegistration("Review group registration", "CONFIRM THE SELECTION");
             const creditControls = new Map();
+            const reviewedStudents = new Map(reviewed.students.map(row => [row.id, `${row.given_name} ${row.family_name}`]));
+            function showSavedBatch(result) {
+                if (!window.privateWorkflowActive(body)) return;
+                if (!validBatchReceipt(result, reviewed.operation_id, payload))
+                    throw new Error(sectionChangeLabels().staff_batch_unverified);
+                savedBatch(result, back || (() => start(sectionId)), back ? backLabel : undefined, null, reviewedStudents);
+            }
             body.append(
                 button("Change selection", selection, "btn-link"),
                 ...(back ? [button(backLabel, back, 'btn-link')] : []),
@@ -1029,7 +1072,7 @@ window.createWorkspaceRegistration = function (ui) {
                     if (!body.isConnected) return;
                     await refreshDirectory();
                     if (!body.isConnected) return;
-                    receipt(result, back || (() => start(sectionId)), back ? backLabel : undefined);
+                    showSavedBatch(result);
                 },
                 "btn-primary",
             );
@@ -1088,7 +1131,7 @@ window.createWorkspaceRegistration = function (ui) {
                                 `/sis/registration-batches/${reviewed.operation_id}/`,
                             );
                             if (!body.isConnected) return;
-                            receipt(result, back || (() => start(sectionId)), back ? backLabel : undefined);
+                            showSavedBatch(result);
                         } catch (error) {
                             if (error.status === 404)
                                 throw new Error(

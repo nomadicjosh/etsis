@@ -388,6 +388,12 @@ All new students' preview checks share the existing 400-page/2,000-event academi
 
 This extends the existing acceptance event with explicitly optional historical evidence: earlier events remain valid with unknown references. It adds no event type, schema migration, parallel journal, permission or inferred attribution. The shared journal's operator verifier now resolves both directions of the `work_pursuit` stream mapping, including its protected receipts; the isolated debugger run confirmed the missing `WorkPursuit` aggregate mapping before the repair.
 
+#### Inspect a saved batch registration
+
+Staff can recover a confirmed batch with **Check batch receipt** or reopen it later with **Find a completed batch**. Both show a separate enrollment-history action for each saved student. When the original review is no longer open, the receipt numbers students in saved order rather than guessing their names from another roster. Opening one action reads only that student’s exact enrollment, and a failed read retries only that history. **Back to saved registration batch** restores focus to the same student’s button.
+
+A later drop appears in the affected enrollment’s history without changing the batch’s original created and kept counts. Neither checking a receipt nor opening a history registers anyone again or changes charges.
+
 ### Registration checks and next steps
 
 Student self-service, individual staff entry and group registration now share **Registration checks** details. The current registration policy produces both enforcement errors and these explanations: student activity, prerequisite support, blocking restrictions, self-service dates, section self-service availability and the term course limit. A blocked check includes a practical next step. Missing prerequisite support no longer misleadingly suggests that an otherwise active student is inactive.

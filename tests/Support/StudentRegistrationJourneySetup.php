@@ -31,7 +31,7 @@ final class StudentRegistrationJourneySetup
             ['code' => 'F', 'min_score_milli' => 50000, 'max_score_milli' => 100000,
                 'points_milli' => 0, 'passes' => false, 'counts_gpa' => true],
         ]);
-        $section = $sis->section(capacity: 1);
+        $section = $sis->section(capacity: $mode === 'batch' ? 3 : 1);
         $version = $sis->publishCourse($section->courseId);
         $bindings = new SectionCourseBindingService(
             new SqlCatalogRevisionRepository($sis->sql),
@@ -50,7 +50,7 @@ final class StudentRegistrationJourneySetup
             ['through' => null, 'grade_code' => 'W'],
         ]));
         $extra = [];
-        if ($mode === 'waitlist') {
+        if (in_array($mode, ['waitlist', 'batch'], true)) {
             $owner = $sis->user();
             $person = $sis->admissionsService()->createPerson($owner, 'Fictional', 'Seat Occupant');
             $application = $sis->admissionsService()->apply(

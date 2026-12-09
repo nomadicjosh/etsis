@@ -2929,3 +2929,82 @@ test('registrar single-course registration recovers an interrupted confirmation 
     expect(reads).toBe(2);
     expect(await facts(page)).toEqual(later);
 });
+
+test('a registrar opens each exact enrollment history from a recovered batch registration', async ({ page }) => {
+    const ids = await start(page, '?registration=batch');
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders({ 'X-Fictional-Staff': '1' });
+    const drawer = office.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    async function openGroup() {
+        await office.goto('/admin/');
+        await office.locator('.workspace-nav-link[data-workspace="registration"]').click();
+        await office.getByRole('button', { name: 'Register a group', exact: true }).click();
+    }
+    await openGroup();
+    await drawer.getByRole('combobox', { name: /^Course section/ }).selectOption(ids.section);
+    for (const student of [ids.student, ids.occupant_student]) {
+        await drawer.getByRole('combobox', { name: /^Find a student/ }).selectOption(student);
+        await button('Add student to group').click();
+    }
+    await button('Review selected group').click();
+    const reference = await drawer.locator('.registration-reference code').textContent();
+    let writes = 0, receipt;
+    await office.route('**/sis/registration-batches/commit/', async route => {
+        writes++;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        receipt = await response.json();
+        return route.abort('failed');
+    });
+    await button('Confirm group registration').click();
+    await expect(office.locator('#drawer-error')).toBeVisible();
+    const path = `/sis/registration-batches/${reference}/`;
+    const recovered = office.waitForResponse(response => new URL(response.url()).pathname === path);
+    await button('Check batch receipt').click();
+    const originalReceipt = await recovered;
+    expect(originalReceipt.request().method()).toBe('GET');
+    expect(await originalReceipt.json()).toEqual(receipt);
+    expect(receipt).toMatchObject({ batch_id: reference, created: 1, existing: 1 });
+    await expect(drawer.getByRole('status').filter({ hasText: 'Saved registration batch.' })).toBeFocused();
+    const registered = await facts(page);
+    const original = receipt.registrations.find(row => row.student_id === ids.student);
+    expect(registered.enrollment_id).toBe(original.enrollment_id);
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    const later = await facts(page);
+    expect(later).toMatchObject({ credits: registered.credits - 1, balance_minor: 0 });
+    await openGroup();
+    await button('Find a completed batch').click();
+    await drawer.getByLabel('Batch reference', { exact: false }).fill(reference);
+    const receiptRead = office.waitForResponse(response => new URL(response.url()).pathname === path);
+    await button('Check completed batch').click();
+    const saved = await receiptRead;
+    expect(saved.headers()['cache-control']).toContain('no-store');
+    expect(await saved.json()).toEqual(receipt);
+    for (const [index, row] of receipt.registrations.entries()) {
+        const action = button(`View enrollment history for student ${index + 1}`);
+        const historyPath = `/sis/students/${row.student_id}/registration-history/`;
+        if (index === 0) {
+            await office.route('**' + historyPath, route => route.fulfill({ status: 409, json: {} }), { times: 1 });
+        }
+        const historyRead = office.waitForRequest(req => new URL(req.url()).pathname === historyPath);
+        await action.press('Enter');
+        const payload = JSON.parse(new URLSearchParams((await historyRead).postData()).get('_workspace_json'));
+        expect(payload).toEqual({ enrollment_id: row.enrollment_id });
+        if (index === 0) {
+            await expect(drawer.getByRole('alert')).toBeFocused();
+            await button('Retry registration history page').press('Enter');
+        }
+        await expect(drawer.locator(`[data-enrollment-history="${row.enrollment_id}"]`)).toBeFocused();
+        await expect(drawer.locator('[data-enrollment-history]')).toHaveCount(1);
+        if (row.student_id === ids.student) await expect(drawer).toContainText('Early drop');
+        else await expect(drawer).not.toContainText('Early drop');
+        await button('Back to saved registration batch').press('Enter');
+        await expect(action).toBeFocused();
+    }
+    expect(writes).toBe(1);
+    expect(await facts(page)).toEqual(later);
+});

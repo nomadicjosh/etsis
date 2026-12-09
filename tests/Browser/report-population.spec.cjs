@@ -91,7 +91,9 @@ async function fixture(page, options = {}) {
                 charges: { currency: 'USD', total_minor: 0, items: [], problems: [] } })),
         };
         else if (path === '/sis/registration-batches/commit/') result = { batch_id: id(90), section_id: section,
-            created: data.student_ids.length, existing: 0, registrations: [] };
+            created: data.student_ids.length, existing: 0, registrations: data.student_ids.map((student_id, index) => ({
+                student_id, enrollment_id: id(120 + index), created: true, status: 'A',
+            })) };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto(options.recipient ? '/admin/report-fixture/' : options.billingOnly ? '/admin/report-billing-fixture/'
