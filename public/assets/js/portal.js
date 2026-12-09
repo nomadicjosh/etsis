@@ -1925,6 +1925,40 @@
         const openOutcome = (student, enrollment) => openRegistrationRead(notificationLabels.enrollment_dialog,
             (host, active) => enrollmentOutcome(host, { student_id: student, enrollment_id: enrollment },
                 { navigation: false, focus: true, active }));
+        const returnHint = /^#enrollment-([0-7][0-9A-HJKMNP-TV-Z]{25})$/.exec(location.hash);
+        const returnTargets = [];
+        const hasStatusAction = item => ['A', 'N', 'W'].includes(item.status) && window.standingPresentation.id(item.id);
+        function courseCell(item) {
+            const label = item.basis === 'audit' ? `${item.course_code} · ${config.course_auditing_labels.auditor}` : item.course_code;
+            if (!returnHint || returnHint[1] !== item.id || hasStatusAction(item)) return label;
+            const destination = el('span', { tabindex: '-1' }, label);
+            returnTargets.push(destination);
+            return destination;
+        }
+        function statusAction(student, item) {
+            if (!hasStatusAction(item)) return null;
+            const control = registrationButton(notificationLabels.enrollment_row_status.replace('{section}', item.section_code),
+                () => openOutcome(student, item.id));
+            if (returnHint?.[1] === item.id) returnTargets.push(control);
+            return control;
+        }
+        function restoreRegistrationPosition() {
+            if (!returnHint) return;
+            let destination = returnTargets[0];
+            if (returnTargets.length !== 1) {
+                destination = el('p', { class: 'alert alert-info', role: 'status', tabindex: '-1' },
+                    notificationLabels.enrollment_return_missing);
+                container.prepend(destination);
+            }
+            queueMicrotask(() => {
+                const previousFocus = document.activeElement;
+                requestAnimationFrame(() => {
+                    if (!current() || location.hash !== returnHint[0] || !destination.isConnected) return;
+                    history.replaceState(history.state, '', location.pathname + location.search);
+                    if (document.activeElement === previousFocus || document.activeElement === document.body) destination.focus();
+                });
+            });
+        }
         registrationParentActive = current;
         if (enrollmentReceipt && me.students.some(student => student.id === enrollmentReceipt.student)
             && enrollmentReceipt.entries.every(entry => /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(entry.enrollment))) {
@@ -1942,6 +1976,7 @@
                     'Online course registration becomes available after admissions creates your student record.',
                 ),
             );
+            restoreRegistrationPosition();
             return;
         }
         for (const student of me.students) {
@@ -1955,7 +1990,7 @@
                         ? table(
                               ['Course', 'Section', ceuLabels.accepted_title || 'Accepted offered CEUs', ceuLabels.earned_title || 'Earned CEUs', 'Status', 'Actions'],
                               student.enrollments.map((item) => [
-                                  item.basis === 'audit' ? `${item.course_code} · ${config.course_auditing_labels.auditor}` : item.course_code,
+                                  courseCell(item),
                                   item.section_code,
                                   el('span', {}, ceuText(item.continuing_education)),
                                   el('span', {}, earnedCeuText(item.earned_ceus)),
@@ -1969,9 +2004,7 @@
                                       }[item.status] || item.status,
                                   ),
                                   el('div', { class: 'd-flex flex-wrap gap-2' },
-                                      ['A', 'N', 'W'].includes(item.status) && window.standingPresentation.id(item.id)
-                                          ? registrationButton(notificationLabels.enrollment_row_status.replace('{section}', item.section_code),
-                                              () => openOutcome(student.id, item.id)) : null,
+                                      statusAction(student.id, item),
                                       ...(['A', 'N'].includes(item.status) ? [
                                           registrationButton(gradeLabels.scores_button.replace('{course}', item.course_code)
                                             .replace('{section}', item.section_code), () => openCoursework(item.section_id)),
@@ -1990,6 +2023,7 @@
                 ),
             );
         }
+        restoreRegistrationPosition();
         const selected = new Map();
         const cart = el(
             'section',
@@ -2658,11 +2692,13 @@
         const text = (value, max) => typeof value === 'string' && value.trim() !== '' && Array.from(value).length <= max;
         const active = () => show() && !pageLeaving && root.isConnected && container.contains(root);
         let busy = false;
-        container.replaceChildren(...(navigation ? [el('p', {}, el('a', { href: '/portal/student/registration/' },
-            t('enrollment_go_registration')))] : []), root);
+        const registrationUrl = '/portal/student/registration/';
+        const returnLink = navigation ? el('a', { href: registrationUrl }, t('enrollment_go_registration')) : null;
+        container.replaceChildren(...(returnLink ? [el('p', {}, returnLink)] : []), root);
         async function load(focus = false) {
             if (busy || !active()) return;
             busy = true;
+            if (returnLink) returnLink.href = registrationUrl;
             const refresh = el('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => void load(true) },
                 t('enrollment_refresh_status'));
             status.setAttribute('role', 'status');
@@ -2679,6 +2715,7 @@
                     || !text(data.course_code, 100) || !text(data.course_title, 300) || !text(data.section_code, 100) || !text(data.term_code, 100)
                     || typeof data.effective_at !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(data.effective_at)
                     || !Number.isFinite(Date.parse(data.effective_at))) deny();
+                if (returnLink) returnLink.href = `${registrationUrl}#enrollment-${data.enrollment_id}`;
                 const title = el('h2', { class: 'h5 text-break', tabindex: '-1' },
                     `${data.course_code} · ${data.course_title} · ${data.section_code} · ${data.term_code}`);
                 const restoreFocus = focus && document.activeElement === status;

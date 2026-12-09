@@ -66453,3 +66453,7 @@ msgstr "Confirmar inscripción"
 #: resources/views/shared/notification-labels.php:475
 msgid "The registration result is uncertain. Retry the original request."
 msgstr "El resultado de la inscripción es incierto. Reintenta la solicitud original."
+
+#: resources/views/shared/notification-labels.php:147
+msgid "That enrollment is not in your current registration list."
+msgstr "Esa inscripción no está en tu lista de inscripciones actuales."

@@ -62,6 +62,8 @@ The connected student opens an unmet named course from the non-primary degree pu
 
 ## Course-registration notice to exact owner enrollment
 
+The billing journey follows the return link from a genuine notice to the exact current row, then follows the same saved link after a drop and re-registration. It verifies that the old attempt returns to a neutral message instead of focusing the replacement. The reinstatement journey returns focus to the same restored attempt.
+
 The connected reinstatement journey also opens the exact enrollment from its withdrawn registration row without using a notice. It retries an interrupted read and returns focus to the row without submitting the catalog search. After a real reinstatement the same row opens the updated recorded status. The browser regression refuses a mismatched enrollment payload without clearing a separate schedule draft.
 
 The connected billing journey opens the billed enrollment from a genuine notice, retries its exact read without loading the broader registration context, then follows the replacement notice after an early drop. The saved link still reports the drop after the notice is deleted and the student registers again. A separate connected withdrawal and reinstatement updates the same enrollment link without adding a charge or replacing its credit identity. Owner checks deny another account, and focused browser tests refuse mismatched notice and enrollment responses. The page passes automated WCAG 2.2 A/AA and doubled-text reflow at 320 pixels. See [course-registration notices](account-notifications.md#course-registration-notices).

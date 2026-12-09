@@ -773,8 +773,9 @@ test('a registrar reinstates the same late withdrawal with current duties, lost-
     await page.goto(outcomePath);
     await expect(outcome).toContainText('Course registration reinstated');
     await expect(outcome).not.toContainText('Course withdrawal recorded');
-    await page.goto('/portal/student/registration/');
+    await outcome.getByRole('link', { name: 'Back to registration', exact: true }).press('Enter');
     await expect(page.getByRole('table', { name: 'Your course registrations' })).toContainText('Registered');
+    await expect(rowStatus).toBeFocused();
     await rowStatus.press('Enter');
     await expect(modal).toContainText('Course registration reinstated');
     await modal.getByRole('button', { name: 'Close details', exact: true }).press('Enter');

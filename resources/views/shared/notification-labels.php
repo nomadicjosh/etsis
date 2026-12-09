@@ -144,6 +144,7 @@ return [
     'enrollment_current_status' => trans_html('Current status'),
     'enrollment_effective' => trans_html('Status effective'),
     'enrollment_go_registration' => trans_html('Back to registration'),
+    'enrollment_return_missing' => trans_html('That enrollment is not in your current registration list.'),
     'enrollment_refresh_status' => trans_html('Refresh enrollment status'),
     'enrollment_loading_status' => trans_html('Reading this enrollment status…'),
     'enrollment_denied_status' => trans_html('This enrollment status is unavailable to you.'),

@@ -395,6 +395,8 @@ test('owner registration, billing, early drop and re-registration share actual p
     await feed.getByRole('button', { name: 'View enrollment status', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(target + '$'));
     await expect(content.getByRole('alert')).toContainText('could not be loaded');
+    const returnToRegistration = content.getByRole('link', { name: 'Back to registration', exact: true });
+    await expect(returnToRegistration).toHaveAttribute('href', '/portal/student/registration/');
     await refresh.press('Enter');
     await expect(content).toContainText('Course registration accepted');
     expect(requests.filter(path => path === api)).toHaveLength(2);
@@ -402,6 +404,12 @@ test('owner registration, billing, early drop and re-registration share actual p
     expect(requests).not.toContain('/portal/api/registration/context/');
     page.off('request', track);
     await page.unroute('**' + api);
+    await expect(returnToRegistration).toHaveAttribute('href', `/portal/student/registration/#enrollment-${first.enrollment_id}`);
+    await returnToRegistration.press('Enter');
+    const currentRow = page.getByRole('table', { name: 'Your course registrations', exact: true })
+        .getByRole('button', { name: /^View enrollment status for / });
+    await expect(currentRow).toBeFocused();
+    await expect(page).toHaveURL(/\/portal\/student\/registration\/$/);
     expect(await facts(page)).toEqual(first);
     await page.goto('/portal/student/accounts/');
     await expect(page.locator('main')).toContainText('$100.00');
@@ -451,6 +459,13 @@ test('owner registration, billing, early drop and re-registration share actual p
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     await page.setViewportSize({ width: 1280, height: 900 });
+    expect(await facts(page)).toEqual(second);
+    await returnToRegistration.press('Enter');
+    const missing = page.getByRole('status').filter({ hasText: 'That enrollment is not in your current registration list.' });
+    await expect(missing).toBeFocused();
+    await expect(currentRow).toBeVisible();
+    await expect(currentRow).not.toBeFocused();
+    await expect(page).toHaveURL(/\/portal\/student\/registration\/$/);
     expect(await facts(page)).toEqual(second);
     await page.goto('/portal/student/accounts/');
     await expect(page.locator('main')).toContainText('$100.00');

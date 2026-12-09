@@ -57,6 +57,8 @@ Reading or deleting the exact notice cancels its pending optional email. Deletin
 
 ## Course-registration notices
 
+From a verified enrollment status, **Back to registration** returns keyboard focus to that exact attempt when it is still listed. If an early drop removed it, registration explains that it is no longer listed and does not select a later registration for the same section. A failed or denied status read offers a plain return to registration.
+
 New accepted ordinary registrations produce **Course registration accepted**. An early drop produces
 **Course dropped**, a late withdrawal produces **Course withdrawal recorded**, and an accepted
 reinstatement produces **Course registration reinstated**. Each replaces the earlier notice for

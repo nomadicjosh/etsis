@@ -42697,3 +42697,7 @@ msgstr ""
 #: resources/views/shared/notification-labels.php:475
 msgid "The registration result is uncertain. Retry the original request."
 msgstr ""
+
+#: resources/views/shared/notification-labels.php:147
+msgid "That enrollment is not in your current registration list."
+msgstr ""

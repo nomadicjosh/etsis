@@ -247,6 +247,46 @@ test('denied initial pursuit choices clear the private registration workspace be
     expect(mutations.some(item => item.path.endsWith('/register/'))).toBe(false);
 });
 
+test('an unrecognized enrollment return hint never starts a status read', async ({ page }) => {
+    await mockServices(page, { me: data => {
+        data.students[0].enrollments[0].id = id(19);
+        return data;
+    } });
+    let outcomes = 0;
+    await page.route('**/enrollment-outcomes/**', route => { outcomes++; return route.abort(); });
+    await page.goto(`/portal/student/registration/#enrollment-${id(90)}`);
+    await expect(page.getByRole('status').filter({ hasText: 'That enrollment is not in your current registration list.' })).toBeFocused();
+    await expect(page.getByRole('button', { name: /^View enrollment status for / })).not.toBeFocused();
+    await expect(page).toHaveURL(/\/portal\/student\/registration\/$/);
+    expect(outcomes).toBe(0);
+});
+
+test('an enrollment return waits for an authorized registration overview after a temporary error', async ({ page }) => {
+    await mockServices(page, { me: data => {
+        data.students[0].enrollments[0].id = id(19);
+        return data;
+    } });
+    await page.route('**/portal/api/me/', route => route.fulfill({ status: 409, json: { error: 'Fictional overview issue.' } }), { times: 1 });
+    await page.goto(`/portal/student/registration/#enrollment-${id(19)}`);
+    const retry = page.getByRole('button', { name: 'Retry registration overview', exact: true });
+    await expect(retry).toBeVisible();
+    await expect(page.getByRole('button', { name: /^View enrollment status for / })).toHaveCount(0);
+    await retry.press('Enter');
+    await expect(page.getByRole('button', { name: /^View enrollment status for / })).toBeFocused();
+    await expect(page).toHaveURL(/\/portal\/student\/registration\/$/);
+});
+
+test('an enrollment return focuses the exact listed attempt even when the row has no status action', async ({ page }) => {
+    await mockServices(page, { me: data => {
+        Object.assign(data.students[0].enrollments[0], { id: id(19), status: 'D' });
+        return data;
+    } });
+    await page.goto(`/portal/student/registration/#enrollment-${id(19)}`);
+    const row = page.getByRole('table', { name: 'Your course registrations' }).getByRole('row').filter({ hasText: 'Dropped' });
+    await expect(row.getByText(course.course_code, { exact: true })).toBeFocused();
+    await expect(page).toHaveURL(/\/portal\/student\/registration\/$/);
+});
+
 test('a definite single-registration refusal requires a fresh review', async ({ page }) => {
     const mutations = await mockServices(page, { freshRegistrationProof: true });
     await page.route('**/portal/api/register/', route => route.fulfill({ status: 409, json: { error: 'Fictional stale review.' } }), { times: 1 });
