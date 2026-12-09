@@ -23057,3 +23057,39 @@ msgstr "Sin registrar"
 
 msgid "Dated addresses now control the mailing address. An unsaved mailing edit cannot replace it."
 msgstr "Las direcciones con fecha determinan ahora la dirección postal. Un cambio sin guardar no puede reemplazarla."
+
+msgid "Loading emergency contacts…"
+msgstr "Cargando los contactos de emergencia…"
+
+msgid "Emergency contacts could not be loaded."
+msgstr "No se pudieron cargar los contactos de emergencia."
+
+msgid "Retry emergency contact read"
+msgstr "Volver a cargar los contactos de emergencia"
+
+msgid "Emergency contact details are not available for this account."
+msgstr "Los datos de los contactos de emergencia no están disponibles para esta cuenta."
+
+msgid "Your list is still here. Compare it with the saved list before trying to save again."
+msgstr "Su lista sigue aquí. Compárela con la lista guardada antes de intentar guardarla de nuevo."
+
+msgid "Compare saved emergency contacts"
+msgstr "Comparar los contactos de emergencia guardados"
+
+msgid "Review the saved contacts in priority order. Neither choice saves anything."
+msgstr "Revise los contactos guardados en orden de prioridad. Ninguna opción guarda cambios."
+
+msgid "The saved contacts could not be checked. Your draft is still here."
+msgstr "No se pudieron consultar los contactos guardados. Su borrador sigue aquí."
+
+msgid "Saved emergency contacts in priority order"
+msgstr "Contactos de emergencia guardados en orden de prioridad"
+
+msgid "The saved list has no emergency contacts."
+msgstr "La lista guardada no tiene contactos de emergencia."
+
+msgid "Keep my draft list"
+msgstr "Conservar mi borrador"
+
+msgid "Use the saved list"
+msgstr "Usar la lista guardada"

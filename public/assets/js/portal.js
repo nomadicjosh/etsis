@@ -820,7 +820,8 @@
         container.append(surface('Dated addresses', addresses));
         const emergency = el('div');
         emergency.append(el('button', { type: 'button', class: 'btn campus-button', onclick: event => task(() =>
-            window.createPersonEmergencyContacts({ node: el, request, task, notify: notice })
+            window.createPersonEmergencyContacts({ node: el, request, task, notify: notice,
+                labels: config.emergency_contact_recovery_labels })
                 .open(emergency, '/portal/api/emergency-contacts/'), event.currentTarget) }, 'Manage emergency contacts'));
         container.append(surface('Emergency contacts', emergency));
         const education = el('div');

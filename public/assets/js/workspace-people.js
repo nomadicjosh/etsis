@@ -330,7 +330,7 @@ window.createWorkspacePeople = function (ui) {
         body.append(contactPanel("Addresses", "Maintain dated mailing, home and other addresses without changing the contact draft above.", "geo-alt", addresses));
         const emergency = node("div");
         emergency.append(button("Emergency contacts", () =>
-            window.createPersonEmergencyContacts({ node, request, task, notify })
+            window.createPersonEmergencyContacts({ node, request, task, notify, labels: ui.emergencyContactRecoveryLabels })
                 .open(emergency, `/sis/ui/people/${id}/emergency-contacts/`)));
         body.append(contactPanel("Emergency contacts", "Maintain the people to contact in an emergency.", "telephone", emergency));
         let contactBody = body;

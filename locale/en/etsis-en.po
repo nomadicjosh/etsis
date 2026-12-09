@@ -12976,3 +12976,39 @@ msgstr "Not entered"
 
 msgid "Dated addresses now control the mailing address. An unsaved mailing edit cannot replace it."
 msgstr "Dated addresses now control the mailing address. An unsaved mailing edit cannot replace it."
+
+msgid "Loading emergency contacts…"
+msgstr "Loading emergency contacts…"
+
+msgid "Emergency contacts could not be loaded."
+msgstr "Emergency contacts could not be loaded."
+
+msgid "Retry emergency contact read"
+msgstr "Retry emergency contact read"
+
+msgid "Emergency contact details are not available for this account."
+msgstr "Emergency contact details are not available for this account."
+
+msgid "Your list is still here. Compare it with the saved list before trying to save again."
+msgstr "Your list is still here. Compare it with the saved list before trying to save again."
+
+msgid "Compare saved emergency contacts"
+msgstr "Compare saved emergency contacts"
+
+msgid "Review the saved contacts in priority order. Neither choice saves anything."
+msgstr "Review the saved contacts in priority order. Neither choice saves anything."
+
+msgid "The saved contacts could not be checked. Your draft is still here."
+msgstr "The saved contacts could not be checked. Your draft is still here."
+
+msgid "Saved emergency contacts in priority order"
+msgstr "Saved emergency contacts in priority order"
+
+msgid "The saved list has no emergency contacts."
+msgstr "The saved list has no emergency contacts."
+
+msgid "Keep my draft list"
+msgstr "Keep my draft list"
+
+msgid "Use the saved list"
+msgstr "Use the saved list"

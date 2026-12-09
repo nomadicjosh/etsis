@@ -391,6 +391,11 @@ test('owners order and clear emergency contacts using the shared accessible edit
     await page.getByRole('button', { name: 'Save emergency contacts', exact: true }).click();
     await expect(page.locator('#campus-service-content').getByRole('alert').filter({ hasText: 'This record changed' })).toBeVisible();
     await expect(page.locator('[data-emergency-list] fieldset').first().getByLabel('Phone number', { exact: true })).toHaveValue('005678');
+    await expect(page.getByRole('button', { name: 'Save emergency contacts', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Compare saved emergency contacts', exact: true }).press('Enter');
+    await expect(page.getByText('The saved list has no emergency contacts.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Keep my draft list', exact: true }).press('Enter');
+    await expect(page.getByRole('button', { name: 'Save emergency contacts', exact: true })).toBeFocused();
     await page.getByRole('button', { name: 'Save emergency contacts', exact: true }).click();
     await expect.poll(() => mutations.filter(item => item.path === '/portal/api/emergency-contacts/').length).toBe(2);
     await expect(page.getByRole('button', { name: 'Save emergency contacts', exact: true })).toBeEnabled();
@@ -407,6 +412,32 @@ test('owners order and clear emergency contacts using the shared accessible edit
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await accessible(page);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+for (const denied of [false, true]) test(`emergency contact comparison ${denied ? 'clears the draft on access loss' : 'adopts the saved list without posting'}`, async ({ page }) => {
+    const mutations = await mockServices(page, { rejectEmergency: true });
+    await page.goto('/portal/student/profile/');
+    await page.getByRole('button', { name: 'Manage emergency contacts', exact: true }).click();
+    await page.getByRole('button', { name: 'Add emergency contact', exact: true }).click();
+    const contact = page.locator('[data-emergency-list] fieldset');
+    await contact.getByLabel('Name', { exact: true }).fill('Fictional private draft contact');
+    await contact.getByLabel('Phone number', { exact: true }).fill('0055501100');
+    await page.getByRole('button', { name: 'Save emergency contacts', exact: true }).click();
+    await page.route('**/portal/api/emergency-contacts/', route => denied
+        ? route.fulfill({ status: 403, json: { error: 'Fictional private upstream refusal' } })
+        : route.fulfill({ json: { version: 1,
+            contacts: [{ name: 'Fictional saved contact', phone: '00055501200', relationship: '', email: '' }] } }));
+    await page.getByRole('button', { name: 'Compare saved emergency contacts', exact: true }).press('Enter');
+    if (denied) {
+        await expect(page.getByText('Emergency contact details are not available for this account.', { exact: true })).toBeFocused();
+        await expect(contact).toHaveCount(0);
+        await expect(page.getByText('Fictional private upstream refusal', { exact: true })).toHaveCount(0);
+    } else {
+        await page.getByRole('button', { name: 'Use the saved list', exact: true }).press('Enter');
+        await expect(contact.getByLabel('Name', { exact: true })).toHaveValue('Fictional saved contact');
+        await expect(contact.getByLabel('Phone number', { exact: true })).toHaveValue('00055501200');
+    }
+    expect(mutations.filter(item => item.path === '/portal/api/emergency-contacts/')).toHaveLength(1);
 });
 
 for (const theme of ['campus-harbor', 'campus-quad', 'campus-horizon'])

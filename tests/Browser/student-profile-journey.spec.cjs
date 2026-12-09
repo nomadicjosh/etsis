@@ -139,6 +139,55 @@ test('profile follow-up connects owner contact, dated mailing and emergency upda
 });
 
 
+test('emergency contact conflict recovery compares genuine saved order while preserving the unsent owner list', async ({ page }) => {
+    const { registered, office } = await setup(page);
+    const path = '/portal/api/emergency-contacts/';
+    const fields = (name, phone) => ({ name, phone, relationship: '', email: '' });
+    const earlier = [fields('Fictional original contact', '005501010000')];
+    expect((await post(page, path, { contacts: earlier, version: 0 })).status()).toBe(200);
+    await page.route(`**${path}`, route => route.fulfill({ status: 503 }), { times: 1 });
+    await page.getByRole('button', { name: 'Manage emergency contacts', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry emergency contact read', exact: true }).press('Enter');
+    await expect(emergencyCard(page).getByLabel('Name', { exact: true })).toHaveValue(earlier[0].name);
+    await page.getByRole('button', { name: 'Add emergency contact', exact: true }).click();
+    const proposed = fields('Fictional owner first choice', '000550102000');
+    await emergencyCard(page).last().getByLabel('Name', { exact: true }).fill(proposed.name);
+    await emergencyCard(page).last().getByLabel('Phone number', { exact: true }).fill(proposed.phone);
+    await page.getByRole('button', { name: 'Move earlier: contact 2', exact: true }).click();
+    const profile = await read(page, '/portal/api/me/');
+    const staffPath = `/sis/ui/people/${profile.person.id}/emergency-contacts/`;
+    const competing = fields('Fictional newly saved priority', '005501030000');
+    expect((await post(office, staffPath, { contacts: [competing, ...earlier], version: 1 }, staff)).status()).toBe(200);
+    const recorded = await facts(page);
+    const save = page.getByRole('button', { name: 'Save emergency contacts', exact: true });
+    await save.click();
+    await expect(save).toBeDisabled();
+    expect(await facts(page)).toEqual(recorded);
+    await page.route(`**${path}`, route => route.fulfill({ status: 503 }), { times: 1 });
+    const compare = page.getByRole('button', { name: 'Compare saved emergency contacts', exact: true });
+    await compare.press('Enter');
+    await expect(page.getByText('The saved contacts could not be checked. Your draft is still here.', { exact: true })).toBeFocused();
+    await expect(emergencyCard(page).first().getByLabel('Phone number', { exact: true })).toHaveValue(proposed.phone);
+    await compare.press('Enter');
+    const saved = page.getByRole('list', { name: 'Saved emergency contacts in priority order' });
+    await expect(saved.getByRole('listitem').first()).toContainText(competing.name);
+    await expect(saved.getByRole('listitem').last()).toContainText(earlier[0].name);
+    await expect(emergencyCard(page).first().getByLabel('Name', { exact: true })).toHaveValue(proposed.name);
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect((await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    await page.getByRole('button', { name: 'Keep my draft list', exact: true }).press('Enter');
+    await expect(save).toBeFocused();
+    expect(await facts(page)).toEqual(recorded);
+    await save.press('Enter');
+    await expect.poll(async () => (await read(page, path)).contacts).toEqual([proposed, ...earlier]);
+    const denied = await page.request.get(path, { headers: { 'X-Fictional-Outsider': '1' } });
+    expect(denied.status()).toBe(403);
+    expect(await denied.text()).not.toContain(proposed.name);
+    expect(denied.headers()['cache-control']).toContain('no-store');
+    expect(await facts(page)).toMatchObject({ enrollment_id: registered.enrollment_id, credit_id: registered.credit_id,
+        financial_digest: registered.financial_digest, balance_minor: registered.balance_minor });
+});
+
 test('profile requests recover original instructions and replies while stale and revoked staff writes preserve later facts', async ({ page }) => {
     test.setTimeout(120000);
     const { ids, registered, office } = await setup(page);
