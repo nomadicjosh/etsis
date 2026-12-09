@@ -260,45 +260,64 @@ window.createEarnedCeus = function (ui) {
         }
         s.begin(() => load()); return s.root;
     }
-    function records(student, back, after = null, stack = [], focus = null, removed = false) {
+    function records(student, back, after = null, stack = [], focus = null, removed = false, enrollment = null) {
         if (!id(student)) return;
         const titleLabel = removed ? L.earned_removed_records : L.earned_records;
         const s = start(titleLabel, back, () => {}, L.back); if (!s) return;
         const leave = () => { if (s.beforeLeave()) { s.dispose(); return back(); } };
-        function listing(cursor = after, previous = stack, selected = focus) {
+        function listing(cursor = after, previous = stack, selected = focus, exact = null) {
             if (previous.length >= 50) { s.announce(L.earned_page_limit, true); s.status.scrollIntoView({ block: 'nearest' }); return; }
             return read(s, `/sis/students/${student}/earned-ceus/records/`,
-                { ...(removed ? { removed: true } : {}), ...(cursor ? { after: cursor } : {}) },
-                result => result && result.student_id === student && result.after === cursor && result.removed === removed
+                { ...(removed ? { removed: true } : {}), ...(exact ? { enrollment_id: exact } : cursor ? { after: cursor } : {}) },
+                result => result && result.student_id === student && result.after === (exact ? null : cursor) && result.removed === removed
+                && (exact ? result.enrollment_id === exact && result.next_after === null : result.enrollment_id === undefined)
                 && typeof result.can_read_removed === 'boolean' && (!removed || result.can_read_removed)
                 && Array.isArray(result.items) && result.items.length <= 20
                 && result.items.every((item, index, items) => item && id(item.id) && id(item.section_id) && id(item.enrollment_id) && text(item.course_code) && text(item.course_title)
-                    && (cursor === null || item.id < cursor) && (index === 0 || item.id < items[index - 1].id))
+                    && (exact ? item.enrollment_id === exact : cursor === null || item.id < cursor) && (index === 0 || item.id < items[index - 1].id))
                 && new Set(result.items.map(item => item.enrollment_id)).size === result.items.length
                 && (result.next_after === null || id(result.next_after) && (cursor === null || result.next_after < cursor)
                     && !previous.includes(result.next_after) && result.items.every(item => item.id >= result.next_after)), (result, turn) => {
                     const title = heading(titleLabel); s.root.replaceChildren(s.status, title);
                     if (removed) s.root.append(paragraph(L.earned_removed_scope));
+                    const referenceInput = node('input', { id: 'earned-ceu-enrollment-search', class: 'form-control', type: 'text',
+                        maxlength: 26, required: true, autocomplete: 'off', spellcheck: 'false' });
+                    referenceInput.value = exact || '';
+                    const submit = node('button', { type: 'submit', class: 'btn btn-outline-primary mt-2' }, L.earned_find_attempt);
+                    const search = node('form', { class: 'record-section' },
+                        node('label', { for: referenceInput.id, class: 'form-label' }, L.earned_attempt_reference), referenceInput, submit);
+                    search.addEventListener('submit', event => {
+                        event.preventDefault();
+                        if (!s.current(turn) || submit.disabled) return;
+                        const reference = referenceInput.value.trim().toUpperCase();
+                        if (!id(reference)) { s.announce(L.earned_attempt_invalid, true); return; }
+                        void task(() => listing(cursor, previous, null, reference), submit);
+                    });
+                    s.root.append(search);
                     for (const item of result.items) {
                         const control = action(s, turn, `${item.course_code} · ${item.course_title}`, () => open(student, item.section_id, item.enrollment_id,
-                            () => records(student, back, cursor, [...previous], item.id, removed),
+                            () => records(student, back, cursor, [...previous], item.id, removed, exact),
                             L.earned_back_records, removed)); control.dataset.ceuRecord = item.id;
                         const reference = node('p', { id: `ceu-attempt-${item.enrollment_id}`, class: 'form-text text-break' },
                             L.earned_attempt_reference + ' ', node('code', {}, item.enrollment_id));
                         control.setAttribute('aria-describedby', reference.id);
                         s.root.append(control, reference);
                     }
-                    s.root.append(...(!result.items.length ? [paragraph(removed ? L.earned_removed_empty : L.earned_records_empty)] : []), actions(
-                        ...(previous.length ? [action(s, turn, L.earned_records_previous, () => listing(previous.at(-1), previous.slice(0, -1)))] : []),
+                    s.root.append(...(!result.items.length ? [paragraph(exact ? L.earned_attempt_missing : removed ? L.earned_removed_empty : L.earned_records_empty)] : []), actions(
+                        ...(exact ? [action(s, turn, L.earned_attempt_return, () => listing(cursor, previous, null, null))] : []),
+                        ...(!exact && previous.length ? [action(s, turn, L.earned_records_previous, () => listing(previous.at(-1), previous.slice(0, -1)))] : []),
                         ...(result.next_after ? [action(s, turn, L.earned_records_more, () => listing(result.next_after, [...previous, cursor]))] : []),
                         ...(result.can_read_removed ? [action(s, turn,
                             removed ? L.earned_current_records : L.earned_removed_records,
                             () => records(student, back, null, [], null, !removed))] : []),
                         action(s, turn, L.back, leave)));
-                    (selected ? s.root.querySelector(`[data-ceu-record="${CSS.escape(selected)}"]`) || title : title).focus();
-                }, () => listing(cursor, previous, selected), [[L.back, leave]]);
+                    (selected ? s.root.querySelector(`[data-ceu-record="${CSS.escape(selected)}"]`) || title
+                        : exact ? s.root.querySelector('[data-ceu-record]') || referenceInput : title).focus();
+                }, () => listing(cursor, previous, selected, exact), [
+                    ...(exact ? [[L.earned_attempt_return, () => listing(cursor, previous, null, null)]] : []), [L.back, leave],
+                ]);
         }
-        s.begin(() => listing()); return s.root;
+        s.begin(() => listing(after, stack, focus, enrollment)); return s.root;
     }
     return { open, records };
 };

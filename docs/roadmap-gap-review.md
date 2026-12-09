@@ -486,6 +486,8 @@ The open student roadmap parents group into the following completion work. These
 
 **Earned-CEU receipts after tab loss (2026-12-09).** Staff can recover the original acceptance from the exact current or removed enrollment, using the references shown on review. Missing and temporary reads allow retry, and losing closed-record authority clears private details. A receipt does not change the recorded award, later revocation, removal or account entries. This closes receipt recovery, not retrospective amendment of a removed attempt. See [CEU receipt lookup](earned-ceu-records.md#recover-a-ceu-receipt-after-closing-the-tab).
 
+**Exact CEU attempt discovery (2026-12-09).** Staff can reach the verified current or removed attempt from its enrollment reference without paging. The read is scoped to the selected student and record type; a foreign or nonmatching reference produces no result. An interrupted lookup retries the same reference and returning from evidence restores the same result. This closes the discovery continuation, not amendment or reconciliation of removed decisions. See [CEU receipt lookup](earned-ceu-records.md#recover-a-ceu-receipt-after-closing-the-tab).
+
 ## Earlier completion evidence
 
 **Prospect Apply completion (2026-12-02):** the user confirmed existing-account/email matching with private staff review; public entry is for prospects and staff accounts are administrator-created. The final UI is **Login** and **Apply**. Both use email/password, and Apply also collects names; the server generates a random internal username, and neither form exposes a username control. Login remains email-only, including direct authenticated-route rejection of an internal username.

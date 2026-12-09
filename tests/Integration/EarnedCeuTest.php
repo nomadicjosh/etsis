@@ -66,6 +66,20 @@ final class EarnedCeuTest extends TestCase
         $read();
     }
 
+    public function testExactCeuDiscoveryIsScopedAndDoesNotMixWithPageNavigation(): void
+    {
+        $f = new EarnedCeuFixture(false);
+        $result = $f->service->records($f->student, enrollment: $f->enrollment);
+        self::assertSame($f->enrollment->value, $result['enrollment_id']);
+        self::assertNull($result['next_after']);
+        self::assertSame([$f->enrollment->value], array_column($result['items'], 'enrollment_id'));
+        $foreign = $f->sis->student($f->sis->user());
+        self::assertSame([], $f->service->records($foreign->id, enrollment: $f->enrollment)['items']);
+        self::assertSame([], $f->service->records($f->student, removed: true, enrollment: $f->enrollment)['items']);
+        $this->expectException(\Domain\Shared\Exception\ValidationException::class);
+        $f->service->records($f->student, after: $f->credit, enrollment: $f->enrollment);
+    }
+
     public function testExplicitCeuCompletionEvidenceIsRequiredWithoutAnAcademicGrade(): void
     {
         $f = new EarnedCeuFixture(false);

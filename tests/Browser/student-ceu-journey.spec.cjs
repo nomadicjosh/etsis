@@ -284,9 +284,40 @@ test('earned CEU receipt recovery after tab closure finds the original decision 
     expect(removed).toMatchObject({ enrollment_id: null, credit_id: null, balance_minor: 0 });
     let confirmations = 0;
     fresh.on('request', request => { if (request.url().endsWith('/earned-ceus/confirm/')) confirmations++; });
+    const archive = `/sis/students/${state.ids.student}/earned-ceus/records/`;
+    expect((await json(fresh, archive, { removed: true, enrollment_id: state.registered.enrollment_id })).items)
+        .toHaveLength(1);
+    let unavailableExact = true;
+    await fresh.route('**/earned-ceus/records/', async route => {
+        const input = payload(route.request());
+        if (!input.removed) return route.continue();
+        if (!input.enrollment_id) {
+            const response = await route.fetch();
+            const data = await response.json();
+            return route.fulfill({ response, json: { ...data, items: [], next_after: null } });
+        }
+        if (unavailableExact) {
+            unavailableExact = false;
+            return route.fulfill({ status: 409, json: {} });
+        }
+        expect(input).toEqual({ removed: true, enrollment_id: state.registered.enrollment_id });
+        return route.continue();
+    });
     await openCeuList(context);
     await fresh.getByRole('button', { name: 'Removed attempts with CEU history', exact: true }).click();
-    await fresh.locator(`[data-ceu-record][aria-describedby="ceu-attempt-${state.registered.enrollment_id}"]`).press('Enter');
+    const search = fresh.getByLabel('Enrollment attempt reference', { exact: true });
+    const attempt = fresh.locator(`[data-ceu-record][aria-describedby="ceu-attempt-${state.registered.enrollment_id}"]`);
+    await expect(search).toBeVisible();
+    await expect(attempt).toHaveCount(0);
+    await search.fill(state.registered.enrollment_id.toLowerCase());
+    await fresh.getByRole('button', { name: 'Find CEU attempt', exact: true }).press('Enter');
+    const retryExact = fresh.getByRole('button', { name: 'Retry CEU evidence read', exact: true });
+    await expect(retryExact).toBeEnabled();
+    const found = fresh.waitForResponse(response => response.url().endsWith(archive) && response.status() === 200);
+    await retryExact.press('Enter');
+    expect((await (await found).json()).items).toHaveLength(1);
+    await expect(attempt).toBeFocused();
+    await attempt.press('Enter');
     const current = fresh.locator('#drawer-body');
     const finder = current.getByRole('button', { name: 'Find saved CEU decision', exact: true });
     await finder.press('Enter');
@@ -309,6 +340,15 @@ test('earned CEU receipt recovery after tab closure finds the original decision 
     await current.getByRole('button', { name: 'Return to CEU evidence', exact: true }).press('Enter');
     await expect(finder).toBeFocused();
     await expect(current).toContainText('Award revoked before removal');
+    await current.getByRole('button', { name: 'Back to CEU records', exact: true }).press('Enter');
+    await expect(attempt).toBeFocused();
+    await current.getByRole('button', { name: 'Return to CEU records page', exact: true }).press('Enter');
+    await expect(search).toHaveValue('');
+    await expect(attempt).toHaveCount(0);
+    await search.fill(state.registered.enrollment_id);
+    await fresh.getByRole('button', { name: 'Find CEU attempt', exact: true }).press('Enter');
+    await expect(attempt).toBeFocused();
+    await attempt.press('Enter');
     await finder.press('Enter');
     await field.fill(operation);
     await page.request.post('/fixture/ceu-authority/?closed=1');

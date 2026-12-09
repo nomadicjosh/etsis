@@ -25,7 +25,8 @@ final readonly class SisEarnedCeuController
         return new JsonResponse($this->service->records(
             new EntityId($student),
             $input->optionalId('after'),
-            $input->boolean('removed')
+            $input->boolean('removed'),
+            $input->optionalId('enrollment_id'),
         ));
     }
 

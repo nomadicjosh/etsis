@@ -54,9 +54,15 @@ The [connected CEU bundle](student-browser-qualification.md#independent-ceu-reco
 ### Recover a CEU receipt after closing the tab
 
 Keep the **Enrollment attempt reference** and **CEU decision reference** shown before confirmation.
-In a new tab, open the same student’s **Earned CEU records** and match the enrollment reference.
-If the attempt was removed after revocation, use **Removed attempts with CEU history**. Choose
-**Find saved CEU decision** on that attempt and enter the decision reference. A failed or missing
+In a new tab, open the same student’s **Earned CEU records** and use **Find CEU attempt** with
+the enrollment reference. If the attempt was removed after revocation, search instead within
+**Removed attempts with CEU history**. Exact lookup does not page through other enrollments.
+It returns only a verified CEU-bearing attempt in the selected records, and does not disclose
+whether a different student owns the reference. A failed lookup retries the same reference.
+Returning from the evidence restores the exact result and focuses the attempt. **Return to CEU
+records page** resumes the original page.
+
+Choose **Find saved CEU decision** on the attempt and enter the decision reference. A failed or missing
 read leaves the reference available to check again. **Return to CEU evidence** reloads the selected
 attempt, including current revocation or removal, and returns focus to the lookup.
 

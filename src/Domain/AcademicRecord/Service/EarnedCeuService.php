@@ -49,13 +49,28 @@ final readonly class EarnedCeuService
     ) {
     }
 
-    public function records(EntityId $student, ?EntityId $after = null, bool $removed = false): array
-    {
+    public function records(
+        EntityId $student,
+        ?EntityId $after = null,
+        bool $removed = false,
+        ?EntityId $enrollment = null,
+    ): array {
+        if ($after !== null && $enrollment !== null) {
+            throw new ValidationException([['field' => 'enrollment_id', 'message' => trans(
+                'Choose an enrollment reference or a records page, not both.',
+            )]]);
+        }
         $actor = $this->authorize($removed, $removed);
-        return $this->transactions->run(function () use ($student, $after, $actor, $removed): array {
+        return $this->transactions->run(function () use ($student, $after, $actor, $removed, $enrollment): array {
             $this->records->lockStudent($student);
             $this->sameActor($actor, $removed, $removed);
-            $result = $removed ? $this->removedRecords($student, $after) : $this->records->ceuRecords($student, $after);
+            if ($enrollment !== null) {
+                $result = $this->exactRecord($student, $enrollment, $actor, $removed);
+            } else {
+                $result = $removed
+                    ? $this->removedRecords($student, $after)
+                    : $this->records->ceuRecords($student, $after);
+            }
             $canReadRemoved = $removed;
             if (!$removed) {
                 try {
@@ -66,8 +81,47 @@ final readonly class EarnedCeuService
             }
             $this->sameActor($actor, $removed, $removed);
             return $result + ['student_id' => $student->value, 'after' => $after?->value,
-                'removed' => $removed, 'can_read_removed' => $canReadRemoved];
+                'removed' => $removed, 'can_read_removed' => $canReadRemoved]
+                + ($enrollment === null ? [] : ['enrollment_id' => $enrollment->value]);
         });
+    }
+
+    private function exactRecord(EntityId $student, EntityId $enrollment, EntityId $actor, bool $removed): array
+    {
+        $empty = ['items' => [], 'next_after' => null];
+        $mapping = $this->records->forEnrollment($enrollment);
+        if (($mapping['student_id'] ?? null) !== $student->value) {
+            return $empty;
+        }
+        $section = new EntityId($mapping['section_id']);
+        $this->records->lockSection($section);
+        $this->sameActor($actor, $removed, $removed);
+        $current = $this->records->enrollment($enrollment);
+        if (($current === null) !== $removed) {
+            return $empty;
+        }
+        $budget = new HistoryReadBudget(maximumBytes: 4194304, maximumMilliseconds: 5000);
+        try {
+            [$id, $root, $facts, $offered] = $this->source($student, $section, $enrollment, $budget, $removed);
+        } catch (RecordNotFoundException) {
+            return $empty;
+        }
+        $award = $root->earnedCeus();
+        if ($removed) {
+            if ($award === null) {
+                return $empty;
+            }
+            if ($award['earned_milli'] !== null || $award['offered_milli'] !== $offered) {
+                throw new CorruptHistoryException();
+            }
+        } elseif ($offered === null && $award === null) {
+            return $empty;
+        }
+        $budget->checkTime();
+        return ['items' => [[
+            'id' => $id->value, 'section_id' => $section->value, 'enrollment_id' => $enrollment->value,
+            'course_code' => $facts['course_code'], 'course_title' => $facts['course_title'],
+        ]], 'next_after' => null];
     }
 
     private function removedRecords(EntityId $student, ?EntityId $after): array
