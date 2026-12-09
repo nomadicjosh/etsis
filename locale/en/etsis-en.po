@@ -13234,3 +13234,24 @@ msgstr "Open this application’s documents"
 
 msgid "Check this application’s admission offer"
 msgstr "Check this application’s admission offer"
+
+msgid "Inspect in catalog"
+msgstr "Inspect in catalog"
+
+msgid "Inspect {section} in catalog"
+msgstr "Inspect {section} in catalog"
+
+msgid "Showing current catalog details for one planned section. Your schedule is unchanged."
+msgstr "Showing current catalog details for one planned section. Your schedule is unchanged."
+
+msgid "The planned section could not be read. Retry the section or return to your schedule."
+msgstr "The planned section could not be read. Retry the section or return to your schedule."
+
+msgid "This planned section is no longer listed."
+msgstr "This planned section is no longer listed."
+
+msgid "Return to your schedule to keep or remove it. No selection was changed."
+msgstr "Return to your schedule to keep or remove it. No selection was changed."
+
+msgid "Back to planned schedule"
+msgstr "Back to planned schedule"

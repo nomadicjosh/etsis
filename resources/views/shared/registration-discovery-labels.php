@@ -54,6 +54,19 @@ return [
     'section' => trans_html('Course section'),
     'action' => trans_html('Action'),
     'remove' => trans_html('Remove section'),
+    'inspect_section' => trans_html('Inspect in catalog'),
+    'inspect_named' => trans_html('Inspect {section} in catalog'),
+    'planned_section_note' => trans_html(
+        'Showing current catalog details for one planned section. Your schedule is unchanged.',
+    ),
+    'planned_section_failed' => trans_html(
+        'The planned section could not be read. Retry the section or return to your schedule.',
+    ),
+    'planned_section_missing' => trans_html('This planned section is no longer listed.'),
+    'planned_section_missing_help' => trans_html(
+        'Return to your schedule to keep or remove it. No selection was changed.',
+    ),
+    'back_to_plan' => trans_html('Back to planned schedule'),
     'review' => trans_html('Review schedule'),
     'duplicate' => trans_html('This section is already selected.'),
     'maximum' => trans_html('Select at most ten sections.'),

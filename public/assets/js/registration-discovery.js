@@ -20,14 +20,18 @@
             const clear = node('button', { type: 'button', class: 'btn campus-button-outline' }, e.all_sections);
             const courseNote = node('p', { class: 'form-text' }, t.focused_course);
             const clearCourse = node('button', { type: 'button', class: 'btn campus-button-outline' }, e.all_courses);
+            const inspectionNote = node('p', { class: 'form-text', hidden: true }, t.planned_section_note);
+            const backToPlan = node('button', { type: 'button', class: 'btn campus-button-outline', hidden: true }, t.back_to_plan);
+            const filtersHelp = node('p', { class: 'form-text' }, t.filters_help);
             let course = params.get('course') || '';
             let section = params.get('section') || '', disposed = false, source = null, job = null, failed = null, epoch = 0, after = '', count = 0;
+            let inspection = null;
             const cursors = new Set(), ids = new Set();
             selectedNote.hidden = clear.hidden = !section;
             courseNote.hidden = clearCourse.hidden = !course;
             root.append(node('h2', { class: 'h4 mt-5 mb-4' }, t.catalog_title), form,
-                node('p', { class: 'form-text' }, t.filters_help), courseNote, selectedNote,
-                node('div', { class: 'd-flex flex-wrap gap-2' }, clearCourse, clear), message, retry, grid, more);
+                filtersHelp, courseNote, selectedNote,
+                node('div', { class: 'd-flex flex-wrap gap-2' }, clearCourse, clear), inspectionNote, backToPlan, message, retry, grid, more);
             container.append(root);
             const live = () => !disposed && active() && window.privateWorkflowActive(root) && !root.closest('[hidden], [inert]');
             const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
@@ -40,6 +44,7 @@
             function valid(data, value) {
                 const next = data?.next_after || '';
                 return data && Array.isArray(data.items) && data.items.length <= 24 && (!next || id(next) && next !== value.after && !cursors.has(next) && data.items.length > 0)
+                    && (!inspection || !next && data.items.length <= 1)
                     && data.items.every(item => item && id(item.id) && id(item.term_id) && (!value.term || item.term_id === value.term)
                         && (!value.section || item.id === value.section) && (!value.course || item.course_id === value.course)
                         && text(item.course_code) && text(item.section_code) && text(item.title)
@@ -69,7 +74,7 @@
                     let first = null;
                     for (const item of data.items) {
                         ids.add(item.id);
-                        const result = card(item);
+                        const result = card(item, !!inspection);
                         first ||= result;
                         result.addEventListener('click', event => {
                             if (!current(value) || !result.isConnected) { event.preventDefault(); event.stopImmediatePropagation(); }
@@ -77,16 +82,20 @@
                         grid.append(result);
                     }
                     count += data.items.length; after = data.next_after || ''; more.hidden = !after;
-                    if (!count) grid.append(node('h3', { class: 'h5' }, t.empty), node('p', {}, value.course ? t.focused_empty_help : t.empty_help));
+                    if (!count) grid.append(node('h3', { class: 'h5' }, inspection ? t.planned_section_missing : t.empty),
+                        node('p', {}, inspection ? t.planned_section_missing_help : value.course ? t.focused_empty_help : t.empty_help));
                     say(count === 1 ? t.count_one : t.count.replace('{count}', count));
-                    if (document.activeElement === message) { const destination = first?.querySelector('h3') || grid; destination.tabIndex = -1; destination.focus({ preventScroll: true }); }
+                    if (document.activeElement === message) {
+                        const destination = first?.querySelector('h3') || (inspection ? grid.querySelector('h3') : null) || grid;
+                        destination.tabIndex = -1; destination.focus({ preventScroll: true });
+                    }
                 } catch (error) {
                     if (!current(value) || job !== ticket) return;
                     if ([401, 403, 404].includes(error.status)) { invalidate(); denied(); }
-                    else { failed = value; retry.hidden = false; say(t.failed, true); }
+                    else { failed = value; retry.hidden = false; say(inspection ? t.planned_section_failed : t.failed, true); }
                 } finally { if (job === ticket) { job = null; more.disabled = false; } }
             }
-            function search() {
+            function search(applied = null) {
                 if (!live()) return;
                 invalidate();
                 if (course && (!id(course) || course !== course.toUpperCase())) {
@@ -94,15 +103,36 @@
                     say(t.invalid_course_filter, true);
                     return;
                 }
-                source = { term: term.value, q: query.value, section, course };
+                source = applied || { term: term.value, q: query.value, section, course };
                 void read({ ...source, epoch, after: '', append: false });
             }
-            form.addEventListener('submit', event => { event.preventDefault(); search(); });
+            function inspect(item, returnFocus) {
+                if (!live() || !id(item?.id) || !id(item.term_id)) return;
+                if (!inspection) inspection = { source, section, course, returnFocus };
+                else inspection.returnFocus = returnFocus;
+                filtersHelp.hidden = form.hidden = selectedNote.hidden = clear.hidden = courseNote.hidden = clearCourse.hidden = true;
+                inspectionNote.hidden = backToPlan.hidden = false;
+                section = item.id; course = '';
+                message.focus();
+                search({ term: item.term_id, q: '', section, course });
+            }
+            backToPlan.addEventListener('click', () => {
+                if (!live() || !inspection) return;
+                const saved = inspection; inspection = null;
+                section = saved.section; course = saved.course;
+                inspectionNote.hidden = backToPlan.hidden = true;
+                filtersHelp.hidden = form.hidden = false;
+                selectedNote.hidden = clear.hidden = !section;
+                courseNote.hidden = clearCourse.hidden = !course;
+                search(saved.source);
+                saved.returnFocus();
+            });
+            form.addEventListener('submit', event => { event.preventDefault(); if (!inspection) search(); });
             retry.addEventListener('click', () => { if (failed && current(failed)) void read(failed); });
             more.addEventListener('click', () => { if (!more.hidden && !more.disabled && source && after && live() && !job && !failed) void read({ ...source, epoch, after, append: true }); });
-            clear.addEventListener('click', () => { if (live()) { section = ''; clear.hidden = selectedNote.hidden = true; search(); } });
+            clear.addEventListener('click', () => { if (live() && !inspection) { section = ''; clear.hidden = selectedNote.hidden = true; search(); } });
             clearCourse.addEventListener('click', () => {
-                if (!live()) return;
+                if (!live() || inspection) return;
                 course = '';
                 clearCourse.hidden = courseNote.hidden = true;
                 const url = new URL(location.href);
@@ -111,11 +141,11 @@
                 message.focus({ preventScroll: true });
                 search();
             });
-            function dispose() { if (disposed) return; disposed = true; invalidate(); root.replaceChildren(); observer.disconnect(); window.removeEventListener('pagehide', dispose); }
+            function dispose() { if (disposed) return; disposed = true; inspection = null; invalidate(); root.replaceChildren(); observer.disconnect(); window.removeEventListener('pagehide', dispose); }
             const observer = new MutationObserver(() => { if (!live()) dispose(); });
             requestAnimationFrame(() => { if (!live()) dispose(); else { observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert'] }); search(); } });
             window.addEventListener('pagehide', dispose);
-            return { dispose };
+            return { dispose, inspect };
         },
     });
 })();

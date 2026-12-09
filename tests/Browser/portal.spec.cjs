@@ -1182,6 +1182,28 @@ test('an exact course stays selected through continuation retry and a text searc
     await expect(planRegion(page)).toContainText('1 of 10 sections selected');
 });
 
+test('a missing planned section can be inspected without dropping the draft or broadening the catalog search', async ({ page }) => {
+    await mockServices(page);
+    const reads = [];
+    await page.route('**/portal/api/courses/**', route => {
+        const params = new URL(route.request().url()).searchParams;
+        reads.push({ section: params.get('section'), q: params.get('q') });
+        return route.fulfill({ json: { items: params.get('section') ? [] : [course], next_after: null } });
+    });
+    await page.goto('/portal/student/registration/');
+    const catalog = page.getByRole('region', { name: 'Find your next course', exact: true });
+    await page.getByRole('button', { name: 'Add to schedule', exact: true }).click();
+    const inspect = planRegion(page).getByRole('button', { name: `Inspect ${course.section_code} in catalog`, exact: true });
+    await inspect.press('Enter');
+    await expect(catalog.getByRole('heading', { name: 'This planned section is no longer listed.', exact: true })).toBeFocused();
+    await expect(catalog.locator('article')).toHaveCount(0);
+    await expect(planRegion(page)).toContainText('1 of 10 sections selected');
+    await catalog.getByRole('button', { name: 'Back to planned schedule', exact: true }).press('Enter');
+    await expect(inspect).toBeFocused();
+    await expect(catalog.locator('article')).toHaveCount(1);
+    expect(reads).toEqual([{ section: '', q: '' }, { section, q: '' }, { section: '', q: '' }]);
+});
+
 test('registration does not broaden an invalid course URL or render a result from another course', async ({ page }) => {
     await mockServices(page);
     let reads = 0;

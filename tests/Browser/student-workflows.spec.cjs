@@ -784,6 +784,35 @@ test('discovery recovery retains the secondary-pursuit draft through read failur
     await expect(page.getByRole('button', { name: 'Review schedule', exact: true })).toBeDisabled();
     await plan.getByRole('button', { name: 'Retry program choices', exact: true }).click();
     await page.getByLabel('Program pursuit for this schedule', { exact: true }).selectOption(ids.target_pursuit);
+    const search = page.getByLabel('Course code or title', { exact: true });
+    await search.fill('Fictional unsubmitted search text');
+    const inspect = plan.locator(`[data-planned-section="${ids.planning_section}"]`);
+    const seen = [];
+    await page.route('**/portal/api/courses/**', route => {
+        const target = new URL(route.request().url());
+        seen.push(target.search);
+        if (seen.length === 1) return route.fulfill({ status: 503, json: { error: 'Fictional interrupted section read' } });
+        return route.fallback();
+    });
+    await inspect.press('Enter');
+    const catalog = page.getByRole('region', { name: 'Find your next course', exact: true });
+    await expect(catalog.getByRole('alert')).toBeFocused();
+    await catalog.getByRole('button', { name: 'Retry course search', exact: true }).press('Enter');
+    await expect(catalog.locator('article')).toHaveCount(1);
+    await expect(catalog.locator('article')).toContainText(ids.course_code + '.EXTRA');
+    await expect(catalog.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect((await new AxeBuilder({ page }).include('.registration-discovery')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await catalog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(seen[0]).toBe(seen[1]);
+    expect(new URLSearchParams(seen[0]).get('section')).toBe(ids.planning_section);
+    await catalog.getByRole('button', { name: 'Back to planned schedule', exact: true }).press('Enter');
+    await expect(inspect).toBeFocused();
+    await expect(search).toHaveValue('Fictional unsubmitted search text');
+    await expect(adds).toHaveCount(2);
+    expect(new URLSearchParams(seen.at(-1)).get('q')).toBe('');
+    await expect(page.getByLabel('Program pursuit for this schedule', { exact: true })).toHaveValue(ids.target_pursuit);
     expect(await facts(page)).toEqual(before);
     await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
     let original, receipt, calls = 0;

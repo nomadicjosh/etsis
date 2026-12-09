@@ -399,7 +399,7 @@
         );
     }
 
-    function courseCard(course, registration = false) {
+    function courseCard(course, registration = false, inspectOnly = false) {
         const seats = Math.max(
             0,
             Number(course.capacity) - Number(course.enrolled),
@@ -442,6 +442,7 @@
             card.append(el('details', {}, el('summary', {}, 'Course description'),
                 el('p', { class: 'campus-course-description' }, course.description)));
         }
+        if (inspectOnly) return card;
         if (
             registration &&
             me?.students.length &&
@@ -1968,6 +1969,7 @@
             student: () => studentChoice.value, active: current, changed: () => drawSelection(), denied: () => denyRegistration(),
         });
         const selectedList = el('div', { 'aria-live': 'polite' });
+        let discovery = null;
         function drawSelection() {
             selectedList.replaceChildren(
                 el('p', { role: 'status' }, registrationLabels.draft_count.replace('{count}', selected.size)),
@@ -1978,10 +1980,22 @@
                         [registrationLabels.section, registrationLabels.action],
                         [...selected].map(([id, item]) => [
                             `${item.course_code} · ${item.section_code}`,
-                            registrationButton(registrationLabels.remove, () => {
-                                selected.delete(id);
-                                drawSelection();
-                            }),
+                            el('div', { class: 'd-flex flex-wrap gap-2' },
+                                el('button', { type: 'button', class: 'btn campus-button-outline text-wrap',
+                                    'data-planned-section': id,
+                                    'aria-label': registrationLabels.inspect_named.replace('{section}', item.section_code),
+                                    onclick: () => {
+                                        if (!current() || !selected.has(id)) return;
+                                        discovery?.inspect(item, () => {
+                                            const control = selectedList.querySelector(`[data-planned-section="${id}"]`);
+                                            (control || studentChoice).focus();
+                                        });
+                                    },
+                                }, registrationLabels.inspect_section),
+                                registrationButton(registrationLabels.remove, () => {
+                                    selected.delete(id);
+                                    drawSelection();
+                                })),
                         ]),
                         registrationLabels.selected,
                     ),
@@ -2046,9 +2060,9 @@
         cart.append(selectedList, reviewScheduleButton);
         drawSelection();
         container.append(cart);
-        window.createRegistrationDiscovery({ node: el, request, labels: registrationLabels,
+        discovery = window.createRegistrationDiscovery({ node: el, request, labels: registrationLabels,
             eligibility: planLabels, terms: config.terms, control, selectOptions,
-            card: course => courseCard(course, true), active: current, denied: () => denyRegistration(),
+            card: (course, inspectOnly) => courseCard(course, true, inspectOnly), active: current, denied: () => denyRegistration(),
         }).mount(container);
         function stop(denied = false) {
             if (disposed) return;

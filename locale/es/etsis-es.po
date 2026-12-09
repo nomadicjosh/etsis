@@ -23309,3 +23309,24 @@ msgstr "Abrir los documentos de esta solicitud"
 
 msgid "Check this application’s admission offer"
 msgstr "Consultar la oferta de admisión de esta solicitud"
+
+msgid "Inspect in catalog"
+msgstr "Consultar en el catálogo"
+
+msgid "Inspect {section} in catalog"
+msgstr "Consultar {section} en el catálogo"
+
+msgid "Showing current catalog details for one planned section. Your schedule is unchanged."
+msgstr "Se muestran los datos actuales de una sección planificada. Su horario no ha cambiado."
+
+msgid "The planned section could not be read. Retry the section or return to your schedule."
+msgstr "No se pudo consultar la sección planificada. Vuelva a intentarlo o regrese a su horario."
+
+msgid "This planned section is no longer listed."
+msgstr "Esta sección planificada ya no aparece en el catálogo."
+
+msgid "Return to your schedule to keep or remove it. No selection was changed."
+msgstr "Regrese a su horario para conservarla o quitarla. No se cambió ninguna selección."
+
+msgid "Back to planned schedule"
+msgstr "Volver al horario planificado"
