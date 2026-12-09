@@ -157,6 +157,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
                         : academic ? button('registration_link', 'arrow-right', () => openAcademicRecord(item))
                         : advising ? button('registration_link', 'arrow-right', () => openCheckIn(item))
                         : button('registration_link', 'arrow-right', () => openWaitlistOutcome(item)));
+                if (graduation) actions.lastElementChild.dataset.openGraduation = '';
                 card.append(actions); list.append(card);
             }
             const paging = node('nav', { class: 'd-flex flex-wrap gap-2', 'aria-label': text('registration_pages') });
@@ -197,24 +198,35 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
     }
     async function openGraduation(item) {
         const turn = ++serial; controls(true);
+        const backToUpdates = async () => {
+            if (backToFeed) return backToFeed();
+            const loaded = await load(cursor, previous);
+            if (loaded) {
+                const original = Array.from(content.querySelectorAll('[data-update-id]'))
+                    .find(card => card.dataset.updateId === item.id);
+                (original?.querySelector('[data-open-graduation]') || status).focus();
+            }
+        };
+        const back = () => button('registration_back', 'arrow-left', backToUpdates);
+        content.replaceChildren();
+        status.setAttribute('role', 'status');
+        status.textContent = text('registration_loading');
+        status.focus();
         try {
-            if (typeof item.id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(item.id)) throw new Error('Invalid graduation notification.');
+            const conflict = () => Object.assign(new Error(), { status: 409 });
+            if (!window.standingPresentation.id(item.id) || !Number.isSafeInteger(item.revision)
+                || item.revision < 1 || item.revision > 2000) throw conflict();
             const result = await request(`${endpoint}${encodeURIComponent(item.id)}/`);
             if (!active(turn)) return;
-            if (result.notice_id !== item.id || result.version !== item.revision || result.status !== item.status
+            if (result?.notice_id !== item.id || result.version !== item.revision || result.status !== item.status
                 || !['eligibility', 'confer', 'correct', 'revoke'].includes(result.status)
-                || ![result.student_id,result.pursuit_id].every(value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value))
-                || !Number.isSafeInteger(result.version) || result.version < 1 || result.version > 2000) {
-                throw new Error('Changed graduation notification.');
+                || ![result.student_id, result.pursuit_id].every(window.standingPresentation.id)) {
+                throw conflict();
             }
             const historyUrl = `/portal/student/${result.student_id}/programs/${result.pursuit_id}/graduation/`;
-            await request(`${endpoint}${encodeURIComponent(item.id)}/read/`, 'POST', { revision: item.revision });
+            const receipt = await request(`${endpoint}${encodeURIComponent(item.id)}/read/`, 'POST', { revision: item.revision });
             if (!active(turn)) return;
-            const back = button('registration_back', 'arrow-left', async () => {
-                if (backToFeed) return backToFeed();
-                const loaded = await load(cursor, previous);
-                if (loaded) (content.querySelector('button') || status).focus();
-            });
+            if (receipt?.unread !== false) throw new Error('Invalid graduation read receipt.');
             const title = node('h3', { class: 'h6 text-break', tabindex: '-1' }, text(`graduation_${result.status}`));
             const award = result.credential;
             const proposal = award?.proposal || result.eligibility?.proposal;
@@ -225,7 +237,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
                     if (value) details.append(node('div', {}, node('dt', {}, text(label)), node('dd', {}, value)));
                 }
             }
-            content.replaceChildren(node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, back,
+            content.replaceChildren(node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, back(),
                 button('registration_delete', 'trash', () => mutate(item, 'delete'))), title,
                 node('p', { class: 'fw-semibold text-break' }, award
                     ? `${award.program.code} · ${award.program.title}` : `${result.program_code} · ${result.program_title}`),
@@ -236,7 +248,16 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
                     ...(result.status === 'eligibility' ? [node('a', { class: 'btn btn-sm btn-outline-secondary',
                         href: `${historyUrl}?evaluation=${result.version}` }, text('graduation_original_evaluation'))] : [])));
             status.textContent = ''; title.focus(); changed();
-        } catch (error) { failed(turn, error); }
+        } catch (error) {
+            if (!active(turn)) return;
+            const denied = [401, 403].includes(error.status);
+            const stale = [404, 409].includes(error.status);
+            status.setAttribute('role', 'alert');
+            status.textContent = text(denied ? 'registration_denied' : stale ? 'registration_changed' : 'registration_detail_failed');
+            content.replaceChildren(node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, back(),
+                ...(!denied && !stale ? [button('registration_detail_retry', 'arrow-clockwise', () => openGraduation(item))] : [])));
+            status.focus();
+        }
         finally { if (active(turn)) controls(false); }
     }
     async function openStanding(item) {

@@ -27,6 +27,10 @@ return [
     'graduation_failed' => trans_html('Graduation updates could not load. Reopen the list to try again.'),
     'graduation_denied' => trans_html('Graduation updates are unavailable for this account.'),
     'graduation_changed' => trans_html('This update changed or is unavailable. Reopen the list.'),
+    'graduation_detail_failed' => trans_html(
+        'Could not open this graduation decision. Try opening the same update again.',
+    ),
+    'graduation_detail_retry' => trans_html('Retry opening graduation decision'),
     'graduation_new' => trans_html('New graduation updates are available.'),
     'graduation_link' => trans_html('View graduation decision'),
     'graduation_back' => trans_html('Back to graduation updates'),

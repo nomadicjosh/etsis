@@ -12898,3 +12898,9 @@ msgstr "This view can show up to 50 pages of recorded reviews."
 
 msgid "That recorded review is no longer on this page."
 msgstr "That recorded review is no longer on this page."
+
+msgid "Could not open this graduation decision. Try opening the same update again."
+msgstr "Could not open this graduation decision. Try opening the same update again."
+
+msgid "Retry opening graduation decision"
+msgstr "Retry opening graduation decision"

@@ -132,6 +132,8 @@ Each new accepted eligibility, conferral, wording correction or revocation produ
 
 Reading acknowledges the exact notice revision. **Delete notification** physically removes the personal notice and cancels pending email work; it does not revoke an award, reopen a pursuit or change its protected history. A deleted notice stays deleted when an original accepted command is retried. New genuine graduation decisions can create later notices.
 
+If the decision or its read acknowledgment cannot be loaded, use **Retry opening graduation decision**. The application rechecks the same notice and revision before showing any credential details. If the notice has been replaced or access has changed, return to the notifications list for current updates. Retrying a read does not change a graduation decision.
+
 The existing owner-consented [generic notification emails](notification-email-delivery.md) cover future graduation notices. Email stays off until the owner opts in using a verified current email. The queue contains only protected routing references and versions, and the worker rechecks current ownership, consent, verified email and unread source before sending the existing generic sign-in prompt. It sends no name, program, eligibility, credential, reason or attachment. Replacing, reading or deleting the notice cancels its older pending work. No new delivery worker, consent archive or external delivery guarantee is introduced.
 
 `sis_graduation_updates` is a disposable ULID reference table, maintained atomically with the actual decision and existing optional email queue. It is not an academic record or another event store. The additive migration does not notify or reinterpret existing awards. Historical decisions stay in the sole protected journal.

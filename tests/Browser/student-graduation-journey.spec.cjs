@@ -134,10 +134,27 @@ test('registrar graduation survives a lost response and owners retain original e
     await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
     await expect(page.locator('main')).toContainText(`Credential title: ${original.proposal.title}`);
     const beforeNotice = await facts(page);
+    const reads = [];
+    await page.route('**/portal/api/graduation-updates/*/read/', async route => {
+        const sent = route.request();
+        reads.push({ url: sent.url(), data: sent.postData() });
+        if (reads.length === 1) {
+            const accepted = await route.fetch();
+            expect(accepted.status()).toBe(200);
+            expect(accepted.headers()['cache-control']).toContain('no-store');
+            return route.abort('failed');
+        }
+        await route.continue();
+    });
     await page.locator('#campus-notifications-open').click();
     await page.getByRole('button', { name: 'View graduation decision', exact: true }).click();
     const noticeDialog = page.locator('.workspace-notification-dialog');
+    await expect(noticeDialog.getByRole('alert')).toBeFocused();
+    await expect(noticeDialog.getByRole('link', { name: 'Open graduation history' })).toHaveCount(0);
+    await noticeDialog.getByRole('button', { name: 'Retry opening graduation decision', exact: true }).press('Enter');
     await expect(noticeDialog.getByRole('heading', { name: 'Credential revoked', exact: true })).toBeFocused();
+    expect(reads).toHaveLength(2);
+    expect(reads[1]).toEqual(reads[0]);
     await expect(noticeDialog.getByRole('link', { name: 'Open graduation history', exact: true })).toHaveAttribute('href', scopedHistory);
     await expect(noticeDialog).not.toContainText('Fictional reasoned institutional revocation.');
     await page.setViewportSize({ width: 320, height: 900 });

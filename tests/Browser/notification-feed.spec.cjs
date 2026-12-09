@@ -124,6 +124,44 @@ test('denied graduation detail clears the private list and reopens only currentl
     expect(f.errors).toEqual([]);
 });
 
+test('a temporary graduation detail failure retries the same notice and restores the feed row on return', async ({ page }) => {
+    const f = await setup(page, true);
+    f.rows.set('graduation', [{ ...notice(1, 'confer'), program_code: 'ARTS', program_title: 'Fictional arts' }]);
+    await page.route(`**/portal/api/graduation-updates/${id(1)}/`,
+        route => route.fulfill({ status: 503, json: { error: 'Fictional private diagnostic' } }), { times: 1 });
+    await f.open();
+    const detail = page.getByRole('button', { name: 'View graduation decision', exact: true });
+    await detail.press('Enter');
+    const dialog = page.locator('.workspace-notification-dialog');
+    await expect(dialog.getByRole('alert')).toBeFocused();
+    await expect(dialog).not.toContainText('Fictional private diagnostic');
+    expect(f.posts).toEqual([]);
+    await dialog.getByRole('button', { name: 'Retry opening graduation decision', exact: true }).press('Enter');
+    await expect(dialog.getByRole('heading', { name: 'Credential conferred', exact: true })).toBeFocused();
+    expect(f.posts).toEqual([{ kind: 'graduation', ref: id(1), action: 'read', body: { revision: 1 } }]);
+    await dialog.getByRole('button', { name: 'Back to notifications', exact: true }).press('Enter');
+    await expect(detail).toBeFocused();
+});
+
+test('a malformed graduation acknowledgment cannot show the credential and an outdated retry cannot acknowledge it again', async ({ page }) => {
+    const f = await setup(page, true);
+    f.rows.set('graduation', [notice(1, 'confer')]);
+    await page.route(`**/portal/api/graduation-updates/${id(1)}/read/`,
+        route => route.fulfill({ json: { unread: true } }), { times: 1 });
+    await f.open();
+    await page.getByRole('button', { name: 'View graduation decision', exact: true }).click();
+    const dialog = page.locator('.workspace-notification-dialog');
+    const retry = dialog.getByRole('button', { name: 'Retry opening graduation decision', exact: true });
+    await expect(retry).toBeVisible();
+    await expect(dialog.getByRole('link', { name: 'Open graduation history' })).toHaveCount(0);
+    await page.route(`**/portal/api/graduation-updates/${id(1)}/`,
+        route => route.fulfill({ json: { notice_id: id(1), version: 2, status: 'revoke' } }), { times: 1 });
+    await retry.press('Enter');
+    await expect(dialog.getByRole('alert')).toContainText('This update changed or is unavailable');
+    await expect(retry).toHaveCount(0);
+    expect(f.posts).toEqual([]);
+});
+
 test('a detached graduation reply cannot acknowledge or restore its private credential', async ({ page }) => {
     const f = await setup(page, true);
     f.rows.set('graduation', [notice(1, 'confer')]);
