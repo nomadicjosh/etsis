@@ -24,8 +24,11 @@ window.createAcademicDecisionControls = function (ui) {
         const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
         let busy = false, uncertain = false, rejected = false;
         const confirm = node('button', { type: 'button', class: 'btn btn-primary' }, options.label);
+        const check = options.checkSaved ? node('button', { type: 'button', class: 'btn btn-outline-primary ms-2' },
+            options.checkSaved.label) : null;
         const update = () => {
             confirm.disabled = busy || rejected;
+            if (check) { check.hidden = !uncertain; check.disabled = busy || rejected; }
             for (const control of options.revise || []) control.disabled = busy || uncertain;
         };
         confirm.addEventListener('click', () => {
@@ -52,7 +55,26 @@ window.createAcademicDecisionControls = function (ui) {
                 } finally { busy = false; if (active(body)) update(); }
             });
         });
-        body.append(status, confirm);
+        check?.addEventListener('click', () => {
+            if (!active(body) || !body.contains(check) || busy || rejected || !uncertain || check.disabled) return;
+            return task(async () => {
+                if (!active(body) || !body.contains(check) || busy || rejected || !uncertain) return;
+                busy = true; update(); status.textContent = L.decision_saving;
+                try {
+                    const result = await options.checkSaved.read();
+                    if (active(body)) await options.saved(result);
+                } catch (error) {
+                    if (!active(body)) return;
+                    if ([401, 403].includes(error.status)) { denied(body); return; }
+                    status.className = 'alert alert-warning';
+                    status.setAttribute('role', 'alert');
+                    status.textContent = options.checkSaved.failed;
+                    status.focus();
+                } finally { busy = false; if (active(body)) update(); }
+            });
+        });
+        if (check) check.hidden = true;
+        body.append(status, confirm, ...(check ? [check] : []));
         return confirm;
     }
     return { guard, mount };

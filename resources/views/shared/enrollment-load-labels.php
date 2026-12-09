@@ -171,6 +171,21 @@ return [
     'load_change_term' => trans('Change term'),
     'load_term_records' => trans('Recorded determinations for this term'),
     'load_history_title' => trans('Recorded enrollment load · {term}'),
+    'load_receipt_reference' => trans('Load determination reference'),
+    'load_receipt_value' => trans('Load determination reference: {reference}'),
+    'load_receipt_keep' => trans(
+        'Keep this reference to find the saved determination under recorded determinations for this term.'
+    ),
+    'load_receipt_title' => trans('Original load determination · {term}'),
+    'load_receipt_find' => trans('Find saved load determination'),
+    'load_receipt_check' => trans('Check saved load determination'),
+    'load_receipt_back' => trans('Return to recorded determinations'),
+    'load_receipt_invalid' => trans('Enter a valid 26-character load determination reference.'),
+    'load_receipt_missing' => trans('No saved determination was found for this term and reference.'),
+    'load_receipt_failed' => trans('The determination could not be read. Check the same reference again.'),
+    'load_receipt_unresolved' => trans(
+        'The saved determination could not be verified. Check again or retry the original request.'
+    ),
     'load_history_notice' => trans(
         'These are separate retained determinations. Later registration and policy changes do not replace '
         . 'them. They do not reconstruct an earlier census or determine financial-aid eligibility.'

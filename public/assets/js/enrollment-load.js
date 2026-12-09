@@ -177,13 +177,55 @@ window.createEnrollmentLoadReview = function (ui) {
                 && (item.term.id === undefined || item.term.id === term.id) && item.program && text(item.program.code) && text(item.program.title)
                 && date(item.as_of_date) && instant(item.recorded_at) && integer(item.credits_milli) && integer(item.enrollment_count)
                 && item.enrollment_count <= 50 && classification(item.classification) && policy(item.policy));
-        function history(term, after = null, stack = [], observed = null) {
+        async function savedDetermination(term, reference) {
+            const data = await request(base + `terms/${term.id}/receipts/${reference}/`);
+            const page = { items: [data?.item], next_after: null };
+            if (data?.status !== 'recorded' || data.operation_id !== reference
+                || data.item?.id !== reference || data.item?.term?.id !== term.id
+                || !validHistory(page, term, null, [])) {
+                throw Object.assign(new Error(), { status: 403 });
+            }
+            return page;
+        }
+        function lookup(term, after, stack) {
+            if (!live() || !mayLeave()) return;
+            const token = ++serial;
+            const input = node('input', { id: `load-reference-${++sequence}`, class: 'form-control', type: 'text',
+                maxlength: 26, autocomplete: 'off', spellcheck: 'false', required: true });
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary mt-2' }, t('load_receipt_check'));
+            const form = node('form', { class: 'record-section' },
+                node('label', { for: input.id, class: 'form-label' }, t('load_receipt_reference')), input, submit);
+            root.replaceChildren(status, heading(t('load_receipt_find')), form,
+                actions(button(t('load_receipt_back'), () => history(term, after, stack, null, null, true))));
+            announce('');
+            input.focus({ preventScroll: true });
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!alive(token) || submit.disabled) return;
+                const reference = input.value.trim().toUpperCase();
+                if (!id(reference)) { announce(t('load_receipt_invalid'), true); return; }
+                input.value = reference; input.disabled = true;
+                announce(t('load_loading'));
+                void task(async () => {
+                    try {
+                        const page = await savedDetermination(term, reference);
+                        if (alive(token)) history(term, after, stack, page, reference);
+                    } catch (error) {
+                        if (!alive(token)) return;
+                        if ([401, 403].includes(error.status)) deny();
+                        else announce(t(error.status === 404 ? 'load_receipt_missing' : 'load_receipt_failed'), true);
+                    } finally { input.disabled = false; }
+                }, submit);
+            });
+        }
+        function history(term, after = null, stack = [], observed = null, reference = null, focusLookup = false) {
             if (!live() || !mayLeave()) return;
             if (stack.length >= 50) { announce(t('load_page_limit'), true); return; }
             const snapshot = { term, after, stack: [...stack] };
             const present = data => {
-                const title = heading(t('load_history_title', { term: term.code }));
+                const title = heading(t(reference ? 'load_receipt_title' : 'load_history_title', { term: term.code }));
                 root.replaceChildren(status, title, node('p', { class: 'form-text campus-muted' }, t('load_history_notice')));
+                if (reference) root.append(node('p', {}, t('load_receipt_value', { reference })));
                 for (const item of data.items) {
                     const details = node('details', {}, node('summary', {}, t('load_basis')),
                         node('p', {}, t('load_history_program', { code: item.program.code, title: item.program.title, scope: item.policy.source === 'program' ? policyLabels.program : policyLabels.global })),
@@ -191,19 +233,25 @@ window.createEnrollmentLoadReview = function (ui) {
                     root.append(node('article', { class: 'border rounded p-3 my-2' },
                         node('h3', { class: 'h6' }, t('load_history_item', { date: item.as_of_date, credits: credits(item.credits_milli), classification: item.classification?.label || policyLabels.not_registered })),
                         node('p', {}, t('load_history_recorded', { date: item.recorded_at, count: item.enrollment_count })), details,
-                        checkDetermination && item.id ? button(labels.check_load || t('load_check'), () => { ++serial; return checkDetermination(item.id, { ...snapshot, terms: structuredClone(termViews.recorded) }); }) : null));
+                        !reference && checkDetermination && item.id ? button(labels.check_load || t('load_check'), () => { ++serial; return checkDetermination(item.id, { ...snapshot, terms: structuredClone(termViews.recorded) }); }) : null));
                 }
                 if (!data.items.length) root.append(node('p', {}, t('load_history_empty')));
+                if (reference) {
+                    root.append(actions(button(t('load_receipt_back'), () => history(term, after, stack, null, null, true))));
+                    title.focus({ preventScroll: true }); return;
+                }
                 const navigation = actions();
+                const find = canDetermine ? button(t('load_receipt_find'), () => lookup(term, after, stack)) : null;
+                if (find) navigation.append(find);
                 if (stack.length) navigation.append(button(t('load_newer'), () => history(term, stack.at(-1), stack.slice(0, -1))));
                 if (data.next_after) navigation.append(button(t('load_older'), () => history(term, data.next_after, [...stack, after])));
                 navigation.append(button(t('load_history_refresh'), () => history(term, after, stack)), button(t('load_change_recorded_term'), () => choose(null, true)));
                 if (workingTerm?.id === term.id) navigation.append(button(t('load_back_review'), () => reviewLoad(term)));
-                navigation.append(button(t('load_home'), home)); root.append(navigation); title.focus({ preventScroll: true });
+                navigation.append(button(t('load_home'), home)); root.append(navigation); (focusLookup && find || title).focus({ preventScroll: true });
             };
             if (observed) { ++serial; if (!validHistory(observed, term, after, stack)) return deny(); present(observed); announce(''); return; }
             return read('determinations/', { term_id: term.id, after }, data => validHistory(data, term, after, stack), present,
-                () => history(term, after, stack), 'load_retry_history', [['load_change_recorded_term', () => choose(null, true)], ['load_home', home],
+                () => history(term, after, stack, null, null, focusLookup), 'load_retry_history', [['load_change_recorded_term', () => choose(null, true)], ['load_home', home],
                     ...(workingTerm?.id === term.id ? [['load_back_review', () => reviewLoad(term)]] : [])]);
         }
         function determinationForm(term, working) {
@@ -351,7 +399,9 @@ window.createEnrollmentLoadReview = function (ui) {
                         node("details", {}, node("summary", {}, policyLabels.record_details),
                             node("ul", {}, ...result.policy.definition.bands.map(band => node("li", {}, threshold(band)))),
                             node("ul", {}, ...result.items.map(item => node("li", {}, format('record_item', { code: item.course_code, title: item.course_title, credits: credits(item.credits_milli) }))))),
-                        node("p", { class: 'text-break', style: "white-space: pre-wrap" }, review.reason));
+                        node("p", { class: 'text-break', style: "white-space: pre-wrap" }, review.reason),
+                        node('p', { class: 'text-break' }, t('load_receipt_value', { reference: review.operation_id })),
+                        node('p', { class: 'form-text' }, t('load_receipt_keep')));
                     const revise = button(policyLabels.record_revise, () => {
                         reviewLoad(term, working); root.querySelector('textarea')?.focus({ preventScroll: true });
                     });
@@ -360,7 +410,10 @@ window.createEnrollmentLoadReview = function (ui) {
                         reason: review.reason, review_token: review.review_token, policy_selection: reviewedSelection });
                     const confirm = decisions.mount(confirmation, { label: policyLabels.record_confirm,
                         beforeConfirm: () => alive(token) && confirmation.isConnected,
-                        revise: [...root.querySelectorAll('button')], commit: async () => {
+                        revise: [...root.querySelectorAll('button')],
+                        checkSaved: { label: t('load_receipt_check'), failed: t('load_receipt_unresolved'),
+                            read: async () => ({ exact: await savedDetermination(term, command.operation_id) }) },
+                        commit: async () => {
                             if (!alive(token)) return null;
                             root.setAttribute('data-private-confirmation-pending', '');
                             try {
@@ -380,7 +433,12 @@ window.createEnrollmentLoadReview = function (ui) {
                                 throw error;
                             }
                         }, saved: observed => {
-                            if (alive(token)) { drafts.delete(term.id); root.removeAttribute('data-private-confirmation-pending'); return history(term, null, [], observed); }
+                            if (alive(token)) {
+                                drafts.delete(term.id); root.removeAttribute('data-private-confirmation-pending');
+                                return observed.exact
+                                    ? history(term, null, [], observed.exact, command.operation_id)
+                                    : history(term, null, [], observed);
+                            }
                         },
                     });
                     confirm.focus();

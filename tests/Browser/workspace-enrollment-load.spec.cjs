@@ -20,7 +20,10 @@ test('load bands review, preserve a draft, publish and review selected student r
         else if (path === '/sis/enrollment-load/policy/review/') result = { ...data, program: null, before: definition, after: data.definition, fallback: { definition, position, operation_id: position ? id(20) : null }, operation_id: id(20), review_token: 'fictional-load-proof' };
         else if (path === '/sis/enrollment-load/policy/publish/') { definition = data.definition; revision = 'b'.repeat(64); position++; result = { status: 'published', operation_id: data.operation_id, version: position }; }
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }], next_after: null };
-        else if (path === `/sis/students/${student}/`) result = { id: student, person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: program, code: 'BS.CS', title: 'Fictional computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
+        else if (path === `/sis/students/${student}/record/`) result = { id: student, person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: program, code: 'BS.CS', title: 'Fictional computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
+        else if (path === `/sis/students/${student}/directory-privacy/`) result = { student_id: student, name: 'Alex Example',
+            institutional_id: 'S-FICTIONAL', status: 'restricted', directory_sharing_restricted: false,
+            as_of: '2026-08-10', timezone: 'UTC' };
         else if (path.endsWith('/programs/')) result = { items: [{ id: pursuit, program_id: program, program_code: 'BS.CS', program_title: 'Fictional computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
         else if (path.endsWith('/load/terms/')) result = { items: [{ id: term, code: '26/FA', starts_on: '2026-08-24', ends_on: '2026-12-18' }], next_after: null };
         else if (path.endsWith('/load/policy-choices/')) {

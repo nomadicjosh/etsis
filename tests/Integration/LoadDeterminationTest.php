@@ -15,6 +15,7 @@ use Infrastructure\Persistence\Repository\SqlLoadDeterminationRepository;
 use Infrastructure\Persistence\Repository\SqlStudentRecordRepository;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Student\ValueObject\LoadDeterminationSnapshot;
@@ -147,6 +148,38 @@ final class LoadDeterminationTest extends TestCase
         $this->confirm($s, $student, $pursuit, $current);
         $current['policy_selection'] = $selection->describe();
         $this->reject(fn() => $this->confirm($s, $student, $pursuit, $current), AccessDeniedException::class);
+    }
+
+    public function testSavedDeterminationUsesOriginalPolicyAndRequiresOriginalActorAndTerm(): void
+    {
+        $s = new SisFixture();
+        [$student, $pursuit] = $this->setupStudent($s);
+        $section = $s->section();
+        $s->service->register($student, $section->id);
+        $selection = $this->selection($s);
+        $service = $this->service($s);
+        $review = $service->review($student, $pursuit, $s->term, 'Fictional receipt evidence.', $selection);
+        $operation = new EntityId($review['operation_id']);
+        $read = fn () => $service->receipt($student, $pursuit, $s->term, $operation);
+        $this->reject($read, RecordNotFoundException::class);
+        $this->confirm($s, $student, $pursuit, $review);
+        $this->policy($s, 4500);
+        $saved = $read();
+        self::assertSame($operation->value, $saved['item']['id']);
+        self::assertSame(3000, $saved['item']['credits_milli']);
+        self::assertSame('Full time', $saved['item']['classification']['label']);
+        self::assertArrayNotHasKey('items', $saved['item']);
+        self::assertArrayNotHasKey('reason', $saved);
+        $this->reject(
+            fn () => $service->receipt($student, $pursuit, EntityId::generate(), $operation),
+            RecordNotFoundException::class,
+        );
+        $s->access->staff = false;
+        $s->access->grants = ['sis:student:read', 'sis:load:determine'];
+        $this->reject($read, AccessDeniedException::class);
+        $s->access->grants[] = 'sis:load:policy';
+        $s->access->actor = $s->user();
+        $this->reject($read, RecordNotFoundException::class);
     }
 
     public function testHistoricalChoiceRequiresIndependentPolicyAuthorityEvenOnAcceptedRetries(): void

@@ -14,6 +14,7 @@ use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -222,6 +223,49 @@ final readonly class LoadDeterminationService
             return ["status" => "recorded", "operation_id" => $operation->value];
         });
     }
+    /** @return array{status: string, operation_id: string, item: array<string,mixed>} */
+    public function receipt(EntityId $student, EntityId $pursuit, EntityId $term, EntityId $operation): array
+    {
+        $actor = $this->authorize($student, $pursuit, "staff");
+        return $this->transactions->run(function () use ($student, $pursuit, $term, $operation, $actor): array {
+            $this->students->lock($student);
+            $budget = new HistoryReadBudget(maximumBytes: 4194304, maximumMilliseconds: 5000);
+            $stored = $this->ledger->restore($operation, $budget) ?? throw new RecordNotFoundException();
+            $snapshot = new LoadDeterminationSnapshot($stored->event->payload()["snapshot"]);
+            if (
+                $stored->context->actor?->value !== $actor->value ||
+                $snapshot->data["student_id"] !== $student->value ||
+                $snapshot->data["pursuit_id"] !== $pursuit->value ||
+                $snapshot->data["term"]["id"] !== $term->value
+            ) {
+                throw new RecordNotFoundException();
+            }
+            $policy = $snapshot->data["policy"];
+            $selection = ($policy["basis"] ?? null) === "selected_publication"
+                ? new EnrollmentLoadPolicySelection($policy["source"], new EntityId($policy["version_id"]))
+                : null;
+            $this->authorize($student, $pursuit, "staff", $actor);
+            $this->authorizeSelection($selection, $actor);
+            $this->audit->record($actor, "student.load_determination_receipt_read", $operation);
+            if ($this->ledger->restore($operation, $budget)?->hash !== $stored->hash) {
+                throw new CorruptHistoryException();
+            }
+            $this->authorize($student, $pursuit, "staff", $actor);
+            $this->authorizeSelection($selection, $actor);
+            $budget->checkTime();
+            $view = $snapshot->view();
+            unset($view["items"]);
+            return [
+                "status" => "recorded",
+                "operation_id" => $operation->value,
+                "item" => $view + [
+                    "id" => $operation->value,
+                    "recorded_at" => $stored->context->effectiveAt->format(DATE_ATOM),
+                ],
+            ];
+        });
+    }
+
     public function listing(
         EntityId $student,
         EntityId $pursuit,

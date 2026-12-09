@@ -225,6 +225,71 @@ test('stale GPA and revoked load authority refuse standing confirmation while fr
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
 
+test('saved load determinations recover without repeating confirmation and reopen on the exact term', async ({ page }) => {
+    const { office, ids, base, registered } = await setup(page);
+    await loadReview(office); await loadProof(office);
+    const reference = (await office.getByText(/^Load determination reference: /).textContent()).split(' ').at(-1);
+    const receipt = base + `/load/terms/${ids.term}/receipts/${reference}/`;
+    await json(office, receipt, undefined, staff, 404);
+    let confirmations = 0;
+    await office.route('**/load/record-confirm/', async route => {
+        confirmations++;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Confirm load determination', exact: true }).click();
+    const retry = office.getByRole('button', { name: 'Retry original request', exact: true });
+    await expect(retry).toBeEnabled();
+    const retained = await json(office, base + '/load/determinations/', { term_id: ids.term });
+    expect(retained.items).toHaveLength(1);
+    const accepted = await json(office, receipt);
+    expect(accepted.item).toEqual(retained.items[0]);
+    await json(page, receipt, undefined, {}, 403);
+    await office.route('**/load/terms/*/receipts/**', route => route.fulfill({ status: 404, json: {} }), { times: 1 });
+    const check = office.getByRole('button', { name: 'Check saved load determination', exact: true });
+    await check.click();
+    await expect(office.locator('#drawer-body')).toContainText('The saved determination could not be verified');
+    await expect(retry).toBeEnabled();
+    await check.click();
+    await expect(office.getByRole('heading', { name: 'Original load determination · 27/FA', exact: true })).toBeFocused();
+    expect(confirmations).toBe(1);
+    await office.close();
+
+    const fresh = await page.context().newPage();
+    fresh.on('request', req => { if (req.url().endsWith('/load/record-confirm/')) confirmations++; });
+    await loadReview(fresh);
+    const credits = `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${registered.enrollment_id}/registered-credits/`;
+    const current = await json(fresh, credits + 'view/', {});
+    const revised = await json(fresh, credits + 'review/', { expected_version: current.expected_version,
+        expected_position: current.expected_position, registered_milli: 1500,
+        reason: 'Fictional separate correction after the load determination.', acknowledged: true });
+    await json(fresh, credits + 'confirm/', Object.fromEntries(['operation_id', 'expected_version', 'expected_position',
+        'previous_registered_milli', 'registered_milli', 'reason', 'acknowledged', 'review_token'].map(key => [key, revised[key]])));
+    await loadReview(fresh);
+    await expect(fresh.locator('#drawer-body')).toContainText('1.5 registered credits');
+    await fresh.getByRole('button', { name: 'Recorded determinations for this term', exact: true }).click();
+    const finder = fresh.getByRole('button', { name: 'Find saved load determination', exact: true });
+    await finder.press('Enter');
+    const field = fresh.getByLabel('Load determination reference', { exact: true });
+    await expect(field).toBeFocused();
+    await field.fill(reference.toLowerCase());
+    await fresh.route('**/load/terms/*/receipts/**', route => route.fulfill({ status: 409, json: {} }), { times: 1 });
+    const freshCheck = fresh.getByRole('button', { name: 'Check saved load determination', exact: true });
+    await freshCheck.press('Enter');
+    await expect(fresh.locator('#drawer-body')).toContainText('Check the same reference again');
+    await expect(field).toHaveValue(reference);
+    await freshCheck.press('Enter');
+    const drawer = fresh.locator('#drawer-body');
+    await expect(drawer).toContainText(reference);
+    await expect(drawer).toContainText('3 credits · Fictional full time');
+    await expect(drawer).not.toContainText('Fictional dated load evidence');
+    await fresh.getByRole('button', { name: 'Return to recorded determinations', exact: true }).press('Enter');
+    await expect(finder).toBeFocused();
+    expect(confirmations).toBe(1);
+    expect(await json(fresh, base + '/load/determinations/', { term_id: ids.term })).toEqual(retained);
+});
+
 test('original credit receipt survives a later zero-credit correction and failed current read without changing retained load or awards', async ({ page }) => {
     test.setTimeout(180000);
     const state = await setup(page), { office, ids, base, registered } = state;

@@ -220,6 +220,16 @@ final readonly class SisEnrollmentLoadController
         ));
     }
 
+    public function receipt(string $student, string $pursuit, string $term, string $operation): ResponseInterface
+    {
+        return new JsonResponse($this->determinations->receipt(
+            new EntityId($student),
+            new EntityId($pursuit),
+            new EntityId($term),
+            new EntityId($operation),
+        ));
+    }
+
     private function selection(#[\SensitiveParameter] ServerRequest $request): ?EnrollmentLoadPolicySelection
     {
         $body = $request->getParsedBody();

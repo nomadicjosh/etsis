@@ -73,6 +73,20 @@ New records show whether the policy was current at determination or explicitly s
 
 ## Recover a load determination
 
+After an interrupted confirmation, **Check saved load determination** reads the original retained
+total and policy basis without submitting the decision again. An unavailable receipt leaves the
+original reviewed retry available. The check reads a single verified determination for the original
+registrar, student, pursuit and term. Current determination authority is required, and an explicitly
+selected publication also requires current policy authority. The receipt omits staff reasons, proofs
+and registration rows.
+
+Before confirming, keep the determination reference shown with the review. After closing the tab,
+open **Recorded determinations** for the same student, pursuit and term, then choose **Find saved load
+determination**. Enter the reference to open only that determination. A failed lookup can be retried
+with the same reference. Returning to recorded determinations reloads the original page and focuses
+the lookup. No lookup recalculates the total, changes the original classification or creates a new
+determination.
+
 Confirmation keeps the original reviewed term, reason, policy choice and proof while saving and fetching retained history. If either response is uncertain, use **Retry original request**. Editing, policy/term navigation and native drawer close stay locked until that original confirmation is resolved. The accepted server receipt prevents a second determination from being created by a retry.
 
 A definite refusal disables the obsolete confirmation and permits **Back to determination editing** with the reason and policy choice retained. Obtain a fresh review before confirming changed evidence. Denied reads or writes clear private load details and controls; closed or replaced tasks ignore late results. Drafts and proofs stay in memory. The shared private-confirmation controls also serve [registered-credit corrections](registered-credit-corrections.md#recover-a-registered-credit-confirmation) and [standing decisions](academic-standing.md#recover-a-standing-confirmation).

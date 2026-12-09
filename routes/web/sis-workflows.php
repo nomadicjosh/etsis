@@ -883,6 +883,10 @@ return static function (Psr7Router $router): void {
     ) {
         $router->map(['POST'], '/sis/students/{student}/programs/{pursuit}/load/' . $suffix . '/', [$load, $method]);
     }
+    $router->get(
+        '/sis/students/{student}/programs/{pursuit}/load/terms/{term}/receipts/{operation}/',
+        [$load, 'receipt'],
+    );
     foreach (['view', 'review', 'publish', 'history', 'programs'] as $method) {
         $router->map(['POST'], '/sis/enrollment-load/policy/' . $method . '/', [$load, $method])
             ->name('sis.load.policy.' . $method);
