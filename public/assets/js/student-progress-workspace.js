@@ -8,6 +8,7 @@
             const notice = () => node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', tabindex: '-1', class: 'form-text text-break' });
             const status = notice(), choices = node('div', { class: 'portal-progress-cards' }), selectedHost = node('section', { 'aria-label': t.selected, hidden: true });
             let disposed = false, selected = null, generation = 0, owners = [];
+            let returnHint = /^#pursuit-([0-7][0-9A-HJKMNP-TV-Z]{25})-([0-7][0-9A-HJKMNP-TV-Z]{25})$/.exec(window.location.hash);
             const live = () => !disposed && active() && window.privateWorkflowActive(root) && !root.closest('[hidden], [inert]');
             const say = (target, text, alert = false) => { target.textContent = text; target.setAttribute('role', alert ? 'alert' : 'status'); if (alert) target.focus({ preventScroll: true }); };
             const button = (label, run, primary = false) => {
@@ -27,7 +28,15 @@
             function childrenMayLeave() { return (selected?.children?.checkInEditor?.beforeLeave() ?? true) && (selected?.children?.appointmentEditor?.beforeLeave() ?? true); }
             function canRead() { if (!root.querySelector('[data-private-confirmation-pending]')) return true; childrenMayLeave(); return false; }
             function clearSelected() { generation++; selected = null; selectedHost.replaceChildren(); selectedHost.hidden = true; }
+            function consumeReturn() {
+                const hint = returnHint;
+                returnHint = null;
+                if (hint && window.location.hash === hint[0]) {
+                    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+                }
+            }
             function deny() {
+                consumeReturn();
                 clearSelected();
                 for (const owner of owners) { owner.epoch++; owner.job = null; owner.failed = null; owner.pages = []; owner.trail.clear(); owner.content.replaceChildren(); owner.extras.replaceChildren(); sync(owner); say(owner.status, ''); }
                 say(status, t.denied, true);
@@ -82,7 +91,21 @@
                     if (owner.job === job) {
                         owner.job = null; sync(owner);
                         if (live() && !owner.failed && (job.focus || owner.restore)) {
+                            consumeReturn();
                             (owner.content.querySelector(`[data-pursuit-id="${CSS.escape(job.focus || owner.restore)}"]`) || refresh).focus(); owner.restore = null;
+                        } else if (live() && !owner.failed && returnHint && returnHint[1] === owner.student.id
+                            && window.location.hash === returnHint[0] && owner.pages.length) {
+                            const destination = owner.content.querySelector(`[data-pursuit-id="${returnHint[2]}"]`);
+                            const focus = [document.body, owner.status, owner.retry, owner.more, owner.previous].includes(document.activeElement);
+                            if (destination) {
+                                consumeReturn();
+                                if (focus) destination.focus();
+                            } else {
+                                const more = owner.pages.at(-1).data.next_after;
+                                say(owner.status, more ? t.return_more : t.return_missing);
+                                if (!more) consumeReturn();
+                                if (focus) owner.status.focus();
+                            }
                         }
                     }
                 }
@@ -178,10 +201,13 @@
             observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'open', 'hidden', 'inert'] });
             window.addEventListener('pagehide', exit);
             if (!Array.isArray(students) || students.length > 50 || new Set(students.map(student => student?.id)).size !== students.length || students.some(student => !student || !id(student.id))) {
+                consumeReturn();
                 say(status, t.denied, true); refresh.disabled = true;
             } else if (!students.length) {
+                consumeReturn();
                 root.replaceChildren(node('h2', {}, t.no_student), node('p', {}, t.no_student_help));
             } else {
+                if (returnHint && !students.some(student => student.id === returnHint[1])) consumeReturn();
                 for (const student of students) {
                     const owner = { student, pages: [], trail: new Map(), job: null, failed: null, epoch: 0, restore: null, content: node('div'), extras: node('div'), status: notice() };
                     owner.retry = button(t.retry_list, () => owner.failed && load(owner, owner.failed));

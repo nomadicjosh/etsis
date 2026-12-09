@@ -1119,6 +1119,37 @@ const planRegion = page => page.getByRole('region', { name: 'Your planned schedu
 const planPursuit = page => page.getByLabel('Program pursuit for this schedule', { exact: true });
 const planReview = page => page.getByRole('button', { name: 'Review schedule', exact: true });
 const programChoice = (key = 17, code = 'BS.CS') => ({ id: id(key), program_code: code, program_title: 'Fictional current program', term_code: '26/FA', status: 'active' });
+
+test('a standing return finds an older owned pursuit only through manual paging', async ({ page }) => {
+    await mockServices(page);
+    const cursors = [];
+    let privateReads = 0;
+    await page.route('**/programs/**/standing/', route => { privateReads++; return route.abort(); });
+    await page.route('**/degree-programs/', route => {
+        const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        cursors.push(data.after);
+        return route.fulfill({ json: data.after
+            ? { items: [programChoice(18, 'SECOND')], next_after: null }
+            : { items: [programChoice()], next_after: id(17) } });
+    });
+    await page.goto(`/portal/student/progress/#pursuit-${student}-${id(18)}`);
+    await expect(page.getByRole('status').filter({ hasText: 'The original pursuit is not on this page.' })).toBeFocused();
+    expect(cursors).toEqual([null]);
+    await page.getByRole('button', { name: 'More program pursuits', exact: true }).press('Enter');
+    await expect(page.getByRole('button', { name: /^Review progress · SECOND/ })).toBeFocused();
+    await expect(page).toHaveURL(/\/portal\/student\/progress\/$/);
+    expect(cursors).toEqual([null, id(17)]);
+    expect(privateReads).toBe(0);
+});
+
+test('a standing return does not substitute another pursuit when the original is unlisted', async ({ page }) => {
+    await mockServices(page);
+    await page.route('**/degree-programs/', route => route.fulfill({ json: { items: [programChoice()], next_after: null } }));
+    await page.goto(`/portal/student/progress/#pursuit-${student}-${id(90)}`);
+    await expect(page.getByRole('status').filter({ hasText: 'The original pursuit is not listed in Degree progress.' })).toBeFocused();
+    await expect(page.getByRole('button', { name: /^Review progress ·/ })).not.toBeFocused();
+    await expect(page).toHaveURL(/\/portal\/student\/progress\/$/);
+});
 const resultCourse = (key = 5, code = 'MATH.101') => ({ ...course, id: id(key), course_code: code, section_code: `${code}.01` });
 const findSections = page => page.getByRole('button', { name: 'Find sections', exact: true });
 

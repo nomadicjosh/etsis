@@ -57767,3 +57767,11 @@ msgstr "The previous class could not be selected in your timetable."
 #: resources/views/shared/student-grades-labels.php:29
 msgid "That academic attempt is not listed in your current record."
 msgstr "That academic attempt is not listed in your current record."
+
+#: resources/views/shared/student-progress-labels.php:23
+msgid "The original pursuit is not on this page. Use More program pursuits to continue looking."
+msgstr "The original pursuit is not on this page. Use More program pursuits to continue looking."
+
+#: resources/views/shared/student-progress-labels.php:24
+msgid "The original pursuit is not listed in Degree progress."
+msgstr "The original pursuit is not listed in Degree progress."

@@ -20,6 +20,10 @@ return [
     'retry_list' => trans_html('Retry program pursuit read'),
     'previous' => trans_html('Previous program pursuits'),
     'more' => trans_html('More program pursuits'),
+    'return_more' => trans_html(
+        'The original pursuit is not on this page. Use More program pursuits to continue looking.',
+    ),
+    'return_missing' => trans_html('The original pursuit is not listed in Degree progress.'),
     'active' => trans_html('Active pursuit'),
     'closed' => trans_html('Closed pursuit'),
     'term' => trans_html('Entry term'),

@@ -142,13 +142,27 @@ test('recorded load and GPA standing survive registered-credit correction while 
     await shortcut.click();
     const content = page.locator('#campus-service-content');
     const refresh = content.getByRole('button', { name: 'Refresh recorded standing', exact: true });
+    const progressLink = content.getByRole('link', { name: 'Open Degree progress', exact: true });
     await expect(content.getByRole('alert')).toContainText('could not be loaded');
+    await expect(progressLink).toHaveAttribute('href', '/portal/student/progress/');
     await refresh.press('Enter');
     await expect(content).toContainText('Fictional good standing');
     await expect(content).not.toContainText('Fictional independently reviewed GPA');
     expect(paths.filter(path => path === api)).toHaveLength(2);
     expect(paths).not.toContain('/portal/api/me/');
     await page.unroute(`**${api}`);
+    await expect(progressLink).toHaveAttribute('href', `/portal/student/progress/#pursuit-${ids.student}-${state.pursuit}`);
+    await page.route(`**/portal/api/students/${ids.student}/degree-programs/`, route => route.fulfill({
+        status: 409, json: { error: 'Fictional interrupted pursuit list.' },
+    }), { times: 1 });
+    const beforeReturn = paths.length;
+    await progressLink.press('Enter');
+    await content.getByRole('button', { name: 'Retry program pursuit read', exact: true }).press('Enter');
+    await expect(content.getByRole('button', { name: /^Review progress ·/ })).toBeFocused();
+    await expect(page).toHaveURL(/\/portal\/student\/progress\/$/);
+    expect(paths.slice(beforeReturn).some(path => path.endsWith('/degree-progress/') || path === api)).toBe(false);
+    expect(await facts(page)).toEqual(current);
+    await page.goto(standingPath);
     await page.locator('#campus-notifications-open').click();
     await page.getByRole('button', { name: 'View academic standing', exact: true }).click();
     await page.locator('.workspace-notification-dialog').getByRole('button', { name: 'Delete notification', exact: true }).click();

@@ -1,5 +1,20 @@
 # Roadmap gap review: sections 1–8
 
+## Student portal handoff roll-up
+
+The [student-first checklist](development-roadmap.md#student-first-completion-checklist) is the roadmap-level queue. Recent work followed the student journey and its connected regression tests in the workflow guides; this roll-up consolidates those completed leaves. The dates and counts in earlier evidence remain tied to their original runs.
+
+| Closed leaf | Evidence and limit |
+| --- | --- |
+| Single and schedule confirmations, section replacements, and single/grouped drops | [Connected registration and recovery](student-browser-qualification.md#individual-drop-and-section-change-recovery-completion-bundle), [schedule](student-browser-qualification.md#student-registration-discovery-and-pursuit-recovery-completion-bundle) and [grouped drop](student-browser-qualification.md#grouped-course-drop-confirmation-and-recovery-completion-bundle). Exact original enrollment/status handoffs preserve later withdrawals, replacements and charges. These do not define missing closed-credit policies. |
+| Saved enrollment and waitlist outcomes | [Owner notice journeys](student-browser-qualification.md#course-registration-notice-to-exact-owner-enrollment) and [waitlist details](student-browser-qualification.md#student-waitlist-request-details). Return focus uses exact owned identity, not a replacement row or background scan. This is not expanded waitlist policy. |
+| Coursework and final-grade notice returns | [Coursework](student-browser-qualification.md#my-timetable-to-selected-class-coursework) restores the selected class and available timetable period; [final-grade notices](workspace-notifications.md#private-final-grade-updates) focus the original credit attempt after corrections. Neither changes official records or grades. |
+| Recorded standing to Degree progress | [Owned pursuit navigation](student-degree-progress.md#recover-owned-pursuits-and-private-program-views) focuses the exact pursuit after a verified private read. The [connected standing qualification](student-browser-qualification.md#registered-credits-load-and-standing-bundle) covers an interrupted pursuit list and the exact return without automatically opening a review. Earlier pages remain manual and an unlisted pursuit is not substituted. |
+
+The next open work still comes from [Remaining student bundles](#remaining-student-bundles). None of these handoff completions closes institution-specific closed-credit reconciliation, broader historical/retention rules, native recovery, or independent release acceptance. Pell is not on the non-Pell blocker list.
+
+## Earlier gap-review increments
+
 **Agreement confirmation and read recovery (2026-12-08):** [owner and staff agreement decisions](student-browser-qualification.md#enrollment-agreement-confirmation-and-read-recovery) now distinguish unknown acceptance from an unavailable read after a validated receipt. Once accepted, retry only reads the current record. Later withdrawal, original signed copies, separate replacements and genuine billed registration survive recovery. No protected writer, schema or configured institutional data changes.
 
 **Native agreement/privacy recovery (2026-12-07):** [22 selected PostgreSQL cases](native-workflow-qualification.md#enrollment-agreement-and-directory-privacy-recovery) now qualify uncommitted process loss, lost accepted replies, duplicate signatures, signature/decline competition and online/received privacy version contention. Preserve original encrypted documents, later independent decisions, expired original receipts and genuine canonical registration/account facts. The existing harness releases unused source/operator connections and retains exact owned cleanup; no application writer, schema, event, privilege or server capacity changes. Broader engine/load, institution policy/retention and complete restore remain separate gates.

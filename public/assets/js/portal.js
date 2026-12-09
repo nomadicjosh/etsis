@@ -2804,7 +2804,9 @@
         const target = config.standing_target;
         const root = el('div');
         const status = el('p', { role: 'status', tabindex: '-1' });
-        container.replaceChildren(el('p', {}, el('a', { href: '/portal/student/progress/' }, t('standing_open_progress'))),
+        const progressUrl = '/portal/student/progress/';
+        const progressLink = el('a', { href: progressUrl }, t('standing_open_progress'));
+        container.replaceChildren(el('p', {}, progressLink),
             el('p', { class: 'form-text' }, t('standing_not_eligibility')), root);
         const current = () => !pageLeaving && root.isConnected && container.contains(root);
         const section = (label, rows, empty) => el('section', {},
@@ -2813,6 +2815,7 @@
         const load = async (focus = false) => {
             if (busy || !current()) return;
             busy = true;
+            progressLink.href = progressUrl;
             const retry = el('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => void load(true) },
                 t('standing_refresh_periods'));
             status.setAttribute('role', 'status');
@@ -2825,6 +2828,7 @@
                 const data = await request(`/portal/api/students/${target.student_id}/programs/${target.pursuit_id}/standing/`, 'POST', {});
                 if (!current()) return;
                 if (!valid(data) || target.student_id !== data.student_id || target.pursuit_id !== data.pursuit_id) deny();
+                progressLink.href = `${progressUrl}#pursuit-${data.student_id}-${data.pursuit_id}`;
                 const program = el('p', { class: 'fw-semibold text-break', tabindex: '-1' },
                     `${data.program_code} · ${data.program_title}`);
                 const groups = [];

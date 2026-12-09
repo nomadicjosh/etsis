@@ -66473,3 +66473,11 @@ msgstr "No se pudo seleccionar la clase anterior en tu horario."
 #: resources/views/shared/student-grades-labels.php:29
 msgid "That academic attempt is not listed in your current record."
 msgstr "Ese intento académico no figura en tu expediente actual."
+
+#: resources/views/shared/student-progress-labels.php:23
+msgid "The original pursuit is not on this page. Use More program pursuits to continue looking."
+msgstr "El programa original no está en esta página. Usa Más programas académicos para seguir buscando."
+
+#: resources/views/shared/student-progress-labels.php:24
+msgid "The original pursuit is not listed in Degree progress."
+msgstr "El programa original no figura en Progreso académico."

@@ -20,6 +20,17 @@ etSIS has working foundations across the legacy modules, a staff workspace and a
 
 This is the planning overview. [Backend coverage](backend-migration.md) records implementation detail; [workflow review](workflow-review.md) records the approved staff experience. The [event-sourcing architecture](event-sourcing-architecture.md) and [historical field review](academic-history-field-review.md) govern historical and security acceptance. Legacy modules are integrated capabilities, with no paid-add-on gates.
 
+### Student-first completion checklist
+
+Updated **2026-12-08**. Use [Remaining student bundles](roadmap-gap-review.md#remaining-student-bundles) to choose the next bounded non-Pell item. Use [Student browser qualification](student-browser-qualification.md) to locate completed coverage and prove a concrete continuation before marking a leaf complete. Record each shipped leaf here and its evidence and remaining scope in the [gap-review roll-up](roadmap-gap-review.md#student-portal-handoff-roll-up). A checked leaf does not close its broader roadmap parent or a release gate.
+
+- [x] **Registration confirmations and recovery (section 2).** Connect exact enrollment status to single-course and schedule registration, section replacement, and single/grouped drop or withdrawal. Retrying a lost confirmation preserves later decisions. See [registration history](registration-history.md#recover-individual-drops-and-section-changes).
+- [x] **Owner notices and return navigation (sections 2 and 10).** Return from enrollment notices and saved waitlist outcomes to the original row, and connect completed waitlist requests to the exact resulting enrollment. See [enrollment notice qualification](student-browser-qualification.md#course-registration-notice-to-exact-owner-enrollment) and [waitlist request details](student-browser-qualification.md#student-waitlist-request-details).
+- [x] **Coursework and final-grade handoffs (sections 2 and 10).** Restore the timetable view and selected class from coursework, and focus the exact academic attempt from a final-grade notice. See [timetable coursework](student-browser-qualification.md#my-timetable-to-selected-class-coursework) and [final-grade notices](workspace-notifications.md#private-final-grade-updates).
+- [x] **Recorded standing to Degree progress (sections 2 and 10).** After a verified standing read, focus the original owned pursuit without opening a review, auto-paging, or picking another pursuit. See [degree progress](student-degree-progress.md#recover-owned-pursuits-and-private-program-views).
+
+Next open bundle to assess: closed academic records and registration. Identify a supported, source-specific owner/staff continuation before implementation. Removed or unknown history, changed pursuits and sources, broader institutional policies, native recovery and independent accessibility/privacy acceptance remain open. Pell remains separate.
+
 Database direction: prefer PostgreSQL for new installations and keep the selected database family for an installation's lifetime. Engine conversion is exceptional, separately qualified work. The [installed development schema](postgresql-conversion.md#database-choice-and-current-native-collation-policy) now uses native PostgreSQL defaults; future migrations should use ordinary portable definitions, without conversion-specific parent-collation inheritance.
 
 ## Reading the estimates
