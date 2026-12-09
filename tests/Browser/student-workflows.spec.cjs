@@ -303,8 +303,13 @@ test('an owner confirms a secondary-pursuit schedule and recovers the exact acce
     expect((await new AxeBuilder({ page }).include('#campus-dialog')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    let accepted = null, original = null, lost = false;
+    const reference = await page.getByRole('region', { name: 'Schedule reference' }).locator('code').textContent();
+    expect(reference).not.toBe(reviewed.operation_id);
+    const receiptPath = `/portal/api/students/${ids.student}/schedule-receipts/${reference}/`;
+    expect((await page.request.get(receiptPath, { headers: { Accept: 'application/json' } })).status()).toBe(404);
+    let accepted = null, original = null, lost = false, writes = 0;
     await page.route('**/portal/api/registration-plan/commit/', async route => {
+        writes++;
         const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
         if (!lost) {
             lost = true;
@@ -326,8 +331,20 @@ test('an owner confirms a secondary-pursuit schedule and recovers the exact acce
     expect(accepted.created).toBe(2);
     const registered = await facts(page);
     expect(registered).toMatchObject({ persons: before.persons, students: before.students, credits: 2, balance_minor: 20000 });
-    await confirm.click();
+    expect(accepted.plan_id).toBe(reference);
+    const check = page.getByRole('button', { name: 'Check saved schedule', exact: true });
+    await page.route('**' + receiptPath, route => route.fulfill({ status: 404, json: { error: 'Fictional pending receipt.' } }), { times: 1 });
+    await check.press('Enter');
+    await expect(page.getByRole('alert').filter({ hasText: 'The saved schedule could not be read.' })).toBeFocused();
+    await expect(confirm).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Refresh schedule review', exact: true })).toBeDisabled();
+    const receiptRead = page.waitForResponse(response => new URL(response.url()).pathname === receiptPath);
+    await check.press('Enter');
+    const saved = await receiptRead;
+    expect(saved.request().method()).toBe('GET');
+    expect(await saved.json()).toEqual(accepted);
     await expect(page.getByRole('dialog')).toBeHidden();
+    expect(writes).toBe(1);
     expect(await facts(page)).toEqual(registered);
     expect((await (await page.request.get('/portal/api/me/')).json()).students[0].primary_program_id).toBe(me.students[0].primary_program_id);
     expect((await post(page, '/portal/api/registration-plan/commit/', { ...original, assignment_id: ids.primary_pursuit })).status()).toBe(409);
@@ -1337,6 +1354,40 @@ test('discovery recovery retains the secondary-pursuit draft through read failur
     const replay = await post(page, '/portal/api/registration-plan/commit/', original); expect(replay.status()).toBe(200);
     expect(await replay.json()).toEqual(receipt); expect(await facts(page)).toEqual(dropped);
     expect(replay.headers()['cache-control']).toContain('no-store'); expect(replay.headers()['phpdebugbar-id']).toBeUndefined();
+    await page.reload();
+    const lookup = `/portal/api/students/${ids.student}/schedule-receipts/${receipt.plan_id}/`;
+    expect((await page.request.get(lookup, { headers: { 'X-Fictional-Outsider': '1', Accept: 'application/json' } })).status()).toBe(404);
+    await page.getByText('Find your saved schedule', { exact: true }).press('Enter');
+    const reference = page.getByLabel('Schedule reference', { exact: true });
+    await reference.fill(receipt.plan_id);
+    let reads = 0;
+    await page.route('**' + lookup, route => ++reads === 1
+        ? route.fulfill({ status: 409, json: { error: 'Fictional interrupted schedule lookup.' } }) : route.continue());
+    const check = page.getByRole('button', { name: 'Check saved schedule', exact: true });
+    await check.press('Enter');
+    await expect(page.getByRole('alert').filter({ hasText: 'The saved schedule could not be read.' })).toBeFocused();
+    await expect(reference).toHaveValue(receipt.plan_id);
+    const receiptRead = page.waitForResponse(response => new URL(response.url()).pathname === lookup);
+    await check.press('Enter');
+    const saved = await receiptRead;
+    expect(saved.request().method()).toBe('GET');
+    expect(saved.headers()['cache-control']).toContain('no-store');
+    expect(saved.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await saved.json()).toEqual(receipt);
+    await expect(confirmation.getByRole('status')).toBeFocused();
+    for (const [index, enrollment] of receipt.registrations.entries()) {
+        const action = confirmation.getByRole('button', { name: `View saved enrollment status for section ${index + 1}`, exact: true });
+        const outcome = page.waitForResponse(response => new URL(response.url()).pathname
+            === `/portal/api/students/${ids.student}/enrollment-outcomes/${enrollment.enrollment_id}/`);
+        await action.press('Enter');
+        expect(await (await outcome).json()).toMatchObject({ enrollment_id: enrollment.enrollment_id,
+            status: enrollment.enrollment_id === drop.enrollment_id ? 'dropped' : 'registered' });
+        await page.getByRole('dialog').getByRole('button', { name: 'Close details', exact: true }).press('Enter');
+        await expect(action).toBeFocused();
+    }
+    expect(reads).toBe(2);
+    expect(calls).toBe(3);
+    expect(await facts(page)).toEqual(dropped);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
 

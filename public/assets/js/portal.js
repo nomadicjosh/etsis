@@ -1878,6 +1878,27 @@
                 : notificationLabels.enrollment_row_status.replace('{section}', section) }],
         };
     }
+    function savedScheduleOutcome(result, sectionLabels = null) {
+        const labels = registrationChangeLabels;
+        return {
+            student: result.student_id, reference: result.plan_id, referenceLabel: labels.schedule_reference,
+            message: notificationLabels.sections_registered.replace('{count}', result.created),
+            entries: result.registrations.map((row, index) => ({
+                enrollment: row.enrollment_id,
+                action: sectionLabels ? notificationLabels.enrollment_row_status.replace('{section}', sectionLabels.get(row.section_id))
+                    : labels.schedule_receipt_status.replace('{number}', index + 1),
+            })),
+        };
+    }
+    function validScheduleReceipt(result, student, operation) {
+        return result?.plan_id === operation && result.student_id === student
+            && Array.isArray(result.registrations) && result.registrations.length > 0
+            && result.registrations.length <= 10 && result.created === result.registrations.length
+            && new Set(result.registrations.map(row => row?.section_id)).size === result.created
+            && new Set(result.registrations.map(row => row?.enrollment_id)).size === result.created
+            && result.registrations.every(row => row && enrollmentReference(row.section_id)
+                && enrollmentReference(row.enrollment_id) && ['A', 'N'].includes(row.status));
+    }
     function sectionChangeOutcome(receipt) {
         return {
             student: receipt.student_id, reference: receipt.change_id, message: notificationLabels.section_changed,
@@ -2020,6 +2041,13 @@
                     matches: (saved, id) => validSingleRegistrationReceipt(saved, student, id),
                     outcome: singleRegistrationOutcome,
                 },
+                schedule: {
+                    title: labels.owner_schedule_find, reference: labels.schedule_reference, check: labels.schedule_check,
+                    loading: labels.schedule_lookup_loading, missing: labels.schedule_lookup_missing, failed: labels.schedule_lookup_failed,
+                    path: id => `/portal/api/students/${student}/schedule-receipts/${id}/`,
+                    matches: (saved, id) => validScheduleReceipt(saved, student, id),
+                    outcome: savedScheduleOutcome,
+                },
                 drop: {
                     title: labels.owner_drop_find, reference: labels.drop_reference, check: labels.owner_drop_lookup,
                     loading: labels.checking, missing: labels.owner_drop_not_found, failed: labels.owner_drop_read_failed,
@@ -2117,7 +2145,7 @@
                     registrationButton('Drop selected courses', () => dropPlans.start(student.id, changed)),
                     registrationButton(dropPlanLabels.saved_find,
                         () => dropPlans.recover(student.id, changed)),
-                    waitlistHistory, findRegistrationReceipt(student.id, 'registration'),
+                    waitlistHistory, findRegistrationReceipt(student.id, 'registration'), findRegistrationReceipt(student.id, 'schedule'),
                     findRegistrationReceipt(student.id, 'drop'), findRegistrationReceipt(student.id, 'section-change'),
                     student.enrollments.length
                         ? table(
@@ -2252,6 +2280,10 @@
                     sections: [...selected.keys()],
                     reviewUrl: '/portal/api/registration-plan/review/',
                     commitUrl: '/portal/api/registration-plan/commit/',
+                    recoveryOptions: {
+                        labels: registrationChangeLabels,
+                        path: id => `/portal/api/students/${planContext.student}/schedule-receipts/${id}/`,
+                    },
                     onRevise: () => {
                         bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
                     },
@@ -2259,14 +2291,7 @@
                         if (!current()) return;
                         selected.clear();
                         bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
-                        await renderService(null, null, {
-                            student: result.student_id,
-                            message: notificationLabels.sections_registered.replace('{count}', result.created),
-                            entries: result.registrations.map(row => ({
-                                enrollment: row.enrollment_id,
-                                action: notificationLabels.enrollment_row_status.replace('{section}', sectionLabels.get(row.section_id)),
-                            })),
-                        });
+                        await renderService(null, null, savedScheduleOutcome(result, sectionLabels));
                     },
                 });
             },

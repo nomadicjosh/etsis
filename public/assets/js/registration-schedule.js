@@ -434,6 +434,7 @@ window.createRegistrationPlanReview = function (ui) {
         assignment = null,
         assignmentLabel = '',
         onDenied = () => {},
+        recoveryOptions = null,
     }) {
         const labels = window.degreeEligibilityLabels;
         const command = { student_id: student, section_ids: [...sections], credit_choices: creditChoices,
@@ -477,16 +478,57 @@ window.createRegistrationPlanReview = function (ui) {
             && new Set(result.registrations.map(row => row?.enrollment_id)).size === sections.length
             && result.registrations.every(row => row && sections.includes(row.section_id)
                 && validId(row.enrollment_id) && ['A', 'N'].includes(row.status));
+        const reference = recoveryOptions && review.can_confirm && validId(review.operation_id)
+            ? node('section', { 'aria-label': recoveryOptions.labels.schedule_reference },
+                node('h3', { class: 'h6' }, recoveryOptions.labels.schedule_reference),
+                node('p', { class: 'text-break' }, node('code', {}, review.operation_id)),
+                node('p', {}, recoveryOptions.labels.receipt_reference_help)) : null;
+        function clearDenied() {
+            state = 'denied';
+            recovery.textContent = labels.plan_denied; recovery.setAttribute('role', 'alert');
+            body.replaceChildren(recovery, button(labels.plan_revise, onRevise));
+            onDenied(); recovery.focus();
+        }
+        function uncertain(message = labels.plan_uncertain) {
+            state = 'uncertain';
+            if (checkSaved) { checkSaved.hidden = false; checkSaved.disabled = false; }
+            recovery.textContent = message;
+            recovery.setAttribute('role', 'alert'); recovery.focus();
+        }
+        async function finish(result) {
+            state = 'complete';
+            await onComplete(result, sectionLabels);
+        }
+        const checkSaved = recoveryOptions ? button(recoveryOptions.labels.schedule_check, async () => {
+            if (!body.isConnected || !isCurrent() || state !== 'uncertain') return;
+            state = 'checking'; checkSaved.disabled = confirm.disabled = true;
+            recovery.setAttribute('role', 'status'); recovery.textContent = recoveryOptions.labels.schedule_lookup_loading;
+            let result;
+            try {
+                result = await request(recoveryOptions.path(review.operation_id));
+            } catch (error) {
+                if (!body.isConnected || !isCurrent()) return;
+                if ([401, 403].includes(error.status)) { clearDenied(); return; }
+                confirm.disabled = false;
+                uncertain(recoveryOptions.labels.schedule_lookup_failed);
+                return;
+            }
+            if (!body.isConnected || !isCurrent()) return;
+            if (!validReceipt(result)) { clearDenied(); return; }
+            await finish(result);
+        }) : null;
+        if (checkSaved) checkSaved.hidden = true;
         const confirm = button(
             labels.plan_confirm,
             async () => {
                 if (!body.isConnected || !isCurrent() || !['ready', 'uncertain'].includes(state)) return;
                 state = 'confirming';
                 for (const control of body.querySelectorAll('input, select, textarea, button')) {
-                    if (control === confirm) continue;
+                    if (control === confirm || control === checkSaved) continue;
                     if (!locked.has(control)) locked.set(control, control.disabled);
                     control.disabled = true;
                 }
+                if (checkSaved) checkSaved.disabled = true;
                 let result;
                 try {
                     result = await request(commitUrl, "POST", {
@@ -497,51 +539,40 @@ window.createRegistrationPlanReview = function (ui) {
                     });
                 } catch (error) {
                     if (!body.isConnected || !isCurrent()) return;
-                    if ([401, 403, 404].includes(error.status)) {
-                        state = 'denied';
-                        recovery.textContent = labels.plan_denied; recovery.setAttribute('role', 'alert');
-                        body.replaceChildren(recovery, button(labels.plan_revise, onRevise));
-                        onDenied(); recovery.focus();
-                        return;
-                    }
-                    state = [400, 409, 422].includes(error.status) ? 'stale' : 'uncertain';
-                    if (state === 'stale') {
-                        confirm.hidden = true;
+                    if ([401, 403, 404].includes(error.status)) { clearDenied(); return; }
+                    if ([400, 409, 422].includes(error.status)) {
+                        state = 'stale'; confirm.hidden = true; reference?.remove();
+                        if (checkSaved) checkSaved.hidden = true;
                         for (const [control, disabled] of locked) control.disabled = disabled;
-                    }
-                    recovery.textContent = state === 'stale' ? labels.plan_stale : labels.plan_uncertain;
-                    recovery.setAttribute('role', 'alert'); recovery.focus();
+                        recovery.textContent = labels.plan_stale;
+                        recovery.setAttribute('role', 'alert'); recovery.focus();
+                    } else uncertain();
                     return;
                 }
                 if (!body.isConnected || !isCurrent()) return;
-                if (!validReceipt(result)) {
-                    state = 'uncertain';
-                    recovery.textContent = labels.plan_uncertain;
-                    recovery.setAttribute('role', 'alert'); recovery.focus();
-                    return;
-                }
-                state = 'complete';
-                await onComplete(result, sectionLabels);
+                if (!validReceipt(result)) { uncertain(); return; }
+                await finish(result);
             },
             true,
         );
-        confirm.disabled = !review.can_confirm;
+        confirm.disabled = !review.can_confirm || (Boolean(recoveryOptions) && !reference);
         const controls = new Map();
         for (const row of review.sections) {
             const control = window.createRegistrationCreditInput(ui, row.section,
-                creditChoices[row.section.id] ?? row.student.credits_milli, () => { confirm.disabled = true; });
+                creditChoices[row.section.id] ?? row.student.credits_milli, () => { confirm.disabled = true; reference?.remove(); });
             if (control) { controls.set(row.section.id, control); body.append(control.card); }
         }
         const choices = () => Object.fromEntries([...controls].map(([id, control]) => [id, control.read()]));
         body.append(
+            ...(reference ? [reference] : []),
             node(
                 "div",
                 { class: "d-flex flex-wrap gap-2 my-3" },
-                confirm,
+                confirm, ...(checkSaved ? [checkSaved] : []),
                 button(labels.plan_refresh, () => {
-                    if (!body.isConnected || !isCurrent() || ['confirming', 'uncertain', 'complete'].includes(state)) return;
+                    if (!body.isConnected || !isCurrent() || ['confirming', 'uncertain', 'checking', 'complete'].includes(state)) return;
                     return reviewPlan({ student, sections, reviewUrl, commitUrl, onComplete, onRevise,
-                        creditChoices: choices(), assignment, assignmentLabel, onDenied });
+                        creditChoices: choices(), assignment, assignmentLabel, onDenied, recoveryOptions });
                 }),
                 button(labels.plan_revise, onRevise),
             ),

@@ -60,6 +60,28 @@ final class RegistrationPlanTest extends TestCase
         ]);
     }
 
+    public function testOwnerScheduleReceiptRetainsEveryExactEnrollmentAndRejectsAnotherActor(): void
+    {
+        [$f, $selection, $owner] = $this->fixture();
+        $f->access->actor = $owner;
+        $f->access->staff = false;
+        $service = $f->registrationBatches();
+        $review = $service->reviewPlan($selection, false);
+        $receipt = $this->commit($f, $selection, $review, false);
+        $id = new EntityId($receipt["plan_id"]);
+        $before = $this->snapshot($f);
+        self::assertCount(2, $receipt["registrations"]);
+        self::assertSame($receipt, $service->ownerPlanReceipt($selection->student, $id));
+
+        $f->access->actor = $f->user();
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        try {
+            $service->ownerPlanReceipt($selection->student, $id);
+        } finally {
+            self::assertSame($before, $this->snapshot($f));
+        }
+    }
+
     public function testOneReviewCreatesAllSectionsAndChargesAndRetriesReturnTheOriginalResult(): void
     {
         [$f, $plan] = $this->fixture();

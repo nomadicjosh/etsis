@@ -829,10 +829,7 @@ final readonly class RegistrationBatchService
     public function ownerReceipt(EntityId $student, EntityId $operation): array
     {
         $actor = $this->access->authenticatedUserId();
-        $person = $this->admissions->student($student)->personId;
-        if ($this->admissions->person($person)->ownerUserId?->value !== $actor->value) {
-            throw new AccessDeniedException("The student account does not belong to this user.");
-        }
+        $this->requireReceiptOwner($student, $actor);
         $receipt = $this->batches->receipt($operation);
         $result = $receipt["result"] ?? [];
         if (
@@ -845,6 +842,35 @@ final readonly class RegistrationBatchService
         $selection = new RegistrationBatchSelection(new EntityId($result["section_id"]), $student);
         $this->actor($actor, $selection, false);
         return $result;
+    }
+
+    /** @return array<string,mixed> */
+    public function ownerPlanReceipt(EntityId $student, EntityId $operation): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $this->requireReceiptOwner($student, $actor);
+        $receipt = $this->batches->receipt($operation);
+        $result = $receipt["result"] ?? [];
+        if (
+            ($receipt["actor_id"] ?? null) !== $actor->value
+            || ($result["plan_id"] ?? null) !== $operation->value
+            || ($result["student_id"] ?? null) !== $student->value
+        ) {
+            throw new RecordNotFoundException("Schedule receipt not found.");
+        }
+        $this->requireReceiptOwner($student, $actor);
+        return $result;
+    }
+
+    private function requireReceiptOwner(EntityId $student, EntityId $actor): void
+    {
+        $person = $this->admissions->student($student)->personId;
+        if (
+            $this->admissions->person($person)->ownerUserId?->value !== $actor->value
+            || $this->access->authenticatedUserId()->value !== $actor->value
+        ) {
+            throw new AccessDeniedException("The student account does not belong to this user.");
+        }
     }
 
     /** @param array{actor_id: string, request_hash: string, result: array<string, mixed>} $receipt

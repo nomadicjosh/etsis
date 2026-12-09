@@ -536,6 +536,7 @@ return static function (Psr7Router $router): void {
     $router->get('/portal/api/students/{student}/section-change-receipts/{id}/', [
         \Application\Http\Controller\SectionChangeController::class, 'studentReceipt',
     ]);
+    $router->get('/portal/api/students/{student}/schedule-receipts/{id}/', [Portal::class, 'scheduleReceipt']);
     $router->post('/portal/api/registration-plan/review/', [Portal::class, 'reviewRegistrationPlan']);
     $router->post('/portal/api/registration-plan/commit/', [Portal::class, 'registerPlan']);
     $waitlists = \Application\Http\Controller\SisWaitlistController::class;

@@ -159,6 +159,13 @@ final readonly class CampusService
         return $this->registrations->commitPlan($operation, $selection, $revision, $token, false);
     }
 
+    /** @return array<string,mixed> */
+    public function scheduleReceipt(EntityId $student, EntityId $operation): array
+    {
+        $this->repository->ownedStudent($this->access->authenticatedUserId(), $student);
+        return $this->registrations->ownerPlanReceipt($student, $operation);
+    }
+
     public function reviewRegistration(
         EntityId $student,
         EntityId $section,
