@@ -802,7 +802,7 @@
         );
         const addresses = el('div');
         addresses.append(el('button', { type: 'button', class: 'btn campus-button', onclick: event => task(() =>
-            window.createPersonAddresses({ node: el, request, task, notify: notice })
+            window.createPersonAddresses({ node: el, request, task, notify: notice, labels: config.address_recovery_labels })
                 .open(addresses, '/portal/api/addresses/', saved => {
                     if (conflict) return;
                     const revision = saved.contact_revision;

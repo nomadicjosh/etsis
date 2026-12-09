@@ -65,6 +65,45 @@ async function accessible(page) {
     expect(scan.violations.map(item => ({ id: item.id, nodes: item.nodes.map(node => ({ target: node.target, summary: node.failureSummary })) }))).toEqual([]);
 }
 
+for (const denied of [false, true]) test(`dated address comparison ${denied ? 'clears an unauthorized draft' : 'does not revive a removed address'}`, async ({ page }) => {
+    await mockServices(page);
+    const original = { id: id(77), purpose: 'home', lines: 'Fictional saved home', locality: '', region: '',
+        postal_code: '00100', country_code: 'US', valid_from: '2026-08-01', valid_until: null };
+    let refused = false, saves = 0;
+    await page.route('**/portal/api/addresses/', route => {
+        if (route.request().method() === 'POST') {
+            refused = true; saves++;
+            return route.fulfill({ status: 409, json: { error: 'Fictional current record changed.' } });
+        }
+        if (refused && denied) return route.fulfill({ status: 403, json: { error: 'Fictional private upstream error' } });
+        return route.fulfill({ json: {
+            addresses: refused ? [] : [original], new_ids: [id(78)], version: refused ? 2 : 1, mailing_managed: false,
+            mailing_address: '', earlier_mailing_address: '', today: '2026-08-10',
+            purposes: { home: 'Home', mailing: 'Mailing' }, countries: { US: 'United States' },
+        } });
+    });
+    await page.goto('/portal/student/profile/');
+    await page.getByRole('button', { name: 'Manage addresses', exact: true }).click();
+    const address = page.getByLabel('Street or postal address', { exact: true });
+    await address.fill('Fictional unsaved home edit');
+    const save = page.getByRole('button', { name: 'Save addresses', exact: true });
+    await save.click();
+    await page.getByRole('button', { name: 'Compare saved addresses', exact: true }).press('Enter');
+    if (denied) {
+        await expect(page.getByText('Dated address details are not available for this account.', { exact: true })).toBeFocused();
+        await expect(address).toHaveCount(0);
+        await expect(page.getByText('Fictional private upstream error', { exact: true })).toHaveCount(0);
+    } else {
+        const conflicts = page.getByRole('list', { name: 'Addresses changed in both lists', exact: true });
+        await expect(conflicts).toContainText('Entry removed');
+        await expect(address).toHaveValue('Fictional unsaved home edit');
+        await page.getByRole('button', { name: 'Keep only my non-conflicting edits', exact: true }).press('Enter');
+        await expect(save).toBeFocused();
+        await expect(address).toHaveCount(0);
+    }
+    expect(saves).toBe(1);
+});
+
 for (const mismatch of [false, true]) test(`contact conflict ${mismatch ? 'clears a mismatched private comparison' : 'uses the current managed mailing values without posting'}`, async ({ page }) => {
     await mockServices(page);
     let saves = 0;

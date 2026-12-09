@@ -139,6 +139,64 @@ test('profile follow-up connects owner contact, dated mailing and emergency upda
 });
 
 
+test('dated address conflict recovery keeps independent edits and does not replace a newer mailing address', async ({ page }) => {
+    const { registered, office } = await setup(page);
+    const path = '/portal/api/addresses/';
+    const initial = await read(page, path);
+    const row = (id, purpose, lines) => ({ id, purpose, lines, locality: '', region: '',
+        postal_code: '00100', country_code: 'US', valid_from: '2026-08-01', valid_until: '' });
+    const mailing = row(initial.new_ids[0], 'mailing', 'Fictional original mailing address');
+    const home = row(initial.new_ids[1], 'home', 'Fictional original home address');
+    expect((await post(page, path, { addresses: [mailing, home], version: 0 })).status()).toBe(200);
+    await page.route(`**${path}`, route => route.fulfill({ status: 503 }), { times: 1 });
+    await page.getByRole('button', { name: 'Manage addresses', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry dated address read', exact: true }).press('Enter');
+    const edit = (id, label) => addressCard(page).filter({ has: page.getByLabel(label, { exact: true }) })
+        .and(page.locator(`[data-address-id="${id}"]`)).getByLabel(label, { exact: true });
+    const street = 'Street or postal address';
+    await edit(mailing.id, street).fill('Fictional conflicting owner mailing edit');
+    await edit(home.id, street).fill('Fictional independent owner home edit');
+    await page.getByRole('button', { name: 'Add address', exact: true }).click();
+    await addressCard(page).last().getByLabel('Purpose', { exact: true }).selectOption('campus');
+    await addressCard(page).last().getByLabel(street, { exact: true }).fill('Fictional owner campus address');
+    await addressCard(page).last().getByLabel('Country', { exact: true }).selectOption('US');
+    const profile = await read(page, '/portal/api/me/');
+    const staffPath = `/sis/ui/people/${profile.person.id}/addresses/`;
+    const staffBook = await read(office, staffPath, staff);
+    const billing = row(staffBook.new_ids[0], 'billing', 'Fictional new staff billing address');
+    const currentMailing = { ...mailing, lines: 'Fictional newer staff mailing address' };
+    expect((await post(office, staffPath, { addresses: [currentMailing, home, billing], version: staffBook.version }, staff)).status()).toBe(200);
+    const recorded = await facts(page);
+    const save = page.getByRole('button', { name: 'Save addresses', exact: true });
+    await save.click();
+    await expect(save).toBeDisabled();
+    const compare = page.getByRole('button', { name: 'Compare saved addresses', exact: true });
+    await page.route(`**${path}`, route => route.fulfill({ status: 503 }), { times: 1 });
+    await compare.press('Enter');
+    await expect(page.getByText('The saved addresses could not be checked. Your draft is still here.')).toBeFocused();
+    await expect(edit(home.id, street)).toHaveValue('Fictional independent owner home edit');
+    await compare.press('Enter');
+    const clash = page.getByRole('list', { name: 'Addresses changed in both lists', exact: true });
+    await expect(clash).toContainText('Fictional conflicting owner mailing edit');
+    await expect(clash).toContainText(currentMailing.lines);
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect((await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    await page.getByRole('button', { name: 'Keep only my non-conflicting edits', exact: true }).press('Enter');
+    await expect(save).toBeFocused();
+    await expect(edit(mailing.id, street)).toHaveValue(currentMailing.lines);
+    await expect(edit(home.id, street)).toHaveValue('Fictional independent owner home edit');
+    await expect(edit(billing.id, street)).toHaveValue(billing.lines);
+    await expect(addressCard(page)).toHaveCount(4);
+    expect(await facts(page)).toEqual(recorded);
+    await save.press('Enter');
+    await expect.poll(async () => (await read(page, path)).addresses.map(address => address.lines).sort()).toEqual([
+        currentMailing.lines, billing.lines, 'Fictional independent owner home edit', 'Fictional owner campus address',
+    ].sort());
+    await expect(page.getByLabel('Mailing address', { exact: true })).toHaveValue(/Fictional newer staff mailing address/);
+    expect(await facts(page)).toMatchObject({ enrollment_id: registered.enrollment_id, credit_id: registered.credit_id,
+        financial_digest: registered.financial_digest, balance_minor: registered.balance_minor });
+});
+
 test('emergency contact conflict recovery compares genuine saved order while preserving the unsent owner list', async ({ page }) => {
     const { registered, office } = await setup(page);
     const path = '/portal/api/emergency-contacts/';

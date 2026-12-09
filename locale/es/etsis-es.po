@@ -23093,3 +23093,63 @@ msgstr "Conservar mi borrador"
 
 msgid "Use the saved list"
 msgstr "Usar la lista guardada"
+
+msgid "Loading dated addresses…"
+msgstr "Cargando las direcciones con fecha…"
+
+msgid "Dated addresses could not be loaded."
+msgstr "No se pudieron cargar las direcciones con fecha."
+
+msgid "Retry dated address read"
+msgstr "Volver a cargar las direcciones con fecha"
+
+msgid "Dated address details are not available for this account."
+msgstr "Los datos de las direcciones no están disponibles para esta cuenta."
+
+msgid "Your draft is still here. Compare it with the saved addresses before saving again."
+msgstr "Su borrador sigue aquí. Compárelo con las direcciones guardadas antes de volver a guardar."
+
+msgid "Compare saved addresses"
+msgstr "Comparar las direcciones guardadas"
+
+msgid "The saved addresses could not be checked. Your draft is still here."
+msgstr "No se pudieron consultar las direcciones guardadas. Su borrador sigue aquí."
+
+msgid "No same-entry conflicts were found. Address dates will be checked when you save."
+msgstr "No se encontraron conflictos en una misma entrada. Las fechas se verificarán al guardar."
+
+msgid "Some addresses changed in both lists. Review the differences before continuing."
+msgstr "Algunas direcciones cambiaron en ambas listas. Revise las diferencias antes de continuar."
+
+msgid "Entry removed"
+msgstr "Entrada eliminada"
+
+msgid "Saved dated addresses"
+msgstr "Direcciones con fecha guardadas"
+
+msgid "No dated addresses are saved."
+msgstr "No hay direcciones con fecha guardadas."
+
+msgid "Your draft entry"
+msgstr "Su entrada del borrador"
+
+msgid "Saved entry"
+msgstr "Entrada guardada"
+
+msgid "Addresses changed in both lists"
+msgstr "Direcciones modificadas en ambas listas"
+
+msgid "Combining the lists would exceed ten entries. Edit the draft or use the saved list."
+msgstr "Combinar las listas superaría el límite de diez entradas. Edite el borrador o use la lista guardada."
+
+msgid "Keep my address edits"
+msgstr "Conservar mis cambios de dirección"
+
+msgid "Keep only my non-conflicting edits"
+msgstr "Conservar solo mis cambios sin conflicto"
+
+msgid "Use saved addresses"
+msgstr "Usar las direcciones guardadas"
+
+msgid "Edit draft before comparing again"
+msgstr "Editar el borrador antes de comparar de nuevo"

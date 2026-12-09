@@ -13012,3 +13012,66 @@ msgstr "Keep my draft list"
 
 msgid "Use the saved list"
 msgstr "Use the saved list"
+
+msgid "Loading dated addresses…"
+msgstr "Loading dated addresses…"
+
+msgid "Dated addresses could not be loaded."
+msgstr "Dated addresses could not be loaded."
+
+msgid "Retry dated address read"
+msgstr "Retry dated address read"
+
+msgid "Dated address details are not available for this account."
+msgstr "Dated address details are not available for this account."
+
+msgid "Your draft is still here. Compare it with the saved addresses before saving again."
+msgstr "Your draft is still here. Compare it with the saved addresses before saving again."
+
+msgid "Compare saved addresses"
+msgstr "Compare saved addresses"
+
+msgid "The saved addresses could not be checked. Your draft is still here."
+msgstr "The saved addresses could not be checked. Your draft is still here."
+
+msgid "No same-entry conflicts were found. Address dates will be checked when you save."
+msgstr "No same-entry conflicts were found. Address dates will be checked when you save."
+
+msgid "Some addresses changed in both lists. Review the differences before continuing."
+msgstr "Some addresses changed in both lists. Review the differences before continuing."
+
+msgid "No end date"
+msgstr "No end date"
+
+msgid "Entry removed"
+msgstr "Entry removed"
+
+msgid "Saved dated addresses"
+msgstr "Saved dated addresses"
+
+msgid "No dated addresses are saved."
+msgstr "No dated addresses are saved."
+
+msgid "Your draft entry"
+msgstr "Your draft entry"
+
+msgid "Saved entry"
+msgstr "Saved entry"
+
+msgid "Addresses changed in both lists"
+msgstr "Addresses changed in both lists"
+
+msgid "Combining the lists would exceed ten entries. Edit the draft or use the saved list."
+msgstr "Combining the lists would exceed ten entries. Edit the draft or use the saved list."
+
+msgid "Keep my address edits"
+msgstr "Keep my address edits"
+
+msgid "Keep only my non-conflicting edits"
+msgstr "Keep only my non-conflicting edits"
+
+msgid "Use saved addresses"
+msgstr "Use saved addresses"
+
+msgid "Edit draft before comparing again"
+msgstr "Edit draft before comparing again"

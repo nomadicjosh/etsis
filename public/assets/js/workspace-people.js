@@ -313,7 +313,7 @@ window.createWorkspacePeople = function (ui) {
         );
         body.append(contactPanel("Contact details", "Maintain the current contact details for this person.", "person-lines-fill", form));
         const addresses = node("div");
-        addresses.append(button("Manage addresses", () => window.createPersonAddresses({ node, request, task, notify })
+        addresses.append(button("Manage addresses", () => window.createPersonAddresses({ node, request, task, notify, labels: ui.addressRecoveryLabels })
             .open(addresses, `/sis/ui/people/${id}/addresses/`, saved => {
                 const revision = saved.contact_revision;
                 if (revision && revision.preferred_name === record.preferred_name && revision.phone === record.phone) {
