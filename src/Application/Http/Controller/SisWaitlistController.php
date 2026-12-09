@@ -80,6 +80,13 @@ final readonly class SisWaitlistController
             $this->service->view(new EntityId($student), new EntityId($id), false),
         );
     }
+    public function staffRemovalReceipt(string $section, string $id): ResponseInterface
+    {
+        return new JsonResponse(
+            $this->service->staffRemovalReceipt(new EntityId($section), new EntityId($id)),
+        );
+    }
+
     public function ownerRequest(string $student, string $id): ResponseInterface
     {
         return new JsonResponse(

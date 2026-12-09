@@ -352,6 +352,18 @@ final readonly class WaitlistService
         return $saved + ["section_id" => $section->value];
     }
 
+    /** @return array<string,mixed> */
+    public function staffRemovalReceipt(EntityId $section, EntityId $operation): array
+    {
+        $actor = $this->staff();
+        $saved = $this->ledger->load($section, WaitlistLedger::budget())->receipt($operation);
+        if ($saved === null || $saved["actor_id"] !== $actor->value || $saved["action"] !== "removed") {
+            throw new RecordNotFoundException();
+        }
+        $this->staff($actor);
+        return $this->result($operation, $saved);
+    }
+
     private function recheckOwner(EntityId $student, EntityId $person, EntityId $actor): void
     {
         if ($this->admissions->student($student)->personId->value !== $person->value) {

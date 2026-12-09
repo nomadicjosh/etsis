@@ -111,12 +111,18 @@ window.createStaffWaitlists = function (ui) {
                     () => queuePage(s, section, back, data.next_after, [...previous, after])));
                 if (data.next_after !== null && previous.length >= 49) content.push(paragraph(t.page_limit));
                 controls.append(button(s, turn, t.queue_refresh, () => queuePage(s, section, back, 0, [])));
+                const findRemoval = button(s, turn, t.remove_find, () => removalLookup(section, () => returnHere('removal-lookup')));
+                findRemoval.setAttribute('data-removal-lookup', '');
+                controls.append(findRemoval);
                 if (ui.can?.('sis:registration:waitlist:bypass')) controls.append(button(s, turn, b.history,
                     () => history(section, () => returnHere(focus))));
                 if (ui.can?.('sis:registration:policy')) controls.append(button(s, turn, t.policy, () => policy(section, () => returnHere(focus))));
                 content.push(controls); return content;
             },
-            focus: () => { if (focus) s.root.querySelector(`[data-waitlist-entry="${focus}"]`)?.focus({ preventScroll: true }); },
+            focus: () => {
+                const target = focus === 'removal-lookup' ? '[data-removal-lookup]' : focus && `[data-waitlist-entry="${focus}"]`;
+                if (target) s.root.querySelector(target)?.focus({ preventScroll: true });
+            },
         });
     }
     function allocation(s, turn, section, data, back) {
@@ -204,6 +210,53 @@ window.createStaffWaitlists = function (ui) {
         }
         s.begin(() => load());
     }
+    function validRemovalReceipt(receipt, operation, entry = null) {
+        return receipt?.status === 'recorded' && receipt.operation_id === operation && id(receipt.entry_id)
+            && (entry === null || receipt.entry_id === entry) && receipt.action === 'removed'
+            && integer(receipt.accepted_position) && receipt.accepted_position > 0;
+    }
+    function savedRemoval(s, receipt, back, lookup = null) {
+        const turn = s.next(); if (turn === null) return;
+        s.root.replaceChildren(s.status, paragraph(t.remove_original),
+            node('p', { class: 'text-break' }, t.remove_reference + ' ', node('code', {}, receipt.operation_id)),
+            node('p', { class: 'text-break' }, t.remove_entry_reference + ' ', node('code', {}, receipt.entry_id)),
+            button(s, turn, t.current_queue, () => handoff(s, back)),
+            ...(lookup ? [button(s, turn, t.remove_back_lookup, () => handoff(s, lookup))] : []));
+        s.announce(t.remove_saved); s.status.focus({ preventScroll: true });
+    }
+    function removalLookup(section, back, savedReference = '') {
+        const s = open(t.remove_find); if (!s) return;
+        s.begin(() => {
+            const turn = s.next(); if (turn === null) return;
+            const field = node('input', { id: 'staff-waitlist-removal-reference', class: 'form-control',
+                maxlength: 26, required: true, autocomplete: 'off', spellcheck: 'false' });
+            field.value = savedReference;
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, t.remove_check);
+            const form = node('form', { class: 'my-2' },
+                node('label', { for: field.id, class: 'form-label' }, t.remove_reference), field, submit);
+            s.root.replaceChildren(s.status, form, button(s, turn, t.back_queue, () => handoff(s, back)));
+            field.focus();
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (!s.current(turn) || submit.disabled) return;
+                const operation = field.value.trim().toUpperCase();
+                if (!id(operation)) { s.announce(common.receipt_invalid_reference, true); return; }
+                field.value = operation;
+                field.disabled = submit.disabled = true;
+                s.announce(t.remove_checking);
+                try {
+                    const receipt = await request(`/sis/sections/${section.id}/waitlist/removal-receipts/${operation}/`);
+                    if (!s.current(turn)) return;
+                    if (!validRemovalReceipt(receipt, operation)) { s.deny(); return; }
+                    savedRemoval(s, receipt, back, () => removalLookup(section, back, operation));
+                } catch (error) {
+                    if (!s.current(turn)) return;
+                    if ([401, 403].includes(error.status)) s.deny();
+                    else s.announce(error.status === 404 ? t.remove_not_found : t.remove_read_failed, true);
+                } finally { field.disabled = submit.disabled = false; }
+            });
+        });
+    }
     function removal(section, item, back) {
         const s = open(t.remove_title, { refresh: t.remove_refresh }); if (!s) return;
         const base = `/sis/sections/${section.id}/waitlist/`;
@@ -230,17 +283,19 @@ window.createStaffWaitlists = function (ui) {
                     && plan.reason === trim(reason) && (plan.credits_milli == null || integer(plan.credits_milli, 2000000000))
                     && (item.credits_milli === undefined || plan.credits_milli === item.credits_milli),
                 present: plan => { reviewedReason = plan.reason; return [node('h3', {}, t.remove_review), paragraph(t.explanation), paragraph(t.remove_effect), paragraph(item.current_name), paragraph(plan.reason),
-                    ...plan.credits_milli == null ? [] : [paragraph(t.credits.replace('{credits}', plan.credits_milli / 1000))]]; },
+                    ...(plan.credits_milli == null ? [] : [paragraph(t.credits.replace('{credits}', plan.credits_milli / 1000))]),
+                    node('section', { 'aria-label': t.remove_reference }, node('h3', { class: 'h6' }, t.remove_reference),
+                        node('p', { class: 'text-break' }, node('code', {}, plan.operation_id)), paragraph(t.remove_reference_help))]; },
                 command: plan => ({ operation_id: plan.operation_id, entry_id: plan.entry_id, revision: plan.revision, action: plan.action,
                     student_id: item.student_id, reason: plan.reason, review_token: plan.review_token, credits_milli: plan.credits_milli ?? null }),
                 refresh: () => compare(reviewedReason), returns: [[t.remove_revise, () => edit(reviewedReason)], [t.back_queue, () => handoff(s, back)]],
                 submit: proof => request(base + 'confirm/', 'POST', proof),
-                validReceipt: (receipt, proof) => receipt && receipt.status === 'recorded' && receipt.operation_id === proof.operation_id
-                    && receipt.entry_id === proof.entry_id && receipt.action === 'removed' && integer(receipt.accepted_position) && receipt.accepted_position > 0,
-                done: () => { const turn = s.next(); if (turn === null) return;
-                    s.root.replaceChildren(s.status, paragraph(t.remove_original), button(s, turn, t.current_queue, () => handoff(s, back)));
-                    s.announce(t.remove_saved); s.status.focus({ preventScroll: true });
-                },
+                checkReceipt: proof => request(base + `removal-receipts/${proof.operation_id}/`),
+                checkLabel: t.remove_check,
+                checkingLabel: t.remove_checking,
+                checkFailed: t.remove_check_uncertain,
+                validReceipt: (receipt, proof) => validRemovalReceipt(receipt, proof.operation_id, proof.entry_id),
+                done: receipt => savedRemoval(s, receipt, back),
             });
         }
         s.begin(() => edit());

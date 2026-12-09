@@ -1019,6 +1019,7 @@ return static function (Psr7Router $router): void {
     $router->get('/sis/sections/{id}/waitlist/', [$waitlists, 'listing'])->name('sis.waitlist.queue');
     $router->post('/sis/sections/{id}/waitlist/context/', [$waitlists, 'staffView']);
     $router->post('/sis/sections/{id}/waitlist/review/', [$waitlists, 'staffReview']);
+    $router->get('/sis/sections/{section}/waitlist/removal-receipts/{id}/', [$waitlists, 'staffRemovalReceipt']);
     $router->post('/sis/sections/{id}/waitlist/confirm/', [$waitlists, 'staffConfirm']);
     $router->post('/sis/registrations/review/', [SisRegistrationController::class, 'reviewRegistration'])
         ->name('sis.registration.review');

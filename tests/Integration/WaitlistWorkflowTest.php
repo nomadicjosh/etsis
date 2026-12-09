@@ -258,6 +258,46 @@ final class WaitlistWorkflowTest extends TestCase
         $this->expectException(AccessDeniedException::class);
         $s->waitlists()->listing($section->id);
     }
+    public function testStaffRemovalReceiptIsSectionAndActorBoundAndRequiresCurrentDuty(): void
+    {
+        [$s, $section] = $this->fixture();
+        $this->policy($s, $section->id);
+        $student = $s->student()->id;
+        $first = $this->join($s, $student, $section->id);
+        $service = $s->waitlists();
+        $review = $service->review(
+            $student,
+            $section->id,
+            "removed",
+            true,
+            new EntityId($first["entry_id"]),
+            "Fictional removal reason."
+        );
+        $saved = $this->confirm($s, $student, $section->id, $review);
+        $operation = new EntityId($saved["operation_id"]);
+        $actor = $s->access->actor;
+        $before = $this->allFacts($s);
+        self::assertSame($saved, $service->staffRemovalReceipt($section->id, $operation));
+        try {
+            $service->staffRemovalReceipt($section->id, new EntityId($first["operation_id"]));
+            self::fail("A join must not match the removal receipt lookup.");
+        } catch (RecordNotFoundException) {
+            $s->access->actor = $s->user();
+        }
+        try {
+            $service->staffRemovalReceipt($section->id, $operation);
+            self::fail("A different registrar must not receive the removal receipt.");
+        } catch (RecordNotFoundException) {
+            $s->access->actor = $actor;
+            $s->access->staff = false;
+        }
+        $this->expectException(AccessDeniedException::class);
+        try {
+            $service->staffRemovalReceipt($section->id, $operation);
+        } finally {
+            self::assertSame($before, $this->allFacts($s));
+        }
+    }
     private function allFacts(SisFixture $s): array
     {
         return array_map($s->sql->rows(...), [

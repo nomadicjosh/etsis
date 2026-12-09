@@ -84,6 +84,23 @@ return [
     'remove_refresh' => trans('Refresh removal review'),
     'remove_person' => trans('Remove request for {name}'),
     'remove_effect' => trans('This closes the selected waiting request and preserves its history.'),
+    'remove_reference' => trans('Waitlist removal reference'),
+    'remove_entry_reference' => trans('Original request reference'),
+    'remove_reference_help' => trans(
+        'Keep this reference to reopen the receipt from this section’s waitlist. '
+        . 'It does not prove the removal was saved.'
+    ),
+    'remove_find' => trans('Find saved waitlist removal'),
+    'remove_check' => trans('Check saved waitlist removal'),
+    'remove_checking' => trans('Reading the original removal confirmation…'),
+    'remove_check_uncertain' => trans(
+        'The saved removal could not be verified yet. Check again or retry the original request.'
+    ),
+    'remove_read_failed' => trans(
+        'The saved removal could not be read. Check the same reference to retry.'
+    ),
+    'remove_not_found' => trans('No saved removal matches this section and account.'),
+    'remove_back_lookup' => trans('Back to removal receipt lookup'),
     'remove_saved' => trans('Waitlist change recorded.'),
     'remove_original' => trans(
         'This confirms removal of the original selected request. A later request keeps its own priority and history. '
