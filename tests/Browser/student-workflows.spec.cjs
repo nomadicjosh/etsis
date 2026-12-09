@@ -652,6 +652,77 @@ test('individual-change recovery retries the original single drop after a genuin
     await other.close();
 });
 
+test('individual-change recovery reopens an original drop after tab loss and later re-registration', async ({ page, context }) => {
+    await start(page);
+    await register(page);
+    const registered = await facts(page);
+    const reviewed = page.waitForResponse(response => new URL(response.url()).pathname === '/portal/api/drop-review/');
+    await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
+    const review = await (await reviewed).json();
+    const referencePanel = page.getByRole('region', { name: 'Drop or withdrawal reference' });
+    await expect(referencePanel).toContainText('A reference by itself does not mean the decision was saved.');
+    const reference = await referencePanel.locator('code').textContent();
+    expect(reference).toBe(review.operation_id);
+    const receiptPath = `/portal/api/drop-receipts/${reference}/`;
+    const headers = { Accept: 'application/json' };
+    expect((await page.request.get(receiptPath, { headers })).status()).toBe(404);
+    let accepted, writes = 0;
+    await page.route('**/portal/api/drop/', async route => {
+        writes++;
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        expect(command.operation_id).toBe(reference);
+        const reply = await route.fetch();
+        expect(reply.status()).toBe(200);
+        accepted = await reply.json();
+        await route.abort('failed');
+    });
+    await page.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'The result is uncertain.' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Refresh review', exact: true })).toBeDisabled();
+    expect(await facts(page)).toMatchObject({ credits: 0, balance_minor: 0 });
+    await page.close();
+    const other = await context.newPage();
+    await register(other);
+    const replacement = await facts(other);
+    expect(replacement).toMatchObject({ persons: registered.persons, students: registered.students, credits: 1, balance_minor: 10000 });
+    expect(replacement.enrollment_id).not.toBe(registered.enrollment_id);
+    const foreign = await other.request.get(receiptPath, { headers: { ...headers, 'X-Fictional-Outsider': '1' } });
+    expect(foreign.status()).toBe(403);
+    await other.getByText('Find your saved course drop or withdrawal', { exact: true }).press('Enter');
+    const referenceField = other.getByLabel('Drop or withdrawal reference', { exact: true });
+    await referenceField.fill(reference);
+    let reads = 0;
+    await other.route('**' + receiptPath, route => ++reads === 1
+        ? route.fulfill({ status: 409, json: { error: 'Fictional unavailable drop receipt.' } }) : route.continue());
+    const check = other.getByRole('button', { name: 'Check saved drop or withdrawal', exact: true });
+    await check.press('Enter');
+    await expect(other.getByRole('alert').filter({ hasText: 'The saved drop or withdrawal could not be read.' })).toBeFocused();
+    await expect(referenceField).toHaveValue(reference);
+    const savedRead = other.waitForResponse(response => new URL(response.url()).pathname === receiptPath);
+    await check.press('Enter');
+    const saved = await savedRead;
+    expect(saved.request().method()).toBe('GET');
+    expect(saved.headers()['cache-control']).toContain('no-store');
+    expect(await saved.json()).toEqual(accepted);
+    const confirmation = other.locator('[data-enrollment-receipt]').filter({ hasText: reference });
+    await expect(confirmation.getByRole('status')).toBeFocused();
+    await expect(confirmation).toContainText('The original course charge was reversed.');
+    await expect(confirmation).toContainText('This decision did not issue a cash refund.');
+    const affected = confirmation.getByRole('button', { name: 'View dropped or withdrawn enrollment status', exact: true });
+    const path = `/portal/api/students/${review.student_id}/enrollment-outcomes/${registered.enrollment_id}/`;
+    const outcome = other.waitForResponse(response => new URL(response.url()).pathname === path);
+    await affected.press('Enter');
+    expect(await (await outcome).json()).toMatchObject({ enrollment_id: registered.enrollment_id, status: 'dropped' });
+    await expect(other.getByRole('dialog')).toContainText('Course dropped');
+    await other.getByRole('dialog').getByRole('button', { name: 'Close details', exact: true }).click();
+    await expect(affected).toBeFocused();
+    expect(await facts(other)).toEqual(replacement);
+    expect(writes).toBe(1);
+    expect(reads).toBe(2);
+    expect(await other.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+    await other.close();
+});
+
 test('individual-change recovery preserves a later real drop when retrying an uncertain section replacement', async ({ page, context }) => {
     const ids = await start(page, '?registration_change=1');
     await page.goto('/portal/student/registration/');
@@ -2392,4 +2463,31 @@ test('a student can use the pre-confirmation section change reference after losi
     await expect(page.locator('[data-enrollment-receipt]')).toContainText(reference);
     expect(await facts(page)).toMatchObject({ credits: 1, balance_minor: 15000 });
     expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+});
+
+test('owner withdrawal receipt recovery retains the original grade and charge outcome', async ({ page }) => {
+    const ids = await start(page, '?registration=withdrawal');
+    await register(page);
+    const original = await facts(page);
+    expect((await page.request.post('/fixture/advance/?phase=withdrawal')).status()).toBe(200);
+    await page.reload();
+    await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
+    const referencePanel = page.getByRole('region', { name: 'Drop or withdrawal reference' });
+    const reference = await referencePanel.locator('code').textContent();
+    await page.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    const withdrawn = await facts(page);
+    expect(withdrawn.balance_minor).toBe(original.balance_minor);
+    await page.reload();
+    await page.getByText('Find your saved course drop or withdrawal', { exact: true }).press('Enter');
+    await page.getByLabel('Drop or withdrawal reference', { exact: true }).fill(reference);
+    await page.getByRole('button', { name: 'Check saved drop or withdrawal', exact: true }).press('Enter');
+    const confirmation = page.locator('[data-enrollment-receipt]');
+    await expect(confirmation).toContainText('Your course stays on your record with grade W and zero earned credits.');
+    await expect(confirmation).toContainText('The withdrawal did not reverse a course charge.');
+    const current = page.waitForResponse(response => new URL(response.url()).pathname
+        === `/portal/api/students/${ids.student}/enrollment-outcomes/${original.enrollment_id}/`);
+    await confirmation.getByRole('button', { name: 'View dropped or withdrawn enrollment status', exact: true }).press('Enter');
+    expect(await (await current).json()).toMatchObject({ enrollment_id: original.enrollment_id, status: 'withdrawn' });
+    expect(await facts(page)).toEqual(withdrawn);
 });

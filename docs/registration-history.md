@@ -808,6 +808,8 @@ The confirmation also shows a **Section change reference**. After leaving Course
 
 After a confirmed single-course drop or withdrawal, **View dropped or withdrawn enrollment status** opens the exact attempt from the accepted receipt. The confirmation records the original decision, while the status reflects any later decision on that same attempt. Re-registering for the same section does not redirect the status to the new enrollment.
 
+The student’s single-course drop or withdrawal review shows a **Drop or withdrawal reference** before confirmation. After leaving Course registration or losing the original tab, use **Find your saved course drop or withdrawal** with that reference. The private lookup reads the submitting owner’s original result and leaves the reference ready if the read has to be retried. It shows the recorded charge outcome and links to the exact old attempt, even if the student has since registered again. The reference does not prove acceptance or authorize another submission.
+
 The [connected individual-change evidence](student-browser-qualification.md#individual-drop-and-section-change-recovery-completion-bundle) includes genuine charged registration, lost accepted replies, a later re-registration and a later drop of the replacement. Exact original retries preserve those later enrollments, academic facts and charges rather than restoring an earlier current state. Existing protected writers, receipt formats, expected-version rules and the sole historical journal remain unchanged. Removed/closed-record policies, larger histories, native database contention, retention and independent institutional/manual acceptance remain separate gates. Pell remains separate.
 
 ## Recover owned waitlist requests and decisions

@@ -56,6 +56,18 @@ return [
     'unknown' => trans_html('Needs review'),
     'owner_change_find' => trans_html('Find your saved section change'),
     'change_reference' => trans_html('Section change reference'),
+    'owner_drop_find' => trans_html('Find your saved course drop or withdrawal'),
+    'drop_reference' => trans_html('Drop or withdrawal reference'),
+    'owner_drop_lookup' => trans_html('Check saved drop or withdrawal'),
+    'owner_drop_not_found' => trans_html('No saved drop or withdrawal matches this reference for your account.'),
+    'owner_drop_read_failed' => trans_html(
+        'The saved drop or withdrawal could not be read. Check the same reference to retry.'
+    ),
+    'receipt_invalid_reference' => trans_html('Enter a valid 26-character reference.'),
+    'receipt_reference_help' => trans_html(
+        'Keep this reference to look up the receipt if the page closes during confirmation. '
+        . 'A reference by itself does not mean the decision was saved.'
+    ),
     'change_reference_help' => trans_html(
         'Keep this reference to look up the receipt if the page closes during confirmation. '
         . 'A reference by itself does not mean the change was saved.'

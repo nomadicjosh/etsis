@@ -244,6 +244,10 @@ window.createRegistrationDrop = function (ui) {
                 node('p', {}, D.dates.replace('{effective}', plan.effective_on).replace('{deadline}', plan.outcome.grace_ends_on)),
                 node('p', { class: 'alert alert-info' }, plan.outcome.delete_records ? D.early : D.late.replace('{grade}', plan.outcome.grade_code).replace('{gpa}', plan.outcome.counts_gpa ? D.included : D.excluded)),
                 node('p', { class: 'form-text' }, L.drop_effects),
+                ...(ui.lookupByReference && !plan.corequisites?.blocked ? [node('section', { 'aria-label': L.drop_reference },
+                    node('h3', { class: 'h6' }, L.drop_reference),
+                    node('p', { class: 'text-break' }, node('code', {}, plan.operation_id)),
+                    node('p', {}, L.receipt_reference_help))] : []),
                 ...(plan.has_earned_ceus ? [node('p', { class: 'alert alert-info' }, ui.ceuLabels?.withdrawal_preserves || D.ceu_preserved)] : []),
                 ...(plan.tuition_refund ? [window.tuitionRefundNotice(node, plan.tuition_refund, ui.refundLabels, ui.money)] : []),
                 ...(plan.withdrawal_credit ? [node('p', { class: 'alert alert-info' }, plan.withdrawal_credit.minor > 0
