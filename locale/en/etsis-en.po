@@ -12910,3 +12910,30 @@ msgstr "Could not open this update. Try opening the same update again."
 
 msgid "Retry opening this update"
 msgstr "Retry opening this update"
+
+msgid "Payment linked to this refund"
+msgstr "Payment linked to this refund"
+
+msgid "Original payment amount"
+msgstr "Original payment amount"
+
+msgid "Original payment status"
+msgstr "Original payment status"
+
+msgid "Total refund amount"
+msgstr "Total refund amount"
+
+msgid "Refund status"
+msgstr "Refund status"
+
+msgid "Part of the refund linked to this payment"
+msgstr "Part of the refund linked to this payment"
+
+msgid "Back to account statement"
+msgstr "Back to account statement"
+
+msgid "The original payment cannot be matched in this statement."
+msgstr "The original payment cannot be matched in this statement."
+
+msgid "These are recorded account entries. They do not confirm when money reached a bank account."
+msgstr "These are recorded account entries. They do not confirm when money reached a bank account."

@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
 const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
 const { recordAction } = require('./support/workspace-actions.cjs');
 const staff = { 'X-Fictional-Staff': '1' }, reason = 'Fictional reviewed private receipt evidence.';
@@ -11,6 +12,66 @@ async function json(page, path, data, headers = {}, status = 200) {
     expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store');
     expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
 }
+test('an owner can trace each part of an actual split refund to its original statement payment', async ({ page }) => {
+    await start(page, '?payment_receipts=1');
+    await register(page);
+    const registered = await facts(page);
+    const account = `/sis/accounts/${registered.account_id}/`;
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders(staff);
+    await office.goto('/admin/');
+    const payments = [];
+    for (const minor of [5500, 6500]) {
+        const current = await json(office, account, undefined, staff);
+        const payment = await json(office, account + 'entries/review/', { position: current.position, currency: 'USD',
+            type: 'payment', amount_minor: minor, payment_method: 'cash', reason }, staff);
+        payments.push((await json(office, account + 'entries/commit/', { review_token: payment.review_token }, staff)).operation_id);
+    }
+    const current = await json(office, account, undefined, staff);
+    const refund = account + `entries/${payments[0]}/refund/`;
+    const reviewed = await json(office, refund + 'review/', { position: current.position, currency: 'USD',
+        amount_minor: 1500, reason, refund_allocations: [
+            { payment_operation_id: payments[0], amount_minor: 500 },
+            { payment_operation_id: payments[1], amount_minor: 1000 },
+        ] }, staff);
+    await json(office, refund + 'commit/', { review_token: reviewed.review_token }, staff);
+    const recorded = await facts(page);
+    expect(recorded.balance_minor).toBe(-499);
+    expect(identity(recorded)).toEqual(identity(registered));
+    const path = `/portal/api/accounts/${registered.account_id}/`;
+    let reads = 0;
+    page.on('request', request => { if (new URL(request.url()).pathname === path) reads++; });
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'View statement', exact: true }).press('Enter');
+    const dialog = page.locator('#campus-dialog');
+    const statement = dialog.getByRole('table', { name: 'Your student account entries', exact: true });
+    await expect(statement).toBeVisible();
+    for (const [i, payment, share] of [[0, '$55.00', '$5.00'], [1, '$65.00', '$10.00']]) {
+        const allocation = statement.getByRole('button', { name: `For payment ${payments[i].slice(-8)} · ${share}`, exact: true });
+        await allocation.press('Enter');
+        await expect(dialog.getByRole('heading', { name: 'Payment linked to this refund' })).toBeFocused();
+        await expect(statement).toBeHidden();
+        const detail = dialog.getByRole('region', { name: 'Payment linked to this refund', exact: true });
+        await expect(detail.getByText(payment, { exact: true })).toBeVisible();
+        await expect(detail.getByText('$15.00', { exact: true })).toBeVisible();
+        await expect(detail.getByText(share, { exact: true })).toBeVisible();
+        await expect(dialog).not.toContainText(reason);
+        if (i === 1) {
+            await page.setViewportSize({ width: 320, height: 900 });
+            const scan = await new AxeBuilder({ page }).include('#campus-dialog')
+                .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+            expect(scan.violations).toEqual([]);
+            expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        }
+        await dialog.getByRole('button', { name: 'Back to account statement', exact: true }).press('Enter');
+        await expect(allocation).toBeFocused();
+    }
+    expect(reads).toBe(1);
+    const denied = await page.request.get(path, { headers: { 'X-Fictional-Outsider': '1' } });
+    expect(denied.status()).toBe(404);
+    expect(denied.headers()['cache-control']).toContain('no-store');
+    expect(await facts(page)).toEqual(recorded);
+});
 async function worker(page, kind = 'capture', accepted = false) {
     const response = await page.request.post(`/fixture/payment-workers/?kind=${kind}${accepted ? '&mail=accepted' : ''}`);
     expect(response.status()).toBe(200); return response.json();

@@ -458,6 +458,25 @@ test('student statements identify a refund payment link without receipt details 
     await accessible(page);
 });
 
+test('an account statement does not guess at a missing or ambiguous refund payment', async ({ page }) => {
+    await mockServices(page);
+    const payment = { operation_id: id(71), type: 'payment', minor: 5000, currency: 'USD', reversed: true };
+    await page.route(`**/portal/api/accounts/${account}/`, route => route.fulfill({
+        json: { id: account, currency: 'USD', balance_minor: 0, entries: [
+            payment, { ...payment, minor: 7000 },
+            { operation_id: id(72), type: 'refund', minor: 2500, currency: 'USD', reversed: true,
+                refund_allocations: [{ payment_operation_id: id(71), amount_minor: 1000 },
+                    { payment_operation_id: id(73), amount_minor: 1500 }] },
+        ] }, headers: { 'Cache-Control': 'private, no-store' },
+    }));
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'View statement', exact: true }).click();
+    const dialog = page.locator('#campus-dialog');
+    await expect(dialog.getByText(/The original payment cannot be matched/)).toHaveCount(2);
+    await expect(dialog.getByRole('button', { name: /^For payment/ })).toHaveCount(0);
+    await expect(dialog.getByText('Reversed', { exact: true })).toHaveCount(3);
+});
+
 
 test('student statements explain the retained registration credits and rate', async ({ page }) => {
     await mockServices(page);

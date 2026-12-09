@@ -22991,3 +22991,30 @@ msgstr "No se pudo abrir este aviso. Intente abrir de nuevo el mismo aviso."
 
 msgid "Retry opening this update"
 msgstr "Volver a intentar abrir este aviso"
+
+msgid "Payment linked to this refund"
+msgstr "Pago vinculado a este reembolso"
+
+msgid "Original payment amount"
+msgstr "Importe del pago original"
+
+msgid "Original payment status"
+msgstr "Estado del pago original"
+
+msgid "Total refund amount"
+msgstr "Importe total del reembolso"
+
+msgid "Refund status"
+msgstr "Estado del reembolso"
+
+msgid "Part of the refund linked to this payment"
+msgstr "Parte del reembolso vinculada a este pago"
+
+msgid "Back to account statement"
+msgstr "Volver al estado de cuenta"
+
+msgid "The original payment cannot be matched in this statement."
+msgstr "No se pudo identificar el pago original en este estado de cuenta."
+
+msgid "These are recorded account entries. They do not confirm when money reached a bank account."
+msgstr "Estas son transacciones registradas en la cuenta. No confirman cuándo llegó el dinero a una cuenta bancaria."

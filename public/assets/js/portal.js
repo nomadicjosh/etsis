@@ -2311,6 +2311,66 @@
                 && ({ ...account, term_label: termName(account.term_id) })) : value?.accounts });
         const close = () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide();
         const changed = async () => { close(); await renderService(); };
+        function renderStatement(statement) {
+            const host = el('div'), overview = el('div');
+            const detail = el('section', { hidden: true, 'aria-label': labels.payment_source_title });
+            host.append(overview, detail);
+            const entries = new Map();
+            for (const entry of statement.entries) {
+                if (typeof entry.operation_id === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(entry.operation_id)) {
+                    entries.set(entry.operation_id, entries.has(entry.operation_id) ? null : entry);
+                }
+            }
+            const status = entry => entry.reversed ? labels.reversed : labels.posted;
+            const paymentSource = (refund, link) => {
+                const payment = entries.get(link.payment_operation_id);
+                const reference = labels.payment_link.replace('{payment}', link.payment_operation_id.slice(-8))
+                    .replace('{amount}', amount(link.amount_minor, refund.currency));
+                if (payment?.type !== 'payment' || link.amount_minor > payment.minor) {
+                    return el('small', { class: 'd-block text-secondary' }, reference, ' ', labels.payment_source_unavailable);
+                }
+                const open = el('button', { type: 'button', class: 'btn btn-link text-start text-wrap p-0 d-block',
+                    onclick: () => {
+                        if (overview.hidden || !window.privateWorkflowActive(host)) return;
+                        const heading = el('h3', { class: 'h5', tabindex: '-1' }, labels.payment_source_title);
+                        const facts = el('dl', { class: 'record-summary record-summary-paired text-break' });
+                        for (const [label, value] of [
+                            [labels.payment_source_amount, amount(payment.minor, payment.currency)],
+                            [labels.payment_source_status, status(payment)],
+                            [labels.payment_refund_total, amount(refund.minor, refund.currency)],
+                            [labels.payment_refund_status, status(refund)],
+                            [labels.payment_refund_share, amount(link.amount_minor, refund.currency)],
+                        ]) facts.append(el('div', {}, el('dt', {}, label), el('dd', {}, value)));
+                        const back = el('button', { type: 'button', class: 'btn campus-button-outline text-wrap',
+                            onclick: () => {
+                                if (detail.hidden || !window.privateWorkflowActive(host)) return;
+                                detail.hidden = true; detail.replaceChildren(); overview.hidden = false; open.focus();
+                            },
+                        }, labels.payment_source_back);
+                        detail.replaceChildren(heading, el('p', {}, reference), facts,
+                            el('p', { class: 'form-text' }, labels.payment_source_help), back);
+                        overview.hidden = true; detail.hidden = false; heading.focus();
+                    },
+                }, reference);
+                return open;
+            };
+            overview.append(el('p', { class: 'campus-amount' }, amount(statement.balance_minor, statement.currency)),
+                ...(statement.balance_minor < 0 ? [el('p', { class: 'campus-muted' }, config.student_account_labels.credit_review)] : []),
+                table([labels.entry, labels.amount, labels.status], statement.entries.map(entry => [
+                    entry.registration_price ? el('span', {}, entry.registration_price.name,
+                        el('small', { class: 'd-block text-secondary' }, labels.price
+                            .replace('{credits}', entry.registration_price.credits_milli / 1000)
+                            .replace('{rate}', amount(entry.registration_price.rate_minor, entry.currency))),
+                        el('small', { class: 'd-block text-secondary' }, entry.charge_source_label || labels.source_unknown))
+                        : entry.type === 'refund' && entry.refund_allocations?.length ? el('span', {}, labels.entry_refund,
+                            ...entry.refund_allocations.map(link => paymentSource(entry, link)))
+                        : el('span', {}, labels[`entry_${entry.type}`], ...(['charge', 'charge_credit'].includes(entry.type)
+                            ? [el('small', { class: 'd-block text-secondary' }, entry.charge_source_label || labels.source_unknown)] : [])),
+                    amount(entry.type === 'charge_credit' ? -entry.minor : entry.minor, entry.currency),
+                    status(entry),
+                ]), labels.entries));
+            return host;
+        }
         return window.createStudentAccountsWorkspace({ node: el, request, labels, active: () => !pageLeaving,
             refreshContext: async () => snapshot(await request('/portal/api/accounts/context/')),
             openDialog: (title, body) => dialog(title, body),
@@ -2318,23 +2378,7 @@
             closeDialog: () => { close(); one('#campus-dialog-body').replaceChildren(); one('#campus-dialog-title').textContent = labels.neutral; },
             pay: (account, status, payment) => accountPayments.ownerPay(account, payment, account.term_label,
                 close, status.pending, status.available_minor, status.methods),
-            renderStatement: statement => el('div', {},
-                el('p', { class: 'campus-amount' }, amount(statement.balance_minor, statement.currency)),
-                statement.balance_minor < 0 ? el('p', { class: 'campus-muted' }, config.student_account_labels.credit_review) : null,
-                table([labels.entry, labels.amount, labels.status], statement.entries.map(entry => [
-                    entry.registration_price ? el('span', {}, entry.registration_price.name,
-                        el('small', { class: 'd-block text-secondary' }, labels.price
-                            .replace('{credits}', entry.registration_price.credits_milli / 1000)
-                            .replace('{rate}', amount(entry.registration_price.rate_minor, entry.currency))),
-                        el('small', { class: 'd-block text-secondary' }, entry.charge_source_label || labels.source_unknown))
-                        : entry.refund_allocations?.length ? el('span', {}, labels.entry_refund,
-                            ...entry.refund_allocations.map(link => el('small', { class: 'd-block text-secondary' }, labels.payment_link
-                                .replace('{payment}', link.payment_operation_id.slice(-8)).replace('{amount}', amount(link.amount_minor, entry.currency)))))
-                        : el('span', {}, labels[`entry_${entry.type}`], ...(['charge', 'charge_credit'].includes(entry.type)
-                            ? [el('small', { class: 'd-block text-secondary' }, entry.charge_source_label || labels.source_unknown)] : [])),
-                    amount(entry.type === 'charge_credit' ? -entry.minor : entry.minor, entry.currency),
-                    entry.reversed ? labels.reversed : labels.posted,
-                ]), labels.entries)),
+            renderStatement,
             renderAccounts: (body, context, workspace) => {
                 const invoices = el('section', { class: 'mb-4', 'aria-label': config.tuition_labels.title });
                 body.append(invoices);
