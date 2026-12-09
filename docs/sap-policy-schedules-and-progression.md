@@ -36,6 +36,8 @@ For example, a period ending December 20, 2026 matches a schedule window coverin
 
 Review and confirm with a private publication reason. Any form edit invalidates the review. **Revise program SAP schedule** can change future windows or retire the schedule by clearing **Enable this program schedule**. Retiring the schedule, or retiring the selected policy, prevents fresh matches. Earlier selections and assessments remain readable. Retained schedules show the original periods and publication names.
 
+If a confirmation reply is lost, **Retry original request** recovers the exact schedule publication. Once accepted, **Retry current SAP schedule** rereads it without publishing again. **Refresh program SAP schedule** checks the actual schedule after a refusal. It preserves the draft dates and entries when the same schedule is current, but staff must reselect a changed policy that was not already retained by the schedule. If another staff member has revised the schedule, refresh opens that publication instead. Losing policy-management authority clears the private form.
+
 There is one schedule per program. Each period can apply to everyone in the program or to the explicit categories below. Demographic, special-program and other category types remain outside automatic matching.
 
 ## Match catalog cohorts and recorded load categories

@@ -246,10 +246,10 @@ window.createSapPolicies = function (ui) {
         for (const p of r.items) body.append(card(p.code, button(L.view_schedule, () => schedule(p, again), 'calendar3')));
         if (r.next_after) body.append(button(L.next, () => programs(back, r.next_after), 'chevron-right'));
     }
-    async function schedule(program, back) {
+    async function schedule(program, back, observed = null) {
         const body = ui.open(L.schedules); body.append(button(L.back_programs, back, 'arrow-left'), text(L.schedule_help));
-        const r = await call(body, `schedule/?program_id=${encodeURIComponent(program.id)}`); if (!body.isConnected) return;
-        const again = () => schedule(program, back);
+        const r = observed ?? await call(body, `schedule/?program_id=${encodeURIComponent(program.id)}`); if (!body.isConnected) return;
+        const again = (fresh = null) => schedule(program, back, fresh);
         body.append(text(`${r.program.code} · ${r.program.title}`));
         if (r.definition) body.append(scheduleDetails(r.definition)); else body.append(text(L.no_schedule));
         if (ui.can('sis:aid:sap:manage')) body.append(button(r.definition ? L.revise_schedule : L.publish_schedule, () => editSchedule(r, again), 'pencil-square'));
@@ -258,7 +258,7 @@ window.createSapPolicies = function (ui) {
         body.append(history);
     }
     async function editSchedule(old, back) {
-        const body = ui.open(L.publish_schedule); body.append(button(L.back_schedule, back, 'arrow-left'), text(L.schedule_help));
+        const body = ui.open(L.publish_schedule); body.append(button(L.back_schedule, () => back(), 'arrow-left'), text(L.schedule_help));
         const form = node('form', { class: 'card card-body bg-white border', autocomplete: 'off' });
         function field(target, label, value = '', type = 'text', required = true) {
             const id = `sap-schedule-${++serial}`, c = node(type === 'textarea' ? 'textarea' : 'input', { id, class: 'form-control',
@@ -267,6 +267,8 @@ window.createSapPolicies = function (ui) {
         }
         const name = field(form, L.schedule_name, old.definition?.name || ''), active = check(form, L.active_schedule, old.definition?.active ?? true);
         const rows = [], available = new Map(), cohorts = new Map(), container = node('div');
+        const policyChoices = node('div'), cohortChoices = node('div');
+        form.append(policyChoices, cohortChoices);
         for (const e of old.definition?.entries || []) available.set(`${e.policy.id}:${e.policy.version}`, { name: e.policy_name });
         for (const e of old.definition?.entries || []) if (e.categories?.cohort) cohorts.set(e.categories.cohort.id, e.categories.cohort.code);
         function fillCohorts(c) {
@@ -278,7 +280,8 @@ window.createSapPolicies = function (ui) {
             if (!body.isConnected) return;
             for (const c of r.items) cohorts.set(c.id, c.code);
             for (const row of rows) fillCohorts(row.cohort);
-            if (r.next_after) { const more = button(L.more_cohorts, async () => { await loadCohorts(r.next_after); more.remove(); }); form.append(more); }
+            cohortChoices.replaceChildren(...(r.next_after ? [button(L.more_cohorts,
+                () => loadChoices(loadCohorts, cohortChoices, r.next_after))] : []));
         }
         function fill(c) { const value = c.value; c.replaceChildren(node('option', { value: '' }, L.choose));
             for (const [key, p] of available) c.append(node('option', { value: key }, `${p.name} · ${key.split(':')[1]}`)); c.value = value; }
@@ -286,9 +289,10 @@ window.createSapPolicies = function (ui) {
             const r = await call(body, after ? `?after=${encodeURIComponent(after)}` : ''); if (!body.isConnected) return;
             for (const p of r.items) if (p.definition.active && p.definition.program.id === old.program.id) available.set(`${p.id}:${p.version}`, { name: p.definition.name });
             for (const row of rows) fill(row.policy);
-            if (r.next_after) { const more = button(L.more_policies, async () => { await load(r.next_after); more.remove(); }); form.append(more); }
+            policyChoices.replaceChildren(...(r.next_after ? [button(L.more_policies,
+                () => loadChoices(load, policyChoices, r.next_after))] : []));
         }
-        await load(); await loadCohorts(); form.append(container);
+        form.append(container);
         function sync() { rows.forEach((r, i) => { r.title.textContent = `${L.period} ${i + 1}`; r.remove.setAttribute('aria-label', `${L.remove_period} ${i + 1}`); }); addButton.disabled = rows.length >= 20; }
         function add(e = {}) {
             if (rows.length >= 20) return;
@@ -312,33 +316,128 @@ window.createSapPolicies = function (ui) {
             rows.sort((a, b) => a.from.value.localeCompare(b.from.value)); for (const row of rows) container.append(row.box); sync(); changed(form);
         }, 'sort-down')));
         for (const e of old.definition?.entries || [{}]) add(e);
-        const reason = field(form, L.reason, '', 'textarea'), review = node('div', { 'aria-live': 'polite' });
-        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.review);
-        let generation = 0; const invalidate = () => { ++generation; review.replaceChildren(); };
-        form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
-        form.append(submit);
-        form.addEventListener('submit', e => { e.preventDefault(); if (!form.reportValidity()) return;
-            task(async () => {
-                if (!rows.length) throw new Error(L.add_period);
-                const data = { id: old.id, version: old.version, record_kind: 'schedule', student_id: null,
-                    program_id: old.program.id, name: name.value, active: active.checked, reason: reason.value,
-                    entries: rows.map(r => { const [policy_id, version] = r.policy.value.split(':');
-                        if (r.enabled.checked && !r.cohort.value && !r.code.value) throw new Error(L.choose_category);
-                        return {
-                        categories_enabled: r.enabled.checked, ...(r.enabled.checked ? { cohort_year_id: r.cohort.value || null,
-                            load_code: r.code.value || null } : {}),
-                        from: r.from.value, through: r.through.value || null, policy_id, policy_version: Number(version) }; }) };
-                const n = ++generation; review.replaceChildren(); const result = await call(body, 'review/', 'POST', data);
-                if (!body.isConnected || n !== generation) return;
-                review.replaceChildren(scheduleDetails(result.proposal.definition), text(reason.value), button(L.confirm, async () => {
-                    if (n !== generation) return;
-                    try { await call(body, 'confirm/', 'POST', { ...data, id: result.proposal.id, operation_id: result.operation_id,
-                        review_token: result.review_token }); if (body.isConnected) await back(); }
-                    catch (error) { invalidate(); throw error; }
-                }, 'check2-circle'));
-            }, submit);
+        const reason = field(form, L.reason, '', 'textarea');
+        const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
+        body.append(status);
+        const activeForm = () => window.privateWorkflowActive(body) && form.isConnected;
+        const denied = () => Object.assign(new Error(L.schedule_denied), { status: 403 });
+        const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+        const readPath = `schedule/?program_id=${encodeURIComponent(old.program.id)}`;
+        const recovery = window.createPrivateDecisionControls({ node, task, root: body, status, deniedMessage: L.schedule_denied,
+            onDenied: () => body.removeAttribute('data-private-confirmation-pending') });
+        const handle = async run => {
+            try { return await recovery.guard(run); }
+            catch (error) {
+                if (![401, 403, 404].includes(error.status)) throw error;
+                return null;
+            }
+        };
+        const alert = (message, error = true) => {
+            if (!activeForm()) return;
+            status.setAttribute('role', error ? 'alert' : 'status');
+            status.textContent = message;
+            status.focus();
+        };
+        const read = async () => {
+            const r = await request(base + readPath);
+            if (r?.id !== old.id || r.program?.id !== old.program.id || r.can_manage_policies !== true
+                || !Array.isArray(r.history) || !Number.isInteger(r.version)
+                || (r.version ? r.definition?.program?.id !== old.program.id || r.definition.kind !== 'schedule' : r.definition !== null)) {
+                throw denied();
+            }
+            if (r.version < old.version) throw new Error(L.schedule_read_failed);
+            return r;
+        };
+        const drafts = () => rows.map(r => {
+            const [policy_id, version] = r.policy.value.split(':');
+            if (r.enabled.checked && !r.cohort.value && !r.code.value) throw new Error(L.choose_category);
+            return { categories_enabled: r.enabled.checked, ...(r.enabled.checked
+                ? { cohort_year_id: r.cohort.value || null, load_code: r.code.value || null } : {}),
+            from: r.from.value, through: r.through.value || null, policy_id, policy_version: Number(version) };
         });
-        if (body.isConnected) body.append(form, review);
+        const bindsEntry = (e, input) => e?.from === input.from && e.through === input.through
+            && e.policy?.id === input.policy_id && e.policy.version === input.policy_version
+            && (input.categories_enabled ? !!e.categories && (e.categories.cohort?.id ?? null) === input.cohort_year_id
+                && e.categories.load_code === input.load_code : e.categories === undefined);
+        async function refreshSelections() {
+            const retained = new Set((old.definition?.entries ?? []).map(e => `${e.policy.id}:${e.policy.version}`));
+            const selected = [...new Set(rows.map(row => row.policy.value).filter(key => key && !retained.has(key)))];
+            const latest = new Map();
+            for (const key of selected) {
+                const [policyId] = key.split(':');
+                if (latest.has(policyId)) continue;
+                const p = await request(base + `${policyId}/`);
+                if (!activeForm()) return;
+                if (p?.id !== policyId || p.definition?.kind !== 'policy' || p.definition.program?.id !== old.program.id
+                    || !Number.isInteger(p.version)) throw denied();
+                latest.set(policyId, p);
+            }
+            for (const key of selected) {
+                const [policyId, version] = key.split(':');
+                const p = latest.get(policyId);
+                if (p.version === Number(version) && p.definition.active) continue;
+                available.delete(key);
+                if (p.definition.active) available.set(`${p.id}:${p.version}`, { name: p.definition.name });
+            }
+            for (const row of rows) fill(row.policy);
+        }
+        window.mountPrivateReviewForm({
+            node, task, button, root: body, form, controls: recovery,
+            labels: { review: L.review, confirm: L.confirm, refresh: L.schedule_refresh },
+            send: () => handle(async () => {
+                if (!rows.length) throw new Error(L.add_period);
+                const input = { id: old.id, version: old.version, record_kind: 'schedule', student_id: null,
+                    program_id: old.program.id, name: name.value, active: active.checked, reason: reason.value, entries: drafts() };
+                const r = await request(base + 'review/', 'POST', input);
+                const p = r?.proposal, d = p?.definition;
+                if (p?.id !== old.id || p.version !== old.version || d?.kind !== 'schedule' || d.program?.id !== input.program_id
+                    || d.name !== input.name.trim() || d.active !== input.active || !Array.isArray(d.entries)
+                    || d.entries.length !== input.entries.length || !d.entries.every((e, i) => bindsEntry(e, input.entries[i]))
+                    || !id(r.operation_id) || typeof r.review_token !== 'string' || !r.review_token.length || r.review_token.length > 131072) {
+                    throw denied();
+                }
+                return { ...r, review_token: { ...input, operation_id: r.operation_id, review_token: r.review_token } };
+            }),
+            comparison: r => [scheduleDetails(r.proposal.definition), text(r.proposal.reason ?? reason.value)],
+            commit: async input => {
+                const r = await request(base + 'confirm/', 'POST', input);
+                if (r?.id !== old.id || r.version !== old.version + 1) throw new Error(L.schedule_read_failed);
+                return r;
+            },
+            readRecovery: { label: L.schedule_retry_current, message: L.schedule_current_failed },
+            current: async receipt => {
+                const r = await read();
+                if (r.version < receipt.version) throw new Error(L.schedule_read_failed);
+                return r;
+            },
+            saved: r => back(r),
+            capture: () => null,
+            refresh: async () => {
+                try {
+                    return await handle(async () => {
+                        const r = await read();
+                        if (!activeForm()) return;
+                        if (r.version !== old.version) return back(r);
+                        await refreshSelections();
+                        alert(L.schedule_refreshed, false);
+                    });
+                } catch {
+                    alert(L.schedule_read_failed);
+                    return false;
+                }
+            },
+        });
+        async function loadChoices(readPage, host, after = null) {
+            try { await readPage(after); }
+            catch (error) {
+                if (activeForm() && ![401, 403, 404].includes(error.status)) {
+                    host.replaceChildren(button(L.schedule_retry_choices, () => loadChoices(readPage, host, after)));
+                    alert(L.schedule_read_failed);
+                }
+            }
+        }
+        await loadChoices(load, policyChoices);
+        if (activeForm()) await loadChoices(loadCohorts, cohortChoices);
     }
     return { progression, assessment, progressionEditor, selection, scheduleDetails, programs, schedule,
         yearPolicy, yearPolicyEditor, yearReviewEditor };

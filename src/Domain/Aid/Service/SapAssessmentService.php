@@ -261,7 +261,8 @@ final readonly class SapAssessmentService
                 throw new ConcurrentModificationException();
             }
             return ['id' => $id->value, 'version' => $r['version'] ?? 0, 'program' => $current,
-                'definition' => $r['definition'] ?? null, 'history' => $r['history'] ?? []];
+                'definition' => $r['definition'] ?? null, 'history' => $r['history'] ?? [],
+                'can_manage_policies' => $this->roles->allows($actor->value, self::MANAGE)];
         });
     }
 

@@ -207,6 +207,10 @@ final class SapPolicyTest extends TestCase
             new EntityId($permission['id']),
             false
         );
+        $program = new EntityId($f->scheduleInput['program_id']);
+        $current = $f->sap->service->schedule($program);
+        self::assertFalse($current['can_manage_policies']);
+        self::assertSame(1, $current['version']);
         $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
         $f->sap->save($f->schedule, 1, null, $f->scheduleInput);
     }

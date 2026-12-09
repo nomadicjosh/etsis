@@ -33773,3 +33773,31 @@ msgstr ""
 #: resources/views/shared/sap-labels.php
 msgid "The policy publication was recorded. Retry reading the current policy."
 msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "This SAP schedule is no longer available to your account."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Refresh program SAP schedule"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Current schedule and policy choices loaded. Review again before confirming."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Current SAP schedule details could not be verified."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Retry current SAP schedule"
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "The publication was recorded. Retry reading the current schedule."
+msgstr ""
+
+#: resources/views/shared/sap-labels.php
+msgid "Retry loading schedule choices"
+msgstr ""

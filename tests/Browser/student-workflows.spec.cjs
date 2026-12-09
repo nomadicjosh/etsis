@@ -1010,8 +1010,8 @@ test('student compares real SAP assessment corrections and a void against retain
         await workspaceTool(office, 'SAP policies');
     }
     const policyCommands = [], policyReceipts = [];
-    async function confirmPolicy(fault = null) {
-        await action('Review SAP assessment').click();
+    async function confirmPolicy(fault = null, schedule = false) {
+        await action(schedule ? 'Review program SAP schedule' : 'Review SAP assessment').click();
         let sent, receipt;
         await office.route('**' + base + 'confirm/', async route => {
             const input = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
@@ -1024,20 +1024,22 @@ test('student compares real SAP assessment corrections and a void against retain
             expect(accepted.status()).toBe(200);
             receipt = await accepted.json();
             if (fault === 'receipt') return route.abort('failed');
-            if (fault === 'current') await office.route('**' + base + receipt.id + '/',
+            if (fault === 'current') await office.route(schedule
+                ? '**' + base + `schedule/?program_id=${ids.program}`
+                : '**' + base + receipt.id + '/',
                 read => read.fulfill({ status: 409, json: { error: 'Fictional delayed policy read.' } }), { times: 1 });
             return route.fulfill({ response: accepted });
         });
-        await action('Confirm SAP record').click();
+        await action(schedule ? 'Confirm program SAP schedule' : 'Confirm SAP record').click();
         if (fault === 'receipt') {
             await expect(action('Retry original request')).toBeEnabled();
-            await expect(drawer.getByLabel('SAP policy name', { exact: true })).toBeDisabled();
+            await expect(drawer.getByLabel(schedule ? 'Program schedule name' : 'SAP policy name', { exact: true })).toBeDisabled();
             await action('Retry original request').press('Enter');
         } else if (fault === 'current') {
-            await expect(action('Retry current SAP policy')).toBeEnabled();
-            await action('Retry current SAP policy').press('Enter');
+            await expect(action(schedule ? 'Retry current SAP schedule' : 'Retry current SAP policy')).toBeEnabled();
+            await action(schedule ? 'Retry current SAP schedule' : 'Retry current SAP policy').press('Enter');
         }
-        await expect(action('Revise SAP policy')).toBeVisible();
+        await expect(action(schedule ? 'Revise program SAP schedule' : 'Revise SAP policy')).toBeVisible();
         await office.unroute('**' + base + 'confirm/');
         policyCommands.push(sent);
         policyReceipts.push(receipt);
@@ -1053,11 +1055,26 @@ test('student compares real SAP assessment corrections and a void against retain
         await drawer.getByLabel(label, { exact: true }).fill(value);
     }
     const publication = await confirmPolicy('receipt');
+    async function scheduleLibrary() {
+        await policyLibrary();
+        await action('Program SAP schedules').click();
+        await action('View program SAP schedule').click();
+    }
+    await scheduleLibrary();
+    await action('Publish program SAP schedule').click();
+    await drawer.getByLabel('Program schedule name', { exact: true }).fill('Fictional program schedule');
+    await drawer.getByLabel('Review-period end on or after', { exact: true }).fill('2026-01-01');
+    await drawer.getByLabel('Scheduled policy publication', { exact: true }).selectOption(`${publication.id}:1`);
+    await drawer.getByLabel('Private publication reason', { exact: true }).fill('Fictional initial schedule publication.');
+    const schedule = await confirmPolicy('receipt', true);
+
     await studentRecord();
     await action('Record SAP assessment').click();
     await drawer.getByLabel('Program pursuit', { exact: true }).selectOption(pursuit);
     await drawer.getByLabel('Completed review period', { exact: true }).selectOption(ids.term);
-    await drawer.getByLabel('Applicable SAP publication', { exact: true }).selectOption(`${publication.id}:1`);
+    await drawer.getByLabel('Policy selection method', { exact: true }).selectOption('automatic');
+    await action('Find applicable SAP policy').click();
+    await expect(drawer.getByLabel('Applicable SAP publication', { exact: true })).toHaveValue(`${publication.id}:1`);
     for (const [label, value] of [['Cumulative attempted credits', '30'], ['Cumulative completed credits', '20'],
         ['Credits still required to finish', '100'], ['Cumulative GPA', '1.9'], ['Evaluation date', '2026-12-21'],
         ['Complete cumulative review reference', 'FICTIONAL.PRIVATE.SAP.EVIDENCE'],
@@ -1095,9 +1112,16 @@ test('student compares real SAP assessment corrections and a void against retain
     await drawer.getByLabel('Minimum cumulative GPA', { exact: true }).fill('3');
     await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional revised SAP publication.');
     expect((await confirmPolicy('current')).version).toBe(2);
+    await scheduleLibrary();
+    await action('Revise program SAP schedule').click();
+    await drawer.getByLabel('Review-period end on or after', { exact: true }).fill('2026-02-01');
+    await drawer.getByLabel('Scheduled policy publication', { exact: true }).selectOption(`${publication.id}:2`);
+    await drawer.getByLabel('Private publication reason', { exact: true }).fill('Fictional schedule now uses revised policy.');
+    expect(await confirmPolicy('current', true)).toMatchObject({ id: schedule.id, version: 2 });
     await studentRecord();
     await action('View SAP record').click();
     await action('Correct SAP assessment').click();
+    await drawer.getByLabel('Policy selection method', { exact: true }).selectOption('manual');
     await drawer.getByLabel('Applicable SAP publication', { exact: true }).selectOption(`${publication.id}:2`);
     await drawer.getByLabel('Cumulative GPA', { exact: true }).fill('3.1');
     await drawer.getByLabel('Complete cumulative review reference', { exact: true }).fill('FICTIONAL.PRIVATE.SAP.CORRECTION');
@@ -1136,6 +1160,12 @@ test('student compares real SAP assessment corrections and a void against retain
     await action('Retry current SAP assessment').press('Enter');
     await expect(drawer.getByText('Voided assessment', { exact: true }).first()).toBeVisible();
     expect(commands).toHaveLength(3);
+    await scheduleLibrary();
+    await action('Revise program SAP schedule').click();
+    await drawer.getByLabel('Enable this program schedule', { exact: true }).uncheck();
+    await drawer.getByLabel('Private publication reason', { exact: true }).fill('Fictional schedule retirement.');
+    expect((await confirmPolicy(null, true)).version).toBe(3);
+    await expect(drawer.getByText('Retired schedule', { exact: true }).first()).toBeVisible();
     await policyLibrary();
     await action('View SAP record').click();
     await action('Revise SAP policy').click();
@@ -1144,7 +1174,7 @@ test('student compares real SAP assessment corrections and a void against retain
     expect((await confirmPolicy()).version).toBe(3);
     await expect(drawer.getByText('Retired', { exact: true }).first()).toBeVisible();
     const afterStaff = await facts(page);
-    expect(afterStaff).toEqual({ ...initialFacts, events: initialFacts.events + 6, history_digest: afterStaff.history_digest });
+    expect(afterStaff).toEqual({ ...initialFacts, events: initialFacts.events + 9, history_digest: afterStaff.history_digest });
 
     await page.goto('/portal/student/progress/');
     await page.getByRole('button', { name: 'Satisfactory academic progress', exact: true }).click();
@@ -1160,6 +1190,7 @@ test('student compares real SAP assessment corrections and a void against retain
     expect(response.headers()['cache-control']).toContain('no-store');
     expect(response.headers()['phpdebugbar-id']).toBeUndefined();
     expect((await response.json()).history[0]).toEqual(original);
+    expect(original.selection.window.from).toBe('2026-01-01');
     await expect(dialog.getByText('Voided assessment', { exact: true }).first()).toBeVisible();
     await dialog.getByText('Retained SAP revisions', { exact: true }).press('Enter');
     await expect(dialog.getByText('Cumulative GPA · Previous 1.9 · Recorded 3.1', { exact: true })).toBeVisible();

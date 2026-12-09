@@ -74,7 +74,8 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
             if (path.endsWith('/choices/')) {
                 result.items = u.searchParams.get('kind') === 'terms' ? [term] : u.searchParams.get('kind') === 'programs' ? [program] :
                     u.searchParams.get('kind') === 'cohorts' ? [{ id: id(17), code: '2026-2027' }] : [{ id: id(5), program_id: program.id, program, status: 'active' }];
-            } else if (path.endsWith('/schedule/')) result = s.schedule || { id: schedule.id, version: 0, program, definition: null, history: [] };
+            } else if (path.endsWith('/schedule/')) result = { ...(s.schedule || { id: schedule.id, version: 0, program, definition: null, history: [] }),
+                can_manage_policies: !s.withdrawManage };
             else if (path.endsWith('/load-choices/')) result = { items: [{ id: id(18), as_of_date: '2026-08-10', credits_milli: 3000,
                 classification: { code: 'FULL', label: 'Full time' } }], next_after: null };
             else if (path.endsWith('/policy-match/')) result = { policy, schedule: s.schedule || schedule, window: { from: '2026-01-01', through: null }, selection_hash: 'b'.repeat(64),
@@ -102,7 +103,8 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
                     policy.history = [...(data.version ? policy.history : []),
                         { version: policy.version, definition: policy.definition, recorded_at: '2026-12-21', reason: data.reason }];
                 }
-                result = { id: data.student_id ? id(6) : policy.id, version: data.student_id ? s.record.version : policy.version };
+                result = { id: data.student_id ? id(6) : data.record_kind === 'schedule' ? schedule.id : policy.id,
+                    version: data.student_id ? s.record.version : data.record_kind === 'schedule' ? s.schedule.version : policy.version };
             } else if (mode === 'owner' && s.paged && path !== '/portal/api/sap-assessments/') {
                 result = { ...visible(s.record), id: path.split('/').at(-2) };
             } else if (path.endsWith(`/${id(6)}/`)) {
@@ -376,8 +378,8 @@ test('schedule review invalidates after edits and access loss clears its private
     await page.getByRole('button', { name: 'Review program SAP schedule', exact: true }).click(); s.stale = true;
     await page.getByRole('button', { name: 'Confirm program SAP schedule', exact: true }).click();
     await expect(page.getByLabel('Program schedule name', { exact: true })).toHaveValue('Fictional <script>program schedule</script>');
-    await expect(page.getByRole('button', { name: 'Confirm program SAP schedule', exact: true })).toHaveCount(0);
-    s.denied = true; await page.getByRole('button', { name: 'Review program SAP schedule', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm program SAP schedule', exact: true })).toBeDisabled();
+    s.withdrawManage = true; await page.getByRole('button', { name: 'Refresh program SAP schedule', exact: true }).click();
     await expect(page.getByLabel('Private publication reason', { exact: true })).toHaveCount(0);
     expect(s.errors).toEqual([]);
 });
@@ -675,5 +677,29 @@ test('a refused policy revision keeps its draft while reads fail and clears it w
     await expect(drawer.getByRole('alert').filter({ hasText: 'This SAP information is no longer available to your account.' })).toBeFocused();
     await expect(gpa).toHaveCount(0);
     expect(s.policy.version).toBe(1);
+    expect(s.errors).toEqual([]);
+});
+
+test('refreshing an unaccepted schedule draft requires selecting the current policy publication', async ({ page }) => {
+    const s = await fixture(page, 'policy');
+    await editSchedule(page);
+    const drawer = page.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    const policy = drawer.getByLabel('Scheduled policy publication', { exact: true });
+    const start = drawer.getByLabel('Review-period end on or after', { exact: true });
+    await button('Review program SAP schedule').click();
+    s.policy.version++;
+    s.stale = true;
+    await button('Confirm program SAP schedule').click();
+    await expect(button('Review program SAP schedule')).toBeDisabled();
+    await button('Refresh program SAP schedule').click();
+    await expect(policy).toHaveValue('');
+    await expect(start).toHaveValue('2026-01-01');
+    await expect(policy.locator(`option[value="${id(4)}:1"]`)).toHaveCount(0);
+    await policy.selectOption(`${id(4)}:2`);
+    await button('Review program SAP schedule').click();
+    await expect(button('Confirm program SAP schedule')).toBeEnabled();
+    expect(s.schedule).toBeNull();
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(1);
     expect(s.errors).toEqual([]);
 });

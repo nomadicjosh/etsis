@@ -22,6 +22,10 @@ A connected student submits an appeal, recovers the exact original receipt and e
 
 A connected student reads a real SAP warning after a temporary detail-read interruption and explicitly acknowledges it. The initial accepted reply is lost, and the exact retry recovers the original receipt. A second interruption affects only the current read. Staff issue a replacement before the student retries that read, and the new notice correctly remains unacknowledged. The original receipt and both notices stay in history, an unrelated owner is refused, and enrollment and billing remain unchanged. The connected test also verifies that pressing Escape cannot discard the pending recovery. See [notice acknowledgment](sap-outcomes-and-notices.md#notice-delivery-and-owner-acknowledgment).
 
+## SAP program schedule recovery
+
+A connected officer recovers a lost schedule publication reply and retries only the read after an accepted revision. The student reads the original assessment that used automatic matching. Its retained date window and policy remain unchanged after staff move the schedule to a later policy and retire it. The original schedule receipts, enrollment and billing remain intact. Focused browser checks cover stale drafts, changed policy selection and loss of management authority. See [program schedule publication](sap-policy-schedules-and-progression.md#publish-a-program-schedule).
+
 ## SAP publication and assessment recovery
 
 A connected officer publishes and revises a policy, recovers the original publication receipt after a lost reply, and retries only a read after an accepted revision. The same student assessment retains its original thresholds through a correction under the later publication, a void, and eventual policy retirement. The student can compare the genuine versions. Original receipts remain intact, private evidence stays hidden, and enrollment and billing do not change. Focused browser coverage checks stale drafts, competing assessments, and independent loss of assessment or policy authority. See [SAP assessment history](satisfactory-academic-progress.md#correct-or-void-without-losing-history).
