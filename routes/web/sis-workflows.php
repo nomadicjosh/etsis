@@ -860,6 +860,10 @@ return static function (Psr7Router $router): void {
             [\Application\Http\Controller\SisEarnedCeuController::class, $method],
         );
     }
+    $router->get(
+        '/sis/students/{student}/sections/{section}/enrollments/{enrollment}/earned-ceus/receipts/{operation}/',
+        [\Application\Http\Controller\SisEarnedCeuController::class, 'receipt'],
+    );
     $router->post(
         '/sis/students/{student}/earned-ceus/records/',
         [\Application\Http\Controller\SisEarnedCeuController::class, 'records']

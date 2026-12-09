@@ -42,6 +42,30 @@ final class EarnedCeuTest extends TestCase
         self::assertSame([1250, 750, null], array_column(array_column($history['items'], 'after'), 'earned_milli'));
     }
 
+    public function testReceiptRequiresTheOriginalActorAndOnlyReturnsTheAcceptedResult(): void
+    {
+        $f = new EarnedCeuFixture();
+        $review = $f->review();
+        $read = fn () => $f->service->receipt(
+            $f->student,
+            $f->offering->section->id,
+            $f->enrollment,
+            new EntityId($review['command']['operation_id']),
+        );
+        try {
+            $read();
+            self::fail('The unconfirmed review returned a receipt.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertTrue(true);
+        }
+        $receipt = $f->confirm($review);
+        $f->confirm($f->review(null));
+        self::assertSame($receipt, $read());
+        $f->sis->access->actor = $f->sis->user();
+        $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
+        $read();
+    }
+
     public function testExplicitCeuCompletionEvidenceIsRequiredWithoutAnAcademicGrade(): void
     {
         $f = new EarnedCeuFixture(false);

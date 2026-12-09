@@ -482,6 +482,8 @@ The open student roadmap parents group into the following completion work. These
 
 **Reinstatement recovery after tab loss (2026-12-09).** Review shows the enrollment and operation references before confirmation. The same registrar can use them in another tab to retrieve the original receipt from the exact attempt. The lookup retains the entered reference on read failure, checks current duties on return from the attempt’s history, and does not resubmit or change any later withdrawal or financial facts. This closes the tab-loss continuation for tracked reinstatements only. See [reinstatement recovery](registration-history.md#recover-reinstatement-and-registration-history).
 
+**Earned-CEU confirmation recovery (2026-12-09).** A read-only check verifies the original actor’s saved receipt against the exact attempt. The drawer reads current evidence separately and leaves later zero and revocation decisions unchanged. The original command remains available when recovery cannot finish. This closes in-session read-only recovery, not tab-loss recovery or removed-attempt reconciliation. See [CEU confirmation recovery](earned-ceu-records.md#recover-an-interrupted-ceu-confirmation).
+
 ## Earlier completion evidence
 
 **Prospect Apply completion (2026-12-02):** the user confirmed existing-account/email matching with private staff review; public entry is for prospects and staff accounts are administrator-created. The final UI is **Login** and **Apply**. Both use email/password, and Apply also collects names; the server generates a random internal username, and neither form exposes a username control. Login remains email-only, including direct authenticated-route rejection of an internal username.

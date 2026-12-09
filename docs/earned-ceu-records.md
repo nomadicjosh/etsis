@@ -36,6 +36,13 @@ History has one return to the CEU decision; the record return remains available 
 
 ## Recover an interrupted CEU confirmation
 
+Use **Check saved CEU decision** after an interrupted confirmation to look up the original receipt
+without running confirmation again. The lookup checks the exact student, section and attempt against
+protected history and requires the original decision-maker and current duties, including closed-record
+authority when applicable. It does not return the reason, evidence or review proof. The drawer reads
+current CEU evidence separately, so a later zero or revocation remains current. If the receipt or the
+current read is unavailable, you can check again or use the original reviewed retry.
+
 After a lost reply or an unavailable required current read, use **Retry original request**. The drawer retains the exact reviewed command and proof until the original receipt and subsequent current read are verified. Change, record return, task/workspace navigation, Escape and close remain blocked during this recovery; a browser departure receives the normal unsaved-work warning. The named student privacy notice stays visible while the protected task remains open. A successful retry identifies the original decision separately from the current CEUs shown below it. A later zero or revocation remains current; recovering an earlier award cannot replace it. Success consumes the earlier reason and acknowledgement.
 
 A definite refusal disables that proof. Choose **Change CEU decision** to read actual current evidence before preparing a new review. The quantity or revocation choice, verified completion date, effective date, reason and acknowledgement survive. A failed refresh retains those inputs in page memory and offers **Retry CEU evidence read**. Reloading evidence does not automatically resubmit them. A failed history read offers its exact retry or a return to the retained decision draft; a superseded review cannot restore its confirmation.

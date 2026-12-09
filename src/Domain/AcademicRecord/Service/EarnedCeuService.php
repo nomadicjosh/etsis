@@ -15,6 +15,7 @@ use Domain\Registration\Service\RetainedSectionReader;
 use Domain\Registration\ValueObject\SectionDefinitionV1;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\EventSourcing\HistoricalEventEvidence;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
@@ -37,6 +38,7 @@ final readonly class EarnedCeuService
         private InstitutionalCreditLedger $credits,
         private AcademicCreditRepository $records,
         private HistoricalEventStore $history,
+        private HistoricalEventEvidence $evidence,
         private RetainedSectionReader $sections,
         private StudentAccess $access,
         private UnitOfWork $transactions,
@@ -291,6 +293,33 @@ final readonly class EarnedCeuService
             }
             $this->proofs->validate($token, 'earned-ceus', 'staff', $enrollment, $actor, $operation, $intent);
             $this->sameActor($actor, true, $closed);
+            return $receipt;
+        });
+    }
+
+    /** @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>} */
+    public function receipt(EntityId $student, EntityId $section, EntityId $enrollment, EntityId $operation): array
+    {
+        $actor = $this->authorize(true);
+        return $this->transactions->run(function () use ($student, $section, $enrollment, $operation, $actor): array {
+            $this->lock($student, $section, $actor, true);
+            $budget = new HistoryReadBudget(maximumBytes: 4194304, maximumMilliseconds: 5000);
+            [, $root, $facts] = $this->source($student, $section, $enrollment, $budget, true);
+            $closed = in_array($facts['status'], ['W', 'D'], true);
+            $this->sameActor($actor, true, $closed);
+            $receipt = $root->ceuDecision($operation)['receipt'] ?? throw new RecordNotFoundException();
+            $stored = $this->evidence->recordedEvent(new EntityId($receipt['event_ids'][0]));
+            if (
+                !$stored->event instanceof EarnedCeusWereDecided ||
+                $stored->context->correlation?->value !== $operation->value
+            ) {
+                throw new CorruptHistoryException();
+            }
+            if ($stored->context->actor?->value !== $actor->value) {
+                throw new RecordNotFoundException();
+            }
+            $this->sameActor($actor, true, $closed || $stored->event->metaParam('withdrawn_ceu_decision', false));
+            $budget->checkTime();
             return $receipt;
         });
     }

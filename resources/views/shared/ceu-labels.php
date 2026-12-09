@@ -161,6 +161,7 @@ return [
     'earned_previous' => trans_html('Previous history page'),
     'earned_return' => trans_html('Return to CEU decision'),
     'earned_reload' => trans_html('Reload current academic evidence'),
+    'earned_check_receipt' => trans_html('Check saved CEU decision'),
     'earned_saved' => trans_html('Earned CEU decision recorded. Earlier decisions remain in protected history.'),
     'earned_before' => trans_html('Previously recorded CEUs'),
     'earned_after' => trans_html('Reviewed earned CEUs'),

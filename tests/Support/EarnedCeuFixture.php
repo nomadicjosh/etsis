@@ -126,6 +126,7 @@ final class EarnedCeuFixture
             $s->academicCredits(),
             new SqlAcademicCreditRepository($s->sql),
             $history,
+            $history,
             new RetainedSectionReader($history),
             $s->access,
             $s->transactions,

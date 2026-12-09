@@ -141,6 +141,12 @@ window.createEarnedCeus = function (ui) {
             });
             s.root.append(form, navigation); title.focus();
         }
+        async function accepted(original, readReceipt) {
+            const receipt = await readReceipt();
+            if (!s.live() || !validReceipt(receipt, original.command)) return { receipt, current: null };
+            try { return { receipt, current: await request(base + 'view/', 'POST', {}) }; }
+            catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
+        }
         function review(amount) {
             const source = structuredClone(evidence);
             const input = { expected_version: source.expected_version, expected_position: source.expected_position, earned_milli: amount,
@@ -162,12 +168,11 @@ window.createEarnedCeus = function (ui) {
                     [L.earned_effective, plan.command.effective_on], [L.earned_reason, plan.command.reason],
                 ])],
                 returns: [[L.earned_edit, () => load()], [L.earned_history, () => history()], [returnLabel, leave]], label: L.earned_confirm,
-                submit: async original => {
-                    const receipt = await request(base + 'confirm/', 'POST', original);
-                    if (!s.live() || !validReceipt(receipt, original.command)) return { receipt, current: null };
-                    try { return { receipt, current: await request(base + 'view/', 'POST', {}) }; }
-                    catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
-                },
+                submit: original => accepted(original,
+                    () => request(base + 'confirm/', 'POST', original)),
+                checkReceipt: original => accepted(original,
+                    () => request(base + `receipts/${original.command.operation_id}/`)),
+                checkLabel: L.earned_check_receipt,
                 validReceipt: (result, original) => result && validReceipt(result.receipt, original.command) && validView(result.current)
                     && result.current.expected_version >= original.command.expected_version + 1 && result.current.expected_position >= original.command.expected_position + 1,
                 done: result => { draft = null; evidence = result.current; historyPage = { cursor: null, stack: [] };
