@@ -191,6 +191,20 @@ mean there was no charge. Lost authority clears private results. The original de
 unchanged after a separate re-registration or later account activity. Nothing is posted, refunded
 or reapplied by this read.
 
+### Verify a historical withdrawal charge decision
+
+In **Registration history**, staff with registration management and Finance read duties can open
+**View charge decision for withdrawal** for a specific late-withdrawal row. The read matches that
+row’s recorded section order to the exact retained closure and its saved receipt. It distinguishes
+a course charge that was not reversed, a policy credit posted to the account, and a tuition credit
+proposed for separate review. The proposal is not an issued refund. A temporary failure retries
+only the chosen withdrawal.
+
+An earlier result remains readable after reinstatement, later withdrawals, or Finance activity.
+A later decision is never substituted for the selected one. The view excludes submitting accounts,
+staff reasons, refund references and current account balances. It does not determine whether an
+earlier proposal was later approved, or whether a credit still stands.
+
 ### Review the policy recorded at closure
 
 An **Early drop** or **Late drop / withdrawal** decision displays the add/drop deadline and revision recorded on that decision, not today's policy. A known deadline can appear without a recorded published revision. If the evidence is absent, the history says so instead of filling it from the current term. The recorded revision is not a policy-document link or a claim about a refund, credit, or charge balance.

@@ -177,6 +177,25 @@ test('invoiced withdrawal credit stays pending through policy changes, needs Fin
     await json(p, reinstatement(s) + 'confirm/', restored);
     for (const accepted of [s.policy, s.assignment, approved]) expect(await json(p, base + 'confirm/', accepted.command)).toEqual(accepted.receipt);
     expect(await json(page, '/portal/api/drop/', s.dropped.command, {})).toEqual(s.dropped.receipt); expect(await facts(page)).toEqual(final);
+    const registrationHistory = `/sis/students/${s.ids.student}/registration-history/`;
+    const enrollment = s.before.enrollment_id;
+    const retainedHistory = await json(p, registrationHistory, { enrollment_id: enrollment });
+    const [earlier, latest] = retainedHistory.items[0].items.filter(item => item.action === 'late_drop');
+    const charge = item => json(p, registrationHistory + `${enrollment}/withdrawals/${item.section_sequence}/course-charge/`);
+    const proposal = await charge(earlier);
+    expect(proposal).toMatchObject({ cash_refund_issued: false, withdrawal_credit: null,
+        proposed_tuition_credit: { minor: s.dropped.receipt.tuition_refund.minor, currency: 'USD' } });
+    expect(proposal.proposed_tuition_credit.minor).not.toBe(retained.decision_minor);
+    expect(await charge(latest)).toMatchObject({ cash_refund_issued: false, withdrawal_credit: null, proposed_tuition_credit: null });
+    expect(proposal.proposed_tuition_credit).not.toHaveProperty('id');
+    await p.goto('/admin/workspace/students/');
+    await p.locator('#directory-search').fill('Fictional'); await p.locator('#directory-search').press('Enter');
+    await p.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await recordAction(p, 'Registration history');
+    await button(p, `View charge decision for withdrawal ${earlier.section_sequence}`).click();
+    const evidence = body(p).getByRole('region', { name: `Charge decision for withdrawal ${earlier.section_sequence}`, exact: true });
+    await expect(evidence).toContainText('proposed a tuition credit of $200.01');
+    await expect(evidence).toContainText('This is not an issued refund.');
     expect(await (await p.request.get(s.print)).text()).toBe(s.original);
     expect((await post(page, base + 'confirm/', approved.command)).status()).toBe(403);
     expect((await post(p, base + 'confirm/', approved.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);

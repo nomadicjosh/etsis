@@ -18,6 +18,8 @@ window.createEnrollmentHistory = function (ui) {
             revision: policy.version === null ? t.history_closure_unversioned : format('window_version', { version: policy.version }) }));
     };
     const schedule = window.createRegistrationSchedule({ node });
+    const chargeAmount = value => value === null || value && integer(value.minor) && value.minor > 0
+        && value.minor <= 2000000000 && typeof value.currency === 'string' && /^[A-Z]{3}$/.test(value.currency);
     return function history(student, back, after = '', stack = [], focus = null, enrollment = null, inline = null, focusLookup = false) {
         if (!id(student) || after !== '' && !id(after) || stack.length > 49 || enrollment !== null && !id(enrollment)) return;
         const s = start(t.history_title, t.history_eyebrow, inline); if (!s) return;
@@ -67,12 +69,14 @@ window.createEnrollmentHistory = function (ui) {
         function controls(turn, label, run) {
             return s.button(label, () => { if (s.current(turn)) return run(); });
         }
-        function chargeEvidence(record, turn) {
-            const region = node('section', { 'aria-label': t.charge_evidence });
+        function chargeEvidence(record, turn, sequence = null) {
+            const withdrawn = sequence !== null;
+            const title = withdrawn ? format('withdrawal_charge_evidence', { order: sequence }) : t.charge_evidence;
+            const region = node('section', { 'aria-label': title });
             const notice = node('p', { role: 'status', tabindex: '-1', class: 'text-break' });
             const details = node('div', { class: 'text-break' });
             let busy = false;
-            const reveal = controls(turn, t.charge_open, async () => {
+            const reveal = controls(turn, withdrawn ? format('withdrawal_charge_open', { order: sequence }) : t.charge_open, async () => {
                 if (busy) return;
                 busy = true;
                 region.append(notice, details);
@@ -80,24 +84,34 @@ window.createEnrollmentHistory = function (ui) {
                 notice.textContent = t.charge_loading;
                 details.replaceChildren();
                 try {
-                    const receipt = await request(`/sis/students/${student}/registration-history/${record.enrollment_id}/original-course-charge/`);
+                    const base = `/sis/students/${student}/registration-history/${record.enrollment_id}/`;
+                    const receipt = await request(base + (withdrawn
+                        ? `withdrawals/${sequence}/course-charge/` : 'original-course-charge/'));
                     if (!s.current(turn)) return;
                     if (!receipt || receipt.student_id !== student || receipt.enrollment_id !== record.enrollment_id
                         || receipt.section_id !== record.section_id || !date(receipt.effective_on)
-                        || receipt.academic_records_removed !== true || receipt.cash_refund_issued !== false
-                        || !['reversed', 'none'].includes(receipt.course_charge)) {
+                        || receipt.academic_records_removed !== !withdrawn || receipt.cash_refund_issued !== false
+                        || (withdrawn ? receipt.section_sequence !== sequence || receipt.course_charge !== 'kept'
+                            || !chargeAmount(receipt.withdrawal_credit) || !chargeAmount(receipt.proposed_tuition_credit)
+                            : !['reversed', 'none'].includes(receipt.course_charge))) {
                         s.deny(); return;
                     }
-                    notice.textContent = t.charge_evidence;
+                    notice.textContent = title;
+                    const amount = value => ui.money(value.minor, value.currency);
                     details.replaceChildren(paragraph(t[`charge_${receipt.course_charge}`]),
-                        paragraph(format('charge_effective', { date: receipt.effective_on })), paragraph(t.charge_no_cash));
+                        paragraph(format(withdrawn ? 'withdrawal_charge_effective' : 'charge_effective', { date: receipt.effective_on })),
+                        ...(receipt.withdrawal_credit ? [paragraph(format('withdrawal_charge_credit', {
+                            amount: amount(receipt.withdrawal_credit) }))] : []),
+                        ...(receipt.proposed_tuition_credit ? [paragraph(format('withdrawal_charge_proposal', {
+                            amount: amount(receipt.proposed_tuition_credit) }))] : []),
+                        paragraph(t.charge_no_cash));
                     reveal.textContent = t.charge_refresh;
                     notice.focus({ preventScroll: true });
                 } catch (error) {
                     if (!s.current(turn)) return;
                     if ([401, 403].includes(error.status)) { s.deny(); return; }
                     notice.setAttribute('role', 'alert');
-                    notice.textContent = error.status === 404 ? t.charge_missing : t.charge_failed;
+                    notice.textContent = error.status === 404 ? (withdrawn ? t.withdrawal_charge_missing : t.charge_missing) : t.charge_failed;
                     reveal.textContent = t.charge_retry;
                     notice.focus({ preventScroll: true });
                 } finally { busy = false; }
@@ -158,8 +172,11 @@ window.createEnrollmentHistory = function (ui) {
                         find.setAttribute('data-reinstatement-lookup', record.enrollment_id);
                         panel.append(find);
                     }
-                    if (record.status === 'D' && !record.earlier_history_unknown && ui.can('sis:registration:manage')
-                        && ui.can('sis:finance:read')) panel.append(chargeEvidence(record, turn));
+                    if (!record.earlier_history_unknown && ui.can('sis:registration:manage') && ui.can('sis:finance:read')) {
+                        if (record.status === 'D') panel.append(chargeEvidence(record, turn));
+                        for (const item of record.items) if (item.action === 'late_drop' && integer(item.section_sequence)
+                            && item.section_sequence > 0) panel.append(chargeEvidence(record, turn, item.section_sequence));
+                    }
                     if (!inline && ui.reRegister && record.status === 'D' && !record.earlier_history_unknown
                         && record.items.some(item => item.action === 'early_drop') && ui.can('sis:registration:manage')) {
                         const reviewNew = controls(turn, t.open_new_registration, () => ui.reRegister(student, record,

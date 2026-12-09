@@ -866,4 +866,9 @@ final readonly class RegistrationService
     {
         return $this->drops->removedCourseCharge($student, $enrollment);
     }
+
+    public function withdrawalCourseCharge(EntityId $student, EntityId $enrollment, int $sequence): array
+    {
+        return $this->drops->withdrawalCourseCharge($student, $enrollment, $sequence);
+    }
 }

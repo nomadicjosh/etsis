@@ -168,6 +168,18 @@ final readonly class SisRegistrationController
         return new JsonResponse($this->service->removedCourseCharge(new EntityId($student), new EntityId($enrollment)));
     }
 
+    public function withdrawalCourseCharge(string $student, string $enrollment, string $sequence): ResponseInterface
+    {
+        if (!preg_match('/^[1-9][0-9]{0,9}$/D', $sequence) || (float) $sequence > 2147483646) {
+            throw new \Domain\Shared\Exception\RecordNotFoundException();
+        }
+        return new JsonResponse($this->service->withdrawalCourseCharge(
+            new EntityId($student),
+            new EntityId($enrollment),
+            (int) $sequence,
+        ));
+    }
+
     public function drop(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);

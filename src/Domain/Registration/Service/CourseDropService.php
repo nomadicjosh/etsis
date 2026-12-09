@@ -771,20 +771,36 @@ final readonly class CourseDropService
     /** A scoped charge outcome, never access to someone else's full receipt or a live account balance. */
     public function removedCourseCharge(EntityId $student, EntityId $enrollment): array
     {
+        return $this->closureCourseCharge($student, $enrollment, null);
+    }
+
+    public function withdrawalCourseCharge(EntityId $student, EntityId $enrollment, int $sequence): array
+    {
+        return $this->closureCourseCharge($student, $enrollment, $sequence);
+    }
+
+    private function closureCourseCharge(EntityId $student, EntityId $enrollment, ?int $sequence): array
+    {
+        $removed = $sequence === null;
         $actor = $this->access->requirePermission('sis:registration:manage');
         $this->authorizeChargeRead($actor);
-        return $this->transactions->run(function () use ($student, $enrollment, $actor): array {
+        return $this->transactions->run(function () use ($student, $enrollment, $actor, $removed, $sequence): array {
             $this->registration->lockStudent($student);
             $this->authorizeChargeRead($actor);
             $section = $this->enrollments->notificationSection($enrollment, $student)
                 ?? throw new RecordNotFoundException();
             $budget = new HistoryReadBudget(maximumBytes: 4194304, maximumMilliseconds: 5000);
             $original = $this->enrollments->evaluationFacts($enrollment, $student, $budget);
-            if ($original['earlier_history_unknown'] || $original['facts']['status'] !== 'D') {
+            if ($original['earlier_history_unknown'] || $removed && $original['facts']['status'] !== 'D') {
                 throw new RecordNotFoundException();
             }
             $term = new EntityId($original['facts']['term_id']);
-            $closure = $this->enrollments->earlyRemoval($enrollment, $student, $section, $term, $budget);
+            if ($original['facts']['section_id'] !== $section->value) {
+                throw new CorruptHistoryException();
+            }
+            $closure = $sequence === null
+                ? $this->enrollments->earlyRemoval($enrollment, $student, $section, $term, $budget)
+                : $this->enrollments->withdrawalAtSequence($enrollment, $sequence, $budget);
             $operation = $closure->context->correlation ?? throw new CorruptHistoryException();
             $row = $this->drops->receipt($operation) ?? throw new RecordNotFoundException();
             $result = json_decode(
@@ -803,16 +819,28 @@ final readonly class CourseDropService
                 ($result['section_id'] ?? null) !== $section->value ||
                 ($result['enrollment_id'] ?? null) !== $enrollment->value ||
                 ($result['term_id'] ?? null) !== $term->value ||
-                ($result['status'] ?? null) !== 'D' ||
+                ($result['status'] ?? null) !== ($removed ? 'D' : 'W') ||
                 ($result['effective_on'] ?? null) !== $closure->context->effectiveAt?->format('Y-m-d') ||
                 ($result['status_at'] ?? null) !== $closure->context->effectiveAt?->format(DATE_ATOM) ||
-                ($result['academic_records_removed'] ?? null) !== true ||
+                ($result['academic_records_removed'] ?? null) !== $removed ||
                 ($result['cash_refund_issued'] ?? null) !== false ||
-                !in_array($result['course_charge'] ?? null, ['none', 'reversed'], true)
+                !in_array($result['course_charge'] ?? null, $removed ? ['none', 'reversed'] : ['kept'], true)
             ) {
                 throw new CorruptHistoryException();
             }
-            $this->audit->record($actor, 'registration.removed_course_charge_read', $enrollment);
+            $extra = [];
+            if (!$removed) {
+                $extra = [
+                    'section_sequence' => $sequence,
+                    'withdrawal_credit' => $this->savedChargeAmount($result['withdrawal_credit'] ?? null),
+                    'proposed_tuition_credit' => $this->savedChargeAmount($result['tuition_refund'] ?? null),
+                ];
+            }
+            $this->audit->record(
+                $actor,
+                $removed ? 'registration.removed_course_charge_read' : 'registration.withdrawal_course_charge_read',
+                $enrollment,
+            );
             if ($this->drops->receipt($operation) !== $row) {
                 throw new CorruptHistoryException();
             }
@@ -821,8 +849,27 @@ final readonly class CourseDropService
             return array_intersect_key($result, array_flip([
                 'student_id', 'section_id', 'enrollment_id', 'effective_on',
                 'academic_records_removed', 'course_charge', 'cash_refund_issued',
-            ]));
+            ])) + $extra;
         });
+    }
+
+    /** @return array{minor: int, currency: string}|null */
+    private function savedChargeAmount(mixed $value): ?array
+    {
+        if ($value === null || is_array($value) && ($value['minor'] ?? null) === 0) {
+            return null;
+        }
+        if (
+            !is_array($value) ||
+            !is_int($value['minor'] ?? null) ||
+            $value['minor'] < 1 ||
+            $value['minor'] > \Domain\Finance\ValueObject\Money::MAX_MINOR ||
+            !is_string($value['currency'] ?? null) ||
+            !preg_match('/^[A-Z]{3}$/D', $value['currency'])
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return ['minor' => $value['minor'], 'currency' => $value['currency']];
     }
 
     private function authorizeChargeRead(EntityId $actor): void

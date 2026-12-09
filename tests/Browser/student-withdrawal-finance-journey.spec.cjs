@@ -86,6 +86,20 @@ async function ownerStatement(s, page, balance) {
     return statement;
 }
 
+async function withdrawalHistory(s) {
+    const { office, ids, before } = s;
+    await office.goto('/admin/workspace/students/');
+    await office.locator('#directory-search').fill('Fictional'); await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await recordAction(office, 'Registration history');
+    const path = `/sis/students/${ids.student}/registration-history/`;
+    const records = await json(office, path, { enrollment_id: before.enrollment_id });
+    return {
+        path: sequence => path + `${before.enrollment_id}/withdrawals/${sequence}/course-charge/`,
+        orders: records.items[0].items.filter(item => item.action === 'late_drop').map(item => item.section_sequence),
+    };
+}
+
 test('a policy-credited withdrawal keeps its original charge and requires separate financial resolution before same-attempt reinstatement', async ({ page }) => {
     test.setTimeout(180000); const s = await setup(page), { office, account, ids } = s;
     await action(s, 'payment', null, '100.01'); const payment = await recover(s, account + 'entries/commit/', 'Confirm transaction');
@@ -127,6 +141,29 @@ test('a policy-credited withdrawal keeps its original charge and requires separa
     expect((await post(page, reversal.path, reversal.command)).status()).toBe(403);
     expect((await post(office, refund.path, refund.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
     expect((await page.request.get(`/portal/api/accounts/${s.before.account_id}/`, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(404);
+    const history = await withdrawalHistory(s);
+    expect(history.orders).toHaveLength(2);
+    const [first, second] = history.orders;
+    const originalPath = history.path(first);
+    const earlier = await json(office, originalPath);
+    expect(earlier).toMatchObject({ section_sequence: first, course_charge: 'kept', cash_refund_issued: false,
+        academic_records_removed: false, withdrawal_credit: { minor: 3001, currency: 'USD' }, proposed_tuition_credit: null });
+    expect(earlier).not.toHaveProperty('operation_id');
+    expect(await json(office, history.path(second))).toMatchObject({ section_sequence: second, course_charge: 'kept' });
+    await json(office, history.path(2147483646), undefined, staff, 404);
+    await json(page, originalPath, undefined, {}, 403);
+    await office.route('**' + originalPath, route => route.fulfill({ status: 409, json: {} }), { times: 1 });
+    const panel = body(office).getByRole('region', { name: `Charge decision for withdrawal ${first}`, exact: true });
+    await button(office, `View charge decision for withdrawal ${first}`).press('Enter');
+    await expect(panel).toContainText('Retry this attempt');
+    await panel.getByRole('button', { name: 'Retry original course charge read', exact: true }).press('Enter');
+    await expect(panel).toContainText('did not reverse a course charge');
+    await expect(panel).toContainText('$30.01');
+    await expect(panel).toContainText('did not issue a cash refund');
+    await page.request.post('/fixture/account-authority/?read=1');
+    await panel.getByRole('button', { name: 'Refresh original course charge decision', exact: true }).press('Enter');
+    await expect(body(office)).toContainText('Private workflow details have been cleared');
+    await expect(body(office)).not.toContainText('$30.01');
     expect(await facts(page)).toEqual(later); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
 

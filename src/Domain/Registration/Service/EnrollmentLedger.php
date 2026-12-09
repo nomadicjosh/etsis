@@ -677,6 +677,33 @@ final readonly class EnrollmentLedger
         return $stored;
     }
 
+    /** Caller verifies the tracked enrollment and holds its student lock before selecting a historical closure. */
+    public function withdrawalAtSequence(
+        EntityId $enrollment,
+        int $sequence,
+        HistoryReadBudget $budget,
+    ): StoredEvent {
+        $cursor = null;
+        do {
+            $page = $budget->page($this->history, $this->stream($enrollment), $cursor);
+            foreach ($page->events as $stored) {
+                if (!$stored->event instanceof EnrollmentWasClosed) {
+                    continue;
+                }
+                $payload = $stored->event->payload();
+                if (
+                    $payload['status'] === 'W' &&
+                    $payload['policy']['remove_current'] === false &&
+                    $payload['seat']['sequence'] === $sequence
+                ) {
+                    return $stored;
+                }
+            }
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
+        throw new RecordNotFoundException();
+    }
+
     public function notificationSection(EntityId $enrollment, EntityId $student): ?EntityId
     {
         $mapping = $this->records->mapping($enrollment);

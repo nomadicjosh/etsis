@@ -500,6 +500,8 @@ The open student roadmap parents group into the following completion work. These
 
 **Original early-drop charge evidence (2026-12-09).** Registration history can verify the original reversal or no-charge outcome against the exact protected closure and accepted receipt. The read requires current registration and Finance duties and excludes receipt references, reasons and account balances. The outcome stays the same after re-registration. This closes charge evidence discovery, not a new financial adjustment, later refund verification or correction to the removed academic record. See [early-drop charge evidence](registration-history.md#verify-the-original-charge-decision-after-an-early-drop).
 
+**Historical withdrawal charge evidence (2026-12-09).** Staff with both current duties can open a retained late-withdrawal charge outcome by its recorded section order after reinstatement or another withdrawal. The reader verifies the exact saved closure and distinguishes a posted account credit from a proposed tuition credit and a cash refund. It performs no financial mutation and does not recalculate or show the current account balance. See [withdrawal charge evidence](registration-history.md#verify-a-historical-withdrawal-charge-decision).
+
 ## Earlier completion evidence
 
 **Prospect Apply completion (2026-12-02):** the user confirmed existing-account/email matching with private staff review; public entry is for prospects and staff accounts are administrator-created. The final UI is **Login** and **Apply**. Both use email/password, and Apply also collects names; the server generates a random internal username, and neither form exposes a username control. Login remains email-only, including direct authenticated-route rejection of an internal username.

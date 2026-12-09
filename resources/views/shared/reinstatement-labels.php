@@ -137,6 +137,15 @@ return [
     'early_drop' => trans('Early drop'),
     'late_drop' => trans('Late drop / withdrawal'),
     'reinstated' => trans('Withdrawal reinstated'),
+    'withdrawal_charge_open' => trans('View charge decision for withdrawal {order}'),
+    'withdrawal_charge_evidence' => trans('Charge decision for withdrawal {order}'),
+    'withdrawal_charge_missing' => trans('No verified charge receipt is available for this withdrawal.'),
+    'withdrawal_charge_effective' => trans('Withdrawal effective {date}'),
+    'charge_kept' => trans('This withdrawal did not reverse a course charge.'),
+    'withdrawal_charge_credit' => trans('The withdrawal applied an account credit of {amount} to the course charge.'),
+    'withdrawal_charge_proposal' => trans(
+        'The withdrawal proposed a tuition credit of {amount} for separate review. This is not an issued refund.'
+    ),
     'charge_open' => trans('View original course charge decision'),
     'charge_evidence' => trans('Original course charge decision'),
     'charge_loading' => trans('Checking the charge decision for this attempt…'),

@@ -162,6 +162,11 @@ final class EnrollmentUpdatesTest extends TestCase
         $withdrawn = $service->page()['items'][0];
         self::assertSame('withdrawn', $withdrawn['status']);
         $s->access->actor = $staff;
+        $summary = $s->enrollmentLedger()->summary($f->enrollment->id);
+        $sequence = $summary['items'][1]['section_sequence'];
+        $charge = $s->service->withdrawalCourseCharge($f->student->id, $f->enrollment->id, $sequence);
+        self::assertSame('kept', $charge['course_charge']);
+        self::assertNull($charge['withdrawal_credit']);
         $review = $f->review();
         $result = $f->confirm($review);
         $s->access->actor = $owner;
@@ -172,6 +177,7 @@ final class EnrollmentUpdatesTest extends TestCase
         $service->delete(new EntityId($restored['id']), $restored['revision']);
         $facts = $this->facts($s);
         $s->access->actor = $staff;
+        self::assertSame($charge, $s->service->withdrawalCourseCharge($f->student->id, $f->enrollment->id, $sequence));
         self::assertSame($result, $f->confirm($review));
         self::assertSame($facts, $this->facts($s));
         $s->access->actor = $owner;
