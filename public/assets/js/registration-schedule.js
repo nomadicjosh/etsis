@@ -419,6 +419,17 @@ window.createRegistrationSchedule = function (ui) {
     return { text, panel, charges, registration, prerequisites, corequisites, readiness, canConfirm, plan, guidance };
 };
 
+window.validSingleRegistrationReceipt = function (result, student, operation) {
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const item = result?.registrations?.[0];
+    return result?.batch_id === operation && id(operation) && id(result.section_id)
+        && Array.isArray(result.registrations) && result.registrations.length === 1
+        && item?.student_id === student && typeof item.created === 'boolean'
+        && result.created === Number(item.created) && result.existing === Number(!item.created)
+        && id(item.enrollment_id) && ['standard', 'audit'].includes(item.basis ?? 'standard')
+        && ['A', 'N'].includes(item.status);
+};
+
 window.validRegistrationPlanReceipt = function (result, student, operation, sections = null) {
     const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
     return result?.plan_id === operation && id(operation) && result.student_id === student

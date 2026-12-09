@@ -78,6 +78,9 @@ return static function (Psr7Router $router): void {
     $router->get('/sis/students/{student}/section-change-receipts/{id}/', [
         \Application\Http\Controller\SectionChangeController::class, 'staffReceipt',
     ]);
+    $router->get('/sis/students/{student}/registration-receipts/{id}/', [
+        SisRegistrationBatchController::class, 'studentRegistrationReceipt',
+    ]);
     $router->get('/sis/students/{student}/schedule-receipts/{id}/', [
         SisRegistrationBatchController::class, 'studentScheduleReceipt',
     ]);

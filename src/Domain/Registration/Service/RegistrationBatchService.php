@@ -863,6 +863,26 @@ final readonly class RegistrationBatchService
     }
 
     /** @return array<string,mixed> */
+    public function staffSingleReceipt(EntityId $student, EntityId $operation): array
+    {
+        $actor = $this->access->requirePermission("sis:registration:manage");
+        $receipt = $this->batches->receipt($operation);
+        $result = $receipt["result"] ?? [];
+        if (
+            ($receipt["actor_id"] ?? null) !== $actor->value
+            || ($result["batch_id"] ?? null) !== $operation->value
+            || !is_array($result["registrations"] ?? null) || count($result["registrations"]) !== 1
+            || ($result["registrations"][0]["student_id"] ?? null) !== $student->value
+        ) {
+            throw new RecordNotFoundException("Registration receipt not found.");
+        }
+        if ($this->access->requirePermission("sis:registration:manage")->value !== $actor->value) {
+            throw new AccessDeniedException("The registration actor changed.");
+        }
+        return $result;
+    }
+
+    /** @return array<string,mixed> */
     public function staffPlanReceipt(EntityId $student, EntityId $operation): array
     {
         $actor = $this->access->requirePermission("sis:registration:manage");

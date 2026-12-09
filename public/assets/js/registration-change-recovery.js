@@ -101,10 +101,16 @@ window.createRegistrationChangeSession = function (ui, title) {
             return;
         } finally { if (current(turn)) refresh.disabled = false; }
         if (!current(turn)) return;
-        const preview = node('div'), blocked = options.blocked?.(plan) === true;
+        const preview = node('div');
+        let blocked = options.blocked?.(plan) === true, confirm = null;
+        function invalidate() {
+            if (!current(turn) || pending) return;
+            blocked = true;
+            if (confirm) confirm.disabled = true;
+        }
         try {
             actions.replaceChildren(refresh, ...returns);
-            root.replaceChildren(status, ...options.present(plan, { current: () => current(turn) }), actions, preview);
+            root.replaceChildren(status, ...options.present(plan, { current: () => current(turn), invalidate }), actions, preview);
             // Direct forms capture once on first confirmation, then retain that exact command for recovery.
             proof = options.capture ? null : structuredClone(options.command(plan));
             binding = structuredClone(options.binding?.(plan) ?? null);
@@ -145,7 +151,7 @@ window.createRegistrationChangeSession = function (ui, title) {
         if (consent) preview.append(node('label', { class: 'form-check-label d-flex align-items-start gap-2 my-3' },
             consent, node('span', { class: 'text-break' }, options.consent)));
         controls = window.createPrivateDecisionControls({ node, task, root, status, onDenied: deny });
-        const confirm = controls.mount(preview, {
+        confirm = controls.mount(preview, {
             label: options.label, revise: [...new Set([refresh, ...returns, ...root.querySelectorAll(options.capture ? 'button, input, select, textarea' : 'button'), ...(consent ? [consent] : [])])].filter(control => control !== check),
             beforeConfirm: () => current(turn) && !blocked && !busy && !refused && (!consent || consent.checked)
                 && (proof !== null || !options.capture || options.validate?.() !== false),
@@ -169,6 +175,7 @@ window.createRegistrationChangeSession = function (ui, title) {
                     if ([400, 401, 403, 404, 409, 410, 422].includes(error.status)) {
                         pending = false; refused = true;
                         if (check) check.hidden = true;
+                        options.onRefused?.();
                     }
                     throw error;
                 } finally { if (current(turn)) { busy = false; if (check) check.disabled = false; sync(); } }

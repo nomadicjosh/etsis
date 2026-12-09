@@ -297,6 +297,8 @@ window.createWorkspaceOperations = function (ui) {
             actions.append(button(ui.graduateLabels.open_approvals, () => ui.graduate().choose(row.id, null, back)));
         const changeLabels = JSON.parse(document.getElementById('registration-change-labels')?.textContent || '{}');
         if (changeLabels.staff_change_find) actions.append(button(changeLabels.staff_change_find, () => ui.batchRegistration().findSectionChange(row.id, back)));
+        if (changeLabels.staff_registration_find) actions.append(button(changeLabels.staff_registration_find,
+            () => ui.batchRegistration().findSingle(row.id, back)));
         if (changeLabels.staff_schedule_find) actions.append(button(changeLabels.staff_schedule_find,
             () => ui.batchRegistration().findSchedule(row.id, back)));
         if (changeLabels.staff_drop_find) actions.append(button(changeLabels.staff_drop_find, () => ui.courseDrops().findReceipt(row.id, back)));

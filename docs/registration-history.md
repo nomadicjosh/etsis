@@ -77,6 +77,12 @@ If the tab is still open after an interrupted confirmation, choose **Check saved
 
 A recovered receipt distinguishes a new enrollment from an existing registration kept by the original confirmation. **View saved enrollment status** checks only the exact attempt from the receipt. If the course was later dropped, the receipt still describes the original registration and the current status shows the drop. Failed lookups can retry the same reference without another confirmation, enrollment, or charge.
 
+### Recover a saved registrar course registration
+
+A confirmable registrar review shows a **Registration reference**. If the confirmation is interrupted, **Check saved registration** reads the exact original receipt without submitting again. A missing receipt keeps the original retry available. To recover after leaving the drawer, choose **Find saved course registration** from the selected student’s Registration panel. The lookup is limited to the submitting registrar, the selected student and current registration-management permission, and does not return a multi-student receipt.
+
+The receipt distinguishes a new registration from an existing enrollment the confirmation kept. **View saved enrollment history** opens only that enrollment, including any later drop. **Back to saved course registration** restores focus to the history button. These reads do not register the student again or change charges.
+
 ## Select a pursuit in student self-service
 
 The portal registration form now requires **Program pursuit for this registration**, chosen from the signed-in owner's active pursuits. Choices use the existing private twenty-record degree-program pages. A sole choice is selected automatically only after the final page; multiple choices require a deliberate selection. Loading or changing the context clears confirmation and its earlier proof. Denied reads clear private choices and focus an accessible error; detached or older replies cannot replace the current selection.

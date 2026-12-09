@@ -1860,15 +1860,6 @@
 
     const registrationChangeLabels = JSON.parse(one('#registration-change-labels').textContent);
     const enrollmentReference = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
-    function validSingleRegistrationReceipt(result, student, operation) {
-        const item = result?.registrations?.[0];
-        return result?.batch_id === operation && enrollmentReference(result.section_id)
-            && Array.isArray(result.registrations) && result.registrations.length === 1
-            && item?.student_id === student && typeof item.created === 'boolean'
-            && result.created === Number(item.created) && result.existing === Number(!item.created)
-            && enrollmentReference(item.enrollment_id) && ['standard', 'audit'].includes(item.basis ?? 'standard')
-            && ['A', 'N'].includes(item.status);
-    }
     function singleRegistrationOutcome(result, section = null) {
         const item = result.registrations[0], labels = registrationChangeLabels;
         return {
@@ -2029,7 +2020,7 @@
                     check: labels.registration_check, loading: labels.registration_lookup_loading,
                     missing: labels.registration_lookup_missing, failed: labels.registration_lookup_failed,
                     path: id => `/portal/api/students/${student}/registration-receipts/${id}/`,
-                    matches: (saved, id) => validSingleRegistrationReceipt(saved, student, id),
+                    matches: (saved, id) => window.validSingleRegistrationReceipt(saved, student, id),
                     outcome: singleRegistrationOutcome,
                 },
                 schedule: {
@@ -2497,7 +2488,7 @@
             else { form.replaceChildren(recovery); announce(registrationLabels.denied, true); }
         }
         function matches(result) {
-            return original && validSingleRegistrationReceipt(result, original.student_id, original.operation_id)
+            return original && window.validSingleRegistrationReceipt(result, original.student_id, original.operation_id)
                 && result.section_id === original.section_id
                 && (result.registrations[0].basis ?? 'standard') === original.basis;
         }

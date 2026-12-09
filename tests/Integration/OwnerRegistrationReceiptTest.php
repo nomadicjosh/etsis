@@ -49,4 +49,42 @@ final class OwnerRegistrationReceiptTest extends TestCase
             self::assertSame($events, $sis->sql->rows('sis_history_events'));
         }
     }
+
+    public function testStaffSingleReceiptIsScopedAndNeverReturnsAGroup(): void
+    {
+        $sis = new SisFixture();
+        $actor = $sis->access->actor;
+        $student = $sis->student()->id;
+        $colleague = $sis->student()->id;
+        $service = $sis->registrationBatches();
+        $single = new RegistrationBatchSelection($sis->section()->id, $student);
+        $review = $service->review($single, true);
+        $reference = new EntityId($review['operation_id']);
+        $saved = $service->commit($reference, $single, $review['revision'], $review['review_token'], true);
+        $group = new RegistrationBatchSelection($sis->section()->id, $student, $colleague);
+        $groupReview = $service->review($group, true);
+        $groupReference = new EntityId($groupReview['operation_id']);
+        $service->commit($groupReference, $group, $groupReview['revision'], $groupReview['review_token'], true);
+        $events = $sis->sql->rows('sis_history_events');
+        self::assertSame($saved, $service->staffSingleReceipt($student, $reference));
+        try {
+            $service->staffSingleReceipt($student, $groupReference);
+            self::fail('A group must not match the single-registration receipt type.');
+        } catch (RecordNotFoundException) {
+            $sis->access->actor = $sis->user();
+        }
+        try {
+            $service->staffSingleReceipt($student, $reference);
+            self::fail('A different registrar must not read the receipt.');
+        } catch (RecordNotFoundException) {
+            $sis->access->actor = $actor;
+            $sis->access->staff = false;
+        }
+        $this->expectException(AccessDeniedException::class);
+        try {
+            $service->staffSingleReceipt($student, $reference);
+        } finally {
+            self::assertSame($events, $sis->sql->rows('sis_history_events'));
+        }
+    }
 }
