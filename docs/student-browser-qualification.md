@@ -1287,6 +1287,8 @@ The expanded suite passes **44 connected student journeys**. Focused qualificati
 
 ## Application readiness, evidence and outcomes bundle
 
+The connected correction journey re-quarantines and rescans a selected staff-only file after review. The stale confirmation is refused. Revising preserves the reason and selected reference through a failed evidence-list read. Staff explicitly accept the new file revision before obtaining a fresh proof. The separate browser tests verify that dropping a missing file preserves other selections and denied reads clear the private draft.
+
 The connected evidence journey also drops a successful upload response and then interrupts the first accepted document-list read. The applicant retries the original file, upload reference and audience, then retries only the list. One document reaches quarantine and the safety worker scans it once. Only the existing reviewed decision and later enrollment steps affect admission or registration.
 
 `student-admission-evidence-journey.spec.cjs` adds two continuations with genuine canonical applicant/officer accounts, a required checklist policy and separate owner/staff pages. Setup creates no application, checklist, upload, scan result or admissions outcome. Actual routes/providers, multipart parsing, framework CSRF, SQL duties, encrypted local artifacts, the bounded document worker and protected academic/account writers remain active. Only authentication and a scanner accepting one exact fictional PDF are injected; other fictional bytes receive a refused scan. This does not qualify a deployed malware scanner or credential authenticity.

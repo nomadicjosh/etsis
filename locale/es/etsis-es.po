@@ -23246,3 +23246,48 @@ msgstr "Documento cargado. Consulte el estado del análisis de seguridad en la l
 
 msgid "The upload was accepted, but the file is no longer visible in your current document list."
 msgstr "Se aceptó la carga, pero el archivo ya no aparece en su lista actual de documentos."
+
+msgid "{count} of 10 files selected. Confirmation retains these files as decision evidence."
+msgstr "{count} de 10 archivos seleccionados. Al confirmar, estos archivos se conservan como evidencia de la decisión."
+
+msgid "Loading evidence choices…"
+msgstr "Cargando las opciones de evidencia…"
+
+msgid "Refresh evidence choices"
+msgstr "Actualizar las opciones de evidencia"
+
+msgid "Retry evidence read"
+msgstr "Volver a cargar la evidencia"
+
+msgid "Evidence choices could not be read. Your selections are retained."
+msgstr "No se pudieron consultar las opciones de evidencia. Sus selecciones se conservan."
+
+msgid "Evidence choices are no longer available with your current access."
+msgstr "Las opciones de evidencia ya no están disponibles con su acceso actual."
+
+msgid "Not available for a new decision."
+msgstr "No está disponible para una nueva decisión."
+
+msgid "This file changed after you selected it. Review its current version or remove it."
+msgstr "El archivo cambió después de seleccionarlo. Revise la versión actual o quítelo de la selección."
+
+msgid "Use current file revision"
+msgstr "Usar la versión actual del archivo"
+
+msgid "Use current file revision for {file}"
+msgstr "Usar la versión actual de {file}"
+
+msgid "Choose up to ten available files."
+msgstr "Elija hasta diez archivos disponibles."
+
+msgid "Some selected files are no longer listed. Remove those selections to continue."
+msgstr "Algunos archivos seleccionados ya no aparecen en la lista. Quite esas selecciones para continuar."
+
+msgid "Remove selections for missing files"
+msgstr "Quitar selecciones de archivos que ya no aparecen"
+
+msgid "Review or remove the changed and unavailable selections before continuing."
+msgstr "Revise o quite las selecciones modificadas o no disponibles antes de continuar."
+
+msgid "Load the current file choices before reviewing this decision."
+msgstr "Cargue las opciones de archivos actuales antes de revisar esta decisión."

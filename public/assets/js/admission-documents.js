@@ -2,7 +2,7 @@
 (() => {
     'use strict';
     let sequence = 0;
-    window.createAdmissionDocuments = ({ node, request, task, notify, holdLabels = {}, retentionLabels = {}, uploadLabels = {} }) => ({
+    window.createAdmissionDocuments = ({ node, request, task, notify, holdLabels = {}, retentionLabels = {}, uploadLabels = {}, evidenceLabels: E = {} }) => ({
         summary(container, evidence) {
             const section = node('section', { class: 'record-section' }, node('h4', { class: 'h6' }, 'Decision evidence'));
             if (evidence?.length) section.append(node('ul', {}, ...evidence.map(file => node('li', { class: 'text-break private-text' }, file.name))));
@@ -12,57 +12,111 @@
         evidence(container, application, selected = []) {
             const choices = new Map(selected.map(file => [file.id, { id: file.id, version: file.version }]));
             const content = node('div', { hidden: true, id: `decision-evidence-${++sequence}`, class: 'mt-2' });
-            const status = node('p', { role: 'status', 'aria-atomic': 'true', class: 'form-text' });
+            const status = node('p', { role: 'status', tabindex: '-1', 'aria-atomic': 'true', class: 'form-text' });
             const toggle = node('button', { type: 'button', class: 'btn btn-outline-secondary',
                 'aria-expanded': 'false', 'aria-controls': content.id }, 'Choose evidence');
-            let generation = 0, loading = false, failed = false, files = null;
-            const count = () => { status.textContent = `${choices.size} of 10 files selected. Confirmation retains these files as decision evidence.`; };
+            let loading = false, failed = false, files = null;
+            const active = () => window.privateWorkflowActive(container);
+            const idValid = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+            const versionValid = value => Number.isSafeInteger(value) && value >= 1;
+            const valid = data => Array.isArray(data?.items) && data.items.length <= 20
+                && new Set(data.items.map(file => file?.id)).size === data.items.length
+                && data.items.every(file => idValid(file?.id) && versionValid(file.version)
+                    && typeof file.name === 'string' && file.name.trim() && file.name.length <= 240
+                    && typeof file.can_select_evidence === 'boolean' && typeof file.can_download === 'boolean');
+            const block = (message, focus = true) => {
+                status.setAttribute('role', 'alert'); status.textContent = message;
+                if (focus) status.focus();
+            };
+            const count = () => {
+                status.setAttribute('role', 'status');
+                status.textContent = E.count.replace('{count}', choices.size);
+            };
+            const currentChoices = () => files && [...choices.values()].every(choice => files.some(file =>
+                file.id === choice.id && file.version === choice.version && file.can_select_evidence));
+            const button = (label, run) => node('button', { type: 'button', class: 'btn btn-outline-secondary btn-sm text-wrap',
+                onclick: event => {
+                    if (active() && !loading && !content.hidden && event.currentTarget.isConnected) return run(event.currentTarget);
+                },
+            }, label);
+            const refresh = () => button(E.refresh, control => task(load, control));
+            function paint(focusId = null) {
+                const group = node('fieldset', {}, node('legend', { class: 'h6' }, 'Files used for this decision'));
+                group.append(node('p', { class: 'form-text' }, 'Choose available files you relied on, up to ten. A safety scan does not verify a document’s authenticity.'));
+                let target = null;
+                const refreshButton = refresh();
+                for (const file of files) {
+                    const id = `evidence-choice-${++sequence}`, prior = choices.get(file.id);
+                    const checkbox = node('input', { type: 'checkbox', id, class: 'form-check-input',
+                        checked: !!prior, disabled: !file.can_select_evidence && !prior });
+                    if (file.id === focusId) target = checkbox;
+                    const row = node('div', { class: 'form-check mb-3' }, checkbox,
+                        node('label', { for: id, class: 'form-check-label text-break' }, file.name));
+                    if (!file.can_select_evidence) row.append(node('p', { class: 'form-text' }, E.unavailable));
+                    if (prior && file.can_select_evidence && prior.version !== file.version) {
+                        const update = button(E.use_current, () => {
+                            choices.set(file.id, { id: file.id, version: file.version }); paint(file.id);
+                        });
+                        update.setAttribute('aria-label', E.use_named.replace('{file}', file.name));
+                        row.append(node('p', { class: 'form-text' }, E.changed), update);
+                    }
+                    if (file.can_download) row.append(node('a', { href: `/sis/applications/${application}/documents/${file.id}/download/`,
+                        class: 'btn btn-link btn-sm', download: '', 'aria-label': `Download ${file.name}` }, 'Download'));
+                    checkbox.addEventListener('change', () => {
+                        if (!active() || loading || !checkbox.isConnected) return;
+                        if (!checkbox.checked) choices.delete(file.id);
+                        else if (file.can_select_evidence && choices.size < 10) choices.set(file.id, { id: file.id, version: file.version });
+                        else { checkbox.checked = false; block(E.limit, false); return; }
+                        paint(file.id);
+                    });
+                    group.append(row);
+                }
+                if (!files.length) group.append(node('p', {}, 'No uploaded documents are available.'));
+                const missing = [...choices.keys()].filter(key => !files.some(file => file.id === key));
+                if (missing.length) group.append(node('p', { class: 'alert alert-warning' }, E.missing),
+                    button(E.remove_missing, () => {
+                        missing.forEach(key => choices.delete(key)); paint(); status.focus();
+                    }));
+                group.append(refreshButton, button('Clear selection', () => {
+                    choices.clear(); paint(); status.focus();
+                }));
+                content.replaceChildren(group);
+                count();
+                if (!currentChoices()) block(E.review_changed, false);
+                if (focusId) (target && !target.disabled ? target : refreshButton).focus();
+            }
             async function load() {
-                const ticket = ++generation; loading = true; failed = false; toggle.disabled = true;
-                status.textContent = 'Loading evidence choices…';
+                if (loading || !active()) return;
+                loading = true; failed = false; files = null; toggle.disabled = true;
+                content.replaceChildren(); status.setAttribute('role', 'status'); status.textContent = E.loading; status.focus();
                 try {
                     const data = await request(`/sis/applications/${application}/documents/`);
-                    if (!container.isConnected || ticket !== generation) return;
-                    files = data.items;
-                    const group = node('fieldset', {}, node('legend', { class: 'h6' }, 'Files used for this decision'));
-                    group.append(node('p', { class: 'form-text' }, 'Choose available files you relied on, up to ten. A safety scan does not verify a document’s authenticity.'));
-                    for (const file of files) {
-                        const id = `evidence-choice-${++sequence}`, prior = choices.get(file.id);
-                        const checkbox = node('input', { type: 'checkbox', id, class: 'form-check-input',
-                            checked: !!prior, disabled: !file.can_select_evidence && !prior });
-                        const row = node('div', { class: 'form-check mb-3' }, checkbox,
-                            node('label', { for: id, class: 'form-check-label text-break' }, file.name));
-                        if (!file.can_select_evidence) row.append(node('p', { class: 'form-text' }, 'Not available for a new decision.'));
-                        if (prior && prior.version !== file.version) row.append(node('p', { class: 'form-text' }, 'File controls changed. Clear and reselect this file to review it again.'));
-                        if (file.can_download) row.append(node('a', { href: `/sis/applications/${application}/documents/${file.id}/download/`,
-                            class: 'btn btn-link btn-sm', download: '', 'aria-label': `Download ${file.name}` }, 'Download'));
-                        checkbox.addEventListener('change', () => {
-                            if (!checkbox.checked) choices.delete(file.id);
-                            else if (file.can_select_evidence && choices.size < 10) choices.set(file.id, { id: file.id, version: file.version });
-                            else { checkbox.checked = false; status.textContent = 'Choose up to ten available files.'; return; }
-                            count();
-                        });
-                        group.append(row);
+                    if (!active()) return;
+                    if (!valid(data)) throw new Error();
+                    files = data.items; loading = false; paint(); status.focus();
+                } catch (error) {
+                    if (!active()) return;
+                    failed = true;
+                    if ([401, 403, 404].includes(error.status)) {
+                        choices.clear(); block(E.denied);
+                    } else {
+                        content.replaceChildren(button(E.retry, control => task(load, control))); block(E.failed);
                     }
-                    if (!files.length) group.append(node('p', {}, 'No uploaded documents are available.'));
-                    if ([...choices.keys()].some(id => !files.some(file => file.id === id))) group.append(node('p', { class: 'alert alert-warning' }, 'An earlier selected file is no longer available. Clear the selection and choose again.'));
-                    group.append(node('button', { type: 'button', class: 'btn btn-link', onclick: () => {
-                        choices.clear(); group.querySelectorAll('input').forEach(input => { input.checked = false; }); count();
-                    } }, 'Clear selection'));
-                    content.replaceChildren(group); count();
-                } catch (error) { failed = true; status.textContent = 'Evidence choices could not be loaded. Choose evidence to retry.'; throw error; }
-                finally { loading = false; toggle.disabled = false; }
+                } finally { loading = false; toggle.disabled = false; }
             }
             toggle.addEventListener('click', () => {
-                if (loading) return;
-                if (!content.hidden && !failed) { content.hidden = true; toggle.setAttribute('aria-expanded', 'false'); return; }
-                content.hidden = false; toggle.setAttribute('aria-expanded', 'true'); task(load, toggle);
+                if (loading || !active()) return;
+                if (!content.hidden) { content.hidden = true; toggle.setAttribute('aria-expanded', 'false'); return; }
+                content.hidden = false; toggle.setAttribute('aria-expanded', 'true');
+                if (!files || failed) task(load, toggle);
             });
             container.append(toggle, content, status); count();
             return { beforeLeave: () => !loading, hasSelection: () => choices.size > 0, selection: () => {
-                if (loading || failed) throw new Error('Load and review the evidence choices before continuing.');
-                if (files && [...choices.values()].some(choice => !files.some(file => file.id === choice.id && file.version === choice.version && file.can_select_evidence))) {
-                    throw new Error('Clear unavailable or changed evidence choices and select current files.');
+                if (loading || failed || choices.size && !currentChoices()) {
+                    content.hidden = false; toggle.setAttribute('aria-expanded', 'true');
+                    block(failed || !files ? E.load_before_review : E.review_changed);
+                    if (!loading && !failed && !files) void task(load, toggle);
+                    return null;
                 }
                 return [...choices.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
             } };

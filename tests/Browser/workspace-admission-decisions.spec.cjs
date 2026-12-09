@@ -180,6 +180,11 @@ for (const accept of [true, false]) {
                 exact: true,
             })
             .click();
+        if (accept) {
+            await expect(page.getByLabel('Fictional transcript.pdf', { exact: true })).toBeChecked();
+            expect(posted.filter(call => call.path.endsWith('/decision/review/'))).toHaveLength(1);
+            await page.getByRole('button', { name: 'Review admissions decision', exact: true }).click();
+        }
         await page.setViewportSize({ width: 390, height: 844 });
         await accessible(page);
         expect(

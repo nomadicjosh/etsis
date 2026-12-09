@@ -256,14 +256,27 @@ test('rejection and corrected acceptance retain independent evidence while stale
         .map(key => [key, savedCase[key]]));
     await json(office, base + '/casework/', { version: savedCase.version, claim: 'keep', assignee_id: null,
         values: { ...values, private_notes: 'Fictional newly saved staff review context.' } }, staff);
+    const staffFiles = await json(office, base + '/documents/', undefined, staff);
+    const retainedFile = staffFiles.items.find(file => file.name === 'fictional-internal-review.pdf');
+    await json(office, base + `/documents/${retainedFile.id}/rescan/`, { version: retainedFile.version }, staff);
+    const rescanned = await page.request.post('/fixture/admission-evidence-worker/');
+    expect(await rescanned.json()).toMatchObject({ examined: 1, ready: 1 });
     await office.getByRole('button', { name: 'Confirm admissions correction', exact: true }).click();
     await expect(office.locator('#drawer-body')).toContainText('This review is no longer current');
     await expect(office.getByRole('button', { name: 'Confirm admissions correction', exact: true })).toBeDisabled();
     expect(await facts(page)).toEqual(afterRejection);
     await office.getByRole('button', { name: 'Revise admissions correction', exact: true }).click();
     await expect(office.getByLabel('Reason for admissions correction')).toHaveValue('Fictional reason after independent document and checklist review.');
+    await office.route(`**${base}/documents/`, route => route.fulfill({ status: 503 }), { times: 1 });
     await office.getByRole('button', { name: 'Choose evidence', exact: true }).click();
+    const drawer = office.locator('#drawer-body');
+    await expect(drawer.getByRole('alert').filter({ hasText: 'Evidence choices could not be read.' })).toBeFocused();
+    await office.getByRole('button', { name: 'Retry evidence read', exact: true }).press('Enter');
     await expect(office.getByLabel('fictional-internal-review.pdf', { exact: true })).toBeChecked();
+    await office.getByRole('button', { name: 'Review admissions correction', exact: true }).click();
+    await expect(drawer.getByRole('alert').filter({ hasText: 'Review or remove the changed and unavailable selections' })).toBeFocused();
+    await office.getByRole('button', { name: 'Use current file revision for fictional-internal-review.pdf', exact: true }).press('Enter');
+    await expect(office.getByLabel('fictional-internal-review.pdf', { exact: true })).toBeFocused();
     await office.getByRole('button', { name: 'Review admissions correction', exact: true }).click();
     await page.request.post('/fixture/admission-evidence-authority/');
     await office.getByRole('button', { name: 'Confirm admissions correction', exact: true }).click();

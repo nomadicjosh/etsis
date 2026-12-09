@@ -654,7 +654,7 @@ window.createWorkspacePeople = function (ui) {
     }
     function admissionOutcome(row, accept, preset = {}, previous = null) {
         return window.createAdmissionOutcome({ node, request, task, notify, openDrawer, buildForm, formData,
-            labels: ui.admissionDecisionLabels, onReturn: () => application(row),
+            labels: ui.admissionDecisionLabels, evidenceLabels: ui.admissionEvidenceLabels, onReturn: () => application(row),
             onComplete: observed => application(row, observed) }).open(row.id, accept, preset, previous);
     }
     function decide(row, accept, preset = {}) {

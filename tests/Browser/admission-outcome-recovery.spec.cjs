@@ -127,6 +127,42 @@ test('denied review clears the reason and selected evidence before any decision 
     await expect(page.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
     await expect(page.getByLabel(reason(mode))).toHaveCount(0); expect(writes(f)).toEqual([]); expect(f.errors).toEqual([]);
 });
+test('refreshing evidence removes only missing selections and keeps the unchanged file and reason', async ({ page }) => {
+    const mode = modes[0], f = await fixture(page, mode);
+    const files = '**/sis/applications/*/documents/';
+    const missing = { id: id(9), name: 'Fictional evidence.pdf', version: 3, can_select_evidence: true, can_download: true };
+    const kept = { id: id(10), name: 'Fictional independent evidence.pdf', version: 2, can_select_evidence: true, can_download: true };
+    let list = [missing, kept];
+    await page.route(files, route => route.fulfill({ json: { items: list } }));
+    const refresh = page.getByRole('button', { name: 'Refresh evidence choices', exact: true });
+    await refresh.click();
+    await page.getByLabel(kept.name, { exact: true }).check();
+    list = [kept];
+    await refresh.click();
+    await expect(page.getByText('Some selected files are no longer listed.', { exact: false })).toBeVisible();
+    await expect(page.getByLabel(kept.name, { exact: true })).toBeChecked();
+    await page.getByRole('button', { name: reviewLabel(mode), exact: true }).click();
+    expect(f.posted.filter(item => item.path.endsWith('/decision/review/'))).toHaveLength(0);
+    await page.getByRole('button', { name: 'Remove selections for missing files', exact: true }).press('Enter');
+    await expect(page.getByLabel(kept.name, { exact: true })).toBeChecked();
+    await expect(page.getByLabel(reason(mode))).toHaveValue('Fictional protected reason and evidence review.');
+    await page.getByRole('button', { name: reviewLabel(mode), exact: true }).click();
+    await expect(page.getByRole('button', { name: mode.confirm, exact: true })).toBeVisible();
+    const proposal = f.posted.find(item => item.path.endsWith('/decision/review/'));
+    expect(proposal.data.documents).toEqual([{ id: kept.id, version: kept.version }]);
+});
+test('a denied evidence refresh clears the private draft and cannot send a decision review', async ({ page }) => {
+    const mode = modes[0], f = await fixture(page, mode);
+    await page.route('**/sis/applications/*/documents/', route => route.fulfill({ status: 403,
+        json: { error: 'Fictional private inventory detail' } }));
+    await page.getByRole('button', { name: 'Refresh evidence choices', exact: true }).press('Enter');
+    const drawer = page.locator('#drawer-body');
+    await expect(drawer).toContainText('Private workflow details have been cleared');
+    await expect(drawer).not.toContainText('Fictional evidence.pdf');
+    await expect(drawer).not.toContainText('Fictional private inventory detail');
+    await expect(page.getByLabel(reason(mode))).toHaveCount(0);
+    expect(f.posted.filter(item => item.path.endsWith('/decision/review/'))).toHaveLength(0);
+});
 test('a delayed review cannot reopen a closed decision form', async ({ page }) => {
     const mode = modes[0], f = await fixture(page, mode, { delay: 'review' });
     await page.getByRole('button', { name: reviewLabel(mode), exact: true }).click();

@@ -41,7 +41,8 @@ window.createAdmissionOutcome = function (ui) {
             form = loaded;
             form.elements.reason.required = true; form.elements.reason.maxLength = 10000;
             const evidenceHost = node('section', { class: 'record-section' });
-            const documents = window.createAdmissionDocuments({ node, request: (...args) => decisions.guard(() => request(...args)), task, notify });
+            const documents = window.createAdmissionDocuments({ node, request: (...args) => decisions.guard(() => request(...args)),
+                task, notify, evidenceLabels: ui.evidenceLabels });
             evidence = documents.evidence(evidenceHost, application, preset.documents || []);
             const review = node('button', { type: 'submit', class: 'btn btn-primary' }, text(correction ? 'correction_review' : 'decision_review'));
             const controls = node('fieldset', {}, node('legend', { class: 'visually-hidden' }, text('details')));
@@ -50,7 +51,9 @@ window.createAdmissionOutcome = function (ui) {
                 event.preventDefault();
                 task(async () => {
                     if (busy || controls.disabled || !active(form) || !form.reportValidity()) return;
-                    const data = { ...formData(form, fields), documents: evidence.selection() };
+                    const selected = evidence.selection();
+                    if (selected === null) return;
+                    const data = { ...formData(form, fields), documents: selected };
                     const submitted = form; busy = true; controls.disabled = true;
                     try {
                         const preview = await decisions.guard(() => request(base + 'review/', 'POST', {

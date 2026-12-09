@@ -13171,3 +13171,48 @@ msgstr "Document uploaded. Check its safety scan status in the list."
 
 msgid "The upload was accepted, but the file is no longer visible in your current document list."
 msgstr "The upload was accepted, but the file is no longer visible in your current document list."
+
+msgid "{count} of 10 files selected. Confirmation retains these files as decision evidence."
+msgstr "{count} of 10 files selected. Confirmation retains these files as decision evidence."
+
+msgid "Loading evidence choices…"
+msgstr "Loading evidence choices…"
+
+msgid "Refresh evidence choices"
+msgstr "Refresh evidence choices"
+
+msgid "Retry evidence read"
+msgstr "Retry evidence read"
+
+msgid "Evidence choices could not be read. Your selections are retained."
+msgstr "Evidence choices could not be read. Your selections are retained."
+
+msgid "Evidence choices are no longer available with your current access."
+msgstr "Evidence choices are no longer available with your current access."
+
+msgid "Not available for a new decision."
+msgstr "Not available for a new decision."
+
+msgid "This file changed after you selected it. Review its current version or remove it."
+msgstr "This file changed after you selected it. Review its current version or remove it."
+
+msgid "Use current file revision"
+msgstr "Use current file revision"
+
+msgid "Use current file revision for {file}"
+msgstr "Use current file revision for {file}"
+
+msgid "Choose up to ten available files."
+msgstr "Choose up to ten available files."
+
+msgid "Some selected files are no longer listed. Remove those selections to continue."
+msgstr "Some selected files are no longer listed. Remove those selections to continue."
+
+msgid "Remove selections for missing files"
+msgstr "Remove selections for missing files"
+
+msgid "Review or remove the changed and unavailable selections before continuing."
+msgstr "Review or remove the changed and unavailable selections before continuing."
+
+msgid "Load the current file choices before reviewing this decision."
+msgstr "Load the current file choices before reviewing this decision."
