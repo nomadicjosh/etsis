@@ -22,7 +22,7 @@
         return [calculation.panel(data.summary, 3), assignments];
     }
 
-    window.mountStudentSectionCoursework = async function (ui, container, section) {
+    window.mountStudentSectionCoursework = async function (ui, container, section, { navigation = true, focus = false } = {}) {
         const { node, labels: t, request, active } = ui;
         const output = node('div');
         const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite', class: 'form-text' });
@@ -30,7 +30,7 @@
         const actions = node('div', { class: 'd-flex flex-wrap gap-3' },
             node('a', { href: '/portal/timetable/' }, t.scores_back_timetable),
             node('a', { href: '/portal/student/grades/' }, t.scores_open_grades));
-        container.replaceChildren(actions, output);
+        container.replaceChildren(...(navigation ? [actions] : []), output);
         let busy = false;
         async function load(focus = false) {
             if (!current() || busy) return;
@@ -52,7 +52,7 @@
                 const title = node('h2', { class: 'h5 text-break mt-3', tabindex: '-1' },
                     `${result.course_code} · ${result.section_code}`);
                 output.replaceChildren(title, ...scoreContent(ui, result), button(t.scores_refresh_section));
-                if (focus) title.focus();
+                if (focus && document.activeElement === status) title.focus();
             } catch (error) {
                 if (!current()) return;
                 const denied = [401, 403, 404].includes(error.status);
@@ -62,7 +62,7 @@
                 status.focus();
             } finally { busy = false; }
         }
-        await load();
+        await load(focus);
     };
     window.createStudentGradesWorkspace = ({ node, request, labels: t, table, calculation, describe, openDialog, neutralDialog,
         refreshContext, active = () => true }) => ({

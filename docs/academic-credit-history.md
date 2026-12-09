@@ -619,4 +619,6 @@ The [connected Grades completion evidence](student-browser-qualification.md#stud
 
 ### Open coursework from My timetable
 
+On **Course registration**, select the assignment-scores button on a currently registered section to open the same private coursework reader without leaving your schedule. A failed read can be retried for that section. Closing the dialog returns keyboard focus to the registration row and leaves the schedule draft and catalog filters in place. Coursework scores are not the final grade, and looking at them does not change registration or charges.
+
 Choose **Assignment scores for …** from a class you are taking. The saved link contains only the section reference. Each visit and refresh verifies the signed-in owner’s active enrollment before and after reading just that section’s working scores. A drop or withdrawal removes access. Teaching duties alone do not grant this owner view. A failed read offers **Retry assignment scores** for the same section; a denied or mismatched read clears earlier results rather than showing another class. The page uses the same coursework calculation explanations as Grades and coursework. It does not calculate, modify or certify an official final grade or expose a student identifier, gradebook revision or staff evidence.

@@ -1892,6 +1892,30 @@
         const current = () => !disposed && !pageLeaving && window.privateWorkflowActive(container) && !container.closest('[hidden], [inert]');
         const registrationButton = (label, run, primary = false) => button(label, (...args) => { if (current()) return run(...args); }, primary);
         const changed = async () => { if (current()) await renderService(); };
+        const gradeLabels = JSON.parse(one('#student-grades-labels').textContent);
+        function openCoursework(section) {
+            const host = el('div');
+            dialog(gradeLabels.scores_neutral, host);
+            if (!host.isConnected) return;
+            const surface = one('#campus-dialog'), serial = portalDialogGeneration;
+            let retired = false;
+            const active = () => !retired && current() && serial === portalDialogGeneration && host.isConnected;
+            const close = event => queueMicrotask(() => {
+                if (event.defaultPrevented) return;
+                retired = true; host.replaceChildren();
+                surface.removeEventListener('shown.bs.modal', show);
+                surface.removeEventListener('hide.bs.modal', close);
+            });
+            const show = () => {
+                if (!active()) return;
+                return window.mountStudentSectionCoursework({ node: el, request, table, active, labels: gradeLabels,
+                    calculation: window.createGradebookCalculation({ node: el, labels: config.coursework_category_labels }),
+                }, host, section, { navigation: false, focus: true });
+            };
+            surface.addEventListener('hide.bs.modal', close);
+            if (surface.classList.contains('show')) return show();
+            surface.addEventListener('shown.bs.modal', show, { once: true });
+        }
         registrationParentActive = current;
         if (!me.students.length) {
             container.append(
@@ -1928,7 +1952,10 @@
                                   ),
                                   ['A', 'N'].includes(item.status)
                                       ? el('div', { class: 'd-flex flex-wrap gap-2' },
-                                        item.basis === 'audit' ? null : registrationButton('Change section', () => changeSection(student.id, item.section_id)), registrationButton('Drop / withdraw', () => individualDrops.start(student.id, item.section_id, changed)))
+                                        registrationButton(gradeLabels.scores_button.replace('{course}', item.course_code)
+                                            .replace('{section}', item.section_code), () => openCoursework(item.section_id)),
+                                        item.basis === 'audit' ? null : registrationButton('Change section', () => changeSection(student.id, item.section_id)),
+                                        registrationButton('Drop / withdraw', () => individualDrops.start(student.id, item.section_id, changed)))
                                       : '—',
                               ]),
                               'Your course registrations',

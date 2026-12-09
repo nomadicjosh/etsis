@@ -709,6 +709,46 @@ for (const stale of ['success', 'denied']) test(`grade reader discards a closed 
     expect(await dialog.innerText()).not.toMatch(/obsolete|cleared|old refusal/);
 });
 
+test('registration coursework ignores a closed reader’s late scores and preserves the draft after access is refused', async ({ page }) => {
+    await mockServices(page);
+    const old = gate();
+    let calls = 0;
+    const path = `/portal/api/coursework/${section}/`;
+    const reply = name => ({ ...scoreReply(name), section_id: section, section_code: course.section_code, course_code: course.course_code });
+    await page.route(`**${path}`, async route => {
+        if (++calls === 1) {
+            await old.pending;
+            return route.fulfill({ json: reply('Fictional obsolete assignment') });
+        }
+        if (calls === 2) return route.fulfill({ status: 403, json: { error: 'Fictional private refusal diagnostic' } });
+        return route.fulfill({ json: reply('Fictional current assignment') });
+    });
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Add to schedule', exact: true }).click();
+    const opener = page.getByRole('table', { name: 'Your course registrations', exact: true })
+        .getByRole('button', { name: 'MATH.101 · MATH.101.01: assignment scores', exact: true });
+    const dialog = page.getByRole('dialog');
+    await opener.press('Enter');
+    await expect.poll(() => calls).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect(opener).toBeFocused();
+    await opener.press('Enter');
+    await expect(dialog.getByRole('alert')).toHaveText('Assignment scores are unavailable for this enrollment.');
+    await expect(dialog.getByRole('button', { name: 'Retry assignment scores', exact: true })).toHaveCount(0);
+    const late = page.waitForResponse(response => response.url().endsWith(path) && response.status() === 200);
+    old.release();
+    await (await late).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(dialog).not.toContainText('Fictional obsolete assignment');
+    await expect(dialog).not.toContainText('Fictional private refusal diagnostic');
+    await dialog.getByRole('button', { name: 'Close details', exact: true }).press('Enter');
+    await expect(opener).toBeFocused();
+    await expect(page.getByRole('region', { name: 'Your planned schedule', exact: true })).toContainText('1 of 10 sections selected');
+    await opener.press('Enter');
+    await expect(dialog).toContainText('Fictional current assignment');
+    expect(calls).toBe(3);
+});
+
 test('grade reader refresh gets fresh owned enrollment choices and ignores older record completions', async ({ page }) => {
     let contexts = 0, records = 0, scores = 0; const old = gate();
     await mockServices(page, { me: me => ++contexts === 1 ? me : { ...me, students: me.students.map(item => ({ ...item, enrollments: [] })) } });
