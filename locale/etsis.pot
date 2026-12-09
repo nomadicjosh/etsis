@@ -33809,3 +33809,7 @@ msgstr ""
 #: resources/views/shared/sap-labels.php
 msgid "Retry loading schedule choices"
 msgstr ""
+
+#: resources/views/shared/notification-labels.php:463
+msgid "View replacement enrollment status"
+msgstr ""

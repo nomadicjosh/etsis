@@ -23348,3 +23348,7 @@ msgstr "Ver la inscripción resultante"
 #: resources/views/shared/waitlist-labels.php
 msgid "Back to waitlist request"
 msgstr "Volver a la solicitud de lista de espera"
+
+#: resources/views/shared/notification-labels.php:463
+msgid "View replacement enrollment status"
+msgstr "Ver el estado de la inscripción de reemplazo"

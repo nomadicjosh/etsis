@@ -552,6 +552,17 @@ test('individual-change recovery preserves a later real drop when retrying an un
     await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Drop / withdraw', exact: true })).toHaveCount(0);
+    const replacementStatus = page.getByRole('button', { name: 'View replacement enrollment status', exact: true });
+    await expect(replacementStatus).toBeVisible();
+    const outcomePath = `/portal/api/students/${ids.student}/enrollment-outcomes/${accepted.enrollment_id}/`;
+    const outcome = page.waitForResponse(response => new URL(response.url()).pathname === outcomePath);
+    await replacementStatus.press('Enter');
+    expect(await (await outcome).json()).toMatchObject({
+        enrollment_id: accepted.enrollment_id, section_code: ids.replacement_section_code, status: 'dropped',
+    });
+    await expect(page.getByRole('dialog')).toContainText('Course dropped');
+    await page.getByRole('dialog').getByRole('button', { name: 'Close details', exact: true }).click();
+    await expect(replacementStatus).toBeFocused();
     expect(await facts(page)).toEqual(later);
     const retried = await post(page, '/portal/api/section-changes/commit/', original);
     expect(retried.status()).toBe(200); expect(await retried.json()).toEqual(accepted); expect(await facts(page)).toEqual(later);

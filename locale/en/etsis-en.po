@@ -13273,3 +13273,7 @@ msgstr "View resulting enrollment"
 #: resources/views/shared/waitlist-labels.php
 msgid "Back to waitlist request"
 msgstr "Back to waitlist request"
+
+#: resources/views/shared/notification-labels.php:463
+msgid "View replacement enrollment status"
+msgstr "View replacement enrollment status"

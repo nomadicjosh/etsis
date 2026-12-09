@@ -1850,12 +1850,9 @@
             student,
             from,
             baseUrl: '/portal/api/section-changes/',
-            onComplete: async () => {
+            onComplete: async receipt => {
                 bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
-                notice(
-                    feedbackText('section_changed', 'Your section was changed. The original course charges were reversed and replacement charges applied together.'),
-                );
-                await renderService();
+                await renderService(null, null, { student: receipt.student_id, enrollment: receipt.enrollment_id });
             },
         });
     }
@@ -1887,7 +1884,7 @@
             await back();
         },
     });
-    function registration(container) {
+    function registration(container, sectionChange = null) {
         let disposed = false;
         const current = () => !disposed && !pageLeaving && window.privateWorkflowActive(container) && !container.closest('[hidden], [inert]');
         const registrationButton = (label, run, primary = false) => button(label, (...args) => { if (current()) return run(...args); }, primary);
@@ -1922,6 +1919,14 @@
             (host, active) => enrollmentOutcome(host, { student_id: student, enrollment_id: enrollment },
                 { navigation: false, focus: true, active }));
         registrationParentActive = current;
+        if (sectionChange && me.students.some(student => student.id === sectionChange.student)
+            && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(sectionChange.enrollment)) {
+            const result = el('div', { class: 'alert alert-info' },
+                el('p', { role: 'status', class: 'mb-2' }, notificationLabels.section_changed),
+                registrationButton(notificationLabels.replacement_enrollment_status,
+                    () => openOutcome(sectionChange.student, sectionChange.enrollment)));
+            container.append(result);
+        }
         if (!me.students.length) {
             container.append(
                 empty(
@@ -2772,7 +2777,7 @@
         await load();
     }
 
-    async function renderService(observed = null, transcriptDraft = null) {
+    async function renderService(observed = null, transcriptDraft = null, sectionChange = null) {
         const container = one('#campus-service-content');
         if (!container || pageLeaving) return;
         if (!config.signedIn) {
@@ -2869,7 +2874,7 @@
             advising,
             registration: content => window.createStudentRegistrationContext({ node: el, request, labels: registrationLabels,
                 active: () => !pageLeaving, retain: data => { me = data; }, release: data => { if (data && me === data) me = null; },
-                render: body => registration(body),
+                render: body => registration(body, sectionChange),
             }).mount(content),
             transcripts: content => transcripts(content, transcriptDraft),
             accounts,

@@ -460,6 +460,7 @@ return [
     'section_changed' => trans_html(
         'Your section was changed. The original course charges were reversed and replacement charges applied together.',
     ),
+    'replacement_enrollment_status' => trans_html('View replacement enrollment status'),
     'course_removed' => trans_html(
         'Your course was removed. Its course charge was reversed if present. '
         . 'Any account credit is reviewed separately for a cash refund.',
