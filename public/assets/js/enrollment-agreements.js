@@ -109,9 +109,9 @@ window.createEnrollmentAgreements = function (ui) {
         const id = 'agreement-check-' + ++serial, input = node('input',{id,name,type:'checkbox',class:'form-check-input',checked,required:true});
         form.append(node('div',{class:'form-check mb-3'},input,node('label',{for:id,class:'form-check-label'},label))); return input;
     }
-    function reviewed(body,form,send,refresh,done,readCurrent) {
+    function reviewed(body,form,send,refresh,done,readCurrent,refreshOnReviewConflict = false) {
         window.mountPrivateReviewForm({node,task,button:(label,run) => button(body,label,run),root:body,form,
-            controls:controls(body),labels:L,capture:() => null,refresh,
+            controls:controls(body),labels:L,capture:() => null,refresh,refreshOnReviewConflict,
             readRecovery:{label:L.retry, message:L.recorded_read_failed},protectNavigation:true,
             send:async () => {
                 const result = await send(); return {...result,review_token:result.command};
@@ -268,7 +268,7 @@ window.createEnrollmentAgreements = function (ui) {
         }
         await load();
     }
-    async function assign(student,back,replacement = null) {
+    async function assign(student,back,replacement = null,returnFromOriginal = null) {
         const body = ui.open(L.assign),form = node('form');body.append(button(body,L.back,back));
         if (replacement) body.append(text(L.replace_help));
         const selects = {};
@@ -292,8 +292,22 @@ window.createEnrollmentAgreements = function (ui) {
         const input = () => ({student_id:student,term_id:replacement?.definition.term_id ?? selects.term_id.value,template_id:selects.template_id.value,
             deadline:deadline.value || null,replaces_id:replacement?.id || null});
         reviewed(body,form,() => call(body,endpoint + 'review/','POST',{action:'assign',id:null,version:0,input:input(),reason:reason.value}),
-            async () => {await call(body,`${base}/students/${student}/agreements/`);if (selects.template_id.value) await template(body,selects.template_id.value);},
-            r => show(r.id,back,r),r => current(body,r.id,r.version));
+            async () => {
+                if (replacement) {
+                    const original = await current(body,replacement.id,replacement.version,replacement.definition.term_id);
+                    if (!original || !active(body)) return false;
+                    if (original.replacement_id) {
+                        await openRecordedReplacement(original,returnFromOriginal.back,returnFromOriginal.previous);
+                        return false;
+                    }
+                } else await call(body,`${base}/students/${student}/agreements/`);
+                if (selects.template_id.value) await template(body,selects.template_id.value);
+            },
+            r => show(r.id,back,r),r => current(body,r.id,r.version),Boolean(replacement));
+    }
+    function openRecordedReplacement(original,back,previous = null) {
+        const {id,definition:d,replacement_id:next} = original;
+        return show(next,() => show(id,back,null,null,true,previous),null,null,true,{id,term:d.term_id});
     }
     async function show(id,back,observed = null,priorTerm = null,moveFocus = false,successorOf = null) {
         const body = ui.open(L.title);
@@ -317,15 +331,15 @@ window.createEnrollmentAgreements = function (ui) {
             const predecessor = d.replaces_id ? button(body,L.view_original_agreement,() => show(d.replaces_id,
                 () => show(id,back,null,null,true,successorOf),null,d.term_id,true)) : null;
             if (predecessor) host.append(predecessor);
-            const successor = staff && r.replacement_id ? button(body,L.view_recorded_replacement,() => show(
-                r.replacement_id,() => show(id,back,null,null,true,successorOf),null,null,true,{id,term:d.term_id}
-            )) : null;
+            const successor = staff && r.replacement_id
+                ? button(body,L.view_recorded_replacement,() => openRecordedReplacement(r,back,successorOf)) : null;
             if (successor) host.append(successor);
             const again = fresh => show(id,back,fresh,null,false,successorOf);
             if (!staff && r.next_action === 'decide') host.append(button(body,L.sign,() => decision(r,'sign',again)),button(body,L.decline,() => decision(r,'decline',again)));
             if (staff && ui.can('sis:agreements:manage')) {
                 if (d.status !== 'withdrawn') host.append(button(body,L.withdraw,() => decision(r,'withdraw',again)));
-                else if (!successor) host.append(button(body,L.replace,() => assign(d.student_id,() => show(id,back,null,null,false,successorOf),r)));
+                else if (!successor) host.append(button(body,L.replace,() => assign(d.student_id,() => show(id,back,null,null,false,successorOf),r,
+                    {back,previous:successorOf})));
             }
             return successor || (successorOf ? backButton : predecessor);
         },moveFocus);

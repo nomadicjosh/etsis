@@ -335,3 +335,63 @@ test('campus agreements use only owner context and guide a student when the sign
     expect(await facts(page)).toMatchObject({financial_digest:before.financial_digest,credits:before.credits});
     expect(overviewReads).toEqual([]);expect(s.errors).toEqual([]);
 });
+
+test('staff refresh stale replacement forms into the exact recorded agreement without resubmitting',async ({page}) => {
+    test.setTimeout(120000);
+    const s = await setup(page);
+    await publication(s);
+    const original = await assign(s);
+    const withdrawal = await json(s.office,'/sis/agreements/review/',{
+        action:'withdraw',id:original.id,version:original.version,input:{},reason});
+    await json(s.office,'/sis/agreements/confirm/',{command:withdrawal.command});
+    const other = await page.context().newPage();
+    await other.setExtraHTTPHeaders(staff);
+    async function prepare(tab) {
+        await tab.goto('/admin/workspace/students/');
+        await tab.locator('#directory-search').fill('Fictional');
+        await tab.locator('#directory-search').press('Enter');
+        await tab.getByRole('button',{name:'Fictional Browser Student',exact:true}).click();
+        await recordAction(tab,'Enrollment agreements');
+        await b(tab,'Read agreement').click();
+        await b(tab,'Assign replacement agreement').click();
+        const choices = body(tab).getByLabel('Published agreement',{exact:true});
+        await expect(choices.locator('option')).toHaveCount(2);
+        await choices.selectOption(await choices.locator('option').last().getAttribute('value'));
+        await body(tab).getByLabel('Private reason for this agreement decision',{exact:true}).fill(reason);
+        return choices;
+    }
+    const choice = await prepare(s.office);
+    await prepare(other);
+    const pending = s.office.waitForResponse(r => r.url().endsWith('/sis/agreements/review/'));
+    await b(s.office,'Review agreement decision').press('Enter');
+    const {command:stale} = await (await pending).json();
+    const {command:winner} = await json(s.office,'/sis/agreements/review/',{
+        action:'assign',id:null,version:0,input:{...stale.input,template_id:await choice.inputValue()},reason});
+    const receipt = await json(s.office,'/sis/agreements/confirm/',{command:winner});
+    const confirmRequests = [];
+    await s.office.route('**/sis/agreements/confirm/',route => {confirmRequests.push(payload(route.request()));return route.continue();});
+    const rejected = s.office.waitForResponse(r => r.url().endsWith('/sis/agreements/confirm/'));
+    await b(s.office,'Confirm agreement decision').press('Enter');
+    expect((await rejected).status()).toBe(409);
+    await expect(b(s.office,'Review agreement decision')).toBeDisabled();
+    const rejectedReview = other.waitForResponse(r => r.url().endsWith('/sis/agreements/review/'));
+    await b(other,'Review agreement decision').press('Enter');
+    expect((await rejectedReview).status()).toBe(409);
+    await expect(b(other,'Review agreement decision')).toBeDisabled();
+    await s.office.route(`**/sis/agreements/${receipt.id}/`,route => route.fulfill({status:503}),{times:1});
+    await b(s.office,'Refresh agreement context').press('Enter');
+    await expect(body(s.office).getByRole('alert')).toBeFocused();
+    await b(s.office,'Retry agreement read').press('Enter');
+    await b(other,'Refresh agreement context').press('Enter');
+    for (const tab of [s.office,other]) {
+        await expect(b(tab,'Back to withdrawn agreement')).toBeFocused();
+        await expect(body(tab).getByRole('link',{name:'Save accessible HTML copy'}))
+            .toHaveAttribute('href',`/sis/agreements/${receipt.id}/copy/html/`);
+        await expect(body(tab)).not.toContainText(reason);
+        await expect(b(tab,'Confirm agreement decision')).toHaveCount(0);
+        await b(tab,'Back to withdrawn agreement').press('Enter');
+        await expect(b(tab,'View recorded replacement agreement')).toBeFocused();
+    }
+    expect(confirmRequests).toEqual([{command:stale}]);
+    expect((await json(s.office,`/sis/students/${s.ids.student}/agreements/`)).items).toHaveLength(2);
+});

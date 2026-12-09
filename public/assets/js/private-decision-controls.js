@@ -104,6 +104,13 @@ window.mountPrivateReviewForm = function (ui) {
             let result;
             submit.disabled = true;
             try { result = await send(); }
+            catch (error) {
+                if (options.refreshOnReviewConflict && error.status === 409 && active(body) && form.isConnected) {
+                    needsRefresh = true;
+                    refresh.focus();
+                }
+                throw error;
+            }
             finally { reviewing = false; if (active(body) && form.isConnected) submit.disabled = refreshing || confirming || needsRefresh; }
             if (!active(body) || !form.isConnected || seq !== revision) return;
             const proof = result.review_token;
