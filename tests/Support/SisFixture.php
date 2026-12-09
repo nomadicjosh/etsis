@@ -2580,6 +2580,7 @@ final class SisFixture
             $this->windowPolicies(),
             $this->activityLedger(),
             $this->primaryProgramLedger(),
+            EventStoreFixture::history($this->connection->queryBuilder()),
         );
     }
 

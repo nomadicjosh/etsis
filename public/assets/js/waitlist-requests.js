@@ -57,6 +57,56 @@ window.createWaitlistRequests = function (ui) {
         const message = value => node('p', { class: 'text-break' }, value);
         const explanation = () => message(t.explanation);
         function leave() { if (s.beforeLeave()) { s.dispose(); ui.close?.(); return back?.(); } }
+        function showSavedChange(receipt, section, returnTo, owner = true, focusRequest = false, returnLabel = null) {
+            if (!s.live()) return;
+            const turn = s.next();
+            const heading = node('h3', { class: 'h5', tabindex: '-1' }, t.saved);
+            const exact = owner ? s.button(t.view_request_from_change, () => {
+                if (s.current(turn)) showRequest({ entry_id: receipt.entry_id, section_id: section },
+                    null, false, () => showSavedChange(receipt, section, returnTo, owner, true, returnLabel));
+            }) : null;
+            s.root.replaceChildren(heading, message(t[receipt.action]), message(t.original),
+                node('p', {}, t.reference, node('code', {}, receipt.operation_id)), ...(exact ? [exact] : []),
+                s.button(t.current, () => showPlace(section, returnTo, owner), true),
+                s.button(returnLabel || (returnTo === leave ? t.back : t.revise), returnTo));
+            (focusRequest && exact ? exact : heading).focus();
+        }
+        function findSavedChange(draftReference = '') {
+            if (!s.live()) return;
+            const turn = s.next();
+            const field = node('input', { id: 'waitlist-change-reference', class: 'form-control',
+                maxlength: 26, required: true, autocomplete: 'off', spellcheck: 'false' });
+            field.value = draftReference;
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, t.check_saved_change);
+            const form = node('form', { class: 'my-2' },
+                node('label', { for: field.id, class: 'form-label' }, t.change_reference), field, submit);
+            s.root.replaceChildren(s.status, form, s.button(t.back, leave));
+            s.announce('');
+            field.focus();
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (!s.current(turn) || submit.disabled) return;
+                const operation = field.value.trim().toUpperCase();
+                if (!id(operation)) { s.announce(t.invalid_change_reference, true); return; }
+                field.value = operation;
+                submit.disabled = field.disabled = true;
+                s.announce(t.checking_saved_change);
+                try {
+                    const receipt = await request(`/portal/api/waitlists/${student}/receipts/${operation}/`);
+                    if (!s.current(turn)) return;
+                    if (receipt?.status !== 'recorded' || receipt.operation_id !== operation
+                        || !id(receipt.entry_id) || !id(receipt.section_id)
+                        || !['requested', 'cancelled'].includes(receipt.action) || !integer(receipt.accepted_position)) {
+                        s.deny(); return;
+                    }
+                    showSavedChange(receipt, receipt.section_id, () => findSavedChange(operation), true, false, t.back_to_saved_lookup);
+                } catch (error) {
+                    if (!s.current(turn)) return;
+                    if ([401, 403].includes(error.status)) s.deny();
+                    else s.announce(error.status === 404 ? t.missing_saved_change : t.saved_change_read_failed, true);
+                } finally { submit.disabled = field.disabled = false; }
+            });
+        }
         function validPage(data, source) {
             return data?.student_id === student && data.after === source.after && Array.isArray(data.items) && data.items.length <= 10
                 && (data.next_after == null || id(data.next_after) && data.next_after !== source.after && !source.previous.includes(data.next_after) && data.items.length > 0)
@@ -249,9 +299,12 @@ window.createWaitlistRequests = function (ui) {
                         && (data.credits_milli ?? null) === chosen,
                     command: data => ({ operation_id: data.operation_id, entry_id: data.entry_id, revision: data.revision,
                         action, review_token: data.review_token, student_id: student, credits_milli: chosen }),
-                    present: () => [node('h3', { class: 'h5' }, action === 'requested' ? t.review_join : t.review_withdraw),
+                    present: data => [node('h3', { class: 'h5' }, action === 'requested' ? t.review_join : t.review_withdraw),
                         explanation(), message(action === 'requested' ? t.join_effect : t.withdraw_effect),
-                        ...(chosen === null ? [] : [message(`${creditLabel}: ${chosen / 1000}`)])],
+                        ...(chosen === null ? [] : [message(`${creditLabel}: ${chosen / 1000}`)]),
+                        ...(owner ? [node('section', { 'aria-label': t.change_reference },
+                            node('h3', { class: 'h6' }, t.change_reference), node('p', { class: 'text-break' }, node('code', {}, data.operation_id)),
+                            message(t.change_reference_help))] : [])],
                     submit: command => request(base + 'confirm/', 'POST', command),
                     checkReceipt: owner ? command => request(base + `receipts/${command.operation_id}/`) : null,
                     checkLabel: t.check_saved_change,
@@ -259,28 +312,12 @@ window.createWaitlistRequests = function (ui) {
                     checkFailed: t.saved_change_uncertain,
                     validReceipt: (data, command) => data && data.status === 'recorded' && data.operation_id === command.operation_id
                         && data.entry_id === command.entry_id && data.action === command.action && integer(data.accepted_position),
-                    done: receipt => {
-                        function saved(focusRequest = false) {
-                            if (!s.live()) return;
-                            const savedTurn = s.next();
-                            const heading = node('h3', { class: 'h5', tabindex: '-1' }, t.saved);
-                            const exact = owner ? s.button(t.view_request_from_change, () => {
-                                if (s.current(savedTurn)) showRequest({ entry_id: receipt.entry_id, section_id: section },
-                                    null, false, () => saved(true));
-                            }) : null;
-                            s.root.replaceChildren(heading, message(t[receipt.action]), message(t.original),
-                                node('p', {}, t.reference, node('code', {}, receipt.operation_id)), ...(exact ? [exact] : []),
-                                s.button(t.current, () => showPlace(section, returnTo, owner), true),
-                                s.button(returnTo === leave ? t.back : t.revise, returnTo));
-                            (focusRequest && exact ? exact : heading).focus();
-                        }
-                        saved();
-                    },
+                    done: receipt => showSavedChange(receipt, section, returnTo, owner),
                 });
             }
             void read();
         }
-        return { s, history, showPlace };
+        return { s, history, showPlace, findSavedChange };
     }
     async function outcome(host, target) {
         const root = node('div'), status = node('p', { role: 'status', tabindex: '-1' });
@@ -338,6 +375,9 @@ window.createWaitlistRequests = function (ui) {
         mine(student, back, locate = null) {
             if (locate !== null && !id(locate)) return;
             const work = start(student, back, t.title, locate); work?.s.begin(() => work.history());
+        },
+        recover(student, back) {
+            const work = start(student, back, t.find_saved_change); work?.s.begin(() => work.findSavedChange());
         },
         place(student, section, back, owner = false, draft = null) {
             if (!id(section.id)) return;

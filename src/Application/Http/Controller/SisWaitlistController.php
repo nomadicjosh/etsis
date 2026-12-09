@@ -107,6 +107,13 @@ final readonly class SisWaitlistController
         );
     }
 
+    public function ownerReceiptByReference(string $student, string $id): ResponseInterface
+    {
+        return new JsonResponse(
+            $this->service->ownerReceiptByReference(new EntityId($student), new EntityId($id)),
+        );
+    }
+
     public function mine(ServerRequest $request, string $student): ResponseInterface
     {
         return new JsonResponse(

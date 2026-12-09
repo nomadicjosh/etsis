@@ -31,6 +31,18 @@ return [
     'page_limit' => trans('The request page limit was reached. Return to registration or contact the registrar.'),
     'first' => trans('Start from newest waitlist requests'),
     'view_request' => trans('View request details'),
+    'find_saved_change' => trans('Find your saved waitlist change'),
+    'back_to_saved_lookup' => trans('Back to waitlist receipt lookup'),
+    'change_reference' => trans('Waitlist change reference'),
+    'change_reference_help' => trans(
+        'Keep this reference to look up the confirmation if the tab closes. '
+        . 'A reference alone does not mean the change was saved.'
+    ),
+    'invalid_change_reference' => trans('Enter a valid 26-character waitlist change reference.'),
+    'missing_saved_change' => trans('No saved waitlist change matches this reference for your account.'),
+    'saved_change_read_failed' => trans(
+        'The saved waitlist change could not be read. Check the same reference to retry.'
+    ),
     'check_saved_change' => trans('Check saved waitlist change'),
     'checking_saved_change' => trans('Reading the original waitlist confirmation…'),
     'saved_change_uncertain' => trans(

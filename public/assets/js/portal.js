@@ -2127,7 +2127,9 @@
                     registrationButton('Drop selected courses', () => dropPlans.start(student.id, changed)),
                     registrationButton(dropPlanLabels.saved_find,
                         () => dropPlans.recover(student.id, changed)),
-                    waitlistHistory, findRegistrationReceipt(student.id, 'registration'), findRegistrationReceipt(student.id, 'schedule'),
+                    waitlistHistory, registrationButton(config.waitlist_labels.find_saved_change,
+                        () => waitlistUi().recover(student.id, changed)),
+                    findRegistrationReceipt(student.id, 'registration'), findRegistrationReceipt(student.id, 'schedule'),
                     findRegistrationReceipt(student.id, 'drop'), findRegistrationReceipt(student.id, 'section-change'),
                     student.enrollments.length
                         ? table(

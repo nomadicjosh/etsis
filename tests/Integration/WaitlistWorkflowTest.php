@@ -229,8 +229,12 @@ final class WaitlistWorkflowTest extends TestCase
         $operation = new EntityId($result["operation_id"]);
         $unchanged = $this->allFacts($s);
         self::assertSame($result, $s->waitlists()->ownerReceipt($student->id, $section->id, $operation));
+        self::assertSame(
+            $result + ["section_id" => $section->id->value],
+            $s->waitlists()->ownerReceiptByReference($student->id, $operation)
+        );
         try {
-            $s->waitlists()->ownerReceipt($student->id, $section->id, EntityId::generate());
+            $s->waitlists()->ownerReceiptByReference($student->id, EntityId::generate());
             self::fail("A missing operation must not produce a receipt.");
         } catch (RecordNotFoundException) {
             self::assertSame($unchanged, $this->allFacts($s));

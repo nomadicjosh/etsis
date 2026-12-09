@@ -7,6 +7,6 @@ window.createSectionWaitlist = function (ui) {
     const requests = window.createWaitlistRequests({ ...ui, open });
     let office = null;
     const staff = () => office ??= window.createStaffWaitlists({ ...ui, open, labels: config.waitlist_staff_labels });
-    return { place: requests.place, mine: requests.mine,
+    return { place: requests.place, mine: requests.mine, recover: requests.recover,
         policy: (...args) => staff().policy(...args), staff: (...args) => staff().staff(...args) };
 };

@@ -11,6 +11,7 @@ use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Registration\Service\RegistrationWindowService;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\EventSourcing\HistoricalEventEvidence;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -41,6 +42,7 @@ final readonly class WaitlistService
         private RegistrationWindowService $windows,
         private StudentActivityLedger $activity,
         private StudentPrimaryProgramLedger $programs,
+        private HistoricalEventEvidence $evidence,
     ) {
     }
     public function policy(EntityId $section): array
@@ -321,6 +323,33 @@ final readonly class WaitlistService
         }
         $this->recheckOwner($student, $person, $actor);
         return $this->result($operation, $saved);
+    }
+
+    /** @return array<string,mixed> */
+    public function ownerReceiptByReference(EntityId $student, EntityId $operation): array
+    {
+        $actor = $this->authorize($student, false);
+        $person = $this->admissions->student($student)->personId;
+        $events = $this->evidence->operationEvents($operation);
+        $stored = count($events ?? []) === 1 ? $events[0] : null;
+        if (
+            $stored === null || !$stored->event instanceof WaitlistPlaceWasChanged
+            || $stored->context->actor?->value !== $actor->value
+        ) {
+            throw new RecordNotFoundException();
+        }
+        $facts = $stored->event->payload();
+        if (
+            $facts["operation_id"] !== $operation->value
+            || $facts["student_id"] !== $student->value || $facts["person_id"] !== $person->value
+            || !in_array($facts["action"], ["requested", "cancelled"], true)
+        ) {
+            throw new RecordNotFoundException();
+        }
+        $section = new EntityId((string) $stored->event->aggregateId());
+        $saved = $this->ownerReceipt($student, $section, $operation);
+        $this->recheckOwner($student, $person, $actor);
+        return $saved + ["section_id" => $section->value];
     }
 
     private function recheckOwner(EntityId $student, EntityId $person, EntityId $actor): void
