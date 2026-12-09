@@ -530,6 +530,9 @@ return static function (Psr7Router $router): void {
     $router->post('/portal/api/section-changes/commit/', [
         \Application\Http\Controller\SectionChangeController::class, 'studentCommit',
     ]);
+    $router->get('/portal/api/students/{student}/section-change-receipts/{id}/', [
+        \Application\Http\Controller\SectionChangeController::class, 'studentReceipt',
+    ]);
     $router->post('/portal/api/registration-plan/review/', [Portal::class, 'reviewRegistrationPlan']);
     $router->post('/portal/api/registration-plan/commit/', [Portal::class, 'registerPlan']);
     $waitlists = \Application\Http\Controller\SisWaitlistController::class;

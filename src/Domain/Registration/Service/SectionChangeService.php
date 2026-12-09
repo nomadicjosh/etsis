@@ -46,9 +46,9 @@ final readonly class SectionChangeService
     }
 
     /** @return array<string,mixed> */
-    public function staffReceipt(EntityId $student, EntityId $operation): array
+    public function receipt(EntityId $student, EntityId $operation, bool $byStaff): array
     {
-        $actor = $this->authorize($student, true);
+        $actor = $this->authorize($student, $byStaff);
         $receipt = $this->receipts->receipt($operation);
         $result = $receipt['result'] ?? [];
         if (
@@ -58,7 +58,7 @@ final readonly class SectionChangeService
         ) {
             throw new RecordNotFoundException();
         }
-        $this->sameActor($student, true, $actor);
+        $this->sameActor($student, $byStaff, $actor);
         return $result;
     }
 

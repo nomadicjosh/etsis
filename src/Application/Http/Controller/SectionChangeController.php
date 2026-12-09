@@ -51,7 +51,12 @@ final readonly class SectionChangeController
 
     public function staffReceipt(string $student, string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->staffReceipt(new EntityId($student), new EntityId($id)));
+        return new JsonResponse($this->service->receipt(new EntityId($student), new EntityId($id), true));
+    }
+
+    public function studentReceipt(string $student, string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->receipt(new EntityId($student), new EntityId($id), false));
     }
 
     private function choices(ServerRequest $request, bool $byStaff): ResponseInterface

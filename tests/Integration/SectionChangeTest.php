@@ -112,23 +112,23 @@ final class SectionChangeTest extends TestCase
         $id = new EntityId($saved["change_id"]);
         $actor = $f->access->actor;
         $before = $this->snapshot($f);
-        self::assertSame($saved, $service->staffReceipt($selection->student, $id));
+        self::assertSame($saved, $service->receipt($selection->student, $id, true));
 
         $f->access->actor = $f->user();
         try {
-            $service->staffReceipt($selection->student, $id);
+            $service->receipt($selection->student, $id, true);
             self::fail("A different registrar must not receive the saved receipt.");
         } catch (RecordNotFoundException) {
             $f->access->actor = $actor;
         }
         try {
-            $service->staffReceipt(EntityId::generate(), $id);
+            $service->receipt(EntityId::generate(), $id, true);
             self::fail("A different student must not match the saved receipt.");
         } catch (RecordNotFoundException) {
             $f->access->staff = false;
         }
         try {
-            $service->staffReceipt($selection->student, $id);
+            $service->receipt($selection->student, $id, true);
             self::fail("A registrar who lost the registration duty must not receive the saved receipt.");
         } catch (AccessDeniedException) {
             self::assertSame($before, $this->snapshot($f));
@@ -157,17 +157,27 @@ final class SectionChangeTest extends TestCase
         self::assertSame($result, $this->commit($f, $selection, $review));
         self::assertSame($after, $this->snapshot($f));
     }
-    public function testStudentOwnerHasTheSameFlowWithoutStaffAuthority(): void
+    public function testStudentOwnerCanRecoverTheReceiptWithoutStaffAuthority(): void
     {
         [$f, $selection, $owner] = $this->fixture();
+        $office = $f->access->actor;
         $f->access->actor = $owner;
         $f->access->staff = false;
-        $review = $f->sectionChanges()->review($selection, false);
+        $service = $f->sectionChanges();
+        $review = $service->review($selection, false);
         self::assertTrue($review["can_confirm"]);
-        self::assertSame(
-            $selection->to->value,
-            $this->commit($f, $selection, $review, false)["to_section_id"],
-        );
+        $saved = $this->commit($f, $selection, $review, false);
+        self::assertSame($selection->to->value, $saved["to_section_id"]);
+        $before = $this->snapshot($f);
+        $id = new EntityId($saved["change_id"]);
+        self::assertSame($saved, $service->receipt($selection->student, $id, false));
+        $f->access->actor = $office;
+        $this->expectException(AccessDeniedException::class);
+        try {
+            $service->receipt($selection->student, $id, false);
+        } finally {
+            self::assertSame($before, $this->snapshot($f));
+        }
     }
 
     public function testOriginalResultRetryAfterReplacementIsDroppedDoesNotRestoreAnything(): void

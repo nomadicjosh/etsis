@@ -69,7 +69,7 @@ window.createWorkspaceRegistration = function (ui) {
         body.append(
             status,
             node("p", {}, labels.net.replace('{amount}', money(result.financial.net_change_minor, result.financial.currency))),
-            node("p", {}, labels.staff_change_reference, " ", node("code", {}, result.change_id)),
+            node("p", {}, labels.change_reference, " ", node("code", {}, result.change_id)),
             node("div", { class: "d-flex flex-wrap gap-2" }, ...links, button(labels.staff_drop_back, back)),
         );
         if (selected !== null) links[selected === result.removed_enrollment_id ? 0 : 1].focus({ preventScroll: true });
@@ -80,9 +80,9 @@ window.createWorkspaceRegistration = function (ui) {
         const body = openRegistration(labels.staff_change_find, "REGISTRATION RECEIPT");
         const reference = node('input', { id: 'section-change-reference', type: 'text', class: 'form-control',
             maxlength: 26, required: true, autocomplete: 'off', spellcheck: 'false' });
-        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, labels.staff_change_check);
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, labels.change_check);
         const form = node('form', { class: 'record-form' },
-            node('label', { for: reference.id, class: 'form-label' }, labels.staff_change_reference), reference, submit);
+            node('label', { for: reference.id, class: 'form-label' }, labels.change_reference), reference, submit);
         const status = node('p', { role: 'status', tabindex: '-1' });
         body.append(form, status, button(labels.staff_drop_back, back));
         const active = () => window.privateWorkflowActive(body);
@@ -94,7 +94,7 @@ window.createWorkspaceRegistration = function (ui) {
             event.preventDefault();
             if (submit.disabled || !active()) return;
             const id = reference.value.trim().toUpperCase();
-            if (!receiptId(id)) { failure(labels.staff_change_invalid); return; }
+            if (!receiptId(id)) { failure(labels.change_invalid_reference); return; }
             reference.value = id;
             submit.disabled = reference.disabled = true;
             status.setAttribute('role', 'status');
