@@ -55,6 +55,19 @@ return [
     'change_no_cash_refund' => trans_html('This section change did not issue a cash refund.'),
     'unknown' => trans_html('Needs review'),
     'schedule_receipt_ready' => trans_html('Saved schedule confirmation.'),
+    'staff_batch_confirm' => trans_html('Confirm group registration'),
+    'staff_batch_check' => trans_html('Check batch receipt'),
+    'staff_batch_retry' => trans_html('Retry original batch'),
+    'staff_batch_saving' => trans_html('Saving the original registration batch…'),
+    'staff_batch_checking' => trans_html('Checking the original batch receipt…'),
+    'staff_batch_uncertain' => trans_html(
+        'The batch outcome is uncertain. Check the receipt or retry the original batch.'
+    ),
+    'staff_batch_missing' => trans_html('No completed receipt exists yet.'),
+    'staff_batch_stale' => trans_html('This batch review is no longer current. Refresh the review before confirming.'),
+    'staff_batch_denied' => trans_html(
+        'Private batch details were cleared because current access could not be verified.'
+    ),
     'staff_batch_history' => trans_html('View enrollment history for {student}'),
     'staff_batch_number' => trans_html('student {number}'),
     'staff_batch_back' => trans_html('Back to saved registration batch'),

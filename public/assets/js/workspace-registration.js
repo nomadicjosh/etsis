@@ -1060,29 +1060,109 @@ window.createWorkspaceRegistration = function (ui) {
                 );
                 body.append(details);
             }
-            const submit = button(
-                "Confirm group registration",
-                async () => {
-                    const result = await groupRequest(body, "/sis/registration-batches/commit/", "POST", {
-                        ...payload,
-                        operation_id: reviewed.operation_id,
-                        revision: reviewed.revision,
-                        review_token: reviewed.review_token,
-                    });
-                    if (!body.isConnected) return;
-                    await refreshDirectory();
-                    if (!body.isConnected) return;
-                    showSavedBatch(result);
-                },
-                "btn-primary",
-            );
+            const labels = sectionChangeLabels();
+            const status = node('p', { role: 'status', tabindex: '-1', class: 'form-text' });
+            const submit = node('button', { type: 'button', class: 'btn btn-primary' }, labels.staff_batch_confirm);
+            const check = node('button', { type: 'button', class: 'btn btn-outline-primary' }, labels.staff_batch_check);
+            let pendingCommand = null, busy = false, stale = false;
+            const locked = new Map();
+            const active = () => window.privateWorkflowActive(body);
+            function announce(message, alert = false) {
+                status.textContent = message; status.setAttribute('role', alert ? 'alert' : 'status');
+                if (alert) status.focus();
+            }
+            function unlock() {
+                pendingCommand = null;
+                body.removeAttribute('data-private-confirmation-pending');
+                for (const [control, disabled] of locked) control.disabled = disabled;
+                locked.clear();
+            }
+            function clearPrivate() {
+                unlock();
+                stale = true; chosen.clear();
+                body.replaceChildren(status); announce(labels.staff_batch_denied, true);
+            }
+            function uncertain(message = labels.staff_batch_uncertain) {
+                submit.textContent = labels.staff_batch_retry;
+                submit.disabled = check.disabled = false;
+                announce(message, true);
+            }
+            function finish(result) {
+                if (!validBatchReceipt(result, reviewed.operation_id, payload)) {
+                    if (pendingCommand) uncertain(labels.staff_batch_unverified);
+                    else announce(labels.staff_batch_unverified, true);
+                    return;
+                }
+                unlock();
+                showSavedBatch(result);
+            }
+            submit.addEventListener('click', () => {
+                if (busy || stale || submit.disabled || !active()) return;
+                void task(async () => {
+                    if (busy || stale || !active()) return;
+                    if (pendingCommand === null) {
+                        pendingCommand = structuredClone({ ...payload, operation_id: reviewed.operation_id,
+                            revision: reviewed.revision, review_token: reviewed.review_token });
+                        for (const control of body.querySelectorAll('button, input, select, textarea')) {
+                            if (control === submit || control === check) continue;
+                            locked.set(control, control.disabled); control.disabled = true;
+                        }
+                        body.setAttribute('data-private-confirmation-pending', '');
+                    }
+                    busy = true; submit.disabled = check.disabled = true;
+                    announce(labels.staff_batch_saving);
+                    let result;
+                    try {
+                        result = await request('/sis/registration-batches/commit/', 'POST', pendingCommand);
+                    } catch (error) {
+                        if (!active()) return;
+                        if ([401, 403, 404].includes(error.status)) { clearPrivate(); return; }
+                        if ([400, 409, 410, 422].includes(error.status)) {
+                            unlock(); stale = true;
+                            submit.hidden = check.hidden = true;
+                            body.querySelector('.registration-reference')?.remove();
+                            announce(labels.staff_batch_stale, true);
+                        } else uncertain();
+                        return;
+                    } finally { busy = false; }
+                    if (!active()) return;
+                    finish(result);
+                    if (!active()) await refreshDirectory();
+                });
+            });
+            check.addEventListener('click', () => {
+                if (busy || stale || !active()) return;
+                void task(async () => {
+                    if (busy || stale || !active()) return;
+                    busy = true;
+                    const priorDisabled = submit.disabled;
+                    submit.disabled = check.disabled = true;
+                    announce(labels.staff_batch_checking);
+                    try {
+                        const result = await request(`/sis/registration-batches/${reviewed.operation_id}/`);
+                        if (!active()) return;
+                        finish(result);
+                    } catch (error) {
+                        if (!active()) return;
+                        if ([401, 403].includes(error.status)) { clearPrivate(); return; }
+                        if (pendingCommand) uncertain(error.status === 404 ? labels.staff_batch_missing : labels.staff_batch_uncertain);
+                        else announce(error.status === 404 ? labels.staff_batch_missing : labels.staff_batch_unverified, true);
+                    } finally {
+                        busy = false;
+                        if (active() && !stale) {
+                            check.disabled = false;
+                            submit.disabled = pendingCommand ? false : priorDisabled;
+                        }
+                    }
+                });
+            });
             body.append(schedule.guidance(reviewed, false, body));
             submit.disabled = !schedule.canConfirm(reviewed);
             for (const student of reviewed.students) {
                 if (student.enrollment_id) continue;
                 const credit = window.createRegistrationCreditInput(ui, section,
                     payload.credit_choices?.[student.id] ?? student.credits_milli,
-                    () => { submit.disabled = true; }, `${student.given_name} ${student.family_name}`);
+                    () => { submit.disabled = true; body.querySelector('.registration-reference')?.remove(); }, `${student.given_name} ${student.family_name}`);
                 if (credit) { creditControls.set(student.id, credit); body.append(credit.card); }
             }
             if (reviewed.students.some((student) => student.schedule?.blocked)) {
@@ -1115,6 +1195,7 @@ window.createWorkspaceRegistration = function (ui) {
                     },
                     submit,
                     button("Refresh review", async () => {
+                        if (busy || pendingCommand) return;
                         if (creditControls.size) payload = { ...payload, credit_choices: Object.fromEntries(
                             [...creditControls].map(([id, credit]) => [id, credit.read()])) };
                         submit.disabled = true;
@@ -1125,23 +1206,9 @@ window.createWorkspaceRegistration = function (ui) {
                         );
                         if (body.isConnected) await confirmation(next, payload);
                     }),
-                    button("Check batch receipt", async () => {
-                        try {
-                            const result = await groupRequest(body,
-                                `/sis/registration-batches/${reviewed.operation_id}/`,
-                            );
-                            if (!body.isConnected) return;
-                            showSavedBatch(result);
-                        } catch (error) {
-                            if (error.status === 404)
-                                throw new Error(
-                                    "No completed receipt exists yet. Keep this review to retry, or change the selection and review it again.",
-                                );
-                            throw error;
-                        }
-                    }),
+                    check,
                 ),
-                students,
+                status, students,
             );
         }
         await selection();

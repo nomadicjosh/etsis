@@ -184,7 +184,7 @@ test("registrars review a group and retry an interrupted confirmation with the s
     const f = await fixture(page);
     await review(page, f);
     await page.getByRole("button", { name: "Check batch receipt", exact: true }).click();
-    await expect(page.locator("#drawer-error")).toContainText("No completed receipt exists yet");
+    await expect(page.getByRole('alert').filter({ hasText: 'No completed receipt exists yet.' })).toBeFocused();
     await page.getByRole("button", { name: "Change selection", exact: true }).click();
     await expect(page.getByRole("region", { name: "Selected students", exact: true })).toContainText(
         "2 selected students",
@@ -194,9 +194,13 @@ test("registrars review a group and retry an interrupted confirmation with the s
     await accessible(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("button", { name: "Confirm group registration", exact: true }).click();
-    await expect(page.locator("#drawer-error")).toContainText("Fictional interrupted response");
+    await expect(page.getByRole('alert').filter({ hasText: 'The batch outcome is uncertain.' })).toBeFocused();
     await expect(page.locator("#drawer-body")).toContainText(f.operation);
-    await page.getByRole("button", { name: "Confirm group registration", exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Change selection', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Refresh review', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#record-drawer')).toBeVisible();
+    await page.getByRole('button', { name: 'Retry original batch', exact: true }).click();
     await expect(page.locator("#drawer-body")).toContainText(
         "1 registration created. 1 existing registration kept.",
     );
@@ -225,7 +229,7 @@ test("receipt checks recover a completed batch without submitting a second confi
     const f = await fixture(page);
     await review(page, f);
     await page.getByRole("button", { name: "Confirm group registration", exact: true }).click();
-    await expect(page.locator("#drawer-error")).toContainText("Fictional interrupted response");
+    await expect(page.getByRole('alert').filter({ hasText: 'The batch outcome is uncertain.' })).toBeFocused();
     await page.getByRole("button", { name: "Check batch receipt", exact: true }).click();
     await expect(page.locator("#drawer-body")).toContainText(
         "1 registration created. 1 existing registration kept.",
@@ -239,7 +243,7 @@ test('a batch receipt for different students cannot open enrollment history', as
     const f = await fixture(page);
     await review(page, f);
     await page.getByRole('button', { name: 'Confirm group registration', exact: true }).click();
-    await expect(page.locator('#drawer-error')).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'The batch outcome is uncertain.' })).toBeFocused();
     await page.route(`**/sis/registration-batches/${f.operation}/`, route => route.fulfill({ json: {
         batch_id: f.operation, section_id: f.section, created: 1, existing: 1,
         registrations: [
@@ -248,7 +252,7 @@ test('a batch receipt for different students cannot open enrollment history', as
         ],
     } }), { times: 1 });
     await page.getByRole('button', { name: 'Check batch receipt', exact: true }).click();
-    await expect(page.locator('#drawer-error')).toContainText('The saved batch could not be verified.');
+    await expect(page.getByRole('alert').filter({ hasText: 'The saved batch could not be verified.' })).toBeFocused();
     await expect(page.getByRole('button', { name: /^View enrollment history for / })).toHaveCount(0);
     expect(f.sent.filter(item => item.path.endsWith('/commit/'))).toHaveLength(1);
 });
@@ -343,8 +347,9 @@ test('variable group credits require refreshing review and retain exact input fo
     await page.setViewportSize({ width: 320, height: 812 });
     await accessible(page);
     await page.getByRole('button', { name: 'Confirm group registration', exact: true }).click();
-    await expect(page.locator('#drawer-error')).toContainText('Fictional interrupted response');
-    await page.getByRole('button', { name: 'Confirm group registration', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'The batch outcome is uncertain.' })).toBeFocused();
+    await expect(input).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry original batch', exact: true }).click();
     const commits = f.sent.filter(call => call.path.endsWith('/commit/'));
     expect(commits[0].data.credit_choices).toEqual({ [f.second]: 2500 });
     expect(commits[0].data).toEqual(commits[1].data);

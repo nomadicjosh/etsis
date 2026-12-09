@@ -373,7 +373,9 @@ test('staff review consecutive oldest requests with stale drafts and returns thr
     await expect(page.getByRole('region', {name: 'Selected students', exact: true})).toContainText('2 selected students');
     await page.getByRole('button', {name: 'Review selected group', exact: true}).click();
     await page.getByRole('button', {name: 'Confirm group registration', exact: true}).click();
-    await expect(page.locator('#drawer-error')).toContainText('The waitlist changed');
+    await expect(page.getByRole('alert').filter({ hasText: 'This batch review is no longer current.' })).toBeFocused();
+    await expect(page.locator('#drawer-body .registration-reference')).toHaveCount(0);
+    await expect(page.getByRole('button', {name: 'Retry original batch', exact: true})).toHaveCount(0);
     await expect(page.getByRole('region', {name: 'Reviewed registration group', exact: true})).toContainText('Jordan <img> Fictional');
     await page.getByRole('button', {name: 'Refresh review', exact: true}).click();
     await page.setViewportSize({width: 320, height: 812});
@@ -395,7 +397,7 @@ test('lost group authority clears private review details and further confirmatio
     await chooseOldestGroup(page);
     await page.getByRole('button', {name: 'Review selected group', exact: true}).click();
     await page.getByRole('button', {name: 'Confirm group registration', exact: true}).click();
-    await expect(page.locator('#drawer-body')).toContainText('Access to this registration group changed.');
+    await expect(page.locator('#drawer-body')).toContainText('Private batch details were cleared because current access could not be verified.');
     await expect(page.locator('#drawer-body')).not.toContainText('Alex Fictional');
     await expect(page.getByRole('region', {name: 'Reviewed registration group', exact: true})).toHaveCount(0);
     await expect(page.getByRole('button', {name: 'Confirm group registration', exact: true})).toHaveCount(0);

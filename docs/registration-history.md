@@ -392,6 +392,8 @@ This extends the existing acceptance event with explicitly optional historical e
 
 Staff can recover a confirmed batch with **Check batch receipt** or reopen it later with **Find a completed batch**. Both show a separate enrollment-history action for each saved student. When the original review is no longer open, the receipt numbers students in saved order rather than guessing their names from another roster. Opening one action reads only that student’s exact enrollment, and a failed read retries only that history. **Back to saved registration batch** restores focus to the same student’s button.
 
+If the confirmation reply is interrupted, selection, credit editing and a fresh review stay locked while the outcome is unknown. **Check batch receipt** reads without submitting, and **Retry original batch** resends the same reviewed command. A missing receipt does not unlock the batch. A definitive refusal requires a new review, and revoked access clears the private group details.
+
 A later drop appears in the affected enrollment’s history without changing the batch’s original created and kept counts. Neither checking a receipt nor opening a history registers anyone again or changes charges.
 
 ### Registration checks and next steps

@@ -2958,8 +2958,17 @@ test('a registrar opens each exact enrollment history from a recovered batch reg
         return route.abort('failed');
     });
     await button('Confirm group registration').click();
-    await expect(office.locator('#drawer-error')).toBeVisible();
+    await expect(drawer.getByRole('alert').filter({ hasText: 'The batch outcome is uncertain.' })).toBeFocused();
+    await expect(button('Change selection')).toBeDisabled();
+    await expect(button('Refresh review')).toBeDisabled();
+    await office.keyboard.press('Escape');
+    await expect(office.locator('#record-drawer')).toBeVisible();
     const path = `/sis/registration-batches/${reference}/`;
+    await office.route('**' + path, route => route.fulfill({ status: 404, json: {} }), { times: 1 });
+    await button('Check batch receipt').press('Enter');
+    await expect(drawer.getByRole('alert').filter({ hasText: 'No completed receipt exists yet.' })).toBeFocused();
+    await expect(button('Retry original batch')).toBeEnabled();
+    await expect(button('Change selection')).toBeDisabled();
     const recovered = office.waitForResponse(response => new URL(response.url()).pathname === path);
     await button('Check batch receipt').click();
     const originalReceipt = await recovered;
