@@ -42709,3 +42709,7 @@ msgstr ""
 #: resources/views/shared/waitlist-labels.php:36
 msgid "The original request is not listed on this page."
 msgstr ""
+
+#: resources/views/shared/academic-timetable-labels.php:122
+msgid "The previous class could not be selected in your timetable."
+msgstr ""

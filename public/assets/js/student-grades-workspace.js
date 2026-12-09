@@ -27,14 +27,17 @@
         const output = node('div');
         const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite', class: 'form-text' });
         const current = () => active() && output.isConnected && container.contains(output) && window.privateWorkflowActive(output);
+        const returnHint = /^#timetable-([0-7][0-9A-HJKMNP-TV-Z]{25})-(\d{4}-\d{2}-\d{2})-(week|month)$/.exec(location.hash);
+        const timetable = node('a', { href: '/portal/timetable/' }, t.scores_back_timetable);
         const actions = node('div', { class: 'd-flex flex-wrap gap-3' },
-            node('a', { href: '/portal/timetable/' }, t.scores_back_timetable),
+            timetable,
             node('a', { href: '/portal/student/grades/' }, t.scores_open_grades));
         container.replaceChildren(...(navigation ? [actions] : []), output);
         let busy = false;
         async function load(focus = false) {
             if (!current() || busy) return;
             busy = true;
+            timetable.href = '/portal/timetable/';
             status.setAttribute('role', 'status');
             status.textContent = t.scores_loading;
             output.replaceChildren(status);
@@ -51,8 +54,10 @@
                     || result.summary.mode === 'category' && !Array.isArray(result.summary.categories)) deny();
                 const title = node('h2', { class: 'h5 text-break mt-3', tabindex: '-1' },
                     `${result.course_code} · ${result.section_code}`);
+                if (navigation && returnHint) timetable.href = `/portal/timetable/#class-${section}-${returnHint[1]}-${returnHint[2]}-${returnHint[3]}`;
+                const restoreFocus = focus && document.activeElement === status;
                 output.replaceChildren(title, ...scoreContent(ui, result), button(t.scores_refresh_section));
-                if (focus && document.activeElement === status) title.focus();
+                if (restoreFocus) title.focus();
             } catch (error) {
                 if (!current()) return;
                 const denied = [401, 403, 404].includes(error.status);

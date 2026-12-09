@@ -23,6 +23,9 @@ window.createAcademicTimetable = function (ui) {
     }
     function mount(container) {
         const root = node('div', { class: 'academic-timetable' }); container.append(root);
+        const hint = /^#class-([0-7][0-9A-HJKMNP-TV-Z]{25})-([0-7][0-9A-HJKMNP-TV-Z]{25})-(\d{4}-\d{2}-\d{2})-(week|month)$/.exec(window.location.hash);
+        let returned = hint && dateCode(hint[3]) && hint[3] >= '1000-01-06' && hint[3] <= '9998-12-27'
+            ? { hash: hint[0], section: hint[1], term: hint[2], date: hint[3], view: hint[4] } : null;
         let disposed = false, generation = 0, searchGeneration = 0, displayGeneration = 0, context = null, current = null;
         let terms = [], selectedTerm = null, nextAfter = null, available = new Map(), termSource = { search: '', after: null, previous: [] };
         let day = null, dailyPage = 0, overlapsOnly = false, inspected = null, comparisonPage = 0, presentation = null;
@@ -43,7 +46,7 @@ window.createAcademicTimetable = function (ui) {
         function dispose(clear = true) {
             if (disposed) return;
             disposed = true; generation++; searchGeneration++; abortExport();
-            context = current = selectedTerm = presentation = null; terms = []; available.clear();
+            context = current = selectedTerm = presentation = returned = null; terms = []; available.clear();
             termSource = { search: '', after: null, previous: [] }; inspected = day = null;
             for (const cleanup of [...blobs]) cleanup();
             failedTerms = exportButton = exportStatus = null; output.replaceChildren();
@@ -85,10 +88,24 @@ window.createAcademicTimetable = function (ui) {
             term.value = selectedTerm.id; more.hidden = !nextAfter; previousTerms.hidden = !termSource.previous.length;
         }
         const modes = () => { week.setAttribute('aria-pressed', String(view === 'week')); month.setAttribute('aria-pressed', String(view === 'month')); };
-        function invalidate() { generation++; abortExport(); current = null; output.replaceChildren(node('p', { class: 'campus-muted', role: 'status' }, t.choose_dates)); }
+        function finishReturn() {
+            const target = returned;
+            returned = null;
+            if (target && window.location.hash === target.hash) {
+                window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+            }
+            return target;
+        }
+        function explainMissingClass(container) {
+            const message = node('p', { class: 'alert alert-info', role: 'status', tabindex: '-1' }, t.coursework_return_missing);
+            container.prepend(message);
+            message.focus();
+        }
+        function invalidate() { finishReturn(); generation++; abortExport(); current = null; output.replaceChildren(node('p', { class: 'campus-muted', role: 'status' }, t.choose_dates)); }
         date.addEventListener('input', invalidate);
         term.addEventListener('change', () => task(async () => {
             if (!live()) return; selectedTerm = available.get(term.value);
+            finishReturn();
             if (!selectedTerm) { deny(); return; }
             date.value = context.today < selectedTerm.starts_on || context.today > selectedTerm.ends_on ? selectedTerm.starts_on : context.today;
             await load();
@@ -113,10 +130,17 @@ window.createAcademicTimetable = function (ui) {
                 context = data; terms = data.terms; nextAfter = data.next_after; termSource = { search: '', after: null, previous: [] }; search.value = ''; failedTerms = null;
                 selectedTerm = data.recommended_term || terms[0];
                 if (!selectedTerm) {
-                    root.replaceChildren(node('div', { class: 'campus-empty' }, node('h2', { class: 'h4' }, t.empty_title), node('p', {}, t.empty)), refreshContext); return;
+                    root.replaceChildren(node('div', { class: 'campus-empty' }, node('h2', { class: 'h4' }, t.empty_title), node('p', {}, t.empty)), refreshContext);
+                    if (finishReturn()) explainMissingClass(root);
+                    return;
                 }
                 date.value = data.today < selectedTerm.starts_on || data.today > selectedTerm.ends_on ? selectedTerm.starts_on : data.today;
-                view = 'week'; modes(); options(); help.textContent = t.timezone.replace('{timezone}', data.timezone);
+                view = 'week'; options();
+                if (returned && available.has(returned.term)) {
+                    selectedTerm = available.get(returned.term); date.value = returned.date; view = returned.view;
+                    options();
+                }
+                modes(); help.textContent = t.timezone.replace('{timezone}', data.timezone);
                 root.replaceChildren(help, form, searchPanel, refreshContext, output); await load();
             } catch (error) {
                 if (!isCurrent(serial)) return;
@@ -172,7 +196,7 @@ window.createAcademicTimetable = function (ui) {
                 });
             }) && seen.size === data.items.length;
         }
-        async function changeView(value) { if (!live()) return; view = value; modes(); await load(); }
+        async function changeView(value) { if (!live()) return; finishReturn(); view = value; modes(); await load(); }
         async function load(submitted = null) {
             if (!live() || !submitted && !form.reportValidity()) return;
             const query = submitted ? { ...submitted } : { term_id: term.value, date: date.value, view };
@@ -185,13 +209,21 @@ window.createAcademicTimetable = function (ui) {
                 if (!validView(result, query)) { deny(); return; }
                 current = result;
                 const keep = presentation?.key === `${result.term.id}|${result.from}|${result.view}`;
-                day = keep ? presentation.day : null; dailyPage = keep ? presentation.dailyPage : 0; inspected = keep ? presentation.inspected : null; comparisonPage = keep ? presentation.comparisonPage : 0;
+                const target = finishReturn();
+                const matchingPeriod = target && target.term === query.term_id && target.date === query.date && target.view === query.view;
+                day = matchingPeriod ? target.date : keep ? presentation.day : null;
+                dailyPage = keep ? presentation.dailyPage : 0; inspected = keep ? presentation.inspected : null; comparisonPage = keep ? presentation.comparisonPage : 0;
                 const selected = current.days.find(item => item.date === day) || current.days.find(item => item.date === context.today) || current.days[0];
                 const visible = selected.items.filter(item => !overlapsOnly || item.overlap_count > 0);
                 dailyPage = Math.min(dailyPage, Math.max(0, Math.ceil(visible.length / 20) - 1));
                 if (!visible.some(item => item.id === inspected && item.overlap_count > 0)) inspected = null;
                 if (inspected) comparisonPage = Math.min(comparisonPage, Math.max(0, Math.ceil(visible.find(item => item.id === inspected).overlap_count / 20) - 1));
-                draw('period');
+                draw(target ? null : 'period');
+                if (target) {
+                    const link = matchingPeriod && output.querySelector(`[data-coursework-section="${target.section}"]`);
+                    if (link) link.focus();
+                    else explainMissingClass(output);
+                }
             } catch (error) {
                 if (!isCurrent(serial)) return;
                 if ([401, 403, 404].includes(error.status)) deny();
@@ -402,7 +434,8 @@ window.createAcademicTimetable = function (ui) {
                     ? t.not_published : item.schedule_status === 'unscheduled'
                         ? t.unscheduled : t.published}`),
                 item.learning && ui.courseworkLinks ? node('a', { class: 'btn btn-sm campus-button-outline mt-2 text-wrap',
-                    href: `/portal/student/coursework/${item.id}/`,
+                    href: `/portal/student/coursework/${item.id}/#timetable-${current.term.id}-${day}-${current.view}`,
+                    'data-coursework-section': item.id,
                     onclick: event => { if (!live() || !event.currentTarget.isConnected) event.preventDefault(); },
                 }, t.assignment_scores.replace('{section}', item.code)) : null)));
             classes.append(list);

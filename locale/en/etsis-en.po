@@ -57759,3 +57759,7 @@ msgstr "The original request is not on this page. Use Next request page to conti
 #: resources/views/shared/waitlist-labels.php:36
 msgid "The original request is not listed on this page."
 msgstr "The original request is not listed on this page."
+
+#: resources/views/shared/academic-timetable-labels.php:122
+msgid "The previous class could not be selected in your timetable."
+msgstr "The previous class could not be selected in your timetable."

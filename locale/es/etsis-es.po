@@ -66465,3 +66465,7 @@ msgstr "La solicitud original no está en esta página. Usa Siguiente página de
 #: resources/views/shared/waitlist-labels.php:36
 msgid "The original request is not listed on this page."
 msgstr "La solicitud original no figura en esta página."
+
+#: resources/views/shared/academic-timetable-labels.php:122
+msgid "The previous class could not be selected in your timetable."
+msgstr "No se pudo seleccionar la clase anterior en tu horario."

@@ -119,6 +119,7 @@ return [
     'next_meetings' => trans('Next meetings'),
     'daily_count' => trans('Meetings {from}–{through} of {count}'),
     'assignment_scores' => trans('Assignment scores for {section}'),
+    'coursework_return_missing' => trans('The previous class could not be selected in your timetable.'),
     'my_classes' => trans('My classes in this term'),
     'classes_title' => trans('Your classes this term'),
     'not_published' => trans('Meeting times have not been published yet'),

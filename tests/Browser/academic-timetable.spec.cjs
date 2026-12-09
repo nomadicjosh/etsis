@@ -18,9 +18,9 @@ test(`personal timetable pages accessible hybrid meetings in ${theme} without ov
         .toContainText('No overlaps between different sections');
     await expect(page.getByRole('button', { name: 'Review possible overlaps', exact: true })).toHaveCount(0);
     await expect(content.getByRole('link', { name: 'Assignment scores for MATH.101.26FA.A', exact: true }))
-        .toHaveAttribute('href', `/portal/student/coursework/${id(4)}/`);
+        .toHaveAttribute('href', new RegExp(`^/portal/student/coursework/${id(4)}/#timetable-`));
     await expect(content.getByRole('link', { name: 'Assignment scores for Fictional asynchronous class', exact: true }))
-        .toHaveAttribute('href', `/portal/student/coursework/${id(5)}/`);
+        .toHaveAttribute('href', new RegExp(`^/portal/student/coursework/${id(5)}/#timetable-`));
     await expect(content.getByRole('link', { name: 'Assignment scores for Fictional unannounced class', exact: true })).toHaveCount(0);
     await expect(content.locator('img')).toHaveCount(0);
     await page.getByRole('button', { name: 'Next meetings', exact: true }).click();
@@ -39,6 +39,19 @@ test(`personal timetable pages accessible hybrid meetings in ${theme} without ov
 });
 
 }
+
+test('a coursework return never reads a term absent from the owner timetable context', async ({ page }) => {
+    const state = await fixture(page);
+    const original = id(99);
+    await page.goto(`/portal/timetable/#class-${id(4)}-${original}-2026-08-15-month`);
+    await expect(page.getByRole('status').filter({ hasText: 'The previous class could not be selected in your timetable.' })).toBeFocused();
+    await expect(page.getByRole('link', { name: 'Assignment scores for MATH.101.26FA.A', exact: true })).not.toBeFocused();
+    await expect(page).toHaveURL(/\/portal\/timetable\/$/);
+    expect(state.calls.filter(call => call.path.endsWith('/view/')).at(-1).data).toMatchObject({
+        term_id: state.term.id, view: 'week',
+    });
+    expect(state.calls.some(call => call.data?.term_id === original)).toBe(false);
+});
 
 test('a delayed week cannot replace a new date selection and changing terms remains owner scoped', async ({ page }) => {
     const state = await fixture(page);

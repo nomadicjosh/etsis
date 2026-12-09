@@ -52,6 +52,8 @@ A connected student reads the older issued invoice after a second issue, a separ
 
 ## My timetable to selected class coursework
 
+The connected coursework journey returns from a verified score read to a selected day in the month view and restores focus to that class. Reusing the return link after a genuine drop restores no class focus, and the denied score page offers only a plain timetable return.
+
 The same connected journey now opens the coursework reader from its registration row, retries an interrupted read, and returns focus to the row with the planned schedule and unsent search text intact. The browser regression holds an earlier score response past dialog closure and verifies that it cannot repopulate a later denied view.
 
 The connected student registers and is charged, then an authorized instructor records a fictional score through the real gradebook API. From **My timetable**, the student follows the class link, retries the exact coursework read and sees the score without loading a transcript or broader profile. Another account is refused. An actual drop reverses the charge, and refreshing the saved link clears prior score detail without changing the resulting academic or financial facts. Automated WCAG 2.2 A/AA and doubled-text reflow at 320 pixels cover the standalone reader. See [coursework from My timetable](academic-credit-history.md#open-coursework-from-my-timetable).

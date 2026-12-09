@@ -92,15 +92,25 @@ test('My timetable opens only the selected coursework and refuses the saved link
     await expect(query).toHaveValue('Fictional unsent catalog query');
     expect(await facts(page)).toEqual(before);
     await page.goto('/portal/timetable/');
+    const date = page.getByLabel('Calendar date', { exact: true });
+    const selectedDate = ids.timetable_date.slice(0, 8) + '15';
+    await date.fill(selectedDate);
+    await page.getByRole('button', { name: 'Month', exact: true }).click();
+    const dayLabel = new Date(`${selectedDate}T12:00:00Z`).toLocaleDateString('en-US',
+        { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+    await page.locator('.academic-timetable-day').filter({ hasText: dayLabel }).click();
     const course = page.getByRole('link', { name: /^Assignment scores for / });
-    await expect(course).toHaveAttribute('href', saved);
+    const courseUrl = `${saved}#timetable-${ids.term}-${selectedDate}-month`;
+    await expect(course).toHaveAttribute('href', courseUrl);
     expect(saved).not.toContain(ids.student);
     const reads = [];
     page.on('request', request => reads.push(new URL(request.url()).pathname));
     await page.route('**' + api, route => route.fulfill({ status: 409, json: { error: 'Fictional coursework failure' } }), { times: 1 });
     await course.click();
     const content = page.locator('#campus-service-content');
+    const backToTimetable = content.getByRole('link', { name: 'Back to My timetable', exact: true });
     await expect(content.getByRole('alert')).toContainText('Assignment scores could not be read');
+    await expect(backToTimetable).toHaveAttribute('href', '/portal/timetable/');
     await content.getByRole('button', { name: 'Retry assignment scores', exact: true }).press('Enter');
     const scores = content.getByRole('table', { name: 'Your assignment scores', exact: true });
     await expect(scores).toContainText('Fictional timetable exercise');
@@ -116,6 +126,15 @@ test('My timetable opens only the selected coursework and refuses the saved link
     expect(JSON.stringify(payload)).not.toMatch(/institutional_id|person_id|student_id|enrollment_id|assignment_id/);
     expect((await page.request.get(api, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
     expect(await facts(page)).toEqual(before);
+    const timetableReturn = `/portal/timetable/#class-${ids.section}-${ids.term}-${selectedDate}-month`;
+    await expect(backToTimetable).toHaveAttribute('href', timetableReturn);
+    await backToTimetable.press('Enter');
+    await expect(course).toBeFocused();
+    await expect(date).toHaveValue(selectedDate);
+    await expect(page.getByRole('button', { name: 'Month', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(/\/portal\/timetable\/$/);
+    await course.press('Enter');
+    await expect(scores).toContainText('Fictional timetable exercise');
     await page.setViewportSize({ width: 320, height: 900 });
     await page.addStyleTag({ content: 'html { font-size: 200%; }' });
     expect((await new AxeBuilder({ page }).include('#campus-service-content')
@@ -132,9 +151,11 @@ test('My timetable opens only the selected coursework and refuses the saved link
     await content.getByRole('button', { name: 'Refresh assignment scores', exact: true }).press('Enter');
     await expect(content.getByRole('alert')).toHaveText('Assignment scores are unavailable for this enrollment.');
     await expect(scores).toHaveCount(0);
+    await expect(backToTimetable).toHaveAttribute('href', '/portal/timetable/');
     await page.goto(saved);
     await expect(content.getByRole('alert')).toBeVisible();
-    await page.goto('/portal/timetable/');
+    await page.goto(timetableReturn);
+    await expect(page.getByRole('status').filter({ hasText: 'The previous class could not be selected in your timetable.' })).toBeFocused();
     await expect(course).toHaveCount(0);
     expect(await facts(page)).toEqual(dropped);
     await other.close();
