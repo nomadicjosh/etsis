@@ -16,6 +16,12 @@ Open a student's **Enrollment agreements** task, then **Agreement publications**
 
 An institution must approve the actual agreement wording, disclosure scope, identity assurance, alternative process and retention policy for its jurisdiction. The built-in signature records authenticated consent and typed-name intent; it does not provide a certificate-backed digital signature or establish legal compliance by itself. The US [E-SIGN record/consent provisions](https://uscode.house.gov/us/usc/119-124/t15/s7001/) illustrate why access, retainable records and specific consumer disclosures matter when applicable. Approve paper and accessibility accommodations through the institution's separate process.
 
+### Retire a publication
+
+Clear **Available for new assignments** and review the publication. The review and saved publication list identify it as retired. The assignment form excludes retired publications and explains when none are available. Even an assignment reviewed before retirement cannot be confirmed afterward. If the retirement response is lost, retry that original publication command.
+
+Retirement does not withdraw or otherwise change an existing agreement. It leaves earlier signed copies intact and is separate from institution-wide or campus-wide enablement.
+
 ## Assign the exact publication
 
 Choose **Assign enrollment agreement**, an available publication and the student's actual term. An optional signing deadline uses the application clock's calendar date and includes that date. Add a private reason, review and confirm. The assignment freezes the publication/version, recipient identity, term label, disclosures and deadline; changes to today's publication or name do not rewrite that original record.

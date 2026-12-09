@@ -92,6 +92,7 @@ window.createEnrollmentAgreements = function (ui) {
             node('h4',{class:'h6'},L.consent),text(definition.consent),text(definition.paper_instructions));
     }
     const publicationVersion = record => L.publication_version.replace('{version}', record.version);
+    const availability = enabled => enabled ? L.publication_available : L.publication_retired;
     function field(form,name,label,type = 'text',value = '',required = true,maximum = 2000) {
         const id = 'agreement-field-' + ++serial;
         const input = node(type === 'textarea' ? 'textarea' : 'input',{id,name,class:'form-control',required,
@@ -110,6 +111,7 @@ window.createEnrollmentAgreements = function (ui) {
                 const result = await send(); return {...result,review_token:result.command};
             },
             comparison:r => [node('h3',{class:'h6'},L.review_title),terms(r.comparison),
+                r.command.action === 'publish' ? text(availability(r.command.input.active)) : null,
                 text(({publish:L.new,assign:L.assign,sign:L.sign,decline:L.decline,withdraw:L.withdraw})[r.command.action]),r.command.input.name ? text(r.command.input.name) : null,
                 r.command.reason ? text(r.command.reason) : null].filter(Boolean),
             commit:command => call(body,endpoint + 'confirm/','POST',{command},r => r?.id === command.id
@@ -189,6 +191,7 @@ window.createEnrollmentAgreements = function (ui) {
             if (!r.items.length) host.append(text(L.empty_templates));
             for (const row of r.items) host.append(card(node('h3',{class:'h6'},row.definition.title),
                 text(publicationVersion(row)),
+                text(availability(row.definition.active)),
                 button(body,L.edit,() => publish(row,again))));
             if (trail.length) host.append(button(body,L.previous,() => templates(back,trail.at(-1),trail.slice(0,-1))));
             if (r.next_after && trail.length < 49) host.append(button(body,L.next,() => templates(back,r.next_after,[...trail,after])));
@@ -244,7 +247,8 @@ window.createEnrollmentAgreements = function (ui) {
                 if (!select.value && preferred && [...select.options].some(option => option.value === preferred)) select.value = preferred;
                 cursors.add(cursor); after = r.next_after; pages++; failed = false;
                 more.hidden = !after || pages >= 50;
-                feedback.textContent = after && pages >= 50 ? L.bound : '';
+                feedback.textContent = after && pages >= 50 ? L.bound
+                    : !after && select.options.length === 1 && select.name === 'template_id' ? L.no_available_publications : '';
                 if (focus && document.activeElement === feedback) select.focus();
             } catch (error) {
                 if (!active(body) || [401,403,404].includes(error.status)) return;

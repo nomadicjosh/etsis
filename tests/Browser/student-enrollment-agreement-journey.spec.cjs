@@ -137,6 +137,42 @@ test('published enrollment terms reach the actual owner, recover signing, retain
     });
     const republished = await json(s.office, '/sis/agreements/confirm/', { command: third.command });
     expect(republished.version).toBe(3);
+    const futureAssignment = {action:'assign', id:null, version:0, reason,
+        input:{student_id:s.ids.student, term_id:s.ids.agreement_next_term, template_id:revision.id, deadline:null, replaces_id:null}};
+    const openAssignment = await json(s.office, '/sis/agreements/review/', futureAssignment);
+    await b(s.office,'Back').click();
+    await b(s.office,'Agreement publications').click();
+    await b(s.office,'Revise agreement publication').click();
+    await body(s.office).getByLabel('Available for new assignments',{exact:true}).uncheck();
+    await body(s.office).getByLabel('Private reason for this agreement decision',{exact:true}).fill(reason);
+    let retirement, retirementWrites = 0;
+    await s.office.route('**/sis/agreements/confirm/', async route => {
+        const command = payload(route.request()).command;
+        if (++retirementWrites === 1) {
+            retirement = command;
+            expect(command.input.active).toBe(false);
+            const accepted = await route.fetch();
+            expect(accepted.status()).toBe(200);
+            return route.abort('failed');
+        }
+        expect(command).toEqual(retirement);
+        return route.continue();
+    });
+    await b(s.office,'Review agreement decision').click();
+    await expect(body(s.office)).toContainText('Retired for new assignments. Existing agreements are unchanged.');
+    await b(s.office,'Confirm agreement decision').click();
+    await b(s.office,'Retry original request').press('Enter');
+    await expect(b(s.office,'Revise agreement publication')).toBeVisible();
+    await expect(body(s.office)).toContainText('Published version 4');
+    await expect(body(s.office)).toContainText('Retired for new assignments. Existing agreements are unchanged.');
+    expect(retirementWrites).toBe(2);
+    await s.office.unroute('**/sis/agreements/confirm/');
+    await b(s.office,'Back').click();
+    await b(s.office,'Assign enrollment agreement').click();
+    await expect(body(s.office)).toContainText('No published agreements are available for new assignments.');
+    await expect(body(s.office).getByLabel('Published agreement',{exact:true}).locator('option')).toHaveCount(1);
+    await json(s.office, '/sis/agreements/review/', futureAssignment,staff,409);
+    await json(s.office, '/sis/agreements/confirm/', {command:openAssignment.command},staff,409);
     expect(await (await page.request.get(htmlPath)).text()).toBe(html);
     expect(await (await page.request.get(pdfPath)).body()).toEqual(pdf);
     expect(await (await page.request.get(`/portal/api/agreements/${next.id}/copy/html/`)).text()).toBe(newHtml);

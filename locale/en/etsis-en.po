@@ -57887,3 +57887,15 @@ msgstr "Load more choices for {field}"
 #: resources/views/shared/enrollment-agreement-labels.php
 msgid "Retry choices for {field}"
 msgstr "Retry choices for {field}"
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "Available for new assignments."
+msgstr "Available for new assignments."
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "Retired for new assignments. Existing agreements are unchanged."
+msgstr "Retired for new assignments. Existing agreements are unchanged."
+
+#: resources/views/shared/enrollment-agreement-labels.php
+msgid "No published agreements are available for new assignments."
+msgstr "No published agreements are available for new assignments."
