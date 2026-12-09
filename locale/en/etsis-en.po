@@ -57803,3 +57803,15 @@ msgstr "Back to history page"
 #: src/Domain/Registration/Service/EnrollmentHistoryService.php:36
 msgid "Use either an enrollment reference or a history cursor."
 msgstr "Use either an enrollment reference or a history cursor."
+
+#: resources/views/shared/reinstatement-labels.php:65
+msgid "Add/drop deadline at closure: {grace}. {revision}"
+msgstr "Add/drop deadline at closure: {grace}. {revision}"
+
+#: resources/views/shared/reinstatement-labels.php:66
+msgid "The add/drop deadline at closure is not recorded."
+msgstr "The add/drop deadline at closure is not recorded."
+
+#: resources/views/shared/reinstatement-labels.php:67
+msgid "No published policy revision was recorded."
+msgstr "No published policy revision was recorded."

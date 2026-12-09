@@ -66509,3 +66509,15 @@ msgstr "Volver a la página del historial"
 #: src/Domain/Registration/Service/EnrollmentHistoryService.php:36
 msgid "Use either an enrollment reference or a history cursor."
 msgstr "Usa una referencia de inscripción o un cursor del historial, no ambos."
+
+#: resources/views/shared/reinstatement-labels.php:65
+msgid "Add/drop deadline at closure: {grace}. {revision}"
+msgstr "Fecha límite de altas y bajas al cierre: {grace}. {revision}"
+
+#: resources/views/shared/reinstatement-labels.php:66
+msgid "The add/drop deadline at closure is not recorded."
+msgstr "No se registró la fecha límite de altas y bajas al cierre."
+
+#: resources/views/shared/reinstatement-labels.php:67
+msgid "No published policy revision was recorded."
+msgstr "No se registró ninguna revisión publicada de la política."

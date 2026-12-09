@@ -4,6 +4,19 @@ window.createEnrollmentHistory = function (ui) {
     const { node, request, labels: t, start, id, text, integer, instant, bounded, validChanges } = ui;
     const format = (key, values = {}) => t[key].replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
     const paragraph = value => node('p', { class: 'form-text text-break' }, value);
+    const closure = item => ['early_drop', 'late_drop'].includes(item.action);
+    const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        && Number.isFinite(Date.parse(`${value}T12:00:00Z`))
+        && new Date(`${value}T12:00:00Z`).toISOString().slice(0, 10) === value;
+    const validClosure = item => item.closure_policy === undefined || closure(item) && (item.closure_policy === null
+        || date(item.closure_policy?.grace_ends_on)
+            && (item.closure_policy.version === null || integer(item.closure_policy.version)));
+    const closureEvidence = item => {
+        if (!item.closure_policy) return paragraph(t.history_closure_unknown);
+        const policy = item.closure_policy;
+        return paragraph(format('history_closure_policy', { grace: policy.grace_ends_on,
+            revision: policy.version === null ? t.history_closure_unversioned : format('window_version', { version: policy.version }) }));
+    };
     const schedule = window.createRegistrationSchedule({ node });
     return function history(student, back, after = '', stack = [], focus = null, enrollment = null) {
         if (!id(student) || after !== '' && !id(after) || stack.length > 49 || enrollment !== null && !id(enrollment)) return;
@@ -37,6 +50,7 @@ window.createEnrollmentHistory = function (ui) {
                     if (!item || !['registered', 'observed_existing', 'early_drop', 'late_drop', 'reinstated'].includes(item.action)
                         || !(item.section_sequence === null || integer(item.section_sequence) && item.section_sequence > 0)
                         || !(item.effective_at === null || instant(item.effective_at)) || !instant(item.recorded_at)
+                        || !validClosure(item)
                         || item.offering_changes !== undefined && !validChanges(item.offering_changes)) return false;
                 }
                 const window = record.registration_window, prerequisites = record.prerequisites;
@@ -94,7 +108,8 @@ window.createEnrollmentHistory = function (ui) {
                         : p?.status === 'permission' ? t.prerequisite_permission : p?.status === 'not_required' ? t.no_prerequisites : t.unknown_prerequisites;
                     panel.append(paragraph(explanation), node('div', { class: 'table-responsive', tabindex: '0', role: 'region', 'aria-label': t.decisions },
                         ui.table([t.decision, t.order, t.effective, t.recorded_column], record.items.map(item => [
-                            t[item.action], item.section_sequence ?? t.unknown, item.effective_at ?? t.unknown, item.recorded_at,
+                            closure(item) ? node('div', {}, t[item.action], closureEvidence(item)) : t[item.action],
+                            item.section_sequence ?? t.unknown, item.effective_at ?? t.unknown, item.recorded_at,
                         ]), t.decisions)));
                     for (const item of record.items) if (item.offering_changes?.length) panel.append(ui.changes(item.offering_changes, item.recorded_at));
                     if (record.status === 'W' && !record.earlier_history_unknown && ui.can('sis:registration:reinstate') && ui.can('sis:gradebook:closed'))

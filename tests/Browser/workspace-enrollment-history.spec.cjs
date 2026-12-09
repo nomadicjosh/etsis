@@ -63,6 +63,7 @@ async function fixture(page, limited = false) {
                                 section_sequence: data.after ? 6 : 3,
                                 effective_at: "2026-08-11T07:00:00Z",
                                 recorded_at: "2026-08-11T17:00:00Z",
+                                ...(data.after ? {} : { closure_policy: { grace_ends_on: '2026-08-15', version: null } }),
                             },
                         ],
                     },
@@ -90,11 +91,13 @@ test("registrars read paged enrollment decisions and restricted early drops with
     await expect(
         page.getByRole("region", { name: "Recorded registration decisions", exact: true }),
     ).toContainText("Early drop");
+    await expect(page.locator("#drawer-body")).toContainText("No published policy revision was recorded.");
     await page.getByRole("button", { name: "Next history page", exact: true }).click();
     await expect(page.locator("#drawer-body")).toContainText("Earlier enrollment decisions are unknown");
     await expect(
         page.getByRole("region", { name: "Recorded registration decisions", exact: true }),
     ).toContainText("Late drop / withdrawal");
+    await expect(page.locator("#drawer-body")).toContainText("The add/drop deadline at closure is not recorded.");
     expect(f.calls.filter((c) => c.path.endsWith("/registration-history/")).at(-1)).toMatchObject({
         data: { after: f.cursor },
         csrf: "fictional-test-token",

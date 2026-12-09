@@ -519,6 +519,7 @@ test('owner registration, billing, early drop and re-registration share actual p
     await expect(drawer.locator(`[data-enrollment-history="${first.enrollment_id}"]`)).toBeFocused();
     await expect(drawer.locator('[data-enrollment-history]')).toHaveCount(1);
     await expect(drawer).toContainText('Current records removed during add/drop');
+    await expect(drawer).toContainText('Add/drop deadline at closure: 2026-08-15. Published revision 0');
     await expect(drawer.getByRole('button', { name: 'Reinstate this withdrawal', exact: true })).toHaveCount(0);
     expect(reads).toBe(2);
     await drawer.getByRole('button', { name: 'Back to history page', exact: true }).press('Enter');

@@ -119,6 +119,12 @@ Enter the **Enrollment reference** from an authorized confirmation or history ca
 
 **Retry registration history page** repeats the exact failed reference read. **Back to history page** reloads the originating page. The existing registration-management duty, CSRF, student lock, bounded replay, required audit and final authority check still apply. No enrollment, credit, charge or refund is created or changed.
 
+### Review the policy recorded at closure
+
+An **Early drop** or **Late drop / withdrawal** decision displays the add/drop deadline and revision recorded on that decision, not today's policy. A known deadline can appear without a recorded published revision. If the evidence is absent, the history says so instead of filling it from the current term. The recorded revision is not a policy-document link or a claim about a refund, credit, or charge balance.
+
+The exact same attempt can be inspected after re-registration or policy republication. The existing restricted history read and audit are unchanged. No new decision or historical fact is created.
+
 Early add/drop still deletes current enrollment/academic-credit projections and reverses the original course charge. Restricted enrollment and academic events remain. Late drop retains attempted credit, the institution's selected grade/GPA rules and the charge while releasing the seat. Hiatus closures delegate to the same drop service. Previously saved drop/hiatus receipts remain unchanged; their earlier contents are evidence, not a second canonical registration stream. Previously issued transcript documents remain independent retained evidence.
 
 ### Counted prerequisite requirements

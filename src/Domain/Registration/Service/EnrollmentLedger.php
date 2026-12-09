@@ -569,6 +569,9 @@ final readonly class EnrollmentLedger
                 "section_sequence" => $p["seat"]["sequence"] ?? null,
                 "effective_at" => $stored->context->describe()["effective_at"],
                 "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
+                ...$e instanceof EnrollmentWasClosed ? [
+                    'closure_policy' => $this->closurePolicySummary($p['policy']),
+                ] : [],
                 ...$e instanceof \Domain\Registration\Event\EnrollmentWasReinstated
                     && isset($e->metadata()['reinstatement_evidence']['offering_review']) ? [
                         'offering_changes' => new ReinstatementOfferingReview(
@@ -594,6 +597,25 @@ final readonly class EnrollmentLedger
                 $root->provenance() === "observed_existing",
             "items" => $items,
         ];
+    }
+
+    /** @return array{grace_ends_on: string, version: ?int}|null */
+    private function closurePolicySummary(array $policy): ?array
+    {
+        $grace = $policy['grace_ends_on'] ?? null;
+        $version = $policy['version'] ?? null;
+        if ($grace === null && $version === null) {
+            return null;
+        }
+        if (
+            !is_string($grace) ||
+            !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $grace) ||
+            !checkdate((int) substr($grace, 5, 2), (int) substr($grace, 8, 2), (int) substr($grace, 0, 4)) ||
+            !is_int($version) || $version < -1
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return ['grace_ends_on' => $grace, 'version' => $version === -1 ? null : $version];
     }
     /** Internal verification, after the caller authorizes and locks the student.
      * Includes removed enrollment facts for cross-checking, never for ordinary display.

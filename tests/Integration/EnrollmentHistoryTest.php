@@ -10,6 +10,7 @@ use SisFixture;
 use EventStoreFixture;
 use Domain\Registration\EnrollmentHistory;
 use Domain\Registration\Service\EnrollmentHistoryService;
+use Domain\Registration\ValueObject\DropWindows;
 use Domain\Registration\ValueObject\EnrollmentHistoryId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -141,8 +142,22 @@ final class EnrollmentHistoryTest extends TestCase
         $student = $f->student();
         $other = $f->student();
         $section = $f->section();
+        $f->gradeScale([
+            ['code' => 'W', 'min_score_milli' => 0, 'max_score_milli' => 49999,
+                'points_milli' => 0, 'passes' => false, 'counts_gpa' => false],
+            ['code' => 'F', 'min_score_milli' => 50000, 'max_score_milli' => 100000,
+                'points_milli' => 0, 'passes' => false, 'counts_gpa' => true],
+        ]);
+        $windows = new DropWindows([['through' => null, 'grade_code' => 'W']]);
+        $published = $f->publishDropPolicy($f->term, -1, $windows);
         $original = $f->service->register($student->id, $section->id);
         $f->drops->drop($student->id, $section->id);
+        $later = $f->publishDropPolicy(
+            $f->term,
+            $published['version'],
+            new DropWindows([['through' => null, 'grade_code' => 'F']]),
+        );
+        self::assertNotSame($published['version'], $later['version']);
         $replacement = $f->service->register($student->id, $section->id);
         self::assertNotEquals($original->id, $replacement->id);
         $before = array_map($f->sql->rows(...), [
@@ -156,6 +171,11 @@ final class EnrollmentHistoryTest extends TestCase
         self::assertSame($original->id->value, $result['items'][0]['enrollment_id']);
         self::assertTrue($result['items'][0]['current_records_removed']);
         self::assertSame(['registered', 'early_drop'], array_column($result['items'][0]['items'], 'action'));
+        self::assertArrayNotHasKey('closure_policy', $result['items'][0]['items'][0]);
+        self::assertSame(
+            ['grace_ends_on' => '2026-08-15', 'version' => $published['version']],
+            $result['items'][0]['items'][1]['closure_policy'],
+        );
         $empty = ['items' => [], 'next_after' => null];
         self::assertSame($empty, $history->student($student->id, enrollment: EntityId::generate()));
         self::assertSame($empty, $history->student($other->id, enrollment: $original->id));
@@ -231,6 +251,11 @@ final class EnrollmentHistoryTest extends TestCase
         self::assertEquals($root->facts(), new SqlEnrollmentHistoryRepository($f->sql)->current($e->id));
         self::assertSame($finance, $f->financialEvents());
         self::assertCount(1, $f->sql->rows("sis_academic_credits", ["source_id" => $e->id->value]));
+        $item = $this->history($f)->student($student->id, enrollment: $e->id)['items'][0]['items'][1];
+        self::assertSame(
+            ['grace_ends_on' => '2026-08-15', 'version' => null],
+            $item['closure_policy'],
+        );
     }
     public function testOlderEnrollmentIsObservedOnlyAtAnActualReviewedClosure(): void
     {
