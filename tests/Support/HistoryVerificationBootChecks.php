@@ -380,6 +380,48 @@ if (
 ) {
     throw new RuntimeException("Failure output leaked data or changed history.");
 }
+// A known healthy support reference can be checked even when the global scan stops on a different stream.
+$healthy = $f->stream(2);
+$healthyHead = $f->sis->sql->rows("sis_history_streams", ["aggregate_id" => (string) $healthy->aggregateId], 1)[0];
+$selected = ["--stream-reference" => $healthyHead["id"], "--json" => true];
+$selectedFacts = $f->digest();
+$f->sis->connection->pdo->exec('PRAGMA query_only = ON');
+try {
+    $expected = ["status" => "verified", "events_checked" => 2, "scope" => "stream_chain", "records_changed" => false];
+    if ($test->execute($selected) !== 0 || json_decode($test->getDisplay(), true) !== $expected) {
+        throw new RuntimeException("A selected healthy stream was not independently verified.");
+    }
+    if (
+        $test->execute($selected + ["--events" => "1"]) !== 3 ||
+        json_decode($test->getDisplay(), true)["status"] !== "limited"
+    ) {
+        throw new RuntimeException("A limited selected stream check claimed completion.");
+    }
+    if (
+        $test->execute(["--stream-reference" => $row["stream_id"], "--json" => true]) !== 1 ||
+        (json_decode($test->getDisplay(), true)["chain_check"] ?? null) !== "recorded_event" ||
+        str_contains($test->getDisplay(), "fictional-confidential-error")
+    ) {
+        throw new RuntimeException("A damaged selected stream lost its safe failure detail.");
+    }
+    if (
+        $test->execute(["--stream-reference" => (string) $healthy->aggregateId, "--json" => true]) !== 1 ||
+        (json_decode($test->getDisplay(), true)["status"] ?? null) !== "not_found" ||
+        str_contains($test->getDisplay(), (string) $healthy->aggregateId)
+    ) {
+        throw new RuntimeException("A missing support reference was exposed or treated as a verified chain.");
+    }
+    foreach ([["--streams" => "1"], ["--cursor" => "fictional-secret"], ["--person" => $healthyHead["id"]]] as $extra) {
+        if ($test->execute($selected + $extra) !== 2 || str_contains($test->getDisplay(), "fictional-secret")) {
+            throw new RuntimeException("A selected stream allowed an incompatible selector.");
+        }
+    }
+    if ($selectedFacts !== $f->digest()) {
+        throw new RuntimeException("A selected stream check changed stored facts.");
+    }
+} finally {
+    $f->sis->connection->pdo->exec('PRAGMA query_only = OFF');
+}
 $f->sis->sql->execute("PRAGMA foreign_keys = OFF");
 $f->sis->sql->execute('DELETE FROM "sis_history_streams"');
 $orphans = $f->digest();

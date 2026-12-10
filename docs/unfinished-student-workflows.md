@@ -84,6 +84,7 @@ These gates are tracked separately from feature work. Passing a focused browser 
 - [ ] Verify institutional backup, key recovery and rotation, isolated rebuild, rollback and cutover with protected data. Do not replay business side effects.
 - [x] Identify the failed global journal check (stream chain, event inventory, or operation receipt) without relying on logs or exposing record contents. [Operator diagnostic](event-history-foundation.md#read-a-failed-journal-diagnostic)
 - [x] Distinguish a failed stream head, an unverifiable recorded event and a broken chain link in the global CLI. [Operator diagnostic](event-history-foundation.md#read-a-failed-journal-diagnostic)
+- [x] Recheck a known stream independently of unrelated damage using a [journal support reference](event-history-foundation.md#recheck-one-stream-by-support-reference).
 - [ ] Qualify [emergency recovery for protected event history](development-roadmap.md#emergency-recovery-for-protected-event-history). Diagnose isolated or shared failures across event-backed workflows even without application logs, restore verified read and write access where possible, and contain unrecoverable cases without reinstalling. Keep the Person incident as a dedicated regression case.
 - [ ] Finish supported database and realistic scale acceptance, including contention, long histories and failed or retried jobs.
 - [x] Verify both transfer-award duties against a complete confirmation and verify exact recovery after a later catalog edit. [Transfer workflow](transfer-credit-history.md)

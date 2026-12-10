@@ -49,6 +49,33 @@ final class HistoryVerificationTest extends TestCase
         self::assertSame(2, $streams);
         self::assertSame($before, $f->digest());
     }
+    public function testSelectedStreamCannotClaimSuccessAcrossAChangedHead(): void
+    {
+        $f = new HistoryVerificationFixture();
+        $f->stream(2);
+        $head = $f->sis->sql->rows("sis_history_streams", [], 1)[0];
+        $store = $this->createMock(\Domain\Shared\EventSourcing\HistoricalEventStore::class);
+        $store->expects(self::once())->method("page")->willReturnCallback(
+            static function ($stream, $cursor, $limit) use ($f, $head): \Domain\Shared\EventSourcing\EventPage {
+                $page = $f->store->page($stream, $cursor, $limit);
+                $f->sis->sql->update("sis_history_streams", ["version" => 3], ["id" => $head["id"]]);
+
+                return $page;
+            },
+        );
+        $verifier = new \Infrastructure\EventSourcing\SqlHistoricalIntegrityVerifier(
+            $f->sis->sql,
+            $store,
+            $f->codec,
+            new \Infrastructure\EventSourcing\HistoricalSchemaRegistry(),
+        );
+        self::assertSame(
+            ["status" => "changed", "events_checked" => 2],
+            $verifier->verifyStream(new EntityId($head["id"])),
+        );
+        self::assertSame(3, (int) $f->sis->sql->rows("sis_history_streams", [], 1)[0]["version"]);
+    }
+
     public function testContinuationDoesNotDumpFactsAndAnotherPurposeCannotBeUsedAsACursor(): void
     {
         $f = new HistoryVerificationFixture();

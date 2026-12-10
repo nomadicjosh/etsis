@@ -32,6 +32,7 @@ final class VerifyHistoryCommand extends ConsoleCommand
         ['graduate-policy', null, 'none', 'Compare institutional graduate policy history and its counter; no cursor.'],
         ['graduate-approvals', null, 'required',
             'Check one pursuit’s retained graduate approvals and references; no cursor.'],
+        ["stream-reference", null, "required", "Verify one stream support reference; no cursor."],
         ["streams", null, "required", "Maximum stream chains visited (1–50).", "10"],
         ["events", null, "required", "Maximum global checks or selected-source replay events (1–2000).", "500"],
         ["cursor", null, "required", "Protected continuation from an earlier verification batch."],
@@ -81,6 +82,7 @@ final class VerifyHistoryCommand extends ConsoleCommand
             if ($cursor !== null && (!is_string($cursor) || $cursor === "" || strlen($cursor) > 32768)) {
                 throw new InvalidArgumentException();
             }
+            $streamReference = $this->getOptions('stream-reference');
             $account = $this->getOptions('account');
             $transcript = $this->getOptions('transcript-document');
             $student = $this->getOptions('student');
@@ -105,12 +107,19 @@ final class VerifyHistoryCommand extends ConsoleCommand
             ];
             $graduatePolicy = $this->getOptions('graduate-policy') === true;
             $graduateApprovals = $this->getOptions('graduate-approvals');
-            $subjects = [$account, $student, $credit, $person, $ssn, $application, $standing, $load, $transcript,
+            $subjects = [$streamReference, $account, $student, $credit, $person, $ssn, $application, $standing, $load,
+                $transcript,
                 $advisors, $requirements, $progress, $waitlist, $meetingPlan,
                 ...array_values($employment), ...array_values($catalog),
                 $graduatePolicy ? \Domain\Registration\GraduateRegistrationPolicy::ID : null, $graduateApprovals];
             if (count(array_filter($subjects, static fn(mixed $id): bool => $id !== null)) > 1) {
                 throw new InvalidArgumentException();
+            }
+            if ($streamReference !== null) {
+                if (!is_string($streamReference) || $cursor !== null || $this->input->hasParameterOption('--streams')) {
+                    throw new InvalidArgumentException();
+                }
+                return $this->stream(new EntityId($streamReference), $events, $json);
             }
             if ($transcript !== null) {
                 if (
@@ -222,7 +231,8 @@ final class VerifyHistoryCommand extends ConsoleCommand
                 $json,
                 "invalid_input",
                 "Use --streams=1..50, --events=1..2000 and a valid optional verification cursor. "
-                    . 'Use one of --person=ULID, --account=ULID, --student=ULID, --credit=ULID, --application=ULID, '
+                    . 'Use one of --stream-reference=ULID, --person=ULID, --account=ULID, --student=ULID, '
+                    . '--credit=ULID, --application=ULID, '
                     . '--standing=PURSUIT_ULID, --load=DETERMINATION_ULID, --advisors=PURSUIT_ULID, '
                     . '--requirements=PURSUIT_ULID, --primary-position=EMPLOYEE_ULID, '
                     . '--position=POSITION_ULID, --time-entry=ENTRY_ULID, '
@@ -282,6 +292,27 @@ final class VerifyHistoryCommand extends ConsoleCommand
             );
         }
         return $result->complete ? self::SUCCESS : 3;
+    }
+
+    private function stream(EntityId $reference, int $events, bool $json): int
+    {
+        $result = $this->codefy->make(HistoricalIntegrityVerifier::class)->verifyStream($reference, $events);
+        if ($json) {
+            $this->output->writeln(
+                json_encode($result + ['scope' => 'stream_chain', 'records_changed' => false], JSON_THROW_ON_ERROR),
+                OutputInterface::OUTPUT_RAW,
+            );
+        } else {
+            $this->terminalRaw('Selected stream chain: ' . $result['status'] . '. '
+                . $result['events_checked'] . ' events checked. No records were changed.');
+            $this->terminalRaw('This does not verify global event inventory, receipts or current projections.');
+        }
+
+        return match ($result['status']) {
+            'verified' => self::SUCCESS,
+            'limited', 'changed' => 3,
+            default => self::FAILURE,
+        };
     }
 
     private function ssn(EntityId $person, int $events, bool $json): int

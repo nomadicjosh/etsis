@@ -7,6 +7,7 @@ namespace Infrastructure\EventSourcing;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoricalIntegrityVerifier;
+use Domain\Shared\EventSourcing\HistoryChainCheck;
 use Domain\Shared\EventSourcing\HistoryFailureKind;
 use Domain\Shared\EventSourcing\HistoryVerificationFailedException;
 use Domain\Shared\EventSourcing\HistoryVerificationStage;
@@ -147,6 +148,59 @@ final readonly class SqlHistoricalIntegrityVerifier implements HistoricalIntegri
             $receiptEvents,
         );
     }
+    public function verifyStream(EntityId $reference, int $eventLimit = 500): array
+    {
+        if ($eventLimit < 1 || $eventLimit > 2000) {
+            throw new InvalidArgumentException("Use event limits from 1 to 2000.");
+        }
+        if ($this->sql->tableExists("event_store")) {
+            throw new \LogicException("Complete the single-store migration before checking protected history.");
+        }
+        $criteria = ["id" => $reference->value];
+        $head = $this->sql->rows("sis_history_streams", $criteria, 1)[0] ?? null;
+        if ($head === null) {
+            return ["status" => "not_found", "events_checked" => 0];
+        }
+
+        $checked = 0;
+        $cursor = null;
+        $complete = false;
+        $begin = hrtime(true);
+        try {
+            $stream = $this->schemas->stream($head["stream_type"], $head["aggregate_id"]);
+            do {
+                $page = $this->history->page($stream, $cursor, min(20, $eventLimit - $checked));
+                $checked += count($page->events);
+                $cursor = $page->nextCursor;
+                if ($cursor === null) {
+                    $this->assertNoUncommittedPositions($reference);
+                    if ($checked !== $page->throughVersion || $checked !== (int) $head["version"]) {
+                        throw new CorruptHistoryException(chainCheck: HistoryChainCheck::ChainContinuity);
+                    }
+                    $complete = hrtime(true) - $begin < 5_000_000_000;
+                    break;
+                }
+            } while ($checked < $eventLimit && hrtime(true) - $begin < 5_000_000_000);
+        } catch (Throwable $failure) {
+            if (($this->sql->rows("sis_history_streams", $criteria, 1)[0] ?? null) !== $head) {
+                return ["status" => "changed", "events_checked" => $checked];
+            }
+            throw new HistoryVerificationFailedException(
+                $reference,
+                self::failureKind($failure),
+                HistoryVerificationStage::StreamChain,
+                $failure instanceof CorruptHistoryException ? $failure->chainCheck : null,
+            );
+        }
+
+        return [
+            "status" => ($this->sql->rows("sis_history_streams", $criteria, 1)[0] ?? null) !== $head
+                ? "changed"
+                : ($complete ? "verified" : "limited"),
+            "events_checked" => $checked,
+        ];
+    }
+
     /** @return array{stage:'streams'|'inventory'|'receipts',after:?string,active:?array{id:string,cursor:?string}} */
     private function state(#[\SensitiveParameter] ?string $cursor): array
     {
@@ -346,7 +400,7 @@ final readonly class SqlHistoricalIntegrityVerifier implements HistoricalIntegri
                 1,
             );
             if ($rows !== []) {
-                throw new \RuntimeException();
+                throw new CorruptHistoryException(chainCheck: HistoryChainCheck::ChainContinuity);
             }
         }
     }

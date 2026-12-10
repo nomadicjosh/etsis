@@ -339,6 +339,13 @@ final class HistoryAnchorTest extends TestCase
                 public function __construct(private bool $limited)
                 {
                 }
+                public function verifyStream(
+                    \Domain\Shared\ValueObject\EntityId $reference,
+                    int $eventLimit = 500,
+                ): array {
+                    throw new \LogicException('An anchor must use the global inventory.');
+                }
+
                 public function verify(
                     ?string $cursor = null,
                     int $streamLimit = 10,

@@ -296,6 +296,18 @@ A pass is not a global database snapshot. Each stream is checked through the bou
 
 This stage verifies chains reached through recorded heads, visible event references and retry receipts. It cannot prove archive completeness or detect every valid earlier whole-database restore; for example, deleting an entire stream together with all of its events and receipts requires independent evidence to detect. This global mode does not reconcile projections, replay business decisions, certify legal compliance or establish backup/restore readiness. Selected financial-account comparison is available separately below in the same command. Independent anchors, verified projection checkpoints and isolated rebuild/restore exercises remain open. Extend this operator tool as those checks become supported, rather than introducing separate recovery screens for each check.
 
+## Recheck one stream by support reference
+
+When the global check reports a `stream_reference`, use it to recheck that one chain without traversing other streams:
+
+```sh
+php codex sis:history:verify --stream-reference=STREAM_SUPPORT_ULID --events=500 --json
+```
+
+Use the stream support reference, not a Person, student, or account ID. The check reports its result without logs or record contents. `verified` (exit 0) means the selected chain verified within the captured head. `limited` or `changed` (exit 3) is inconclusive. For a limit, rerun with a larger bound up to 2,000 events or use a separate global traversal with protected continuations. For a changed head, rerun during a stable maintenance window. `not_found` or a verification failure exits 1. Do not combine the selector with `--cursor`, `--streams`, or another selector.
+
+Use this to compare a known affected stream with a known healthy one, or to recheck an affected chain after an isolated restore. It does not check global inventory, operation receipts, projections, or the completeness of a backup. It does not run event handlers or repair records.
+
 ## Selected financial account verification
 
 Use the same command to compare **one** student account's identity, balance and posting read models with its authenticated recorded history:
