@@ -94,6 +94,52 @@ final class AcademicPostingTermTest extends TestCase
         return $out;
     }
 
+    public function testSavedCorrectionReadsExactAtomicChangesAfterLaterDatesWithoutReapplyingThem(): void
+    {
+        $fixture = $this->fixture();
+        [$f, $student, $section, $enrollment, $credit] = $fixture;
+        $service = $f->academicDates();
+        $review = $this->review($fixture, '2026-01-04', '2026-05-12');
+        $reference = new EntityId($review['operation_id']);
+        try {
+            $service->decisionReceipt($student, $section, $enrollment, $reference);
+            self::fail('An unaccepted correction is not a saved decision.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertNull($f->academicCredits()->auditFacts($credit, $student)['completed_on']);
+        }
+        $receipt = $service->commitDetails($student, $section, $review['review_token']);
+        $later = $this->review($fixture, '2026-01-04');
+        $service->commitDetails($student, $section, $later['review_token']);
+        $before = $this->snapshot($f);
+        $read = $service->decisionReceipt($student, $section, $enrollment, $reference);
+        self::assertSame($receipt['first_version'], $read['first_version']);
+        self::assertSame([
+            'academic_on' => ['before' => null, 'after' => '2026-01-04'],
+            'completed_on' => ['before' => null, 'after' => '2026-05-12'],
+            'posting_term_id' => ['before' => null, 'after' => '26/SP'],
+        ], $read['changes']);
+        self::assertArrayNotHasKey('reason', $read);
+        self::assertNull($f->academicCredits()->auditFacts($credit, $student)['completed_on']);
+        self::assertSame(array_diff_key($before, ['sis_audit' => true]), array_diff_key(
+            $this->snapshot($f),
+            ['sis_audit' => true],
+        ));
+        $actor = $f->access->actor;
+        $f->access->actor = EntityId::generate();
+        try {
+            $service->decisionReceipt($student, $section, $enrollment, $reference);
+            self::fail('Another staff account cannot open the original correction.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertNotSame($actor, $f->access->actor);
+        } finally {
+            $f->access->actor = $actor;
+        }
+        $f->access->staff = false;
+        $f->access->grants = ['sis:gradebook:amend', 'sis:student:read'];
+        $this->expectException(AccessDeniedException::class);
+        $service->decisionReceipt($student, $section, $enrollment, $reference);
+    }
+
     public function testPostingCorrectionPreservesRegistrationMoneyGradeAndSourceChronology(): void
     {
         $fixture = $this->fixture();

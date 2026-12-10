@@ -1660,9 +1660,80 @@ window.createWorkspaceTeaching = function (ui) {
         });
     }
 
+    function dateReceiptTools(section, student, enrollment, back) {
+        const L = JSON.parse(document.getElementById("academic-read-labels").textContent);
+        const endpoint = `/sis/sections/${section}/students/${student}/academic-dates/${enrollment}/receipts/`;
+        const validReference = value => typeof value === "string" && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+        const labels = {academic_on:L.date_receipt_start, completed_on:L.date_receipt_completion, posting_term_id:L.date_receipt_term};
+        async function read(reference, expected = null) {
+            if (!validReference(reference)) throw Object.assign(new Error(), {status:403});
+            const data = await request(`${endpoint}${reference}/`);
+            const changes = Object.entries(data?.changes || {});
+            const validValue = (value, kind) => value === null || typeof value === "string" && (kind === "posting_term_id"
+                ? value.length > 0 && value.length <= 200 : /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)));
+            if (data?.student_id !== student || data.section_id !== section || data.enrollment_id !== enrollment
+                || data.operation_id !== reference || !Number.isSafeInteger(data.first_version) || data.first_version < 1
+                || typeof data.effective_at !== "string" || !Number.isFinite(Date.parse(data.effective_at))
+                || changes.length < 1 || changes.length > 3
+                || changes.some(([kind,value]) => !Object.hasOwn(labels,kind) || !value
+                    || !validValue(value.before,kind) || !validValue(value.after,kind))
+                || expected && (data.first_version !== expected.expected_version + 1
+                    || changes.length !== expected.changes.length
+                    || changes.some(([kind,value],index) => kind !== expected.changes[index]
+                        || value.before !== (kind === "posting_term_id" ? expected.previous_term_code : expected[`previous_${kind}`])
+                        || value.after !== (kind === "posting_term_id" ? expected.posting_term_code : expected[kind]))))
+                throw Object.assign(new Error(), {status:403});
+            return data;
+        }
+        function show(target, data) {
+            const title = node("h3",{class:"h5",tabindex:"-1"},L.date_receipt_title);
+            target.replaceChildren(title,node("p",{class:"text-break"},L.date_receipt_reference + " ",node("code",{},data.operation_id)),
+                node("p",{},L.date_receipt_help),
+                recordSummary([[L.date_receipt_effective,data.effective_at],
+                    ...Object.entries(data.changes).map(([kind,value]) =>
+                        [labels[kind],`${value.before ?? L.date_receipt_unknown} → ${value.after ?? L.date_receipt_unknown}`])]));
+            title.focus();
+        }
+        function finder(host, target) {
+            const panel = node("section",{class:"border rounded p-3 mb-3","aria-label":L.date_receipt_find});
+            const input = node("input",{id:"academic-date-receipt-reference",class:"form-control", type:"text",
+                required:true,maxlength:26,pattern:"[0-7][0-9A-HJKMNP-TV-Z]{25}",autocomplete:"off",spellcheck:"false"});
+            const submit = node("button",{type:"submit",class:"btn btn-primary mt-2"},L.date_receipt_check);
+            const form = node("form",{},node("label",{for:input.id,class:"form-label"},L.date_receipt_reference),input,submit);
+            const notice = node("p",{role:"status",tabindex:"-1"}), result = node("div");
+            const active = () => window.privateWorkflowActive(host) && host.contains(panel);
+            let busy = false; panel.append(form,notice,result); target.replaceChildren(panel); input.focus();
+            form.addEventListener("submit",event => {
+                event.preventDefault();
+                if (!active() || busy || !form.reportValidity() || !validReference(input.value)) return;
+                busy = true; input.readOnly = true; submit.disabled = true; result.replaceChildren();
+                notice.setAttribute("role","status");notice.textContent = L.date_receipt_loading;
+                task(async () => {
+                    try {
+                        const data = await decisionControls(host).guard(async () => {
+                            try {return await read(input.value);}
+                            catch (error) {if (!active() || error.status === 404) return null;throw error;}
+                        });
+                        if (!active()) return;
+                        if (data) {notice.textContent = "";show(result,data);return;}
+                        notice.setAttribute("role","alert");notice.textContent = L.date_receipt_failed;notice.focus();
+                    } catch {
+                        if (active()) {notice.setAttribute("role","alert");notice.textContent = L.date_receipt_failed;notice.focus();}
+                    } finally {busy = false;input.readOnly = false;submit.disabled = false;}
+                });
+            });
+        }
+        return {L,read,finder,showRecovered: data => {
+            const body = openDrawer(L.date_receipt_title,L.date_receipt_help);
+            show(body,data);body.append(button(L.date_receipt_current,back));
+        }};
+    }
+
     async function academicDates(sectionRow, student, choices, back, draft = {}) {
         const withdrawn = choices.withdrawal_grade_correction === true;
         const placement = choices.can_correct_posting_term === true;
+        const receipts = dateReceiptTools(sectionRow.id, student.student_id, choices.enrollment_id, back);
+        const lookup = node("div");
         const title = placement ? "Academic details" : "Academic dates";
         const loading = openDrawer(title, "REVIEWED ACADEMIC CORRECTION");
         loading.append(node("p", { role: "status" }, "Preparing academic dates…"));
@@ -1747,6 +1818,8 @@ window.createWorkspaceTeaching = function (ui) {
                     ...(!withdrawn ? [["Current completion date", choices.completed_on || "Unknown"]] : []),
                 ]),
                 button("Back to grade record", back, "btn-link"),
+                button(receipts.L.date_receipt_find, () => receipts.finder(body, lookup)),
+                lookup,
                 form,
             );
             return body;
@@ -1765,6 +1838,7 @@ window.createWorkspaceTeaching = function (ui) {
             event.preventDefault();
             task(async () => {
                 if (!window.privateWorkflowActive(body) || !form.reportValidity()) return;
+                lookup.replaceChildren();
                 const values = formData(form, descriptors),
                     current = ++sequence;
                 const base = `/sis/sections/${sectionRow.id}/students/${student.student_id}/${placement ? "academic-details" : "academic-dates"}/`;
@@ -1815,6 +1889,7 @@ window.createWorkspaceTeaching = function (ui) {
                             : []),
                     ]),
                     node("p", {}, review.reason),
+                    node("p", {class:"text-break"}, receipts.L.date_receipt_reference + " ",node("code",{},review.operation_id)),
                     node(
                         "p",
                         {},
@@ -1847,13 +1922,20 @@ window.createWorkspaceTeaching = function (ui) {
                 confirmation.append(revise);
                 recovery.mount(confirmation, {
                     label: placement ? "Confirm details" : "Confirm dates", revise: [revise],
+                    checkSaved: {label:receipts.L.date_receipt_check,failed:receipts.L.date_receipt_failed,
+                        read:async () => ({receipt:await receipts.read(review.operation_id,review)})},
                     commit: () => recovery.guard(async () => {
                         const result = await request(`${base}commit/`, "POST", { review_token: review.review_token });
                         if (!window.privateWorkflowActive(confirmation)) return null;
                         await readAfterGrade(() => academicSource(confirmation, sectionRow, student, choices.enrollment_id));
                         return result;
                     }),
-                    saved: async () => { if (window.privateWorkflowActive(confirmation)) await back(); },
+                    saved: async result => {
+                        if (window.privateWorkflowActive(confirmation)) {
+                            if (result?.receipt) receipts.showRecovered(result.receipt);
+                            else await back();
+                        }
+                    },
                 });
             }, submit);
         });

@@ -5,6 +5,21 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'date_receipt_title' => trans('Saved academic correction'),
+    'date_receipt_find' => trans('Find saved academic correction'),
+    'date_receipt_check' => trans('Check saved academic correction'),
+    'date_receipt_reference' => trans('Academic correction reference'),
+    'date_receipt_failed' => trans('Could not read a saved academic correction. Check the reference and try again.'),
+    'date_receipt_help' => trans(
+        'These are the original accepted changes. Later corrections remain in the current record.',
+    ),
+    'date_receipt_loading' => trans('Loading the saved academic correction…'),
+    'date_receipt_start' => trans('Academic-period start'),
+    'date_receipt_completion' => trans('Actual completion date'),
+    'date_receipt_term' => trans('Academic posting term'),
+    'date_receipt_effective' => trans('Effective date'),
+    'date_receipt_unknown' => trans('Unknown'),
+    'date_receipt_current' => trans('Read current grade record'),
     // phpcs:ignore Generic.Files.LineLength -- Keep the translated message together.
     'The academic read could not be verified. Try this read again or return; no earlier or partial results are displayed.' => trans('The academic read could not be verified. Try this read again or return; no earlier or partial results are displayed.'),
     'Requirement matches' => trans('Requirement matches'),

@@ -47,7 +47,7 @@ async function dates(s, completed = '2027-08-19') {
     await body(office).getByLabel('Reason for academic correction', { exact: false }).fill(reason);
     await button(office, 'Review details').click(); await expect(button(office, 'Confirm details')).toBeVisible();
 }
-async function recover(s, part, label, failedRead = false) {
+async function recover(s, part, label, failedRead = false, checkSaved = false) {
     const { office, base } = s; let command, receipt, attempts = 0, interrupt = false;
     if (failedRead) await office.route('**' + base + 'grade-choices/', async route => {
         if (interrupt) { interrupt = false; return route.fulfill({ status: 409, json: { error: 'Fictional interrupted current academic read.' } }); }
@@ -66,8 +66,20 @@ async function recover(s, part, label, failedRead = false) {
     await button(office, label).click(); const retry = button(office, 'Retry original request'); await expect(retry).toBeEnabled();
     await expect(button(office, part === 'course-publication' ? 'Revise course change' : 'Revise details')).toBeDisabled();
     await office.keyboard.press('Escape'); await expect(office.locator('#record-drawer')).toBeVisible();
-    await retry.focus(); await office.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
-    await expect(button(office, 'Academic details')).toBeVisible(); expect(attempts).toBe(2);
+    if (checkSaved) {
+        await button(office, 'Check saved academic correction').press('Enter');
+        await expect(body(office).getByRole('heading', { name:'Saved academic correction',exact:true })).toBeFocused();
+        await expect(body(office)).toContainText('2027-08-19');
+        await expect(body(office)).not.toContainText(reason);
+        expect(await body(office).evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+        const scan = await new AxeBuilder({ page:office }).include('#record-drawer')
+            .withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+        expect(scan.violations).toEqual([]);
+        await button(office, 'Read current grade record').click();
+    } else {
+        await retry.focus(); await office.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
+    }
+    await expect(button(office, 'Academic details')).toBeVisible(); expect(attempts).toBe(checkSaved ? 1 : 2);
     await office.unroute(path); if (failedRead) await office.unroute('**' + base + 'grade-choices/');
     return { command, receipt, part };
 }
@@ -103,7 +115,7 @@ test('corrected awarded courses and academic dates reach current owner copies wh
     await dates(s); await office.setViewportSize({ width: 320, height: 1000 });
     expect((await new AxeBuilder({ page: office }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await body(office).evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
-    const dated = await recover(s, 'academic-details', 'Confirm details', true);
+    const dated = await recover(s, 'academic-details', 'Confirm details', true, true);
     const current = await owner(s, page); expect(current).toMatchObject({ course_code: ids.replacement_code, grade_code: 'A',
         attempted_milli: 3000, completed_milli: 3000, term_code: '27/SP' });
     expect((await json(office, base + 'grade-choices/', {})).completed_on).toBe('2027-08-19');
@@ -116,6 +128,20 @@ test('corrected awarded courses and academic dates reach current owner copies wh
     await dates(s, ''); const cleared = await recover(s, 'academic-details', 'Confirm details');
     const final = await facts(page); expect(preserved(final)).toEqual(preserved(s.before));
     expect((await json(office, base + 'grade-choices/', {})).completed_on).toBeNull();
+    await record(s); await button(office, 'Academic details').click();
+    await button(office, 'Find saved academic correction').click();
+    const reference = body(office).getByRole('textbox', { name:'Academic correction reference', exact:true });
+    await reference.fill('00000000000000000000000001'); await reference.press('Enter');
+    await expect(body(office).getByRole('alert')).toContainText('Could not read a saved academic correction');
+    await reference.fill(dated.receipt.operation_id); await reference.press('Enter');
+    await expect(body(office).getByRole('heading', { name:'Saved academic correction', exact:true })).toBeFocused();
+    await expect(body(office)).toContainText('2027-08-19');
+    await expect(body(office)).toContainText('27/SP');
+    const source = await json(office, base + 'grade-choices/', {});
+    const receiptPath = base + `academic-dates/${source.enrollment_id}/receipts/${dated.receipt.operation_id}/`;
+    expect((await json(office, receiptPath)).changes.completed_on.after).toBe('2027-08-19');
+    await json(page, receiptPath, undefined, {}, 403);
+
     for (const accepted of [corrected, dated, cleared]) expect(await json(office, base + accepted.part + '/commit/', accepted.command)).toEqual(accepted.receipt);
     expect(await facts(page)).toEqual(final); expect((await json(office, base + 'grade-choices/', {})).completed_on).toBeNull();
     expect(await artifacts(s, requestBase, original.document.id)).toEqual(bytes); expect(await artifacts(s, requestBase, fresh.document.id)).toEqual(freshBytes);

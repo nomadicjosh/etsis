@@ -58099,3 +58099,43 @@ msgstr "This is the original decision. A later record may have changed the curre
 #: src/Domain/Person/Service/ReceivedDirectoryPrivacyService.php:87
 msgid "Saved received privacy decision not found."
 msgstr "Saved received privacy decision not found."
+
+#: resources/views/backend/workspace/academic-read-labels.php:8
+msgid "Saved academic correction"
+msgstr "Saved academic correction"
+
+#: resources/views/backend/workspace/academic-read-labels.php:9
+msgid "Find saved academic correction"
+msgstr "Find saved academic correction"
+
+#: resources/views/backend/workspace/academic-read-labels.php:10
+msgid "Check saved academic correction"
+msgstr "Check saved academic correction"
+
+#: resources/views/backend/workspace/academic-read-labels.php:11
+msgid "Academic correction reference"
+msgstr "Academic correction reference"
+
+#: resources/views/backend/workspace/academic-read-labels.php:12
+msgid "Could not read a saved academic correction. Check the reference and try again."
+msgstr "Could not read a saved academic correction. Check the reference and try again."
+
+#: resources/views/backend/workspace/academic-read-labels.php:16
+msgid "Loading the saved academic correction…"
+msgstr "Loading the saved academic correction…"
+
+#: resources/views/backend/workspace/academic-read-labels.php:17
+msgid "Academic-period start"
+msgstr "Academic-period start"
+
+#: resources/views/backend/workspace/academic-read-labels.php:19
+msgid "Academic posting term"
+msgstr "Academic posting term"
+
+#: resources/views/backend/workspace/academic-read-labels.php:22
+msgid "Read current grade record"
+msgstr "Read current grade record"
+
+#: src/Domain/AcademicRecord/Service/AcademicDetailsService.php:480
+msgid "Saved academic date or posting decision not found."
+msgstr "Saved academic date or posting decision not found."

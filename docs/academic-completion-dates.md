@@ -28,6 +28,24 @@ Apply `20261119000002_CreateSisAcademicPostingTerms` before using this workflow.
 
 An uncertain save or failed current academic-source read keeps **Retry original request** available with the original reviewed proof. Revision, drawer closure and workspace navigation stay paused. A definite refusal disables that proof; **Revise dates** or **Revise details** explicitly refreshes the current record while preserving the entered dates, posting term, effective date and reason. Failed refreshes retain the existing comparison, and denied access clears private details. Editing during a pending review invalidates its reply; late replies cannot reopen a closed task. See [shared course/source recovery](academic-credit-history.md#recover-a-course-or-source-confirmation) and the [connected correction qualification](student-browser-qualification.md#academic-source-corrections-and-retained-transcripts-bundle).
 
+### Find the original academic correction
+
+Keep the **Academic correction reference** shown before you confirm. If the reply or current-record
+read is interrupted, **Check saved academic correction** verifies the accepted changes without
+resubmitting. An unavailable result leaves the original command available for retry.
+
+Return to **Academic details** or **Review academic dates** for the same enrollment and choose
+**Find saved academic correction** to reopen it after closing the drawer or tab. Only the original
+submitting staff account with current academic-amendment and student-record read duties can
+retrieve it. Posting-term corrections additionally require the placement duty. Withdrawn records
+also require the closed-record duty, including when the correction was made during a withdrawal.
+
+The receipt shows only the recorded before-and-after changes and effective time. A combined
+correction reads back as one decision. Unknown dates and older unknown term labels remain unknown.
+Later dates, term changes and transcript artifacts are separate facts. Reasons and review proofs
+stay protected. The lookup is audited and does not create a new correction. It does not extend
+access to removed attempts.
+
 ## Dates have different meanings
 
 - **Actual completion date:** explicitly confirmed source evidence for this student attempt. It may precede administrative entry into the system. It must be a real date no later than today.

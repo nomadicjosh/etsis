@@ -6,6 +6,9 @@ namespace Domain\AcademicRecord\Service;
 
 use DateTimeImmutable;
 use Domain\AcademicRecord\AcademicCredit;
+use Domain\AcademicRecord\Event\AcademicCompletionWasRecorded;
+use Domain\AcademicRecord\Event\InstitutionalAcademicPeriodWasRecorded;
+use Domain\AcademicRecord\Event\InstitutionalPostingTermWasCorrected;
 use Domain\AcademicRecord\ValueObject\AcademicDateKind;
 use Domain\AcademicRecord\Repository\AcademicCreditRepository;
 use Domain\AcademicRecord\ValueObject\AcademicCreditId;
@@ -14,15 +17,19 @@ use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class AcademicDetailsService
 {
@@ -448,6 +455,74 @@ final readonly class AcademicDetailsService
                 );
             }
             return $receipt;
+        });
+    }
+
+    public function decisionReceipt(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $reference,
+    ): array {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($student, $section, $enrollment, $reference, $actor): array {
+            $this->lock($student, $section, $actor);
+            $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+            [$credit, $facts, $events] = $this->credits->dateDecisionRecord(
+                $student,
+                $section,
+                $enrollment,
+                $reference,
+                $budget,
+            );
+            $first = $events[0][0] ?? null;
+            if ($first === null || $first->context->actor?->value !== $actor->value) {
+                throw new RecordNotFoundException(trans('Saved academic date or posting decision not found.'));
+            }
+            $changes = [];
+            $closed = $facts['status'] === 'W';
+            $effective = $first->context->effectiveAt?->format(DATE_ATOM);
+            foreach ($events as $index => [$stored, $withdrawn]) {
+                $closed = $closed || $withdrawn;
+                $event = $stored->event;
+                $field = match (true) {
+                    $event instanceof AcademicCompletionWasRecorded => 'completed_on',
+                    $event instanceof InstitutionalAcademicPeriodWasRecorded => 'academic_on',
+                    $event instanceof InstitutionalPostingTermWasCorrected => 'posting_term_id',
+                    default => throw new RecordNotFoundException(
+                        trans('Saved academic date or posting decision not found.'),
+                    ),
+                };
+                if (
+                    isset($changes[$field]) ||
+                    $event->playhead() !== $first->event->playhead() + $index ||
+                    $stored->context->actor?->value !== $actor->value ||
+                    $stored->context->origin !== 'command' ||
+                    $effective === null || $stored->context->effectiveAt?->format(DATE_ATOM) !== $effective
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $payload = $event->payload();
+                $changes[$field] = $field === 'posting_term_id'
+                    ? ['before' => $payload['previous_term_code'], 'after' => $payload['term_code']]
+                    : ['before' => $payload['previous_' . $field], 'after' => $payload[$field]];
+            }
+            if (
+                $first->event->payload()['decision_id'] !== $reference->value ||
+                $this->history->verifyOperation($reference) !== count($events)
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $placement = isset($changes['posting_term_id']);
+            $this->sameActor($actor, $closed, $placement);
+            $this->audit->record($actor, 'academic.date_decision_receipt_read', $credit);
+            $this->sameActor($actor, $closed, $placement);
+            $budget->checkTime();
+            return [
+                'student_id' => $student->value, 'section_id' => $section->value, 'enrollment_id' => $enrollment->value,
+                'operation_id' => $reference->value, 'first_version' => $first->event->playhead(),
+                'effective_at' => $effective, 'changes' => $changes,
+            ];
         });
     }
 

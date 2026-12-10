@@ -1770,6 +1770,7 @@ final readonly class InstitutionalCreditLedger
         EntityId $section,
         ?HistoryReadBudget $budget = null,
         bool $allowRemoved = false,
+        ?\Closure $observe = null,
     ): array {
         $m =
         $this->records->forEnrollment($enrollment) ??
@@ -1778,7 +1779,7 @@ final readonly class InstitutionalCreditLedger
             throw new AccessDeniedException("The academic record belongs to another scope.");
         }
         $id = new EntityId($m["id"]);
-        $root = $this->load($id, $budget);
+        $root = $this->load($id, $budget, $observe);
         $facts =
         $this->records->projection($id) ??
         (($allowRemoved && ($root->credit()["status"] ?? null) === "D" ? $root->credit() : null) ??
@@ -1799,17 +1800,54 @@ final readonly class InstitutionalCreditLedger
         return $this->source($enrollment, $student, $section, $budget ?? new HistoryReadBudget(), $allowRemoved);
     }
 
+    /** Select only the exact operation during verified replay. The caller owns the scope locks and authorization. */
+    public function dateDecisionRecord(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $operation,
+        HistoryReadBudget $budget,
+    ): array {
+        $events = [];
+        [$id, , $facts] = $this->source(
+            $enrollment,
+            $student,
+            $section,
+            $budget,
+            observe: static function (
+                \Domain\Shared\EventSourcing\StoredEvent $event,
+                AcademicCredit $root,
+            ) use (
+                $operation,
+                &$events,
+            ): void {
+                if ($event->context->correlation?->value !== $operation->value) {
+                    return;
+                }
+                if (count($events) === 3) {
+                    throw new CorruptHistoryException();
+                }
+                $events[] = [$event, ($root->credit()['status'] ?? null) === 'W'];
+            },
+        );
+        return [$id, $facts, $events];
+    }
+
     /**
      * @throws TypeException
      */
-    private function load(EntityId $id, ?HistoryReadBudget $budget = null): AcademicCredit
-    {
+    private function load(
+        EntityId $id,
+        ?HistoryReadBudget $budget = null,
+        ?\Closure $observe = null,
+    ): AcademicCredit {
         $budget ??= new HistoryReadBudget();
         $root = AcademicCredit::root(new AcademicCreditId($id->value));
         $cursor = null;
         do {
             $page = $budget->page($this->history, $this->stream($id), $cursor);
             foreach ($page->events as $e) {
+                $observe?->__invoke($e, $root);
                 $root->acceptHistorical($e->event);
             }
             $cursor = $page->nextCursor;

@@ -1660,3 +1660,17 @@ or production permission grant changed.
 Qualification passed three connected journeys, 58 focused browser checks, and 83 PHP integration
 tests with 251 assertions. The lookup passed keyboard focus, 320-pixel doubled-text reflow and
 an automated WCAG scan.
+
+## Saved academic date and posting correction recovery
+
+An accepted completion-date and posting-term change is followed by an interrupted current-record
+read. The registrar recovers both accepted changes by keyboard without another submission.
+A later explicit clearing of the completion date remains current while staff find the original
+date and term by reference after reopening the editor. An unknown reference stays retryable
+and the owner cannot retrieve the staff receipt. Enrollment, credit quantities, grades, charges,
+and retained prepared transcript bytes remain unchanged. Integration tests verify the complete
+three-event receipt, unaccepted references, different staff accounts and independent placement duty.
+
+Qualification passed two connected journeys, 36 focused browser checks, and 61 PHP integration
+tests with 359 assertions. The saved receipt passed keyboard focus, 320-pixel reflow and an
+automated WCAG scan.

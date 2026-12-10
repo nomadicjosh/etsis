@@ -245,6 +245,20 @@ final readonly class SisGradebookController
         );
     }
 
+    public function academicDateReceipt(
+        string $id,
+        string $student,
+        string $enrollment,
+        string $reference,
+    ): ResponseInterface {
+        return new JsonResponse($this->dates->decisionReceipt(
+            new EntityId($student),
+            new EntityId($id),
+            new EntityId($enrollment),
+            new EntityId($reference),
+        ));
+    }
+
     public function reviewAcademicDetails(
         ServerRequest $request,
         string $id,

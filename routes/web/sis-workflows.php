@@ -138,6 +138,9 @@ return static function (Psr7Router $router): void {
             "gradeChoices",
         ])
         ->name("sis.gradebook.choices");
+    $router->get('/sis/sections/{id}/students/{student}/academic-dates/{enrollment}/receipts/{reference}/', [
+        SisGradebookController::class, 'academicDateReceipt',
+    ]);
     $router->post("/sis/sections/{id}/students/{student}/academic-details/review/", [
         SisGradebookController::class,
         "reviewAcademicDetails",
