@@ -30,6 +30,8 @@ use Domain\Student\Repository\StudentRecordRepository;
 use Domain\Student\Service\StudentPrimaryProgramLedger;
 use Domain\Student\Service\StudentProgramStatusLedger;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class AdvisorService implements AdvisorProgressAccess
 {
     public const string PERMISSION = "sis:advising:manage";
@@ -341,6 +343,34 @@ final readonly class AdvisorService implements AdvisorProgressAccess
         if ($this->requireAdvisor($student, $pursuit)->value !== $actor->value) {
             throw new AccessDeniedException();
         }
+    }
+
+    public function decisionReceipt(EntityId $student, EntityId $pursuit, EntityId $reference): array
+    {
+        $actor = $this->staff();
+        return $this->transactions->run(function () use ($student, $pursuit, $reference, $actor): array {
+            $this->students->lock($student);
+            $this->staff($actor);
+            $this->scope($student, $pursuit);
+            $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+            $root = new AdvisorHistoryReader($this->records, $this->history)->read(
+                $student,
+                $pursuit,
+                $budget,
+                $reference,
+            );
+            $receipt = $root->selectedReceipt($reference, $actor)
+                ?? throw new RecordNotFoundException(trans('Saved advisor assignment decision not found.'));
+            if ($this->history->verifyOperation($reference) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $receipt['rows'] = $this->labels($receipt['rows']);
+            $this->audit->record($actor, 'advising.assignment_receipt_read', $pursuit);
+            $this->staff($actor);
+            $this->scope($student, $pursuit);
+            $budget->checkTime();
+            return ['student_id' => $student->value, 'pursuit_id' => $pursuit->value] + $receipt;
+        });
     }
 
     public function timeline(EntityId $student, EntityId $pursuit, ?string $cursor = null): array

@@ -1613,3 +1613,18 @@ event or production grant changed.
 Qualification passed three connected journeys, 54 focused browser checks, and 155 PHP integration
 tests with 538 assertions. The saved receipt passed keyboard focus, 320-pixel reflow and an automated
 WCAG scan.
+
+## Saved advisor assignment recovery
+
+A genuine assignment correction commits before the browser loses its reply. A second correction
+ends that advising relationship. After a temporary receipt-read failure, the original end date
+is recovered by keyboard without resubmission. A separate current read shows the later end date
+and the advisor remains unable to access the pursuit. The same reference works after reopening
+the workspace. Unknown references can be retried, and lost management duty is refused without
+disclosure. The student's booked appointment, registration, academic credit and charge remain
+unchanged. Integration tests verify that a preview cannot be read as accepted, another registrar
+cannot read the receipt, and a cleared assignment retains an explicitly empty result.
+
+Qualification passed two connected journeys, 47 focused browser checks, and 32 PHP integration
+tests with 209 assertions. The saved receipt passed keyboard focus, 320-pixel reflow and an
+automated WCAG scan.

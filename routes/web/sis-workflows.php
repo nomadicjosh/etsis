@@ -968,6 +968,9 @@ return static function (Psr7Router $router): void {
     }
     $advising = \Application\Http\Controller\SisAdvisingController::class;
     $router->map(['POST'], '/sis/advisors/candidates/', [$advising, 'candidates'])->name('sis.advisors.candidates');
+    $router->get('/sis/students/{student}/programs/{pursuit}/advisors/receipts/{reference}/', [
+        $advising, 'decisionReceipt',
+    ])->name('sis.advisors.decisionReceipt');
     foreach (
         ['view' => ['', 'GET'], 'review' => ['review/', 'POST'], 'commit' => ['commit/', 'POST'],
         'timeline' => ['history/', 'POST']] as $method => [$suffix, $verb]

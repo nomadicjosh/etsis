@@ -20,8 +20,12 @@ final readonly class AdvisorHistoryReader
     {
     }
 
-    public function read(EntityId $student, EntityId $pursuit, HistoryReadBudget $budget): AdvisorHistory
-    {
+    public function read(
+        EntityId $student,
+        EntityId $pursuit,
+        HistoryReadBudget $budget,
+        ?EntityId $selectedOperation = null,
+    ): AdvisorHistory {
         $root = AdvisorHistory::root(new AdvisorHistoryId($pursuit->value));
         $stream = new StreamReference($root->aggregateId(), 'student_advisors');
         $cursor = null;
@@ -31,7 +35,7 @@ final readonly class AdvisorHistoryReader
                 if ($stored->event->payload()['student_id'] !== $student->value) {
                     throw new CorruptHistoryException();
                 }
-                $root->accept($stored);
+                $root->accept($stored, $selectedOperation);
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);

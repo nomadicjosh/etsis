@@ -54,8 +54,9 @@ async function setup(page, interrupted = false) {
     return { ids, assigned: registered };
 }
 async function lose(page, pattern) {
-    const state = { pattern, command: null, receipt: null, lost: false };
+    const state = { pattern, command: null, receipt: null, lost: false, attempts: 0 };
     await page.route(pattern, async route => {
+        state.attempts++;
         const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
         if (!state.lost) {
             state.lost = true; state.command = command;
@@ -747,7 +748,41 @@ test('original advisor-assignment recovery preserves a later relationship correc
     const corrected = await facts(page);
     expect(corrected).toMatchObject({ financial_digest: assigned.financial_digest, enrollment_id: assigned.enrollment_id, credit_id: assigned.credit_id,
         persons: assigned.persons, students: assigned.students, credits: assigned.credits, balance_minor: assigned.balance_minor });
-    await recoverAssignment(page, original); await expect(page.locator('.advising-assignments')).toContainText('through 2026-08-09');
+    const receiptPath = base + 'receipts/' + original.command.operation_id + '/';
+    await page.route('**' + receiptPath, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    const check = drawer(page).getByRole('button', { name: 'Check saved advisor assignment', exact: true });
+    await check.press('Enter');
+    await expect(drawer(page).getByRole('alert')).toContainText('Could not read a saved advisor assignment');
+    await expect(drawer(page).getByRole('button', { name: 'Keep editing', exact: true })).toBeDisabled();
+    await check.press('Enter');
+    await expect(drawer(page).getByRole('heading', { name: 'Saved advisor assignment', exact: true })).toBeFocused();
+    await expect(drawer(page)).toContainText('through 2026-08-12');
+    await expect(drawer(page)).not.toContainText(original.command.reason);
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect(await drawer(page).evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    const accessibility = await new AxeBuilder({ page }).include('#record-drawer')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(accessibility.violations).toEqual([]);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    expect(original.attempts).toBe(1);
+    await page.unroute(original.pattern);
+    await drawer(page).getByRole('button', { name: 'Read current advisor assignments', exact: true }).click();
+    await expect(drawer(page)).toContainText('through 2026-08-09');
+    await student(page); await recordAction(page, 'Academic advisors');
+    await drawer(page).getByRole('button', { name: 'Find saved advisor assignment', exact: true }).click();
+    const reference = drawer(page).getByRole('textbox', { name: 'Advisor assignment reference', exact: true });
+    await reference.fill('00000000000000000000000001'); await reference.press('Enter');
+    await expect(drawer(page).getByRole('alert')).toContainText('Could not read a saved advisor assignment');
+    await reference.fill(original.command.operation_id); await reference.press('Enter');
+    await expect(drawer(page).getByRole('heading', { name: 'Saved advisor assignment', exact: true })).toBeFocused();
+    await expect(drawer(page)).toContainText('through 2026-08-12');
+    const retained = await page.request.get(receiptPath, { headers: { ...staff, Accept: 'application/json' } });
+    expect(retained.status()).toBe(200); expect(retained.headers()['cache-control']).toContain('no-store');
+    expect(retained.headers()['phpdebugbar-id']).toBeUndefined();
+    expect((await page.request.post('/fixture/advisor-assignment-authority/')).status()).toBe(200);
+    expect((await page.request.get(receiptPath, { headers: { ...staff, Accept: 'application/json' } })).status()).toBe(403);
+    expect((await page.request.post('/fixture/advisor-assignment-authority/?restore=1')).status()).toBe(200);
+    await drawer(page).getByRole('button', { name: 'Read current advisor assignments', exact: true }).click();
     expect(await (await post(page, base + 'commit/', original.command, staff)).json()).toEqual(original.receipt);
     await page.getByRole('button', { name: 'Assignment history', exact: true }).click();
     await expect(page.locator('.advising-assignments')).toContainText('Fictional original advisor end-date proposal.');

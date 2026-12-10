@@ -42937,3 +42937,35 @@ msgstr ""
 #: src/Domain/Student/Service/StudentStandingService.php:433
 msgid "Saved standing decision not found."
 msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php:9
+msgid "Advisor assignment reference"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php:10
+msgid "Check saved advisor assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php:11
+msgid "Find saved advisor assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php:12
+msgid "Saved advisor assignment"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php:13
+msgid "Could not read a saved advisor assignment. Check the reference and try again."
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php:14
+msgid "Read current advisor assignments"
+msgstr ""
+
+#: resources/views/backend/workspace/advising-assignment-labels.php:15
+msgid "These are the original relationships and dates. Advisor names are current directory labels."
+msgstr ""
+
+#: src/Domain/Advising/Service/AdvisorService.php:363
+msgid "Saved advisor assignment decision not found."
+msgstr ""

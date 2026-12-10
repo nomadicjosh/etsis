@@ -12,6 +12,7 @@ window.createWorkspaceAdvising = function (ui) {
         const base = `/sis/students/${student}/programs/${pursuit}/advisors/`;
         let saved = null, draft = { rows: [], reason: '' }, proposal = null, pending = null, form = null;
         let mode = 'edit', busy = null, readRetry = null, needsRefresh = false, compare = false, refused = false, denied = false, disposed = false, generation = 0;
+        let receipt = null, lookupReference = '', receiptAfterConfirmation = false;
         let candidatePage = null, candidateTarget = { search: '', after: null, stack: [] }, historyPage = null, historyTarget = { cursor: null, stack: [] };
         const live = () => !disposed && !denied && ui.active(body) && window.privateWorkflowActive(root);
         const active = job => live() && busy === job && generation === job.ticket;
@@ -48,27 +49,32 @@ window.createWorkspaceAdvising = function (ui) {
         const refresh = action(t.refresh, () => currentRead(true), () => !pending, 'btn-outline-primary');
         const retryRead = action(t.retry_read, () => readRetry?.());
         const retry = action(t.retry, () => send()); retry.assignmentRetry = true;
+        const checkReceipt = action(t.receipt_check, () => readReceipt(pending?.operation_id), () => !!pending);
+        checkReceipt.assignmentRetry = true;
         const discard = action(t.discard, () => {
             capture(); if (!saved || pending || !window.confirm(t.discard_question)) return;
             draft = { rows: structuredClone(saved.rows), reason: '' }; proposal = null; refused = false; mode = 'edit'; compare = false; render(); announce(t.discarded);
         }, () => !!saved && dirty() && !pending);
         const navigation = node('div', { class: 'd-flex gap-2 flex-wrap mb-3' }, refresh, discard,
             ...(back ? [action(t.back_programs, () => { if (beforeLeave()) back(); }, () => true, 'btn-link', true)] : []));
-        root.append(navigation, status, retry, retryRead, content); body.append(root);
+        root.append(navigation, status, retry, checkReceipt, retryRead, content); body.append(root);
         function sync() {
             if (!live()) return;
             for (const control of root.querySelectorAll('button')) {
                 if (!control.assignmentEnabled) continue;
                 control.disabled = !control.assignmentEnabled() || !!busy && !control.assignmentWhileReading || !!pending && !control.assignmentRetry && !control.assignmentWhileReading;
             }
-            retry.hidden = !pending; retryRead.hidden = !readRetry || !!pending;
-            refresh.hidden = mode === 'choose' || mode === 'history'; discard.hidden = !saved || !dirty() || !!pending;
+            retry.hidden = !pending; checkReceipt.hidden = !pending; retryRead.hidden = !readRetry || !!pending;
+            refresh.hidden = ['choose', 'history', 'lookup', 'receipt'].includes(mode);
+            discard.hidden = !saved || !dirty() || !!pending || mode === 'lookup' || mode === 'receipt';
             for (const fieldset of content.querySelectorAll('fieldset')) fieldset.disabled = !saved?.editable || !!pending || !!busy && busy.kind !== 'review';
             root.toggleAttribute('data-private-confirmation-pending', !!pending);
+            const reference = content.querySelector('#advisor-assignment-reference');
+            if (reference) reference.readOnly = !!busy;
             content.setAttribute('aria-busy', busy ? 'true' : 'false');
         }
         function deny() {
-            retained = null;
+            retained = null; receipt = null; lookupReference = '';
             denied = true; generation++; busy = null; saved = null; proposal = null; pending = null; draft = { rows: [], reason: '' }; readRetry = null; candidatePage = null; historyPage = null; form = null;
             root.replaceChildren(status); root.removeAttribute('data-private-confirmation-pending'); announce(t.denied, true); ui.invalidate?.(body);
         }
@@ -152,6 +158,32 @@ window.createWorkspaceAdvising = function (ui) {
                 else announce(accepted ? t.accepted_read_failed : t.uncertain, true);
             } finally { finish(job); }
         }
+        async function readReceipt(reference) {
+            if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(reference || '')) return;
+            const original = pending, job = start('receipt'); if (!job) return;
+            announce(t.reading);
+            try {
+                const result = await request(base + `receipts/${reference}/`);
+                if (!active(job)) return;
+                if (result?.student_id !== student || result.pursuit_id !== pursuit || result.operation_id !== reference
+                    || result.status !== 'updated' || !Number.isSafeInteger(result.version) || result.version < 1
+                    || !validRows(result.rows) || original && !same(original.rows, result.rows)) { deny(); return; }
+                if (original) {
+                    pending = null; proposal = null; refused = false; needsRefresh = false; compare = false;
+                    draft = { rows: structuredClone(saved.rows), reason: '' };
+                }
+                receipt = result; receiptAfterConfirmation = !!original; lookupReference = reference; mode = 'receipt'; render(); announce('');
+                content.querySelector('[data-assignment-receipt-title]')?.focus();
+            } catch (error) {
+                if (!active(job)) return;
+                if ([401, 403].includes(error.status)) deny();
+                else announce(t.receipt_failed, true);
+            } finally { finish(job); }
+        }
+        function findReceipt() {
+            capture(); receipt = null; mode = 'lookup'; readRetry = null; render(); announce('');
+            content.querySelector('input')?.focus();
+        }
         async function candidates(target = { search: '', after: null, stack: [] }) {
             if (!live() || pending || busy || !saved?.editable) return;
             capture(); const query = { ...target, stack: [...target.stack] }, job = start('candidates'); announce(t.reading);
@@ -201,7 +233,23 @@ window.createWorkspaceAdvising = function (ui) {
             if (!live()) return;
             content.replaceChildren(); form = null;
             if (saved) content.append(node('h3', { class: 'h5' }, `${saved.program.code} · ${saved.program.title}`));
-            if (mode === 'choose') {
+            if (mode === 'receipt') {
+                content.append(node('h4', { class: 'h5', tabindex: '-1', 'data-assignment-receipt-title': '' }, t.receipt_title),
+                    node('p', { class: 'text-break' }, t.receipt_reference + ' ', node('code', {}, receipt.operation_id)),
+                    node('p', {}, `${t.decision} ${receipt.version}`), node('p', {}, t.receipt_help), list(receipt.rows),
+                    action(t.receipt_current, () => currentRead(!receiptAfterConfirmation && dirty())),
+                    action(t.receipt_find, findReceipt));
+            } else if (mode === 'lookup') {
+                const input = node('input', { id: 'advisor-assignment-reference', type: 'text', class: 'form-control',
+                    value: lookupReference, required: true, maxlength: 26, pattern: '[0-7][0-9A-HJKMNP-TV-Z]{25}', autocomplete: 'off' });
+                const lookup = node('form', { class: 'mb-3' }, node('label', { for: input.id, class: 'form-label' }, t.receipt_reference), input,
+                    action(t.receipt_check, () => { if (lookup.reportValidity()) return readReceipt(input.value); }));
+                input.addEventListener('input', () => { lookupReference = input.value; });
+                lookup.addEventListener('submit', event => {
+                    event.preventDefault(); if (lookup.reportValidity()) void readReceipt(input.value);
+                });
+                content.append(lookup, action(t.back, () => { mode = 'edit'; render(); announce(''); }));
+            } else if (mode === 'choose') {
                 const input = node('input', { type: 'search', id: `advisor-search-${pursuit}`, class: 'form-control', maxlength: '80', value: candidateTarget.search });
                 const searchForm = node('form', { class: 'mb-3' }, node('label', { for: input.id, class: 'form-label' }, t.find), input,
                     action(t.search, () => candidates({ search: input.value, after: null, stack: [] })));
@@ -225,6 +273,7 @@ window.createWorkspaceAdvising = function (ui) {
                 content.append(node('h4', { class: 'h6' }, t.before), proposal.before.length ? list(proposal.before) : node('p', {}, t.no_before),
                     node('h4', { class: 'h6' }, t.after), proposal.after.length ? list(proposal.after) : node('p', {}, t.clear),
                     node('p', { class: 'text-break', style: 'white-space:pre-wrap' }, proposal.reason), node('p', { class: 'form-text' }, t.scope),
+                    node('p', { class: 'text-break' }, t.receipt_reference + ' ', node('code', {}, proposal.operation_id)),
                     node('div', { class: 'd-flex gap-2 flex-wrap' }, action(t.keep, () => currentRead(true), () => !pending, 'btn-link'),
                         action(t.confirm, () => send(), () => !pending && !refused, 'btn-primary')));
             } else if (saved) {
@@ -250,6 +299,7 @@ window.createWorkspaceAdvising = function (ui) {
                 reviewButton.assignmentEnabled = () => !!saved.editable && !needsRefresh && !same(draft.rows, saved.rows);
                 form.append(fields, node('div', { class: 'd-flex gap-2 flex-wrap mt-3' },
                     ...(saved.editable && draft.rows.length < 50 ? [action(t.add, () => candidates())] : []), reviewButton,
+                    action(t.receipt_find, findReceipt),
                     ...(ui.can('sis:audit:read') ? [action(t.history, () => history())] : []),
                     ...(['sis:history:verify', 'sis:audit:read', 'sis:student:read', 'sis:advising:manage'].every(ui.can) ? [action(ui.historyCheckLabels.check_advisors, () => {
                         checkHistory();
@@ -279,7 +329,7 @@ window.createWorkspaceAdvising = function (ui) {
         const unloading = event => { if (live() && (pending || dirty())) { event.preventDefault(); event.returnValue = ''; } };
         function exit() {
             if (disposed) return;
-            disposed = true; retained = null; generation++; busy = null; saved = null; proposal = null; pending = null; draft = { rows: [], reason: '' }; readRetry = null; candidatePage = null; historyPage = null; form = null;
+            disposed = true; retained = null; receipt = null; lookupReference = ''; generation++; busy = null; saved = null; proposal = null; pending = null; draft = { rows: [], reason: '' }; readRetry = null; candidatePage = null; historyPage = null; form = null;
             root.replaceChildren(); root.removeAttribute('data-private-confirmation-pending'); observer.disconnect();
             surface?.removeEventListener('hide.bs.offcanvas', hiding); surface?.removeEventListener('hide.bs.modal', hiding); surface?.removeEventListener('cancel', cancel, true);
             document.removeEventListener('click', navigationGuard, true); window.removeEventListener('beforeunload', unloading); window.removeEventListener('pagehide', exit);

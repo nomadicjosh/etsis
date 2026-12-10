@@ -73,6 +73,22 @@ Reviewed results must match the proposed identities, dates, reason and source re
 
 The [connected assignment completion bundle](student-browser-qualification.md#advisor-assignment-decisions-and-scope-completion-bundle) qualifies genuine assignment, charged registration, owner booking, later relationship correction, independent duty loss and competing protected decisions. Original assignment and booking receipts preserve later facts. The protected writer, single journal, event/receipt contract and academic/financial rules are unchanged; broader institutional advising policy, retention/disposition and independent institutional acceptance remain separate.
 
+
+### Find the original advisor assignment
+
+Keep the **Advisor assignment reference** shown before confirmation. After an interrupted save or
+current-record read, choose **Check saved advisor assignment** to retrieve the original accepted
+relationships without resubmitting. A missing or temporarily unavailable result leaves the
+original confirmation available for retry.
+
+After closing the drawer or tab, open **Academic advisors** for the same pursuit and choose
+**Find saved advisor assignment**. The submitting registrar needs current advising-management
+and student-record read duties. The result shows the accepted version, roles and dates, including
+an intentionally cleared list. Advisor names are current directory labels. Reasons and review
+proofs are excluded. **Read current advisor assignments** loads current relationships separately.
+The receipt read is audited. It does not reactivate an old relationship, grant advisor access,
+or change an appointment, enrollment or charge.
+
 ## Recover check-in recording and follow-up
 
 Recording, responding, closing and cancelling retain one exact original command until both its result and the required current check-in page are available. If either reply is uncertain or the required read fails, use **Retry original request**. The original ID, version, action, held/due dates, next step, private note and response/outcome stay fixed in page memory. Editing, page changes, competing pursuit actions, notice returns and drawer/dialog closure remain guarded during recovery. A current-read conflict stays within the check-in; the notification container does not replace it with the feed.

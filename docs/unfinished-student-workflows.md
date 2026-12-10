@@ -44,6 +44,7 @@ See [enrollment load](enrollment-load.md), [academic standing](academic-standing
 - [ ] Handle cross-form and program-specific application conversions, direct applicant target replacement where approved, and started or backdated intakes. Make answer conversion and the new review basis explicit.
 - [ ] Add the remaining admissions approval stages and reviewed post-matriculation rescission. Preserve the student and pursuit history and resolve any academic and financial consequences separately.
 - [ ] Fill remaining applicant and student status or next-action gaps, and implement the service requests the institution selects.
+- [x] Recover an accepted advisor assignment without resubmitting and find the original relationships by reference after tab closure. [Workflow](academic-advising.md#find-the-original-advisor-assignment)
 - [ ] Finish institution-approved advising-record retention and disposition. Extend appointment resources and external calendar or reminder delivery only where selected.
 - [ ] Complete remaining worklist and export coverage for directory privacy and reconcile legacy restrictions. The student choice, several registrar notices and request receipt recovery already work.
 

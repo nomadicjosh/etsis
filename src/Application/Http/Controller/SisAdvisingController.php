@@ -22,6 +22,15 @@ final readonly class SisAdvisingController
     {
         return new JsonResponse($this->service->view(new EntityId($student), new EntityId($pursuit)));
     }
+    public function decisionReceipt(string $student, string $pursuit, string $reference): ResponseInterface
+    {
+        return new JsonResponse($this->service->decisionReceipt(
+            new EntityId($student),
+            new EntityId($pursuit),
+            new EntityId($reference),
+        ));
+    }
+
     public function review(
         #[\SensitiveParameter] ServerRequest $request,
         string $student,

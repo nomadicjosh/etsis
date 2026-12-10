@@ -15,6 +15,46 @@ use SisFixture;
 
 final class AdvisingTest extends TestCase
 {
+    public function testSavedAssignmentReceiptIsActorScopedAndPreservesEarlierRelationships(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student()->id;
+        $pursuit = $this->pursuit($s, $student);
+        $advisor = $this->advisor($s);
+        $service = $this->service($s);
+        $row = $this->row($advisor->id);
+        $unaccepted = $service->review(
+            $student,
+            $pursuit,
+            [$row],
+            $service->view($student, $pursuit)['revision'],
+            'Fictional review only.',
+        );
+        try {
+            $service->decisionReceipt($student, $pursuit, new EntityId($unaccepted['operation_id']));
+            self::fail('An unaccepted review is not a saved decision.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame([], $service->view($student, $pursuit)['rows']);
+        }
+        $first = $this->confirm($service, $student, $pursuit, [$row]);
+        $cleared = $this->confirm($service, $student, $pursuit, []);
+        $digest = \EventStoreFixture::historyDigest($s->sql);
+        $reference = new EntityId($first['operation_id']);
+        $receipt = $service->decisionReceipt($student, $pursuit, $reference);
+        self::assertSame(1, $receipt['version']);
+        self::assertSame($row['advisor_person_id'], $receipt['rows'][0]['advisor_person_id']);
+        self::assertSame($row['starts_on'], $receipt['rows'][0]['starts_on']);
+        self::assertArrayNotHasKey('reason', $receipt);
+        $empty = $service->decisionReceipt($student, $pursuit, new EntityId($cleared['operation_id']));
+        self::assertSame([], $empty['rows']);
+        self::assertSame([], $service->view($student, $pursuit)['rows']);
+        self::assertSame($digest, \EventStoreFixture::historyDigest($s->sql));
+
+        $s->access->actor = EntityId::generate();
+        $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
+        $service->decisionReceipt($student, $pursuit, $reference);
+    }
+
     public function testSelectedAdvisorHistoryVerifiesClosedPursuitsWithoutWritesOrPrivateValues(): void
     {
         $s = new SisFixture();

@@ -19,7 +19,11 @@ async function assignmentFixture(page, options = {}) {
         else if (path === '/sis/ui/operation-id/') result = { id: id(sequence++) };
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, person_id: person,
             given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }], next_after: null };
-        else if (path === `/sis/students/${student}/`) result = { id: student, person_id: person,
+        else if (path === `/sis/students/${student}/directory-privacy/`) result = {
+            student_id: student, name: 'Alex Example', institutional_id: 'S-FICTIONAL', status: 'none_recorded',
+            directory_sharing_restricted: false, as_of: '2026-08-10', timezone: 'UTC',
+        };
+        else if (path === `/sis/students/${student}/record/`) result = { id: student, person_id: person,
             given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true,
             primary_program: { id: program, code: 'BS.CS', title: 'Fictional computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student-revision' };
         else if (path === `/sis/students/${student}/programs/`) result = { items: [{ id: pursuit,

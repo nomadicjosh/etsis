@@ -6,6 +6,15 @@ use function Codefy\Framework\Helpers\trans;
 
 return [
     'title' => trans('Academic advisors'),
+    'receipt_reference' => trans('Advisor assignment reference'),
+    'receipt_check' => trans('Check saved advisor assignment'),
+    'receipt_find' => trans('Find saved advisor assignment'),
+    'receipt_title' => trans('Saved advisor assignment'),
+    'receipt_failed' => trans('Could not read a saved advisor assignment. Check the reference and try again.'),
+    'receipt_current' => trans('Read current advisor assignments'),
+    'receipt_help' => trans(
+        'These are the original relationships and dates. Advisor names are current directory labels.'
+    ),
     'context' => trans('Student program'),
     'intro' => trans(
         'Choose one primary advisor at a time, with additional advisors where needed. Dates are '
