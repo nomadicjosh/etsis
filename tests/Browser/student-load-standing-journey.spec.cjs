@@ -816,6 +816,67 @@ test('standing original confirmation recovery preserves a genuine later correcti
     expect((await post(office, base + '/standing/commit/', original, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
 });
 
+test('standing receipts reopen without resubmission and separate the accepted dates from later periods', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, base } = state, load = await recordedLoad(state);
+    await standingReview(office, load.id);
+    const drawer = office.locator('#drawer-body');
+    let original, commands = 0;
+    const commitPath = '**/standing/commit/';
+    await office.route(commitPath, async route => {
+        commands++;
+        original = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        const accepted = await route.fetch();
+        expect(accepted.status()).toBe(200);
+        return route.abort('failed');
+    });
+    await drawer.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+    const check = drawer.getByRole('button', { name: 'Check saved standing decision', exact: true });
+    await expect(check).toBeEnabled();
+    await office.unroute(commitPath);
+    const current = await json(office, base + '/standing/');
+    const later = await json(office, base + '/standing/review/', {
+        rows: current.rows.map(row => ({ ...row, starts_on: '2027-08-22' })), revision: current.revision,
+        reason: 'Fictional later verified effective-date correction.', historical_evidence: false, proposal: null,
+    });
+    await json(office, base + '/standing/commit/', later);
+    const afterLater = await facts(page);
+    await office.route(commitPath, async route => { commands++; return route.continue(); });
+    const receiptPath = base + '/standing/receipts/' + original.operation_id + '/';
+    await office.route('**' + receiptPath, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await check.press('Enter');
+    await expect(drawer.getByRole('alert')).toContainText('Could not read a saved standing decision');
+    await expect(drawer.getByRole('button', { name: 'Keep editing', exact: true })).toBeDisabled();
+    await check.press('Enter');
+    await expect(drawer.getByRole('heading', { name: 'Saved standing decision', exact: true })).toBeFocused();
+    await expect(drawer).toContainText(original.rows[0].starts_on);
+    await expect(drawer).not.toContainText('2027-08-22');
+    await expect(drawer).not.toContainText(original.reason);
+    await office.setViewportSize({ width: 320, height: 900 });
+    expect(await drawer.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    const accessibility = await new AxeBuilder({ page: office }).include('#record-drawer')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(accessibility.violations).toEqual([]);
+    await office.setViewportSize({ width: 1280, height: 900 });
+    expect(commands).toBe(1);
+    await drawer.getByRole('button', { name: 'Read current academic standing', exact: true }).click();
+    await expect(drawer.getByLabel('Effective from', { exact: true })).toHaveValue('2027-08-22');
+
+    await officeView(office, 'Academic standing');
+    await drawer.getByRole('button', { name: 'Find saved standing decision', exact: true }).click();
+    const reference = drawer.getByRole('textbox', { name: 'Standing decision reference', exact: true });
+    await reference.fill('00000000000000000000000001'); await reference.press('Enter');
+    await expect(drawer.getByRole('alert')).toContainText('Could not read a saved standing decision');
+    await reference.fill(original.operation_id); await reference.press('Enter');
+    await expect(drawer.getByRole('heading', { name: 'Saved standing decision', exact: true })).toBeFocused();
+    await expect(drawer).toContainText(original.rows[0].starts_on);
+    await json(page, receiptPath, undefined, {}, 403);
+    await page.request.post('/fixture/standing-authority/?standing=1');
+    await json(office, receiptPath, undefined, staff, 403);
+    expect(await facts(page)).toEqual(afterLater);
+    expect(commands).toBe(1);
+});
+
 test('retired standing load evidence cannot restore private drafts after the actual independent load duty is revoked', async ({ page }) => {
     test.setTimeout(150000);
     const state = await setup(page), { office, ids, base } = state, load = await recordedLoad(state);

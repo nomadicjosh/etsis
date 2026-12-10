@@ -8,6 +8,7 @@ use Domain\Advising\Service\AdvisorProgressAccess;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Service\StudentStandingService;
@@ -116,6 +117,40 @@ final class StudentStandingTest extends TestCase
         self::assertSame($review["rows"], $framework->rows());
         self::assertSame($result, $this->commit($service, $student->id, $p, $review));
         self::assertSame($review["reason"], $service->timeline($student->id, $p)["items"][0]["reason"]);
+    }
+
+    public function testSavedDecisionReturnsOnlyTheSubmittingRegistrarsOriginalPeriods(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student()->id;
+        $pursuit = $this->pursuit($s, $student);
+        $service = $this->service($s);
+        $definition = $service->saveDefinition(null, 'ADV', 'Advising', true, null, EntityId::generate());
+        $row = $this->row($definition);
+        $review = $this->review($service, $student, $pursuit, [$row]);
+        $reference = new EntityId($review['operation_id']);
+        try {
+            $service->decisionReceipt($student, $pursuit, $reference);
+            self::fail('A review was returned as a saved decision.');
+        } catch (RecordNotFoundException) {
+            self::assertSame([], $service->view($student, $pursuit)['rows']);
+        }
+        $this->commit($service, $student, $pursuit, $review);
+        $this->commit($service, $student, $pursuit, $this->review($service, $student, $pursuit, []));
+        $events = $s->sql->rows('sis_history_events');
+        $operations = $s->sql->rows('sis_history_operations');
+        $receipt = $service->decisionReceipt($student, $pursuit, $reference);
+        self::assertSame($review['rows'], $receipt['rows']);
+        self::assertSame(1, $receipt['version']);
+        self::assertArrayNotHasKey('reason', $receipt);
+        self::assertArrayNotHasKey('proposal', $receipt);
+        self::assertSame([], $service->view($student, $pursuit)['rows']);
+        self::assertSame($events, $s->sql->rows('sis_history_events'));
+        self::assertSame($operations, $s->sql->rows('sis_history_operations'));
+
+        $s->access->actor = EntityId::generate();
+        $this->expectException(RecordNotFoundException::class);
+        $service->decisionReceipt($student, $pursuit, $reference);
     }
 
     public function testOwnerReadPreservesAcceptedLabelsAndWithholdsReasonsAndPolicyReferences(): void
@@ -697,6 +732,18 @@ final class StudentStandingTest extends TestCase
             ),
         );
         self::assertSame("2026-08-09", $root->rows()[0]["ends_on"]);
+        $reference = new EntityId($review["operation_id"]);
+        $saved = $service->decisionReceipt($student->id, $p, $reference);
+        self::assertTrue($saved["historical_correction"]);
+        self::assertSame("2026-08-09", $saved["rows"][0]["ends_on"]);
+        $s->access->grants = [StudentStandingService::MANAGE, "sis:student:read"];
+        try {
+            $service->decisionReceipt($student->id, $p, $reference);
+            self::fail("Historical correction receipt requires current correction authority.");
+        } catch (AccessDeniedException) {
+            self::assertSame(2, $s->standingLedger()->load($student->id, $p)->playhead());
+        }
+        $s->access->grants[] = StudentStandingService::CORRECT;
         $this->expectException(AccessDeniedException::class);
         $this->commit($service, $student->id, $p, array_replace($review, ["historical_evidence" => false]));
     }

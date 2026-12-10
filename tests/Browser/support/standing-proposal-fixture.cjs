@@ -46,7 +46,11 @@ async function fixture(page) {
         if (path === '/sis/ui/operation-id/') result = { id: id(++state.operationSequence) };
         else if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: id(1), person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }], next_after: null };
-        else if (path === `/sis/students/${id(1)}/`) result = { id: id(1), person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true,
+        else if (path === `/sis/students/${id(1)}/directory-privacy/`) result = {
+            student_id: id(1), name: 'Alex Example', institutional_id: 'S-FICTIONAL', status: 'none_recorded',
+            directory_sharing_restricted: false, as_of: '2026-08-10', timezone: 'UTC',
+        };
+        else if (path === `/sis/students/${id(1)}/record/`) result = { id: id(1), person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true,
             primary_program: { id: id(4), code: 'ARTS.UG', title: 'Fictional Arts' }, entry_term: { id: id(5), code: '26/FA' }, revision: 'a'.repeat(64) };
         else if (path.endsWith('/programs/')) result = { items: [{ id: id(3), program_id: id(4), program_code: 'ARTS.UG', program_title: 'Fictional Arts', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
         else if (stage === 'definition_current') { result = state.definitions.find(row => row.id === path.split('/').at(-2)); }

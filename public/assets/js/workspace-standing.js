@@ -233,6 +233,7 @@ window.createWorkspaceStanding = function (ui) {
                     () => { if (work === standingSequence && turn === serial && !revoked) render(); }, null, {
                     isCurrent: () => work === standingSequence && turn === serial && !revoked,
                     denied: () => { if (work === standingSequence) { denySources(); render(); } }, retire: denySources }); }) : null,
+                action(R.saved_find, findReceipt),
                 can("sis:audit:read") ? action(R.history_title, () => history()) : null,
                 back ? action(R.programs, () => { denySources(); return back(); }, "btn-link") : null));
             form.addEventListener('submit', event => { event.preventDefault(); task(async () => {
@@ -265,20 +266,72 @@ window.createWorkspaceStanding = function (ui) {
         }
         const list = values => values.length ? node("ul", {}, ...values.map(row => node("li", { class: "text-break" },
             describe(row), row.policy_reference ? ` · ${row.policy_reference}` : ""))) : node("p", {}, R.no_periods);
+        async function readReceipt(reference, expected = null) {
+            const result = await request(base + `receipts/${reference}/`);
+            if (result?.student_id !== student || result.pursuit_id !== pursuit || result.operation_id !== reference
+                || result.status !== 'updated' || !integer(result.version) || result.version < 1
+                || typeof result.historical_correction !== 'boolean' || !validRows(result.rows)
+                || expected && !equalRows(result.rows, expected)) throw Object.assign(new Error(), { status: 403 });
+            return result;
+        }
+        function showReceipt(result, backToLookup = null) {
+            const body = enter(R.saved_title, R.program_context);
+            const title = node('h3', { class: 'h5', tabindex: '-1' }, R.saved_title);
+            body.append(title, node('p', { class: 'text-break' }, R.saved_reference + ' ', node('code', {}, result.operation_id)),
+                node('p', {}, tr('saved_version', { version: result.version })), node('p', {}, R.saved_help), list(result.rows),
+                action(R.saved_current, () => open(student, pursuit, back)),
+                backToLookup ? action(R.saved_find, backToLookup) : null);
+            title.focus();
+        }
+        function findReceipt(value = '') {
+            calculating = false; calculationSequence++;
+            const body = enter(R.saved_find, R.program_context), turn = serial;
+            const input = node('input', { id: 'standing-decision-reference', type: 'text', class: 'form-control',
+                required: true, maxlength: 26, pattern: '[0-7][0-9A-HJKMNP-TV-Z]{25}', autocomplete: 'off', spellcheck: 'false' });
+            input.value = value;
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, R.saved_check);
+            const form = node('form', {}, field(R.saved_reference, input), submit);
+            const notice = node('p', { role: 'status', tabindex: '-1' });
+            let busy = false;
+            body.append(form, notice, action(R.back_standing, render));
+            input.focus();
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!current(turn, body) || busy || !form.reportValidity()) return;
+                const reference = input.value;
+                busy = true; input.readOnly = true; submit.disabled = true;
+                notice.setAttribute('role', 'status'); notice.textContent = R.loading;
+                task(async () => {
+                    try {
+                        const result = await readReceipt(reference);
+                        if (current(turn, body)) showReceipt(result, () => findReceipt(reference));
+                    } catch (error) {
+                        if (!current(turn, body)) return;
+                        if ([401, 403].includes(error.status)) { denySources(); render(); return; }
+                        notice.setAttribute('role', 'alert'); notice.textContent = R.saved_failed; notice.focus();
+                    } finally {
+                        busy = false; input.readOnly = false; submit.disabled = false;
+                    }
+                });
+            });
+        }
         function confirm(data) {
             const body = enter(proposals.t('review_standing'), proposals.t('confirm_context')), turn = serial;
             const status = node('p', { role: 'status', 'aria-live': 'polite' }); body.append(status);
             const decisions = window.createPrivateDecisionControls({ node, task, root: body, status, onDenied: denySources });
-            decisions.protect();
+            decisions.protect(undefined, { navigation: true });
             if (data.proposal && proposalInfo) body.append(proposals.summary(proposalInfo));
             body.append(node("h3", { class: "h5" }, proposals.t('before')), list(data.before), node("h3", { class: "h5" }, proposals.t('after')), list(data.after),
                 node("p", { class: "text-break" }, data.reason),
                 data.historical_evidence ? node("p", { class: "alert alert-info" }, proposals.t('historical_confirmation')) : null,
-                node("p", { class: "form-text" }, proposals.t('confirmation_privacy')));
+                node("p", { class: "form-text" }, proposals.t('confirmation_privacy')),
+                node('p', { class: 'text-break' }, R.saved_reference + ' ', node('code', {}, data.operation_id)));
             const revise = action(proposals.t('keep_editing'), () => !decisions.pending && render(), 'btn-link'); body.append(revise);
             const command = structuredClone({ rows: data.rows, revision: data.revision, reason: data.reason, operation_id: data.operation_id,
                 review_token: data.review_token, historical_evidence: data.historical_evidence === true, proposal: data.proposal || null });
             const confirmation = decisions.mount(body, { label: proposals.t('confirm_changes'), revise: [revise], beforeConfirm: () => current(turn, body),
+                checkSaved: { label: R.saved_check, failed: R.saved_failed,
+                    read: async () => ({ receipt: await readReceipt(command.operation_id, command.rows) }) },
                 commit: async () => {
                     body.setAttribute('data-private-confirmation-pending', '');
                     try {
@@ -298,7 +351,10 @@ window.createWorkspaceStanding = function (ui) {
                         throw error;
                     }
                 }, saved: observed => {
-                    if (current(turn, body)) { body.removeAttribute('data-private-confirmation-pending'); return open(student, pursuit, back, observed); }
+                    if (current(turn, body)) {
+                        body.removeAttribute('data-private-confirmation-pending');
+                        return observed?.receipt ? showReceipt(observed.receipt) : open(student, pursuit, back, observed);
+                    }
                 },
             });
             confirmation.focus();

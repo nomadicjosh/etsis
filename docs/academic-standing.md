@@ -157,6 +157,21 @@ A definite refusal disables the obsolete confirmation and permits **Keep editing
 
 The [connected load/standing bundle](student-browser-qualification.md#registered-credits-load-and-standing-bundle) verifies stale-GPA refusal, independent load-duty loss beneath a reviewed proposal, original accepted retries, owner standing updates and retained load snapshots. A new quantity determination does not replace the evidence chosen for an earlier standing decision. Standing itself changes no grade, registered quantity, registration, charge or automatic hold. Institutional census/backdating rules and wider standing criteria remain separate work.
 
+### Find the original standing decision
+
+Keep the **Standing decision reference** shown before confirmation. After a lost reply or a failed
+current-record read, **Check saved standing decision** opens the original accepted periods without
+submitting the command again. An unavailable lookup does not establish that nothing was saved.
+Retry the read or resend only the original reviewed request.
+
+After closing the drawer or tab, open **Academic standing** for the same pursuit and choose
+**Find saved standing decision**. Only the submitting registrar with current standing and
+student-record duties can retrieve it. Historical corrections also require the correction duty.
+The receipt identifies the accepted version and periods, including an intentionally empty result.
+It excludes the protected reason and GPA/load proposal evidence. **Read current academic standing**
+loads the current periods separately. The read adds a restricted audit entry but no standing decision,
+charge, enrollment, notification or new historical fact.
+
 ## Remaining policy work
 
 This completes reviewed manual standing, historical corrections, setup, private display, optional transcript annotations with definition selection, and existing reporting. Reviewed GPA proposals, program/academic-level policies and optional selected-load requirements are implemented below. Backdated GPA assessments, further institutional criteria and graduation decisions remain separate work. Current-record term GPA is supported below. Transcript period selection and date presentation are supported below. [Enrollment-load bands and working reviews](enrollment-load.md) remain independent determinations; selecting one as proposal evidence does not make it an official census decision. Standing itself does not change student activity, account access, registration holds, grades, earned credits, enrollment, charges or graduation. Institutions should not rely on this label alone for automated financial-aid, immigration or other eligibility decisions.

@@ -420,6 +420,34 @@ final readonly class StudentStandingService
         });
     }
 
+    public function decisionReceipt(EntityId $student, EntityId $pursuit, EntityId $reference): array
+    {
+        $actor = $this->staff();
+        return $this->transactions->run(function () use ($student, $pursuit, $reference, $actor): array {
+            $this->students->lock($student);
+            $this->staff($actor);
+            $this->scope($student, $pursuit);
+            $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+            $root = $this->ledger->load($student, $pursuit, $budget, $reference);
+            $receipt = $root->selectedReceipt($reference, $actor)
+                ?? throw new RecordNotFoundException(trans('Saved standing decision not found.'));
+            if ($receipt['historical_correction']) {
+                $this->authorize(self::CORRECT, $actor);
+            }
+            if ($this->history->verifyOperation($reference) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $this->audit->record($actor, 'standing.decision_receipt_read', $pursuit);
+            $this->staff($actor);
+            $this->scope($student, $pursuit);
+            if ($receipt['historical_correction']) {
+                $this->authorize(self::CORRECT, $actor);
+            }
+            $budget->checkTime();
+            return ['student_id' => $student->value, 'pursuit_id' => $pursuit->value] + $receipt;
+        });
+    }
+
     public function propose(EntityId $student, EntityId $pursuit, ?EntityId $term = null, ?EntityId $load = null): array
     {
         $actor = $this->staff();

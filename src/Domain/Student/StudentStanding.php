@@ -28,6 +28,7 @@ final class StudentStanding extends EventSourcedAggregate
     private ?string $operation = null;
     private array $rows = [];
     private array $receipts = [];
+    private ?array $selectedReceipt = null;
     private array $seen = [];
 
     public static function validate(#[\SensitiveParameter] array $p, bool $correction = false): void
@@ -62,7 +63,7 @@ final class StudentStanding extends EventSourcedAggregate
         }
     }
 
-    public function accept(StoredEvent $stored): void
+    public function accept(StoredEvent $stored, ?EntityId $selectedOperation = null): void
     {
         $event = $stored->event;
         if (
@@ -91,6 +92,12 @@ final class StudentStanding extends EventSourcedAggregate
                 "status" => "updated",
             ],
         ];
+        if ($selectedOperation?->value === $this->operation) {
+            $this->selectedReceipt = $this->receipts[$this->operation]["result"] + [
+                "rows" => $this->rows(),
+                "historical_correction" => $event instanceof StudentStandingWasCorrected,
+            ];
+        }
     }
     public static function proposalEvidence(
         \Codefy\Domain\EventSourcing\AggregateChanged $event,
@@ -147,6 +154,17 @@ final class StudentStanding extends EventSourcedAggregate
     {
         return $this->operation;
     }
+    public function selectedReceipt(EntityId $operation, EntityId $actor): ?array
+    {
+        if (
+            ($this->selectedReceipt["operation_id"] ?? null) !== $operation->value ||
+            ($this->receipts[$operation->value]["actor"] ?? null) !== $actor->value
+        ) {
+            return null;
+        }
+        return $this->selectedReceipt;
+    }
+
     public function receipt(EntityId $operation, EntityId $actor, string $intent): ?array
     {
         $receipt = $this->receipts[$operation->value] ?? null;

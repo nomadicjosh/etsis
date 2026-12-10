@@ -927,6 +927,9 @@ return static function (Psr7Router $router): void {
         ])
             ->name('sis.standing.' . $method);
     }
+    $router->get('/sis/students/{student}/programs/{pursuit}/standing/receipts/{reference}/', [
+        $standing, 'decisionReceipt',
+    ])->name('sis.standing.decisionReceipt');
     $availability = \Application\Http\Controller\AdvisingAvailabilityController::class;
     $router->map(['POST'], '/sis/advising-booking-policy/{action}/', [
         \Application\Http\Controller\BookingPolicyController::class, 'handle',

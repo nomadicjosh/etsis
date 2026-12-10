@@ -57951,3 +57951,39 @@ msgstr "Review the current group again before confirming."
 #: src/Domain/Graduation/Service/GraduationService.php:780
 msgid "Saved group conferral not found."
 msgstr "Saved group conferral not found."
+
+#: resources/views/backend/workspace/standing-evidence-labels.php:13
+msgid "Standing decision reference"
+msgstr "Standing decision reference"
+
+#: resources/views/backend/workspace/standing-evidence-labels.php:14
+msgid "Saved standing decision"
+msgstr "Saved standing decision"
+
+#: resources/views/backend/workspace/standing-evidence-labels.php:15
+msgid "Find saved standing decision"
+msgstr "Find saved standing decision"
+
+#: resources/views/backend/workspace/standing-evidence-labels.php:16
+msgid "Check saved standing decision"
+msgstr "Check saved standing decision"
+
+#: resources/views/backend/workspace/standing-evidence-labels.php:17
+msgid "Could not read a saved standing decision. Check the reference and try again."
+msgstr "Could not read a saved standing decision. Check the reference and try again."
+
+#: resources/views/backend/workspace/standing-evidence-labels.php:18
+msgid "Recorded standing version {version}"
+msgstr "Recorded standing version {version}"
+
+#: resources/views/backend/workspace/standing-evidence-labels.php:19
+msgid "These are the original accepted periods. Later changes appear in current academic standing."
+msgstr "These are the original accepted periods. Later changes appear in current academic standing."
+
+#: resources/views/backend/workspace/standing-evidence-labels.php:20
+msgid "Read current academic standing"
+msgstr "Read current academic standing"
+
+#: src/Domain/Student/Service/StudentStandingService.php:433
+msgid "Saved standing decision not found."
+msgstr "Saved standing decision not found."

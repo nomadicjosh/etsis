@@ -122,6 +122,15 @@ final readonly class SisStudentStandingController
         );
     }
 
+    public function decisionReceipt(string $student, string $pursuit, string $reference): ResponseInterface
+    {
+        return new JsonResponse($this->service->decisionReceipt(
+            new EntityId($student),
+            new EntityId($pursuit),
+            new EntityId($reference),
+        ));
+    }
+
     public function timeline(ServerRequest $request, string $student, string $pursuit): ResponseInterface
     {
         return new JsonResponse(

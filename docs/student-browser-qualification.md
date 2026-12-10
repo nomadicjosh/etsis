@@ -1595,3 +1595,21 @@ complete definitions and omits protected reasons. This does not change billing o
 
 Qualification passed three connected browser journeys, 15 focused browser checks, and 109 PHP
 integration tests with 371 assertions.
+
+## Saved standing decision recovery
+
+A real GPA and retained-load proposal records standing for a fictional student. The original
+confirmation reply is discarded, then a separate reviewed decision changes the start date. A
+temporary receipt failure leaves the original confirmation locked. A second read recovers the
+original periods by keyboard without another submission. Current standing independently shows
+the later date. The same reference works after reopening the workspace, an unknown reference
+stays retryable, and owner access or removal of standing authority is refused. The preserved
+enrollment, coursework and account facts are unchanged.
+
+PHP tests also verify that an unaccepted review returns no receipt, another registrar cannot
+read it, and a historical correction receipt needs current correction authority. No schema,
+event or production grant changed.
+
+Qualification passed three connected journeys, 54 focused browser checks, and 155 PHP integration
+tests with 538 assertions. The saved receipt passed keyboard focus, 320-pixel reflow and an automated
+WCAG scan.

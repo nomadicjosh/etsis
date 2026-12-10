@@ -25,6 +25,7 @@ See [registration history](registration-history.md), [earned CEU records](earned
 
 - [ ] Define and verify explicit census or backdated load decisions, pursuit-level grandfathering and additional quantity rules. A current-term determination is not a historical census.
 - [ ] Extend academic standing to supported backdated GPA and additional institutional rules. Preserve already recorded load and standing decisions.
+- [x] Recover accepted standing periods without resubmitting, and reopen the exact standing decision by reference after tab closure. [Workflow](academic-standing.md#find-the-original-standing-decision)
 - [ ] Resolve unknown historical course bindings and additional equivalence cases in degree evaluation. Unverifiable evidence must produce a review outcome, not a guessed placement.
 - [ ] Complete the remaining requirement rules for course placement, chronology, grading and residency, with clear explanations of what applied, what did not, and why.
 - [ ] Carry approved pursuit-specific waivers, substitutions and minimum reductions through the remaining requirement rules and retained final evaluations.
