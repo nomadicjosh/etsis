@@ -42969,3 +42969,39 @@ msgstr ""
 #: src/Domain/Advising/Service/AdvisorService.php:363
 msgid "Saved advisor assignment decision not found."
 msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:24
+msgid "Online privacy choice reference"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:25
+msgid "Check saved online privacy choice"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:26
+msgid "Find your saved online privacy choice"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:27
+msgid "Saved online privacy choice"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:28
+msgid "Could not read a saved online choice. Check the reference and try again."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:29
+msgid "This decision recorded your online restriction request."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:30
+msgid "This decision recorded the rescission of your online request."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:31
+msgid "This is the original choice. Refresh privacy status to read what applies now."
+msgstr ""
+
+#: src/Domain/Person/Service/DirectoryPrivacyService.php:92
+msgid "Saved online privacy choice not found."
+msgstr ""

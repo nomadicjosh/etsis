@@ -18,6 +18,11 @@ async function fixture(page, options = {}) {
             applications: [], restrictions: [], accounts: [], news: [], transcript_requests: [], request_id: id(3),
         };
         else if (path === '/portal/api/emergency-contacts/') data = { contacts: [], version: 0 };
+        else if (path.startsWith('/portal/api/directory-privacy/receipts/')) {
+            const accepted = state.accepted?.get(path.split('/').at(-2));
+            if (!accepted) return route.fulfill({status:404,json:{}});
+            data = state.lookupMismatch ? { ...accepted, student_id: id(99) } : accepted;
+        }
         else if (path === '/portal/api/directory-privacy/') {
             if (req.method() === 'POST') {
                 const command = JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json'));
@@ -236,4 +241,29 @@ test('privacy recovery remains keyboard accessible at 320px and measured doubled
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);await retry.scrollIntoViewIfNeeded();
     await page.screenshot({path:'/tmp/etsis-owner-privacy-recovery-phone.png'});state.failure = null;await retry.press('Enter');await expect(retry).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);expect(state.errors).toEqual([]);
+});
+
+
+test('saved online choice is keyboard readable at narrow width and a mismatched receipt clears private content', async ({ page }) => {
+    const state = await fixture(page);
+    await (await choose(page)).click();
+    await expect(region(page)).toContainText('restriction is recorded');
+    const reference = state.writes[0].operation_id;
+    const find = region(page).getByRole('button', {name:'Find your saved online privacy choice',exact:true});
+    const input = region(page).getByRole('textbox', {name:'Online privacy choice reference',exact:true});
+    await find.press('Enter');await expect(input).toBeFocused();
+    await input.fill(reference);await input.press('Enter');
+    await expect(region(page).getByRole('heading', {name:'Saved online privacy choice',exact:true})).toBeFocused();
+    await page.setViewportSize({ width:320, height:900 });
+    await page.addStyleTag({ content:'html {font-size:200%}' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const scan = await new AxeBuilder({page}).include('main').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+    expect(scan.violations).toEqual([]);
+    await region(page).getByRole('button',{name:'Refresh privacy status',exact:true}).click();
+    await find.click();state.lookupMismatch = true;
+    await input.fill(reference);await input.press('Enter');
+    await expect(region(page).getByRole('alert')).toContainText('Your directory-privacy record is unavailable to this account');
+    await expect(input).toHaveCount(0);
+    await expect(region(page)).not.toContainText(reference);
+    expect(state.writes).toHaveLength(1);
 });

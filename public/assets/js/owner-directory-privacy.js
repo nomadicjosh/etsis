@@ -37,6 +37,56 @@ window.createOwnerDirectoryPrivacy = function (ui) {
                 return data;
             });
         }
+        function validateReceipt(receipt, reference, command = null) {
+            if (receipt?.person_id !== person || !students.includes(receipt.student_id)
+                || receipt.operation_id !== reference || !["requested", "rescinded"].includes(receipt.action)
+                || !Number.isSafeInteger(receipt.version) || receipt.version < 1 || !date(receipt.effective_at)
+                || command && (receipt.student_id !== command.student_id || receipt.action !== command.action
+                    || receipt.version !== command.version + 1)) throw Object.assign(new Error(), {status:403});
+            return receipt;
+        }
+        async function readReceipt(reference, command = null) {
+            return validateReceipt(await request(`/portal/api/directory-privacy/receipts/${reference}/`), reference, command);
+        }
+        function showReceipt(receipt) {
+            const title = node("h3", {class:"h6",tabindex:"-1"}, L.owner_receipt_title);
+            content.replaceChildren(title, node("p", {}, L[`owner_receipt_${receipt.action}`]),
+                node("p", {}, `${L.as_of}: ${receipt.effective_at}`),
+                node("p", {class:"text-break"}, L.owner_receipt_reference + " ", node("code", {}, receipt.operation_id)),
+                node("p", {}, L.owner_receipt_help));
+            status.setAttribute("role","status");status.textContent = "";title.focus();
+        }
+        function findReceipt() {
+            if (recovery.pending || busy || !window.privateWorkflowActive(host)) return;
+            const ticket = ++generation;
+            const input = node("input", {id:"online-privacy-reference", class:"form-control", type:"text", required:true,
+                maxlength:26, pattern:"[0-7][0-9A-HJKMNP-TV-Z]{25}", autocomplete:"off", spellcheck:"false"});
+            const submit = node("button", {type:"submit",class:"btn campus-button-outline mt-3"}, L.owner_receipt_check);
+            const form = node("form", {},node("label", {for:input.id,class:"form-label"},L.owner_receipt_reference), input, submit);
+            content.replaceChildren(form);status.textContent = ""; input.focus();
+            form.addEventListener("submit", async event => {
+                event.preventDefault();
+                if (!current(ticket) || busy || !form.reportValidity() || !key(input.value)) return;
+                busy = true;input.readOnly = true;submit.disabled = true;refresh.disabled = true;
+                status.setAttribute("role","status");status.textContent = L.loading;
+                try {
+                    const result = await recovery.guard(async () => {
+                        try {return await readReceipt(input.value);}
+                        catch (error) {if (error.status !== 404) throw error;return null;}
+                    });
+                    if (!current(ticket)) return;
+                    if (result) showReceipt(result);
+                    else {status.setAttribute("role","alert");status.textContent = L.owner_receipt_failed;status.focus();}
+                } catch {
+                    if (current(ticket)) {
+                        status.setAttribute("role","alert");status.textContent = L.owner_receipt_failed;status.focus();
+                    }
+                } finally {
+                    busy = false;input.readOnly = false;submit.disabled = false;
+                    if (current(ticket)) refresh.disabled = false;
+                }
+            });
+        }
         function state(data) {
             const summary = node("p", { class: "fw-semibold" }, data.choice === "none_recorded"
                 ? L.owner_none : L[`owner_${data.choice}`]);
@@ -54,6 +104,9 @@ window.createOwnerDirectoryPrivacy = function (ui) {
                 choose.addEventListener("click", () => {if (current(ticket) && content.contains(choose) && !busy) confirm(data,action);});
                 content.append(choose);
             }
+            const find = node("button", {type:"button",class:"btn campus-button-outline mt-3"},L.owner_receipt_find);
+            find.addEventListener("click", () => {if (content.contains(find)) findReceipt();});
+            content.append(find);
         }
         async function load(focus = false) {
             if (busy || recovery.pending || !window.privateWorkflowActive(host)) return;
@@ -77,13 +130,16 @@ window.createOwnerDirectoryPrivacy = function (ui) {
             const preview = node("div", {class:"d-flex flex-column gap-3 mt-3"});
             fields.append(node("legend", { class: "h6" }, action === "requested" ? L.owner_request : L.owner_rescind),
                 node("p", {}, action === "requested" ? L.owner_request_explanation : L.owner_rescind_explanation),
-                node("label", { class: "form-check-label d-block" }, check, L.owner_confirm));
+                node("label", { class: "form-check-label d-block" }, check, L.owner_confirm),
+                node("p", {class:"text-break mt-3"}, L.owner_receipt_reference + " ", node("code", {},data.operation_id)));
             form.append(fields,preview,cancel);content.replaceChildren(form);check.focus();
             let command = null;
             cancel.addEventListener("click", () => {if (current(ticket) && form.isConnected && !recovery.pending) void load(true);});
             const confirm = recovery.mount(preview, {
                 label:action === "requested" ? L.owner_confirm_request : L.owner_confirm_rescind,
                 revise:[refresh,cancel],beforeConfirm:() => current(ticket) && form.isConnected && (command !== null || form.reportValidity()),
+                checkSaved:{label:L.owner_receipt_check,failed:L.owner_receipt_failed,
+                    read:async () => ({receipt:await readReceipt(command.operation_id,command)})},
                 commit:async () => {
                     command ||= {person_id:person,student_id:data.student_id,operation_id:data.operation_id,
                         identity_version:data.identity_version,version:data.version,legacy_revision:data.legacy_revision,action,confirmed:true};
@@ -111,7 +167,9 @@ window.createOwnerDirectoryPrivacy = function (ui) {
                 saved:data => {
                     if (!current(ticket) || !data) return;
                     host.removeAttribute("data-private-confirmation-pending");generation++;
-                    state(data);status.textContent = L.owner_saved;status.focus();refresh.disabled = false;
+                    if (data.receipt) showReceipt(data.receipt);
+                    else {state(data);status.textContent = L.owner_saved;status.focus();}
+                    refresh.disabled = false;
                 },
             });
             form.addEventListener("submit",event => {event.preventDefault();if (current(ticket) && !confirm.disabled) confirm.click();});

@@ -21,6 +21,14 @@ return [
     'refresh' => trans('Refresh privacy status'),
     'as_of' => trans('Status date'),
     'owner_title' => trans('Your directory-information choice'),
+    'owner_receipt_reference' => trans('Online privacy choice reference'),
+    'owner_receipt_check' => trans('Check saved online privacy choice'),
+    'owner_receipt_find' => trans('Find your saved online privacy choice'),
+    'owner_receipt_title' => trans('Saved online privacy choice'),
+    'owner_receipt_failed' => trans('Could not read a saved online choice. Check the reference and try again.'),
+    'owner_receipt_requested' => trans('This decision recorded your online restriction request.'),
+    'owner_receipt_rescinded' => trans('This decision recorded the rescission of your online request.'),
+    'owner_receipt_help' => trans('This is the original choice. Refresh privacy status to read what applies now.'),
     'owner_help' => trans(
         'You can ask the institution to restrict disclosure of its designated directory information. '
         . 'Read the institution’s FERPA notice or contact the registrar about its scope. '

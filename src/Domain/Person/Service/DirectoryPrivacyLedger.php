@@ -11,6 +11,7 @@ use Domain\Person\Event\DirectoryPrivacyRequestWasRecorded;
 use Domain\Person\ValueObject\DirectoryPrivacyChoice;
 use Domain\Person\ValueObject\ReceivedDirectoryPrivacyRequest;
 use Domain\Person\ValueObject\DirectoryPrivacyId;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
@@ -85,6 +86,13 @@ final readonly class DirectoryPrivacyLedger
             new EventContext($actor, $on, $command->operation, reason: $command->reason),
             [$event]
         );
+    }
+
+    public function verifyOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
     }
 
     public static function receivedReceipt(StoredEvent $stored): array

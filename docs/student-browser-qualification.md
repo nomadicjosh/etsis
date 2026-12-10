@@ -1628,3 +1628,18 @@ cannot read the receipt, and a cleared assignment retains an explicitly empty re
 Qualification passed two connected journeys, 47 focused browser checks, and 32 PHP integration
 tests with 209 assertions. The saved receipt passed keyboard focus, 320-pixel reflow and an
 automated WCAG scan.
+
+## Saved online privacy choice recovery
+
+An accepted online request is followed by an independent rescission while a registrar-recorded
+restriction remains in effect. The owner recovers the original request by keyboard after a
+temporary receipt failure, without another submission. Refresh reads the current rescission and
+the remaining restriction. Reopening the profile allows lookup of the rescission by reference.
+A staff-received reference does not return an online receipt, and an outsider cannot read the
+owner's receipt. Accepted privacy history, grades, enrollment and account facts remain unchanged.
+
+The focused checks also cover a mismatched student response, keyboard focus and narrow enlarged
+text. No schema, event type, institutional record or production permission grant changed.
+
+Qualification passed three connected journeys, 57 focused browser checks, and 82 PHP integration
+tests with 243 assertions.

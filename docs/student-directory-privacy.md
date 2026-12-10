@@ -69,6 +69,20 @@ Denied owner/staff reads clear private choices, references and confirmation cont
 
 The [connected recovery qualification](student-browser-qualification.md#privacy-choice-and-received-record-recovery) includes actual later online rescission, separate received restriction, received rescission followed by a reasoned void, a separately accepted correction and real revocation of person-management authority. Original receipts preserve later privacy, grade, enrollment/credit and account facts. This completes the selected confirmation/recovery workflow; broader FERPA disclosure coverage, legacy reconciliation, institutional policy/retention and independent acceptance remain open.
 
+### Find the original online privacy choice
+
+Keep the **Online privacy choice reference** shown before confirmation. After an interrupted reply
+or current-status read, choose **Check saved online privacy choice**. The result shows the original
+request or rescission and its effective time without resubmitting the choice. An unavailable
+receipt does not establish that nothing was saved. The original command remains available for retry.
+
+To reopen a receipt after closing the profile or tab, choose **Find your saved online privacy
+choice** under **Your directory-information choice**. Only the submitting account that still owns
+the student record can read it. This lookup does not disclose records received by the registrar.
+**Refresh privacy status** loads the current online choice and any separate restrictions. Reading
+an original request does not reinstate it after a rescission. Reading a rescission does not remove
+a separate registrar restriction. The lookup is audited and records no new choice.
+
 ## Privacy in student degree workspaces
 
 Opening **Degree requirements** now gives the full-width student workspace its own **Student directory privacy** notice. The notice follows that explicit student through requirement assignment/history, current or combined progress, academic work/calculations/placement, attribution/reuse, substitutions and other exceptions, specialization reviews and recorded-progress readers. The loading notice contains no inherited name. A successful student-scoped academic response verifies the context before the independently protected privacy reader supplies the name/status; a response naming a different student is refused.

@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\DirectoryPrivacy;
+use Domain\Person\Event\DirectoryPrivacyWasChosen;
 use Domain\Person\Person;
 use Domain\Person\Repository\PersonAccountRepository;
 use Domain\Person\Repository\PersonProfileRepository;
@@ -16,6 +17,7 @@ use Domain\Person\ValueObject\ProfileFacts;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -71,6 +73,31 @@ final readonly class DirectoryPrivacyService
         });
     }
 
+    public function decisionReceipt(EntityId $reference): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        return $this->transactions->run(function () use ($reference, $actor): array {
+            [$person, $student] = $this->lockedOwner($actor);
+            $budget = $this->budget();
+            $core = $this->profiles->coreReference($person, $budget);
+            $on = $this->clock->now();
+            $legacy = $this->restrictions->directorySnapshot($person->id, $on, $budget);
+            $root = $this->choices->load($person->id, $budget);
+            $receipt = $root->receipt($reference);
+            if (
+                $receipt === null || !$receipt->event instanceof DirectoryPrivacyWasChosen ||
+                $receipt->context->actor?->value !== $actor->value ||
+                $receipt->event->payload()['student_id'] !== $student->value
+            ) {
+                throw new RecordNotFoundException(trans('Saved online privacy choice not found.'));
+            }
+            $this->choices->verifyOperation($reference);
+            $this->audit->record($actor, 'student.directory_privacy_receipt_read', $student);
+            $this->verify($actor, $person, $student, $core, $legacy, $root, $on, $budget);
+            return DirectoryPrivacyLedger::receipt($receipt);
+        });
+    }
+
     public function choose(DirectoryPrivacyChoice $choice): array
     {
         $actor = $this->access->authenticatedUserId();
@@ -87,7 +114,7 @@ final readonly class DirectoryPrivacyService
             $receipt = $root->receipt($choice->operation);
             if ($receipt !== null) {
                 if (
-                    !$receipt->event instanceof \Domain\Person\Event\DirectoryPrivacyWasChosen
+                    !$receipt->event instanceof DirectoryPrivacyWasChosen
                     || $receipt->context->actor?->value !== $actor->value
                     || !hash_equals($receipt->event->payload()['intent'], $choice->intent($actor))
                 ) {

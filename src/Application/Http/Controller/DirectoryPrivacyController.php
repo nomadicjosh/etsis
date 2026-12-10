@@ -7,6 +7,7 @@ namespace Application\Http\Controller;
 use Application\Http\FormInput;
 use Domain\Person\Service\DirectoryPrivacyService;
 use Domain\Person\ValueObject\DirectoryPrivacyChoice;
+use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
@@ -20,6 +21,11 @@ final readonly class DirectoryPrivacyController
     public function view(): ResponseInterface
     {
         return new JsonResponse($this->service->view());
+    }
+
+    public function decisionReceipt(string $reference): ResponseInterface
+    {
+        return new JsonResponse($this->service->decisionReceipt(new EntityId($reference)));
     }
 
     public function choose(ServerRequest $request): ResponseInterface

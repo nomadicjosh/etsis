@@ -160,6 +160,8 @@ return static function (Psr7Router $router): void {
     $directoryPrivacy = \Application\Http\Controller\DirectoryPrivacyController::class;
     $router->get('/portal/api/directory-privacy/', [$directoryPrivacy, 'view'])
         ->name('portal.directory-privacy');
+    $router->get('/portal/api/directory-privacy/receipts/{reference}/', [$directoryPrivacy, 'decisionReceipt'])
+        ->name('portal.directory-privacy.decision-receipt');
     $router->post('/portal/api/directory-privacy/', [$directoryPrivacy, 'choose'])
         ->name('portal.directory-privacy.choose');
     $notificationPreferences = \Application\Http\Controller\NotificationPreferencesController::class;

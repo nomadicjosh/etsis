@@ -14,6 +14,7 @@ use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\DateRange;
 use Domain\Shared\ValueObject\EntityId;
@@ -139,6 +140,32 @@ final class DirectoryPrivacyChoiceTest extends TestCase
         self::assertSame($original, $this->service()->choose($choice));
         self::assertSame($before, $s->sql->rows('sis_history_events'));
         self::assertSame('rescinded', $this->service()->view()['choice']);
+    }
+
+    public function testReceiptLookupSeparatesOnlineChoicesFromCurrentStatusAndOtherOwners(): void
+    {
+        $s = $this->sis;
+        $service = $this->service();
+        $request = $this->choice('requested');
+        try {
+            $service->decisionReceipt($request->operation);
+            self::fail('An unaccepted choice cannot be recovered.');
+        } catch (RecordNotFoundException) {
+            self::assertSame('none_recorded', $service->view()['choice']);
+        }
+        $first = $service->choose($request);
+        $rescind = $this->choice('rescinded');
+        $second = $service->choose($rescind);
+        $before = EventStoreFixture::historyDigest($s->sql);
+        self::assertSame($first, $service->decisionReceipt($request->operation));
+        self::assertSame($second, $service->decisionReceipt($rescind->operation));
+        self::assertSame('rescinded', $service->view()['choice']);
+        self::assertSame($before, EventStoreFixture::historyDigest($s->sql));
+
+        $other = $s->student();
+        $s->access->actor = $s->admissions->person($other->personId)->ownerUserId;
+        $this->expectException(RecordNotFoundException::class);
+        $service->decisionReceipt($request->operation);
     }
 
     public function testCompetingChoicesAndOperationReuseCannotOverwriteTheAcceptedDecision(): void
