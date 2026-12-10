@@ -5,6 +5,11 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'credit_archived_receipt_help' => trans(
+        'This receipt identifies the original correction. '
+        . 'It does not restore the removed attempt or change its charges.'
+    ),
+    'credit_back_archived' => trans('Back to removed attempt history'),
     'policy' => trans('Policy for this determination'),
     'current' => trans('Use the current effective policy'),
     'current_help' => trans('The institution policy applies unless this program has a current override.'),

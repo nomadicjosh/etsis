@@ -5,6 +5,7 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'archived_credit_lookup' => trans('Find a saved correction for removed registered credits'),
     'eyebrow' => trans('REVIEWED REGISTRAR DECISION'),
     'title' => trans('Reinstate withdrawn enrollment'),
     'form' => trans('Withdrawal reinstatement'),

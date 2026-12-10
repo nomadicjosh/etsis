@@ -376,8 +376,32 @@ final class RegisteredCreditCorrectionTest extends TestCase
         self::assertSame([], $s->sql->rows("sis_academic_credits"));
         $before = $this->facts($s);
         self::assertSame($receipt, $this->confirm($f, $r));
+        self::assertSame($receipt, $this->service($s)->receipt(
+            $student,
+            $section,
+            $enrollment,
+            new EntityId($r["operation_id"]),
+        ));
         self::assertSame($before, $this->facts($s));
     }
+    public function testRemovedAttemptReceiptDoesNotAuthorizeAnEditorOrAnotherRegistrar(): void
+    {
+        $f = [$s, $student, $section, $enrollment] = $this->fixture();
+        $r = $this->review($f);
+        $this->confirm($f, $r);
+        $s->service->drop($student, $section);
+        $service = $this->service($s);
+        try {
+            $service->view($student, $section, $enrollment);
+            self::fail("An archived receipt must not expose the current correction editor.");
+        } catch (RecordNotFoundException) {
+            self::assertTrue(true);
+        }
+        $s->access->actor = $s->user();
+        $this->expectException(RecordNotFoundException::class);
+        $service->receipt($student, $section, $enrollment, new EntityId($r["operation_id"]));
+    }
+
     public function testOwnerLoadOmitsStaffRoutingAndDoesNotGrantCorrectionAuthority(): void
     {
         $f = [$s, $student, $section, $enrollment, $pursuit] = $this->fixture();

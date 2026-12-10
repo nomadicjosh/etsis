@@ -177,6 +177,16 @@ window.createEnrollmentHistory = function (ui) {
                         for (const item of record.items) if (item.action === 'late_drop' && integer(item.section_sequence)
                             && item.section_sequence > 0) panel.append(chargeEvidence(record, turn, item.section_sequence));
                     }
+                    if (!inline && record.current_records_removed && !record.earlier_history_unknown && ui.archivedCreditLookup
+                        && ['sis:student:read', 'sis:registration:manage', 'sis:registration:credits:amend'].every(duty => ui.can(duty))) {
+                        const findCredit = controls(turn, t.archived_credit_lookup, () => {
+                            s.dispose();
+                            return ui.archivedCreditLookup(student, record,
+                                () => history(student, back, cursor, previous, record.enrollment_id, exact, null, 'archived-credit'));
+                        });
+                        findCredit.setAttribute('data-archived-credit-lookup', record.enrollment_id);
+                        panel.append(findCredit);
+                    }
                     if (!inline && ui.reRegister && record.status === 'D' && !record.earlier_history_unknown
                         && record.items.some(item => item.action === 'early_drop') && ui.can('sis:registration:manage')) {
                         const reviewNew = controls(turn, t.open_new_registration, () => ui.reRegister(student, record,
@@ -204,7 +214,9 @@ window.createEnrollmentHistory = function (ui) {
                     const heading = s.root.querySelector(`[data-enrollment-history="${selected}"]`);
                     const target = focusLookup === 'new-registration'
                         ? s.root.querySelector(`[data-new-registration-attempt="${selected}"]`) || heading
-                        : focusLookup ? s.root.querySelector(`[data-reinstatement-lookup="${selected}"]`) || heading : heading;
+                        : focusLookup === 'archived-credit'
+                            ? s.root.querySelector(`[data-archived-credit-lookup="${selected}"]`) || heading
+                            : focusLookup ? s.root.querySelector(`[data-reinstatement-lookup="${selected}"]`) || heading : heading;
                     target?.focus({ preventScroll: true });
                 }
                 else if (restoreFocus) (s.root.querySelector('[data-enrollment-history]') || s.status).focus({ preventScroll: true });

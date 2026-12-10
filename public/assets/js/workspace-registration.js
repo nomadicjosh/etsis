@@ -1228,8 +1228,12 @@ window.createWorkspaceRegistration = function (ui) {
         }
         await selection();
     }
+    const archivedCreditCorrection = window.createRegisteredCreditCorrection(ui);
     const reinstatement = window.createEnrollmentReinstatement({
-        ...ui, reRegister: (student, record, back) => single(student, back, {
+        ...ui, archivedCreditLookup: (student, record, back) => archivedCreditCorrection(
+            openRegistration(ui.reinstatementLabels.archived_credit_lookup, "REGISTRATION RECEIPT"),
+            student, record, back, { archived: true }),
+        reRegister: (student, record, back) => single(student, back, {
             section_id: record.section_id, removedAttempt: record,
         }),
     });

@@ -43393,3 +43393,12 @@ msgstr ""
 
 msgid "Saved waitlist policy decision not found."
 msgstr ""
+
+msgid "Find a saved correction for removed registered credits"
+msgstr ""
+
+msgid "Back to removed attempt history"
+msgstr ""
+
+msgid "This receipt identifies the original correction. It does not restore the removed attempt or change its charges."
+msgstr ""

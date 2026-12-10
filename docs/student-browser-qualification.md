@@ -1779,3 +1779,11 @@ The connected registrar journey discards the confirmation for a policy that disa
 The focused UI tests exercise lookup after a failed current-policy read, a missing receipt, a mismatched saved policy, keyboard access, narrow-screen reflow and restoration of an unfinished draft. The PHP test verifies that policy receipt reads do not change protected history, queue, enrollment, credit or account facts and that another registrar cannot retrieve the original actor's decision.
 
 Passed **five connected journeys**, **77 browser checks** and **80 PHP tests / 605 assertions**. No schema, institutional data, production grants or protected writers changed. The larger priority, expiring-offer and held-seat workflows remain separate.
+
+## Removed registered-credit receipt recovery
+
+The connected journey records a genuine correction on a billed enrollment, early-drops that attempt and then registers the student for the same section again. A fresh registrar workspace opens the earlier attempt from Registration history, retries an interrupted receipt read and verifies the exact original correction. The replacement remains a separate enrollment and academic credit, its charge is unchanged, and the earlier reversal is not repeated. The same receipt on the replacement attempt is refused. The student owner cannot call the registrar route, and the removed attempt still cannot open the correction editor or credit-history reader. Returning focuses the lookup on the original attempt.
+
+The active-attempt receipt journey still passes independently. PHP coverage verifies that another registrar cannot retrieve the original receipt and that the read leaves the removed projections and retained business facts unchanged.
+
+Passed **two connected journeys**, **33 focused browser checks** and **82 PHP tests / 541 assertions**. The connected archived finder also passed keyboard, 320-pixel reflow and automated accessibility checks. No schema, institutional data or protected writers changed. Policy and authorization for making a new correction to a removed attempt remain open.

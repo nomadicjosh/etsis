@@ -280,7 +280,7 @@ final readonly class RegisteredCreditService
         return $this->transactions->run(function () use ($student, $section, $enrollment, $operation, $actor): array {
             $this->lock($student, $section, $actor);
             $budget = $this->budget();
-            [, $root] = $this->source($student, $section, $enrollment, $budget);
+            [, $root] = $this->source($student, $section, $enrollment, $budget, allowRemoved: true);
             $receipt = $root->registeredCreditCorrection($operation)["receipt"] ?? throw new RecordNotFoundException();
             $stored = $this->evidence->recordedEvent(new EntityId($receipt["event_ids"][0]));
             if (
@@ -291,6 +291,9 @@ final readonly class RegisteredCreditService
             }
             if ($stored->context->actor?->value !== $actor->value) {
                 throw new RecordNotFoundException();
+            }
+            if ($this->history->verifyOperation($operation) !== 1) {
+                throw new CorruptHistoryException();
             }
             $this->sameActor($actor);
             $budget->checkTime();

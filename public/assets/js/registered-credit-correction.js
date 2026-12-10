@@ -18,7 +18,7 @@ window.createRegisteredCreditCorrection = function (ui) {
         && Array.isArray(receipt.event_ids) && receipt.event_ids.length === 1 && id(receipt.event_ids[0]);
     const trim = value => value.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, '');
     let session = null;
-    return function open(container, student, item, back) {
+    return function open(container, student, item, back, { archived = false } = {}) {
         if (!id(student) || !id(item.section_id) || !id(item.enrollment_id)) return;
         if (session && !session.beforeLeave()) return;
         session?.dispose();
@@ -56,14 +56,15 @@ window.createRegisteredCreditCorrection = function (ui) {
         }
         const attemptReference = () => paragraph(t('credit_enrollment_reference', { reference: item.enrollment_id }));
         const receiptPath = reference => base + `receipts/${reference}/`;
+        const goBack = archived ? 'credit_back_archived' : 'credit_back';
         function showSaved(receipt, checked = false) {
             const turn = s.next(); if (turn === null || !s.live()) return;
             if (!checked) { draft = evidence = null; historyView = { cursor: null, previous: [] }; }
-            s.root.replaceChildren(s.status, paragraph(t('credit_receipt_help')), attemptReference(),
+            s.root.replaceChildren(s.status, paragraph(t(archived ? 'credit_archived_receipt_help' : 'credit_receipt_help')), attemptReference(),
                 paragraph(t('credit_reference_value', { reference: receipt.operation_id })),
                 paragraph(t('credit_position', { position: receipt.first_version })),
-                node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, action(turn, 'credit_refresh', leave),
-                    action(turn, 'credit_current', () => load(checked)), action(turn, 'credit_history', () => history()),
+                node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, action(turn, archived ? goBack : 'credit_refresh', leave),
+                    ...(archived ? [] : [action(turn, 'credit_current', () => load(checked)), action(turn, 'credit_history', () => history())]),
                     ...(checked ? [action(turn, 'credit_find_receipt', () => lookup(receipt.operation_id))] : [])));
             s.announce(t(checked ? 'credit_receipt_found' : 'credit_saved'));
             s.status.focus({ preventScroll: true });
@@ -77,7 +78,7 @@ window.createRegisteredCreditCorrection = function (ui) {
             const form = node('form', { class: 'record-section' },
                 field(t('credit_reference'), input), submit);
             s.root.replaceChildren(s.status, attemptReference(), form, node('div', { class: 'my-3' },
-                action(turn, 'credit_current', () => load(true)), action(turn, 'credit_back', leave)));
+                ...(archived ? [] : [action(turn, 'credit_current', () => load(true))]), action(turn, goBack, leave)));
             s.announce('');
             input.focus({ preventScroll: true });
             form.addEventListener('submit', event => {
@@ -201,6 +202,6 @@ window.createRegisteredCreditCorrection = function (ui) {
                 actions.append(action(turn, 'credit_back_correction', edit), action(turn, 'credit_back', leave)); s.root.append(actions); heading.focus({ preventScroll: true });
             }, () => history(snapshot), [['credit_back_correction', edit], ['credit_back', leave]], 'credit_history_loading');
         }
-        s.begin(load);
+        s.begin(archived ? () => lookup() : load);
     };
 };

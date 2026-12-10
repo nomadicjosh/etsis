@@ -17,7 +17,7 @@ async function officeView(page, action) {
     await page.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
     await recordAction(page, action);
 }
-async function setup(page) {
+async function setup(page, { withGrade = true } = {}) {
     const ids = await start(page, '?standing=1'); await page.goto('/portal/student/');
     const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await office.goto('/admin/workspace/students/');
     const pursuit = (await json(office, `/sis/students/${ids.student}/programs/`, {})).items[0].id;
@@ -28,7 +28,8 @@ async function setup(page) {
     await register(page); const registered = await facts(page);
     expect(registered).toMatchObject({ persons: 2, students: 1, credits: 1, balance_minor: 10000 });
     const state = { ids, office, pursuit, base, registered };
-    await grade(state, 'A', 0); return state;
+    if (withGrade) await grade(state, 'A', 0);
+    return state;
 }
 async function grade(state, code, version) {
     const { ids, office, registered } = state, base = `/sis/sections/${ids.section}`;
@@ -427,6 +428,63 @@ test('registered-credit receipt recovery reopens the original correction in a ne
     await expect(finder).toBeFocused();
     expect(posts).toBe(0);
     expect(await facts(page)).toEqual(before);
+});
+
+test('removed registered-credit receipt stays with the dropped attempt after a separate billed registration', async ({ page }) => {
+    const { office, ids, registered } = await setup(page, { withGrade: false });
+    await correctionReview(office, ids.course_code);
+    const saved = office.waitForResponse(response => response.url().endsWith('/registered-credits/confirm/'));
+    await office.getByRole('button', { name: 'Confirm registered-credit correction', exact: true }).click();
+    const response = await saved;
+    expect(response.status()).toBe(200);
+    const original = await response.json();
+    const drop = await json(office, `/sis/students/${ids.student}/sections/${ids.section}/drop-review/`, {});
+    await json(office, '/sis/registrations/drop/', { ...drop, student_id: ids.student, section_id: ids.section });
+    const removed = await facts(page);
+    expect(removed).toMatchObject({ enrollment_id: null, balance_minor: 0 });
+    await page.goto('/portal/student/registration/');
+    await register(page);
+    const replacement = await facts(page);
+    expect(replacement.enrollment_id).not.toBe(registered.enrollment_id);
+    expect(replacement.credit_id).not.toBe(registered.credit_id);
+    expect(replacement.balance_minor).toBe(10000);
+
+    const archive = `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${registered.enrollment_id}/registered-credits/`;
+    const receipt = archive + 'receipts/' + original.operation_id + '/';
+    await json(office, archive + 'view/', {}, staff, 404);
+    await json(office, receipt.replace(registered.enrollment_id, replacement.enrollment_id), undefined, staff, 404);
+    await json(page, receipt, undefined, {}, 403);
+
+    const fresh = await page.context().newPage();
+    let writes = 0;
+    fresh.on('request', request => { if (request.url().endsWith('/registered-credits/confirm/')) writes++; });
+    await officeView(fresh, 'Registration history');
+    const lookup = fresh.getByRole('button', { name: 'Find a saved correction for removed registered credits', exact: true });
+    await lookup.press('Enter');
+    const field = fresh.getByLabel('Registered-credit correction reference', { exact: true });
+    await expect(field).toBeFocused();
+    await fresh.setViewportSize({ width: 320, height: 812 });
+    const scan = await new AxeBuilder({ page: fresh }).include('#drawer-body')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(scan.violations.map(item => item.id)).toEqual([]);
+    expect(await fresh.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await field.fill(original.operation_id);
+    await fresh.route('**/registered-credits/receipts/**', route => route.fulfill({ status: 409, json: {} }), { times: 1 });
+    const check = fresh.getByRole('button', { name: 'Check saved registered-credit correction', exact: true });
+    await check.press('Enter');
+    await expect(fresh.locator('#drawer-body')).toContainText('Check the same reference again.');
+    await check.press('Enter');
+    const drawer = fresh.locator('#drawer-body');
+    await expect(drawer).toContainText('Original registered-credit correction verified.');
+    await expect(drawer).toContainText(registered.enrollment_id);
+    await expect(drawer).not.toContainText(replacement.enrollment_id);
+    await expect(fresh.getByRole('button', { name: 'Review current registered credits', exact: true })).toHaveCount(0);
+    await expect(fresh.getByRole('button', { name: 'Registered-credit history', exact: true })).toHaveCount(0);
+    expect(await json(fresh, receipt, undefined)).toEqual(original);
+    await fresh.getByRole('button', { name: 'Back to removed attempt history', exact: true }).press('Enter');
+    await expect(lookup).toBeFocused();
+    expect(writes).toBe(0);
+    expect(await facts(page)).toEqual(replacement);
 });
 
 test('owner load terms and retained history recover independently after genuine registered-credit and determination changes', async ({ page }) => {

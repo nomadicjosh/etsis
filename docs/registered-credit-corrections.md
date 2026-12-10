@@ -38,7 +38,7 @@ Before confirming, save the enrollment and correction references shown in the re
 tab, open the same student’s **Enrollment load**, select **Registered credits** for that enrollment, and
 use **Find saved registered-credit correction**. Retry a failed read with the same reference or return
 to current evidence, which focuses the lookup. This route is for attempts still available in the
-registered-credit work area. For removed attempts, the existing restricted exact-proof retry is unchanged.
+registered-credit work area. For removed attempts, use the narrower receipt-only lookup below.
 
 An uncertain confirmation offers **Retry original request** with revision, reload and return controls locked. Escape, drawer close and workspace links cannot abandon that unresolved command. The retry uses the same operation, quantities, reason, acknowledgement and proof. A definite refusal disables the old confirmation and preserves the draft for a fresh comparison or evidence reload.
 
@@ -50,11 +50,17 @@ Denied, malformed, replaced, hidden or closed work clears its private state. Gen
 
 The [connected recovery qualification](student-browser-qualification.md#registered-credit-correction-and-history-recovery-completion-bundle) verifies that a registered-credit correction changes current load while original determinations, awarded credits, GPA, academic attempt identity and charge lineage retain their separate meanings. Earlier accepted correction receipts remain harmless after later load/standing work. This recovery adds no backdating, historical inference or financial correction.
 
+## Find a saved correction after early removal
+
+Open the same student's **Registration history**, select the original removed attempt by its enrollment reference, and choose **Find a saved correction for removed registered credits**. Enter the correction reference shown in the original review. The lookup returns only the accepted correction reference and recorded position for that exact attempt. It requires the submitting registrar and all current registered-credit correction duties. It does not open the correction editor or the restricted credit-history reader.
+
+**Back to removed attempt history** restores the selected registration history and focuses the lookup. A later registration for the same section has a different enrollment reference and cannot be used to find the old correction. The lookup does not create or restore an enrollment, academic projection, award, or charge. See the [connected qualification](student-browser-qualification.md#removed-registered-credit-receipt-recovery).
+
 ## History and privacy
 
 **Registered-credit history** shows the prior/new accepted quantities with effective and recorded times. Pages scan at most twenty academic events and display the registered-credit corrections among them; a page can contain no corrections while still offering **More credit history**. Paging is frozen at the first page's committed head. **Back to correction** preserves the working draft. The ordinary academic history also labels these changes separately from awarded-credit corrections.
 
-Protected staff reasons, actors and raw event envelopes are excluded from this curated history. Students and current assigned advisors see the corrected total through their existing private load review; those responses omit staff enrollment/section routing references and expose no correction editor. Source history after an early drop remains restricted. Only a valid original accepted command may retrieve its receipt after removal; it cannot resurrect projections or expose removed course details.
+Protected staff reasons, actors and raw event envelopes are excluded from this curated history. Students and current assigned advisors see the corrected total through their existing private load review; those responses omit staff enrollment/section routing references and expose no correction editor. Source history after an early drop remains restricted. Only the original submitting registrar can retrieve an exact accepted receipt by reference or by the original proof after removal. Neither path can resurrect projections or expose the removed credit-history reader.
 
 Private/no-store responses, framework CSRF and debug suppression apply to every new endpoint. Drafts and proofs stay in page memory. Detached requests and late confirmations cannot overwrite a revised draft or a later task. An accepted server decision remains recorded even when its response is deliberately ignored; reload the evidence before preparing another decision.
 
