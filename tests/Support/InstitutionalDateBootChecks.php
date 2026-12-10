@@ -50,6 +50,21 @@ if (
 ) {
     throw new RuntimeException('Actual saved institutional dates lost CSV fidelity.');
 }
+$permissions = $app->make(\Domain\Access\Repository\AccessRepository::class);
+$role = $permissions->roleNamed('super')->id;
+$grantKind = \Domain\Access\Enum\GrantKind::UserRole;
+$permissions->assign($grantKind, $sis->access->actor, $role, true);
+$exportPath = '/sis/report-studio/' . $report . '/exports/';
+$requestExport = static function () use ($teachingPost, $exportPath): string {
+    $job = \Domain\Shared\ValueObject\EntityId::generate()->value;
+    $response = $teachingPost($exportPath, ['operation_id' => $job, 'version' => 0]);
+    $result = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+    if ($response->getStatusCode() !== 202 || ($result['export']['status'] ?? null) !== 'queued') {
+        throw new RuntimeException('The academic-date export did not accept a distinct authorized request.');
+    }
+    return $job;
+};
+$failedJob = $requestExport();
 $sis->sql->execute('DELETE FROM sis_academic_date_index WHERE id = ?', [$credit]);
 if (
     $teachingPost('/sis/report-studio/preview/', ['definition' => $definition, 'offset' => 0])
@@ -58,7 +73,34 @@ if (
 ) {
     throw new RuntimeException('Missing known date coverage returned partial live reports or CSV.');
 }
-$tables = ['sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_academic_credits'];
+$exportWorker = new \Symfony\Component\Console\Tester\CommandTester($kernel->all()['sis:reports:export']);
+$logPath = tempnam(sys_get_temp_dir(), 'etsis-academic-date-export-');
+if ($logPath === false) {
+    throw new RuntimeException('The private export diagnostic fixture could not initialize.');
+}
+$previousLog = ini_set('error_log', $logPath);
+try {
+    $code = $exportWorker->execute(['--apply' => true]);
+    $text = $exportWorker->getDisplay();
+    $log = (string) file_get_contents($logPath);
+    if (
+        $code !== 1 || !preg_match('/Support reference: ([0-9a-f]{32})/', $text, $matches) ||
+        !str_contains($log, 'etsis.report_export_projection_failure incident=' . $matches[1]
+            . ' projection=academic_dates') ||
+        str_contains($log . $text, $failedJob) || str_contains($log . $text, $credit) ||
+        str_contains($log . $text, '2026-07-15') || $sis->sql->rows('sis_report_export_chunks') !== []
+    ) {
+        throw new RuntimeException('The academic-date export failure did not remain private and complete.');
+    }
+} finally {
+    if (is_string($previousLog)) {
+        ini_set('error_log', $previousLog);
+    }
+    unlink($logPath);
+}
+$failedExport = $sis->sql->one('sis_report_exports', ['id' => $failedJob]);
+$tables = ['sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_academic_credits',
+    'sis_enrollments', 'sis_account_entries'];
 $before = array_map($sis->sql->rows(...), $tables);
 $command = new \Symfony\Component\Console\Tester\CommandTester($kernel->all()['sis:projections:academic-dates']);
 $sis->connection->pdo->exec('PRAGMA query_only = ON');
@@ -69,23 +111,54 @@ if (
     throw new RuntimeException('Default academic date inspection wrote data or failed to inspect.');
 }
 $sis->connection->pdo->exec('PRAGMA query_only = OFF');
-foreach (
-    [
-    [['--credit' => $credit, '--events' => '1', '--apply' => true], 3, 'limited'],
-    [['--credit' => 'Private invalid input'], 2, 'invalid_input'],
-    [['--credit' => $credit, '--after' => $credit], 2, 'invalid_input'],
-    [['--credit' => $credit, '--apply' => true], 0, 'applied'],
-    [['--credit' => $credit], 0, 'ready'],
-    ] as [$options, $exit, $status]
+$head = $sis->sql->one('sis_history_streams', ['stream_type' => 'academic_credit', 'aggregate_id' => $credit]);
+$sis->sql->update('sis_history_streams', ['sealed_anchor' => 'Fictional private damaged date anchor'], [
+    'id' => $head['id'],
+]);
+$damaged = array_map($sis->sql->rows(...), $tables);
+if (
+    $command->execute(['--credit' => $credit, '--apply' => true, '--json' => true]) !== 1 ||
+    (json_decode($command->getDisplay(), true, flags: JSON_THROW_ON_ERROR)['failure_kind'] ?? null)
+    !== 'journal_integrity' ||
+    str_contains($command->getDisplay(), 'private damaged') ||
+    $sis->sql->rows('sis_academic_date_index', ['id' => $credit]) !== [] ||
+    $damaged !== array_map($sis->sql->rows(...), $tables)
 ) {
-    if (
-        $command->execute($options + ['--json' => true]) !== $exit ||
-        json_decode($command->getDisplay(), true, flags: JSON_THROW_ON_ERROR)['status'] !== $status ||
-        str_contains($command->getDisplay(), 'Private invalid input')
-    ) {
-        throw new RuntimeException('Actual reconciliation command lost its bounded/private result contract.');
-    }
+    throw new RuntimeException('The academic-date repair ignored damaged history or exposed private values.');
 }
+$sis->sql->update('sis_history_streams', ['sealed_anchor' => $head['sealed_anchor']], ['id' => $head['id']]);
+
+$recoveryConsole = $kernel->all()['sis:projections:academic-dates']->getApplication();
+$previousAutoExit = $recoveryConsole->isAutoExitEnabled();
+$recoveryConsole->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$mode->down();
+try {
+    $cases = [
+        [['--credit' => $credit, '--events' => '1', '--apply' => true], 3, 'limited'],
+        [['--credit' => 'Private invalid input'], 2, 'invalid_input'],
+        [['--credit' => $credit, '--after' => $credit], 2, 'invalid_input'],
+        [['--credit' => $credit, '--apply' => true], 0, 'applied'],
+        [['--credit' => $credit], 0, 'ready'],
+    ];
+    foreach ($cases as [$options, $exit, $status]) {
+        $output = new \Symfony\Component\Console\Output\BufferedOutput();
+        $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($options + [
+            'command' => 'sis:projections:academic-dates', '--json' => true,
+        ]), $output);
+        $text = $output->fetch();
+        if (
+            $code !== $exit || json_decode($text, true, flags: JSON_THROW_ON_ERROR)['status'] !== $status ||
+            str_contains($text, 'Private invalid input') || !$mode->status()->paused()
+        ) {
+            throw new RuntimeException('Reconciliation lost its bounded, private maintenance contract.');
+        }
+    }
+} finally {
+    $mode->up();
+    $recoveryConsole->setAutoExit($previousAutoExit);
+}
+
 if ($before !== array_map($sis->sql->rows(...), $tables)) {
     throw new RuntimeException('Date reconciliation changed business facts or historical events.');
 }
@@ -95,6 +168,22 @@ if (
 ) {
     throw new RuntimeException('Deliberate reconciliation did not restore report readiness.');
 }
+$fresh = $requestExport();
+if ($exportWorker->execute(['--apply' => true]) !== 0) {
+    throw new RuntimeException('A fresh academic-date export could not finish after reconciliation.');
+}
+$ready = $teachingPost($exportPath . $fresh . '/download/', []);
+$old = $teachingPost($exportPath . $failedJob . '/download/', []);
+if (
+    $ready->getStatusCode() !== 200 || !str_contains((string) $ready->getBody(), '2026-07-15') ||
+    !str_contains($ready->getHeaderLine('Cache-Control'), 'no-store') || $old->getStatusCode() === 200 ||
+    $failedExport['status'] !== 'failed' ||
+    $failedExport !== $sis->sql->one('sis_report_exports', ['id' => $failedJob]) ||
+    $before !== array_map($sis->sql->rows(...), $tables)
+) {
+    throw new RuntimeException('Academic-date recovery changed the old job or lost the verified private export.');
+}
+$permissions->assign($grantKind, $sis->access->actor, $role, false);
 $sis->access->staff = false;
 $sis->access->grants = ['sis:reporting:manage'];
 if (

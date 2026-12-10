@@ -6,6 +6,7 @@ namespace Application\Console\Commands;
 
 use Codefy\Framework\Console\ConsoleCommand;
 use Domain\AcademicRecord\Repository\AcademicDateReconciliation;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -55,6 +56,10 @@ final class ReconcileAcademicDatesCommand extends ConsoleCommand
             $result = ['status' => 'limited'];
         } catch (ConcurrentModificationException) {
             $result = ['status' => 'changed'];
+        } catch (CorruptHistoryException $failure) {
+            $result = ['status' => 'not_verified', 'failure_kind' => $failure->kind->value,
+                ...$failure->chainCheck === null ? [] : ['chain_check' => $failure->chainCheck->value],
+            ];
         } catch (Throwable) {
             $result = ['status' => 'not_verified'];
         }
@@ -75,6 +80,12 @@ final class ReconcileAcademicDatesCommand extends ConsoleCommand
                 default => 'Academic dates were not verified. ' .
                     'Check keys, source history and current academic projections.',
             });
+            if (isset($result['failure_kind'])) {
+                $this->terminalRaw('Failure kind: ' . $result['failure_kind'] . '.');
+            }
+            if (isset($result['chain_check'])) {
+                $this->terminalRaw('Chain check: ' . $result['chain_check'] . '.');
+            }
             if (isset($result['credit_reference'])) {
                 $this->terminalRaw('Credit reference: ' . $result['credit_reference']);
             }
