@@ -2,9 +2,21 @@
 
 declare(strict_types=1);
 
+use function Codefy\Framework\Helpers\trans;
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'booking_receipt_find' => trans('Find your saved advising booking'),
+    'booking_receipt_check' => trans('Check saved advising booking'),
+    'booking_receipt_reference' => trans('Advising booking reference'),
+    'booking_receipt_title' => trans('Saved advising booking'),
+    'booking_receipt_current' => trans('Read current booked appointment'),
+    'booking_receipt_failed' => trans('Could not read a saved advising booking. Check the reference and try again.'),
+    'booking_receipt_verified' => trans(
+        'Your original booking was accepted. Current appointment status is shown separately.',
+    ),
+    'booking_receipt_help' => trans('This is the original time you booked. Your current appointment may differ.'),
+
     'policy' => trans_html('Current booking limits'),
     'policy_maximum' => trans_html('Maximum active appointments per program pursuit'),
     'policy_notice' => trans_html('Minimum advance notice in minutes'),

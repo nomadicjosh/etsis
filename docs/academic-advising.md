@@ -323,6 +323,21 @@ Offered-time reads remain bounded and independent of degree-review availability.
 
 The [student self-booking completion qualification](student-browser-qualification.md#student-self-booking-and-offered-time-completion-bundle) connects genuine charged registration to accepted-booking recovery after real offer closure/later cancellation and to a genuinely occupied slot requiring fresh explicit selection. Original booking receipts preserve later outcomes and the complete protected academic/financial fingerprint. Dated/recurring offer authoring, broader resources, institutional retention and native/manual acceptance retain their separate scopes.
 
+### Find the original advising booking
+
+Keep the **Advising booking reference** shown before confirmation. If the reply or the required
+current appointment read fails, **Check saved advising booking** verifies the original booked
+time without resubmitting, then reads the current appointment separately. An unavailable receipt
+keeps the exact original request available for retry.
+
+After leaving the appointments view, choose **Find your saved advising booking** in the same
+pursuit, even if new bookings are currently unavailable. Only the original booking account that
+still owns the student record can open this receipt. It shows the original time without appointment
+instructions. Office- or advisor-scheduled appointments do not appear as self-booking receipts.
+**Read current booked appointment** displays the present time or status separately. Closing the
+original offer or cancelling the appointment does not rewrite the booking. The lookup is audited
+and changes no registration, academic or financial facts.
+
 ## Close availability without changing appointments
 
 Expand **Close availability**, enter a reason and choose **Confirm closure**. This stops new bookings from that window immediately; accepted appointments remain scheduled with their original instructions and source. Review or cancel those appointments separately through their existing authorized workflow when needed. Reoffering the same hours does not make an already occupied time free. Closure is final for that window; add a replacement offer instead of reopening or overwriting it.

@@ -118,6 +118,15 @@ final readonly class AdvisingAppointmentController
         ));
     }
 
+    public function bookingReceipt(string $student, string $pursuit, string $reference): ResponseInterface
+    {
+        return new JsonResponse($this->service->bookingReceipt(
+            new \Domain\Shared\ValueObject\EntityId($student),
+            new \Domain\Shared\ValueObject\EntityId($pursuit),
+            new \Domain\Shared\ValueObject\EntityId($reference),
+        ));
+    }
+
     public function staffSchedule(
         #[\SensitiveParameter] ServerRequest $r,
         string $student,

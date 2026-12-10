@@ -501,6 +501,38 @@ final readonly class AdvisingAppointmentService
         });
     }
 
+    public function bookingReceipt(EntityId $student, EntityId $pursuit, EntityId $id): array
+    {
+        $actor = $this->authorize($student, $pursuit, 'owner');
+        return $this->transactions->run(function () use ($student, $pursuit, $id, $actor): array {
+            $this->lockStudent($student);
+            $item = $this->records->find($student, $pursuit, $id)
+                ?? throw new RecordNotFoundException(trans('Saved advising booking not found.'));
+            $this->lockParticipants($student, new EntityId($item->facts()['host_person_id']));
+            $this->authorize($student, $pursuit, 'owner', $actor);
+            $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+            $context = $this->context($student, $pursuit, $budget);
+            $this->verify($item);
+            $facts = $item->facts();
+            $initial = $facts['actions'][0];
+            if (
+                $facts['owner_user_id'] !== $actor->value || !isset($facts['booking']) ||
+                $initial['actor_id'] !== $actor->value
+            ) {
+                throw new RecordNotFoundException(trans('Saved advising booking not found.'));
+            }
+            $this->audit->record($actor, 'advising.appointment_booking_receipt_read', $id);
+            $this->verify($item);
+            $this->finish($student, $pursuit, 'owner', $actor, $context, $budget);
+            $budget->checkTime();
+            return $initial['result'] + [
+                'student_id' => $student->value, 'pursuit_id' => $pursuit->value,
+                'window_id' => $facts['booking']['window_id'], 'window_version' => $facts['booking']['window_version'],
+                'time' => $initial['time'], 'recorded_at' => $initial['at'],
+            ];
+        });
+    }
+
     /** Minimized chronological calendar; global reads are strictly the signed-in student's own appointments. */
     public function calendar(
         string $channel,

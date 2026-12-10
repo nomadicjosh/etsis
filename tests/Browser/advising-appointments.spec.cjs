@@ -530,22 +530,22 @@ test('student My timetable shows advising without class memberships and supports
     expect(errors).toEqual([]);
 });
 
-test('class timetable failure leaves the advising calendar available', async ({ page }) => {
+test('class timetable context failure leaves the advising calendar available', async ({ page }) => {
     const { errors } = await fixture(page, 'owner', { classFailure: true });
     await page.goto('/portal/timetable/');
-    await expect(page.locator('#campus-service-content')).toContainText('The class timetable is unavailable.');
+    await expect(page.locator('#campus-service-content')).toContainText('Your timetable terms could not be read.');
     await expect(page.getByRole('button', { name: 'View appointment · Fictional Advisor', exact: true })).toBeVisible();
     expect(errors).toEqual([]);
 });
 
-test('a slow class timetable does not delay rendering the independent advising calendar', async ({ page }) => {
+test('a slow class timetable context does not delay rendering the independent advising calendar', async ({ page }) => {
     const { errors } = await fixture(page, 'owner');
     let release;
     const gate = new Promise(resolve => { release = resolve; });
     await page.route('**/timetable/context/', async route => { await gate; await route.fallback(); });
     try {
         await page.goto('/portal/timetable/');
-        await expect(page.locator('#campus-service-content')).toContainText('Loading class times…');
+        await expect(page.locator('#campus-service-content')).toContainText('Checking your timetable terms…');
         await expect(page.getByRole('button', { name: 'View appointment · Fictional Advisor', exact: true })).toBeVisible();
     } finally { release(); }
     await expect(page.locator('#campus-service-content')).toContainText('Your timetable will appear here');

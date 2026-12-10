@@ -1724,3 +1724,20 @@ No schema, event type, institutional data or production grant changed.
 Qualification passed two connected journeys, 42 focused browser checks, and 54 PHP integration
 tests with 291 assertions. The saved decision passed keyboard focus, 320-pixel doubled-text
 reflow and an automated WCAG scan.
+
+## Saved student advising booking recovery
+
+A genuine owner booking is accepted before its reply is discarded. The office then closes the
+offer and the owner cancels the appointment. A temporary receipt failure leaves the original
+submission locked. The original time is recovered by keyboard without another booking command
+and the current appointment is independently shown as cancelled. The same booking reference
+works after reopening the pursuit's appointments. An unknown reference stays retryable and an
+outsider read is refused. The enrollment, academic credit and account remain unchanged.
+
+Integration tests also verify that an office-scheduled appointment is not an owner-booking
+receipt, and that a read does not alter encrypted appointment facts. No schema, event type,
+institutional data or production grant changed.
+
+Qualification passed three connected journeys, 69 distinct focused browser checks, and 121 PHP
+integration tests with 560 assertions. The saved receipt passed keyboard focus, 320-pixel
+doubled-text reflow and an automated WCAG scan.

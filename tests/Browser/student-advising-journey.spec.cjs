@@ -124,7 +124,7 @@ async function ownerAppointments(page) {
     await page.getByRole('button', { name: /^Review progress ·/ }).click();
     await page.getByRole('button', { name: 'Advising appointments', exact: true }).click();
 }
-async function book(page, interrupted = true, afterLost = null, expectedStatus = 'Scheduled') {
+async function book(page, interrupted = true, afterLost = null, expectedStatus = 'Scheduled', receiptBase = null) {
     await ownerAppointments(page);
     await page.getByRole('button', { name: 'Book an available time', exact: true }).click();
     await page.getByLabel('Availability date', { exact: true }).fill('2026-08-11');
@@ -140,9 +140,20 @@ async function book(page, interrupted = true, afterLost = null, expectedStatus =
     if (interrupted) {
         await expect(page.getByLabel('Availability date', { exact: true })).toBeDisabled();
         if (afterLost) await afterLost(lost);
-        await recoverBooking(page, lost);
+        if (receiptBase) {
+            const receiptPath = receiptBase + 'booking-receipts/' + lost.command.appointment_id + '/';
+            await page.route('**' + receiptPath, route => route.fulfill({status:503,json:{}}), {times:1});
+            const check = page.getByRole('button',{name:'Check saved advising booking',exact:true});
+            await check.press('Enter');
+            await expect(page.locator('.advising-booking').getByRole('alert')).toContainText('Could not read a saved advising booking');
+            await expect(page.getByLabel('Availability date',{exact:true})).toBeDisabled();
+            await check.press('Enter');
+            await expect(page.getByRole('region',{name:'Saved advising booking',exact:true})).toContainText('2026-08-11 13:00');
+            expect(lost.attempts).toBe(1);
+            await page.unroute(lost.pattern);
+        } else await recoverBooking(page, lost);
     }
-    await expect(page.locator('main')).toContainText('Your appointment is booked.');
+    await expect(page.locator('main')).toContainText(receiptBase ? 'Your original booking was accepted.' : 'Your appointment is booked.');
     await expect(page.getByRole('region', { name: 'Current booked appointment', exact: true })).toContainText(expectedStatus);
     await page.getByRole('button', { name: 'Back to appointments', exact: true }).click();
     if (!afterLost) await expect(page.locator('main')).toContainText('2026-08-11 13:00');
@@ -362,7 +373,7 @@ test('an accepted owner booking survives offer closure and later cancellation du
         const cancellation = { appointment_id: current.id, operation_id: current.new_operation, version: current.version, action: 'cancel', message: 'Fictional owner cancellation in a second authorized window.' };
         expect((await post(page, base + 'act/', cancellation)).status()).toBe(200);
         expect(await facts(page)).toEqual(assigned);
-    }, 'Cancelled');
+    }, 'Cancelled', base);
     await page.getByRole('button', { name: 'Finished appointments', exact: true }).click();
     await expect(page.locator('main')).toContainText('Fictional owner cancellation in a second authorized window.');
     expect((await post(page, base + 'book/', booked.command)).status()).toBe(200);
@@ -370,6 +381,27 @@ test('an accepted owner booking survives offer closure and later cancellation du
     expect(current.status).toBe('cancelled'); expect(current.version).toBe(1);
     expect((await post(page, base + 'book/', booked.command, { 'X-Fictional-Outsider': '1' })).status()).toBe(403);
     expect((await post(page, base + 'book/', booked.command, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    await ownerAppointments(page);
+    await page.getByRole('button',{name:'Find your saved advising booking',exact:true}).click();
+    const reference = page.getByRole('textbox',{name:'Advising booking reference',exact:true});
+    await expect(reference).toBeFocused();
+    await reference.fill('00000000000000000000000001');await reference.press('Enter');
+    await expect(page.locator('.advising-booking').getByRole('alert')).toContainText('Could not read a saved advising booking');
+    await reference.fill(booked.command.appointment_id);await reference.press('Enter');
+    await expect(page.getByRole('heading',{name:'Saved advising booking',exact:true})).toBeFocused();
+    await expect(page.getByRole('region',{name:'Saved advising booking',exact:true})).not.toContainText('Fictional owner cancellation');
+    await page.addStyleTag({content:'html {font-size:200%}'});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    const scan = await new AxeBuilder({page}).include('main').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+    expect(scan.violations).toEqual([]);
+    await page.getByRole('button',{name:'Read current booked appointment',exact:true}).click();
+    await expect(page.getByRole('region',{name:'Current booked appointment',exact:true})).toContainText('Cancelled');
+    const receipt = await page.request.get(base + `booking-receipts/${booked.command.appointment_id}/`,{headers:{Accept:'application/json'}});
+    expect(receipt.status()).toBe(200);expect(receipt.headers()['cache-control']).toContain('no-store');
+    expect(receipt.headers()['phpdebugbar-id']).toBeUndefined();
+    const outsider = await page.request.get(base + `booking-receipts/${booked.command.appointment_id}/`,
+        {headers:{'X-Fictional-Outsider':'1',Accept:'application/json'}});
+    expect(outsider.status()).toBe(403);
     expect(await facts(page)).toEqual(assigned);
 });
 

@@ -43201,3 +43201,39 @@ msgstr ""
 #: src/Domain/AcademicRecord/Service/InstitutionalCreditLedger.php:1136
 msgid "Saved grade correction decision not found."
 msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php:9
+msgid "Find your saved advising booking"
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php:10
+msgid "Check saved advising booking"
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php:11
+msgid "Advising booking reference"
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php:12
+msgid "Saved advising booking"
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php:13
+msgid "Read current booked appointment"
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php:14
+msgid "Could not read a saved advising booking. Check the reference and try again."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php:15
+msgid "Your original booking was accepted. Current appointment status is shown separately."
+msgstr ""
+
+#: resources/views/shared/advising-availability-labels.php:18
+msgid "This is the original time you booked. Your current appointment may differ."
+msgstr ""
+
+#: src/Domain/Advising/Service/AdvisingAppointmentService.php:510
+msgid "Saved advising booking not found."
+msgstr ""

@@ -49,6 +49,7 @@ See [enrollment load](enrollment-load.md), [academic standing](academic-standing
 - [ ] Add the remaining admissions approval stages and reviewed post-matriculation rescission. Preserve the student and pursuit history and resolve any academic and financial consequences separately.
 - [ ] Fill remaining applicant and student status or next-action gaps, and implement the service requests the institution selects.
 - [x] Recover an accepted advisor assignment without resubmitting and find the original relationships by reference after tab closure. [Workflow](academic-advising.md#find-the-original-advisor-assignment)
+- [x] Recover an accepted student self-booking without resubmitting, and reopen the original booked time by reference separately from current appointment status. [Workflow](academic-advising.md#find-the-original-advising-booking)
 - [ ] Finish institution-approved advising-record retention and disposition. Extend appointment resources and external calendar or reminder delivery only where selected.
 - [x] Recover an accepted online directory-privacy request or rescission without resubmitting and reopen it by reference after leaving the profile. [Workflow](student-directory-privacy.md#find-the-original-online-privacy-choice)
 - [x] Recover an accepted staff-received directory-privacy request, rescission or void without resubmitting, and reopen it by reference separate from the current record. [Workflow](student-directory-privacy.md#find-the-original-received-privacy-decision)

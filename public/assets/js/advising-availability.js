@@ -209,7 +209,7 @@
                 document.addEventListener('click', navigation, true); window.addEventListener('beforeunload', unloading); window.addEventListener('pagehide', exit);
                 void load(); return { beforeLeave };
             },
-            book(container, endpoint, { back = null } = {}) {
+            book(container, endpoint, { back = null, receiptOnly = false } = {}) {
                 const root = node('section', { class: 'advising-booking', 'aria-label': t.book });
                 const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', tabindex: '-1', id: `booking-status-${++sequence}`, class: 'form-text text-break' });
                 const policyInfo = node('div'), output = node('div');
@@ -241,15 +241,18 @@
                 const returnControl = back ? button(t.back, () => { if (beforeLeave()) { exit(); back(); } }, 'arrow-left') : null;
                 const refresh = button(t.refresh_choices, () => read(selected ? { window_id: selected.window.id } : ready && host.value && date.value ? { host_person_id: host.value, date: date.value } : {}), 'arrow-clockwise');
                 const retry = button(t.retry, () => send(), 'arrow-clockwise');
-                root.append(node('h3', { class: 'h5' }, t.book), node('p', { class: 'form-text' }, t.booking_intro),
-                    ...(returnControl ? [returnControl] : []), policyInfo, controls, refresh, status, retry, output); container.append(root);
+                const check = button(t.booking_receipt_check, () => checkReceipt(), 'search');
+                root.append(node('h3', { class: 'h5' }, receiptOnly ? t.booking_receipt_find : t.book),
+                    node('p', { class: 'form-text' }, receiptOnly ? t.booking_receipt_help : t.booking_intro),
+                    ...(returnControl ? [returnControl] : []), policyInfo, controls, refresh, status, retry, check, output); container.append(root);
                 function sync() {
                     if (!live()) return;
                     root.querySelectorAll('button').forEach(control => { control.disabled = busy || !!pending; });
                     host.disabled = date.disabled = !!pending;
                     controls.querySelector('button').disabled = busy || !!pending || !ready;
                     if (needsRefresh) output.querySelector('[data-booking-confirm]')?.setAttribute('disabled', '');
-                    retry.hidden = !pending; retry.disabled = busy;
+                    retry.hidden = check.hidden = !pending; retry.disabled = check.disabled = busy;
+                    if (receiptOnly) {controls.hidden = true; refresh.hidden = true;}
                     root.toggleAttribute('data-private-confirmation-pending', !!pending);
                 }
                 function deny() {
@@ -331,7 +334,8 @@
                     }, 'check2-circle', true); save.dataset.bookingConfirm = '';
                     output.replaceChildren(node('article', { class: 'border rounded bg-white p-3 mb-3 text-break' },
                         node('h4', { class: 'h6' }, `${proposal.slot.start.replace('T', ' ')} – ${proposal.slot.end.slice(11)} · ${proposal.slot.timezone}`),
-                        node('p', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, proposal.source.window.message), save,
+                        node('p', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, proposal.source.window.message),
+                        node('p', {class:'text-break'},t.booking_receipt_reference + ' ',node('code',{},proposal.source.intent)), save,
                         button(t.keep, () => read({ window_id: proposal.source.window.id }), 'arrow-left'))); sync();
                 }
                 async function send() {
@@ -347,7 +351,62 @@
                     } finally { busy = false; if (current(ticket)) sync(); }
                     if (accepted && current(ticket)) await confirmCurrent(original);
                 }
-                async function confirmCurrent(original) {
+                const referenceValid = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+                async function receipt(reference, original = null) {
+                    const subject = endpoint.match(/^\/portal\/api\/students\/([^/]+)\/programs\/([^/]+)\/appointments\/$/);
+                    const data = await request(endpoint + `booking-receipts/${reference}/`);
+                    if (!subject || data?.student_id !== subject[1] || data.pursuit_id !== subject[2] || data.id !== reference
+                        || data.status !== 'scheduled' || data.version !== 0 || !time(data.time)
+                        || !referenceValid(data.window_id) || data.window_version !== 0
+                        || typeof data.recorded_at !== 'string' || !Number.isFinite(Date.parse(data.recorded_at))
+                        || original && (data.window_id !== original.window_id || data.window_version !== original.window_version
+                            || data.time.start !== original.start || data.time.end !== choice?.slot.end
+                            || data.time.timezone !== choice?.slot.timezone))
+                        throw Object.assign(new Error(), {status:403});
+                    return data;
+                }
+                function receiptCard(data) {
+                    const title = node('h4', {class:'h6',tabindex:'-1','data-booking-receipt-title':''},t.booking_receipt_title);
+                    return node('section', {class:'border rounded p-3 mb-3 text-break','aria-label':t.booking_receipt_title},title,
+                        node('p',{},t.booking_receipt_reference + ' ',node('code',{},data.id)),
+                        node('p',{},`${data.time.start.replace('T',' ')} – ${data.time.end.slice(11)} · ${data.time.timezone}`),
+                        node('p',{},t.booking_receipt_help));
+                }
+                async function checkReceipt() {
+                    if (!live() || busy || !pending) return;
+                    const original = pending, ticket = generation; busy = true;sync();announce('booking_loading',false);
+                    let saved;
+                    try {saved = await receipt(original.appointment_id,original);}
+                    catch (error) {
+                        if (!current(ticket)) return;
+                        if ([401,403].includes(error.status)) deny(); else announce('booking_receipt_failed');
+                    } finally {busy = false;if (current(ticket)) sync();}
+                    if (saved && current(ticket)) await confirmCurrent(original,saved);
+                }
+                function finder() {
+                    const input = node('input',{id:`booking-receipt-${sequence}`,type:'text',class:'form-control',
+                        required:true,maxlength:26,pattern:'[0-7][0-9A-HJKMNP-TV-Z]{25}',autocomplete:'off',spellcheck:'false'});
+                    const submit = node('button',{type:'submit',class:'btn campus-button mt-2'},t.booking_receipt_check);
+                    const form = node('form',{},node('label',{for:input.id,class:'form-label'},t.booking_receipt_reference),input,submit);
+                    output.replaceChildren(form);input.focus();
+                    form.addEventListener('submit',async event => {
+                        event.preventDefault();
+                        if (!live() || busy || !form.isConnected || !form.reportValidity() || !referenceValid(input.value)) return;
+                        const ticket = ++generation, reference = input.value;busy = true;input.readOnly = true;sync();
+                        announce('booking_loading',false);
+                        try {
+                            const saved = await receipt(reference);
+                            if (!current(ticket)) return;
+                            output.replaceChildren(receiptCard(saved),button(t.booking_receipt_current,
+                                () => confirmCurrent({appointment_id:saved.id},saved)));
+                            status.textContent = '';output.querySelector('[data-booking-receipt-title]')?.focus();
+                        } catch (error) {
+                            if (!current(ticket)) return;
+                            if ([401,403].includes(error.status)) deny();else announce('booking_receipt_failed');
+                        } finally {busy = false;input.readOnly = false;if (current(ticket)) sync();}
+                    });
+                }
+                async function confirmCurrent(original, saved = null) {
                     const ticket = ++generation; busy = true; sync();
                     try {
                         const data = await request(endpoint + 'list/', 'POST', { appointment_id: original.appointment_id });
@@ -356,10 +415,10 @@
                         if (!Array.isArray(data?.items) || data.items.length !== 1 || item?.id !== original.appointment_id || !time(item.time) ||
                             !Object.hasOwn(t.appointment_status, item.status) || typeof item.message !== 'string' || typeof item.host_name !== 'string') { deny(); return; }
                         pending = null; choice = null; selected = null; needsRefresh = false; ready = false; controls.hidden = true; refresh.hidden = true; policyInfo.replaceChildren();
-                        output.replaceChildren(node('section', { class: 'border rounded bg-white p-3 text-break', 'aria-label': t.current_appointment }, node('h4', { class: 'h6' }, t.current_appointment),
+                        output.replaceChildren(...(saved ? [receiptCard(saved)] : []), node('section', { class: 'border rounded bg-white p-3 text-break', 'aria-label': t.current_appointment }, node('h4', { class: 'h6' }, t.current_appointment),
                             node('p', {}, item.host_name), node('p', {}, `${item.time.start.replace('T', ' ')} – ${item.time.end.slice(11)} · ${item.time.timezone}`),
                             node('p', {}, t.appointment_status[item.status]), node('p', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, item.message)));
-                        announce('booked', false);
+                        announce(saved ? 'booking_receipt_verified' : 'booked', false);
                     } catch (error) {
                         if (!current(ticket)) return;
                         if ([401, 403, 404].includes(error.status)) deny(); else announce('booking_current_failed');
@@ -378,7 +437,8 @@
                 const observer = new MutationObserver(() => { if (!root.isConnected) exit(); }); observer.observe(document.body, { childList: true, subtree: true });
                 surface?.addEventListener('hide.bs.offcanvas', hiding); surface?.addEventListener('hide.bs.modal', hiding); surface?.addEventListener('cancel', cancelling, true);
                 document.addEventListener('click', navigation, true); window.addEventListener('beforeunload', unloading); window.addEventListener('pagehide', exit);
-                void read(); return { beforeLeave };
+                if (receiptOnly) {sync();finder();} else void read();
+                return { beforeLeave };
             },
         };
     };

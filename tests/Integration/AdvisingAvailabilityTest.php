@@ -476,6 +476,53 @@ final class AdvisingAvailabilityTest extends TestCase
         self::assertNotSame($receipt['id'], $new['id']);
     }
 
+    public function testSavedBookingRemainsOriginalAfterCancellationAndRequiresTheOwner(): void
+    {
+        $f = $this->fixture();
+        $a = $f->appointments;
+        $s = $a->sis;
+        $window = new EntityId($f->offer()['id']);
+        $staffAppointment = EntityId::generate();
+        $a->service()->schedule(
+            $a->student,
+            $a->pursuit,
+            'staff',
+            $staffAppointment,
+            $a->host,
+            '2026-08-11T14:00',
+            '2026-08-11T14:30',
+            '-07:00',
+            'Fictional appointment scheduled by the office.',
+        );
+        $s->access->actor = $a->owner;
+        $s->access->staff = false;
+        $this->rejects(
+            fn () => $a->service()->bookingReceipt($a->student, $a->pursuit, $staffAppointment),
+            \Domain\Shared\Exception\RecordNotFoundException::class,
+        );
+        $reference = EntityId::generate();
+        $this->rejects(
+            fn () => $a->service()->bookingReceipt($a->student, $a->pursuit, $reference),
+            \Domain\Shared\Exception\RecordNotFoundException::class,
+        );
+        $accepted = $this->book($f, $window, $reference);
+        $a->act($reference, 'cancel', channel: 'owner');
+        $before = $a->records->find($a->student, $a->pursuit, $reference)->facts();
+        $saved = $a->service()->bookingReceipt($a->student, $a->pursuit, $reference);
+        self::assertSame($accepted, array_intersect_key($saved, $accepted));
+        self::assertSame('2026-08-11T10:00', $saved['time']['start']);
+        self::assertSame($window->value, $saved['window_id']);
+        self::assertSame('cancelled', $before['status']);
+        self::assertSame($before, $a->records->find($a->student, $a->pursuit, $reference)->facts());
+        self::assertArrayNotHasKey('message', $saved);
+        self::assertArrayNotHasKey('host_user_id', $saved);
+        $s->access->actor = $s->user();
+        $this->rejects(
+            fn () => $a->service()->bookingReceipt($a->student, $a->pursuit, $reference),
+            AccessDeniedException::class,
+        );
+    }
+
     public function testUnicodeAvailabilityAndClosureStayEncryptedAndOriginalMigrationsRetrySafely(): void
     {
         $f = $this->fixture();

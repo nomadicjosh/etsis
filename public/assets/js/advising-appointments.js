@@ -47,6 +47,13 @@
                         back: () => { child = null; controls.hidden = false; void load(view); },
                     });
                 }, 'calendar2-plus', true); book.dataset.ownerBooking = ''; controls.append(book);
+                controls.append(button(labels.booking_receipt_find, () => {
+                    if (!beforeLeave()) return;
+                    draft = null; controls.hidden = true; editor.replaceChildren(); content.replaceChildren(); policyInfo.replaceChildren();
+                    child = window.createAdvisingAvailability({node,request,labels}).book(content,endpoint,{
+                        receiptOnly:true, back:() => {child = null; controls.hidden = false; void load(view);},
+                    });
+                }, 'search'));
             }
             if (!selectedAppointment) controls.append(button(t.calendar, () => {
                 if (!beforeLeave()) return;

@@ -406,6 +406,9 @@ return static function (Psr7Router $router): void {
             $appointments, $method,
         ])->name('owner.appointments.' . $method);
     }
+    $router->get('/portal/api/students/{student}/programs/{pursuit}/appointments/booking-receipts/{reference}/', [
+        $appointments, 'bookingReceipt',
+    ]);
     $router->map(['POST'], '/portal/api/advising-appointments/calendar/', [
         $appointments, 'myCalendar',
     ])->name('owner.appointments.my_calendar');
