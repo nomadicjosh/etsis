@@ -3103,6 +3103,66 @@ if (
 ) {
     throw new RuntimeException("A protected typed profile edit failed.");
 }
+// A real Person editor failure correlates to one private PHP diagnostic without exposing record identifiers.
+$profileHead = $sis->sql->one('sis_history_streams', [
+    'stream_type' => 'person_profile', 'aggregate_id' => $personRow['id'],
+]);
+$sis->sql->update('sis_history_streams', [
+    'sealed_anchor' => 'fictional-private-corrupted-anchor',
+], ['id' => $profileHead['id']]);
+$beforeIncident = EventStoreFixture::historyDigest($sis->sql);
+$logPath = tempnam(sys_get_temp_dir(), 'etsis-incident-');
+if ($logPath === false) {
+    throw new RuntimeException('Could not create the private incident test sink.');
+}
+$originalLog = ini_set('error_log', $logPath);
+try {
+    $response = $app->router->match($profileRequest->withHeader('X-ETSIS-Incident', 'fictional-untrusted-reference'));
+    $reference = $response->getHeaderLine('X-ETSIS-Incident');
+    $body = (string) $response->getBody();
+    $logged = (string) file_get_contents($logPath);
+    if (
+        $response->getStatusCode() !== 500 ||
+        !preg_match('/^[0-9a-f]{32}$/D', $reference) ||
+        !str_contains($body, $reference) ||
+        !str_contains($response->getHeaderLine('Cache-Control'), 'no-store') ||
+        $response->hasHeader('phpdebugbar-id') ||
+        $beforeIncident !== EventStoreFixture::historyDigest($sis->sql) ||
+        !str_contains(
+            $logged,
+            'etsis.protected_history_failure incident=' . $reference
+                . ' failure_kind=journal_integrity chain_check=stream_head',
+        )
+    ) {
+        throw new RuntimeException('The real Person incident did not correlate to a private PHP diagnostic.');
+    }
+    $privateLogValues = [
+        $personRow['id'], $profileHead['id'], 'fictional-private-corrupted-anchor',
+        'fictional-untrusted-reference', '/sis/ui/people/',
+    ];
+    foreach ([...$privateLogValues, 'journal_integrity', 'stream_head'] as $private) {
+        if (str_contains($body, $private)) {
+            throw new RuntimeException('A protected Person diagnostic leaked details to the browser.');
+        }
+    }
+    foreach ($privateLogValues as $private) {
+        if (str_contains($logged, $private)) {
+            throw new RuntimeException('An incident log included private or untrusted details.');
+        }
+    }
+} finally {
+    if (is_string($originalLog)) {
+        ini_set('error_log', $originalLog);
+    }
+    unlink($logPath);
+    $sis->sql->update('sis_history_streams', [
+        'sealed_anchor' => $profileHead['sealed_anchor'],
+    ], ['id' => $profileHead['id']]);
+}
+$healthyProfile = $app->router->match($profileRequest);
+if ($healthyProfile->getStatusCode() !== 200 || $healthyProfile->hasHeader('X-ETSIS-Incident')) {
+    throw new RuntimeException('A healthy Person editor returned an incident.');
+}
 $directoryRequest = $post
     ->withUri(new \Laminas\Diactoros\Uri("https://campus.example.invalid/sis/access/directory/roles/"))
     ->withHeader("X-CSRF-Token", "fictionalcsrftoken")

@@ -87,6 +87,8 @@ These gates are tracked separately from feature work. Passing a focused browser 
 - [x] Recheck a known stream independently of unrelated damage using a [journal support reference](event-history-foundation.md#recheck-one-stream-by-support-reference).
 - [x] Independently [verify a known journal operation receipt](event-history-foundation.md#recheck-one-journal-operation-receipt) without resubmitting the original decision.
 - [x] Distinguish protected Person journal failures from current profile disagreements using the [selected read-only Person check](event-history-foundation.md#selected-person-profile-verification).
+- [x] Document the [emergency recovery decision tree](emergency-history-recovery.md) and verify the Person projection-versus-journal triage branches on fictional data.
+- [x] Match a [protected browser support reference](emergency-history-recovery.md#correlate-a-protected-browser-failure) to a redacted web PHP log entry.
 - [ ] Qualify [emergency recovery for protected event history](development-roadmap.md#emergency-recovery-for-protected-event-history). Diagnose isolated or shared failures across event-backed workflows even without application logs, restore verified read and write access where possible, and contain unrecoverable cases without reinstalling. Keep the Person incident as a dedicated regression case.
 - [ ] Finish supported database and realistic scale acceptance, including contention, long histories and failed or retried jobs.
 - [x] Verify both transfer-award duties against a complete confirmation and verify exact recovery after a later catalog edit. [Transfer workflow](transfer-credit-history.md)

@@ -43414,3 +43414,8 @@ msgstr ""
 
 msgid "Back to campus workspace"
 msgstr ""
+
+#: src/Application/Http/Middleware/SisPrivacyMiddleware.php
+#, php-format
+msgid "Unable to complete the request. Support reference: %s"
+msgstr ""

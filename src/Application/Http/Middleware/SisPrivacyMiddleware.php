@@ -7,6 +7,7 @@ namespace Application\Http\Middleware;
 use Codefy\Framework\Http\Middleware\Csrf\InvalidTokenException;
 use Codefy\Framework\Http\Middleware\Csrf\TokenMismatchException;
 use DomainException;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\AuthenticationRequiredException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -147,6 +148,8 @@ final class SisPrivacyMiddleware implements MiddlewareInterface
             ));
         } catch (DomainException) {
             $response = PrivateErrorResponse::make($request, 409, 'The requested transition is not permitted.');
+        } catch (CorruptHistoryException $failure) {
+            $response = $this->historyFailure($request, $failure);
         } catch (Throwable) {
             // Never return or log student data, SQL bindings, or exception payloads.
             $response = PrivateErrorResponse::make($request, 500, 'Unable to complete the request.');
@@ -159,5 +162,33 @@ final class SisPrivacyMiddleware implements MiddlewareInterface
             ->withHeader('Cache-Control', 'private, no-store, max-age=0')
             ->withHeader('Pragma', 'no-cache')
             ->withHeader('X-Content-Type-Options', 'nosniff');
+    }
+
+    private function historyFailure(
+        ServerRequestInterface $request,
+        CorruptHistoryException $failure,
+    ): ResponseInterface {
+        try {
+            $reference = bin2hex(random_bytes(16));
+        } catch (Throwable) {
+            return PrivateErrorResponse::make($request, 500, 'Unable to complete the request.');
+        }
+
+        try {
+            // Only generated and enum values. Never pass the request, throwable or identifiers to the sink.
+            @error_log(
+                'etsis.protected_history_failure incident=' . $reference
+                . ' failure_kind=' . $failure->kind->value
+                . ($failure->chainCheck === null ? '' : ' chain_check=' . $failure->chainCheck->value),
+            );
+        } catch (Throwable) {
+            // A broken operator log destination must not break or expose the private response.
+        }
+
+        return PrivateErrorResponse::make(
+            $request,
+            500,
+            sprintf(trans('Unable to complete the request. Support reference: %s'), $reference),
+        )->withHeader('X-ETSIS-Incident', $reference);
     }
 }

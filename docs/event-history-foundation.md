@@ -260,6 +260,8 @@ Failures expose fixed messages and, when available during chain verification, th
 
 ### Read a failed journal diagnostic
 
+For incident containment, supported recovery actions and cutover criteria, follow the [emergency recovery runbook](emergency-history-recovery.md).
+
 If editors fail to load after an upgrade, first check pending migrations, then run the bounded read-only verifier on the affected installation:
 
 ```sh

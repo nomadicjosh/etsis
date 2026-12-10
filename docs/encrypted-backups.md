@@ -90,6 +90,15 @@ Use a separate repository/prefix and independent recovery credentials for each S
 
 No real cloud connection is provisioned by installing the feature. Live S3/IAM/KMS/network acceptance remains an operator qualification step. Local repositories and injected S3 configuration are covered by the tests.
 
+## Capture your first snapshot
+
+Take a baseline backup after migrations and first-administrator sign-in succeed, and before onboarding users or importing institutional records. Include any initial configuration you intend to keep. Installation, migrations and enabling backups do not create this snapshot automatically.
+
+1. Configure and initialize a protected backup repository, then follow [Capture one coherent bundle](#capture-one-coherent-bundle). Use an approved native backup procedure if your database is not supported by the built-in exporter. Keep the database export, original keys, private files and release information recoverable together.
+2. Confirm the completed manifest is listed and record its **full snapshot reference**, capture time, deployment revision and custody location privately. If capture fails or the result is uncertain, do not count it as your baseline until you confirm a completed bundle.
+3. [Restore the baseline into isolation](#restore-and-qualify-an-isolated-copy), import into a separate database with the original keys and check the recovered state. Keep workers and integrations disconnected. Record the result and who can recover the repository credentials and keys.
+4. Set a recurring cadence that matches how much recent work the institution can afford to lose. Take fresh backups before upgrades or major changes. A verified first snapshot gives you a starting point. It cannot recover records created after that snapshot.
+
 ## Capture one coherent bundle
 
 1. Enter [maintenance mode](maintenance-mode.md), stop workers/schedulers and suspend every administrative, integration and direct-database writer for this boundary. A super administrator can still sign in during maintenance, so admission alone is not a database write lock.

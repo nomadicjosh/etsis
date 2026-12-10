@@ -85,7 +85,11 @@ If the intended administrator already has an account, run `ddev codex sis:access
 
 Sign in at [the etSIS login page](https://etsis.ddev.site/login/) and open [the staff workspace](https://etsis.ddev.site/admin/). Explore the public portal at [Campus portal](https://etsis.ddev.site/portal/). A fresh installation has system roles and permissions, but no demonstration student/course records. Start with [academic calendar setup](academic-calendar-setup.md) and [grading scales](grading-scale-setup.md), then create fictional catalog and student data as you explore.
 
-### 5. Test, update and give feedback
+### 5. Capture and verify the first backup
+
+After migrations and first-administrator sign-in work, capture a [first encrypted backup](encrypted-backups.md#capture-your-first-snapshot) before onboarding users or importing real records. Retain the completed snapshot reference and verify that the database and original keys can be recovered together on an isolated instance. Installation and migrations do not create this copy. Set a recurring backup schedule before relying on the site for real work.
+
+### 6. Test, update and give feedback
 
 Run the PHP checks with a bounded memory limit:
 

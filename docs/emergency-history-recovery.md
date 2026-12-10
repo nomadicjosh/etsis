@@ -1,0 +1,55 @@
+# Emergency recovery for protected event history
+
+Use this runbook when a protected workflow repeatedly fails, when a history check refuses a record, or when application logs are unavailable. It applies to Person, admissions, registration, academic records, student lifecycle and finance. A failed read is not permission to recreate a record. An unavailable confirmation is not evidence that its write failed.
+
+## Contain and preserve
+
+A matching pre-incident copy must come from an earlier successful backup. The verifier does not create one. After a successful installation, [capture and verify a baseline](encrypted-backups.md#capture-your-first-snapshot) and keep taking regular backups.
+
+1. Have the deployment operator and affected domain owner identify the scope. Record the UTC time, deployment revision, affected screen or command, HTTP status if known, last known good time, and existing opaque reference in the private incident record. Do not collect student fields, raw requests, credentials or key material in the incident ticket.
+2. Preserve the affected database, original keys, deployed configuration and required private artifacts. Preserve any earlier independently retained checkpoint separately. A new snapshot of a damaged system preserves evidence but is not a known-good recovery point. Do not rotate keys, replace ciphertext, delete stream heads or receipts, reinstall, or rerun business confirmations to see what happens.
+3. If integrity is uncertain across writes or domains, use the [stable maintenance procedure](maintenance-mode.md#a-stable-maintenance-window). Stop scheduled launches, drain active writers, coordinate super-administrator writes, and hold outbound integration processing. Maintenance admission alone does not freeze the database. Do not claim a stable cutover boundary until the writers really are paused.
+
+## Correlate a protected browser failure
+
+If a protected request reaches the privacy middleware with a journal integrity exception, the browser receives a random support reference in the generic error text and `X-ETSIS-Incident` response header. A trusted operator can match that value to the `incident=` field of an `etsis.protected_history_failure` entry in the **web PHP runtime's error log**. It may be collected by PHP-FPM, the web server, or a service log rather than `storage/logs`. Check the web runtime's actual destination, not just the CLI settings.
+
+The application log line contains fixed failure codes and the reference, never a request URL, record identifier, request body, key, ciphertext or exception text. The reference is not a record selector or proof that a log was delivered. If no entry is available, don't block triage on it. Use the authorized affected record reference with the read-only checks below. A generic error without a support reference is not proof that the journal passed or failed. Worker/scheduled-command logging must be checked separately.
+
+## Run the smallest useful check
+
+A quiet `storage/logs` is not evidence of a healthy system. Use the affected deployment's configured PHP CLI and confirm privately that CLI, web and workers point at the intended installation and key source. The checks below return directly to the operator. Follow the site's log custody policy when checking web-server, PHP and worker destinations. Keep outputs private, especially references and continuation tokens.
+
+| What you know | Read-only check | Scope |
+| --- | --- | --- |
+| A Person profile read or edit fails | `php codex sis:history:verify --person=PERSON_ULID --json` | Compares the selected journal and supported Person projections. |
+| A financial account view disagrees | `php codex sis:history:verify --account=ACCOUNT_ULID --json` | Compares that account's protected source with supported balance/posting projections. |
+| You have the affected internal domain reference | `php codex sis:history:verify --help` | Choose a supported subject such as `--application`, `--student`, `--credit`, or `--section`. Do not substitute identifiers from another scope. |
+| You have a stream support reference | `php codex sis:history:verify --stream-reference=STREAM_SUPPORT_ULID --json` | Rechecks one stream even if another stream stops the global pass. |
+| You have the known journal operation reference | `php codex sis:history:verify --operation-receipt=JOURNAL_OPERATION_ULID --json` | Checks the receipt and associated evidence without repeating the action. |
+| Scope is unknown or multiple records fail | `php codex sis:history:verify --streams=10 --events=500 --json` | Traverses chains, inventory and receipts in bounded batches. Continue a limited global pass using its protected cursor. |
+
+A selected chain pass is not a global pass. Neither is proof of archive completeness. Treat changed, limited and unavailable results as inconclusive. For a stable check, pause writers as above. See the [diagnostic meanings and exit codes](event-history-foundation.md#read-a-failed-journal-diagnostic).
+
+## Choose the recovery path
+
+| Evidence | Decision |
+| --- | --- |
+| Required key is missing or unusable | Check the effective key source and deployment configuration privately. Test the original key and matching database copy in isolation. Do not replace an unavailable key with a new one. |
+| An envelope fails authentication | The diagnostic cannot tell wrong key material from changed ciphertext. Compare other records whose keys are known and verify a matched backup on an isolated host. Do not declare a key change from the error alone. |
+| The journal or receipt fails integrity verification | Preserve the suspect records and use an isolated restore. Do not rebuild views from an unverified source or recreate lost receipt evidence. |
+| The journal verifies but a current projection disagrees | If the exact projection has a supported rebuild, stage and compare before approval. The [selected account rebuild](account-projection-recovery.md) supports balances, posting rows and its posting checkpoint. A Person verifier result is not a Person repair tool. For unsupported projections, keep the affected workflow contained and escalate. |
+| No receipt is found, or the evidence is unavailable or incomplete | Do not tell users the action failed or retry external effects. Compare authorized current records and independent evidence. Escalate if the result cannot be established. |
+| A matched key or authenticated history cannot be recovered | Document the unverified scope and unresolved decisions and escalate to institutional incident owners. Do not reopen affected writes by accepting current rows as history. |
+
+## Qualify an isolated restore and reopen deliberately
+
+1. Restore a matched database, original application key, complete original event keyring and required private files **into isolation**. Use the [encrypted restore procedure](encrypted-backups.md#restore-and-qualify-an-isolated-copy) where applicable. Check copied connection settings before booting. Keep users, payment systems, messaging, Moodle and queue consumers disconnected.
+2. Compare the original independent checkpoint when one exists. Verify selected streams, receipts, supported projections and private artifacts. If there is no prior checkpoint, record what cannot independently be established. Do not create a new checkpoint and present it as evidence of the original state.
+3. Account for accepted decisions after the recovery point before replacing any production data. Reconcile coupled records such as enrollment, academic credit, charges and reversals with the affected offices. Review uncertain external actions against provider evidence without sending, paying, refunding or granting access again.
+4. On the isolated copy, verify the impacted workflow with a scoped test account. Include an ordinary follow-up action only when it has no real external effect and can be discarded with the test copy. Check that unrelated records, duties, and protected evidence remain intact. Record the outcome, cutoff, known gaps, and proposed cutover or rollback.
+5. Require deployment and domain owner approval for a separate cutover. Resume access and worker processing deliberately from their approved checkpoints. Preserve the incident evidence after reopening and recheck the impacted workflow.
+
+## Qualification scope
+
+The focused fictional Person test exercises two branches with unchanged keys and database writes prohibited. A damaged contact view produces a contact issue while the selected journal still verifies. Corrupting an authoritative event then produces a journal failure rather than another projection issue. Separate financial projection and checkpoint tests exercise existing repair and comparison primitives. This runbook is not evidence of institution-led PostgreSQL recovery, a Person repair implementation, or tested cutover for every domain.

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+namespace Tests\Integration;
+
 use Application\Http\Middleware\SisPrivacyMiddleware;
 use Codefy\Framework\Auth\Rbac\Exception\UnauthorizedException;
 use Domain\Shared\Exception\ValidationException;
@@ -9,10 +11,13 @@ use Laminas\Diactoros\Response\TextResponse;
 use PHPUnit\Framework\TestCase;
 use Qubus\Http\ServerRequest;
 use Qubus\Routing\Handlers\CallableRequestHandler;
+use Psr\Http\Message\ResponseInterface;
+use RuntimeException;
+use Throwable;
 
 final class PrivateErrorResponseTest extends TestCase
 {
-    private function failure(string $path, string $accept, Throwable $error): Psr\Http\Message\ResponseInterface
+    private function failure(string $path, string $accept, Throwable $error): ResponseInterface
     {
         return new SisPrivacyMiddleware()->process(
             new ServerRequest([], [], $path, 'POST')->withHeader('Accept', $accept),
@@ -24,13 +29,13 @@ final class PrivateErrorResponseTest extends TestCase
     {
         foreach (
             [
-            [new Qubus\Validation\ValidationException(
+            [new \Qubus\Validation\ValidationException(
                 uri: 'https://example.invalid/fictional-secret',
                 message: 'fictional-secret in raw validation payload',
                 code: 422
             ), 422],
             [new UnauthorizedException(message: 'fictional-secret', code: 401), 403],
-            [new Qubus\Routing\Exceptions\NotFoundHttpException('fictional-secret'), 404],
+            [new \Qubus\Routing\Exceptions\NotFoundHttpException('fictional-secret'), 404],
             [new RuntimeException('fictional-secret', 403), 500],
             ] as [$exception, $status]
         ) {
@@ -69,6 +74,49 @@ final class PrivateErrorResponseTest extends TestCase
         foreach (['application/json,text/html;q=0.1', 'text/html;q=0', 'application/problem+json', ''] as $accept) {
             $response = $this->failure('/admin/profile/', $accept, new RuntimeException('fictional-secret'));
             self::assertStringContainsString('application/json', $response->getHeaderLine('Content-Type'));
+        }
+    }
+
+    public function testHistoryFailuresCorrelateAcrossResponseFormatsWithoutPrivateDetails(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'etsis-private-log-');
+        self::assertIsString($path);
+        $previous = ini_set('error_log', $path);
+        self::assertIsString($previous);
+        try {
+            $references = [];
+            foreach (['application/json', 'text/html'] as $accept) {
+                $response = $this->failure(
+                    '/admin/record/fictional-private-path',
+                    $accept,
+                    new \Domain\Shared\EventSourcing\CorruptHistoryException(
+                        \Domain\Shared\EventSourcing\HistoryFailureKind::EnvelopeAuthentication,
+                        \Domain\Shared\EventSourcing\HistoryChainCheck::StreamHead,
+                    ),
+                );
+                $reference = $response->getHeaderLine('X-ETSIS-Incident');
+                $references[] = $reference;
+                self::assertSame(500, $response->getStatusCode());
+                self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/D', $reference);
+                self::assertStringContainsString($reference, (string) $response->getBody());
+                self::assertStringNotContainsString('envelope_authentication', (string) $response->getBody());
+                self::assertStringNotContainsString('fictional-private-path', (string) $response->getBody());
+            }
+            self::assertCount(2, array_unique($references));
+            $denied = $this->failure('/admin/profile/', 'application/json', new UnauthorizedException());
+            self::assertFalse($denied->hasHeader('X-ETSIS-Incident'));
+            $logged = (string) file_get_contents($path);
+            self::assertSame(2, substr_count($logged, 'etsis.protected_history_failure'));
+            self::assertStringNotContainsString('fictional-private-path', $logged);
+            foreach ($references as $reference) {
+                self::assertStringContainsString(
+                    'incident=' . $reference . ' failure_kind=envelope_authentication chain_check=stream_head',
+                    $logged,
+                );
+            }
+        } finally {
+            ini_set('error_log', $previous);
+            unlink($path);
         }
     }
 

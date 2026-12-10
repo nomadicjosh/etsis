@@ -349,6 +349,61 @@ final class PersonProjectionVerificationTest extends TestCase
         }
     }
 
+    public function testIncidentTriageDistinguishesProjectionDamageFromJournalDamageWithUnchangedKeys(): void
+    {
+        $c = new CampusFixture();
+        $s = $c->sis;
+        $person = $this->fullProfile($c);
+        $db = $s->connection->queryBuilder();
+        $head = $s->sql->rows('sis_history_streams', [
+            'stream_type' => 'person_profile',
+            'aggregate_id' => $person->id->value,
+        ], 1)[0];
+        $reference = new EntityId($head['id']);
+        $journal = new \Infrastructure\EventSourcing\SqlHistoricalIntegrityVerifier(
+            $s->sql,
+            EventStoreFixture::history($db),
+            new \Infrastructure\EventSourcing\ProtectedEventCodec(EventStoreFixture::config($db)),
+            new \Infrastructure\EventSourcing\HistoricalSchemaRegistry(),
+        );
+
+        $s->sql->update('sis_portal_contacts', [
+            'encrypted_contact' => 'Fictional damaged projection',
+        ], ['person_id' => $person->id->value]);
+        $projectionDamage = $this->digest($c);
+        $s->connection->pdo->exec('PRAGMA query_only = ON');
+        try {
+            self::assertSame('verified', $journal->verifyStream($reference)['status']);
+            $profile = $this->service($c)->verify($person->id);
+            self::assertSame(['contact'], $profile->issues);
+            self::assertNull($profile->failureKind);
+            self::assertSame($projectionDamage, $this->digest($c));
+        } finally {
+            $s->connection->pdo->exec('PRAGMA query_only = OFF');
+        }
+
+        $event = $s->sql->rows('sis_history_events', ['stream_id' => $head['id'], 'position' => 2], 1)[0];
+        $s->sql->update('sis_history_events', [
+            'sealed_event' => 'Fictional damaged journal',
+        ], ['id' => $event['id']]);
+        $journalDamage = $this->digest($c);
+        $s->connection->pdo->exec('PRAGMA query_only = ON');
+        try {
+            try {
+                $journal->verifyStream($reference);
+                self::fail('A damaged journal was treated as a projection-only problem.');
+            } catch (\Domain\Shared\EventSourcing\HistoryVerificationFailedException $failure) {
+                self::assertSame('recorded_event', $failure->chainCheck?->value);
+            }
+            $profile = $this->service($c)->verify($person->id);
+            self::assertSame(['journal'], $profile->issues);
+            self::assertSame('recorded_event', $profile->chainCheck?->value);
+            self::assertSame($journalDamage, $this->digest($c));
+        } finally {
+            $s->connection->pdo->exec('PRAGMA query_only = OFF');
+        }
+    }
+
     public function testDamagedHistoryAndPrivateProviderErrorsRemainValueFree(): void
     {
         $c = new CampusFixture();
