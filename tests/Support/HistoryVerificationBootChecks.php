@@ -260,6 +260,7 @@ foreach (
         $failure = json_decode($display, true, flags: JSON_THROW_ON_ERROR);
         if (
             $code !== 1 || ($failure["failure_kind"] ?? null) !== $kind ||
+            ($failure["failure_stage"] ?? null) !== "stream_chain" ||
             str_contains($display, $replacement) || str_contains($display, "separate-key") ||
             $before !== $f->digest()
         ) {
@@ -287,11 +288,20 @@ if (
     $failed["error"] !== "stream_unverified" ||
     ($failed["failure_kind"] ?? null) !== "journal_integrity" ||
     $failed["stream_reference"] !== null ||
+    ($failed["failure_stage"] ?? null) !== "operation_receipt" ||
     str_contains($test->getDisplay(), $operation["id"]) ||
     str_contains($test->getDisplay(), "fictional-private-receipt") ||
     $badReceipt !== $f->digest()
 ) {
     throw new RuntimeException("Receipt failure exposed contents or changed history.");
+}
+if (
+    $test->execute([]) !== 1 ||
+    !str_contains($test->getDisplay(), "Failed check: operation_receipt.") ||
+    str_contains($test->getDisplay(), $operation["id"]) ||
+    $badReceipt !== $f->digest()
+) {
+    throw new RuntimeException("The text diagnostic did not identify the receipt check safely.");
 }
 $f->sis->sql->update(
     "sis_history_operations",
@@ -313,6 +323,7 @@ if (
     $failed["error"] !== "stream_unverified" ||
     ($failed["failure_kind"] ?? null) !== "journal_integrity" ||
     $failed["stream_reference"] !== $row["stream_id"] ||
+    ($failed["failure_stage"] ?? null) !== "stream_chain" ||
     str_contains($test->getDisplay(), "fictional-confidential-error") ||
     $broken !== $f->digest()
 ) {
@@ -329,6 +340,7 @@ if (
     $failed["error"] !== "stream_unverified" ||
     ($failed["failure_kind"] ?? null) !== "journal_integrity" ||
     $failed["stream_reference"] !== null ||
+    ($failed["failure_stage"] ?? null) !== "event_inventory" ||
     str_contains($test->getDisplay(), $row["stream_id"]) ||
     str_contains($test->getDisplay(), "fictional-confidential-error") ||
     $orphans !== $f->digest()

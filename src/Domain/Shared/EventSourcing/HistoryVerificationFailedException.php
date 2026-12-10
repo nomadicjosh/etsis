@@ -13,6 +13,7 @@ final class HistoryVerificationFailedException extends RuntimeException
     public function __construct(
         public readonly ?EntityId $streamReference = null,
         public readonly HistoryFailureKind $kind = HistoryFailureKind::Integrity,
+        public readonly ?HistoryVerificationStage $stage = null,
     ) {
         parent::__construct("Recorded stream could not be verified.");
     }

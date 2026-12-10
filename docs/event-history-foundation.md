@@ -272,7 +272,15 @@ The global verifier retains the existing failure status and message, and adds a 
 - `envelope_authentication` means the envelope could not be authenticated. Compare the database with its original keys and verify an isolated restore. This result cannot distinguish incorrect key material from altered ciphertext.
 - `journal_integrity` means a protected record or reference could not be verified and no more specific key or authentication failure was established. Check the matched backup and migration state before any repair.
 
-The diagnostic goes only to the trusted operator command. It does not include a key ID, key material, decrypted values, database errors or an exception chain. Private browser responses remain unchanged. The check never rewrites the journal or repairs a record.
+The global command also reports the failed check directly in terminal output and as `failure_stage` in JSON. It does not depend on application log files.
+
+| Failed check | Operator interpretation |
+| --- | --- |
+| `stream_chain` | A recorded stream could not be traversed or verified. This covers the head and its event chain, so the stage alone does not identify the bad row. |
+| `event_inventory` | A recorded event or its stream reference could not be verified during the inventory pass. No damaged reference is printed. |
+| `operation_receipt` | An operation receipt or the evidence it references could not be verified. No operation ID is printed. |
+
+A failure before one of these specific checks can still return an unavailable result without a stage. Selected projection checks keep their separate result formats. The diagnostic goes only to the trusted operator command. It does not include a key ID, key material, decrypted values, database errors or an exception chain. Private browser responses remain unchanged. The check never rewrites the journal or repairs a record.
 
 A pass is not a global database snapshot. Each stream is checked through the boundary captured when it is opened; later appends are outside that prefix. Concurrently committed heads, event rows or receipts behind a traversal position can also require a fresh pass. Reference or receipt checks of later appends do not extend a previously captured chain boundary. Previously checked rows changing between batches require a fresh check to detect. Follow the [maintenance-window procedure](maintenance-mode.md#a-stable-maintenance-window) and coordinate super-administrator edits when assessing a stable dataset; maintenance admission alone does not freeze the database.
 
